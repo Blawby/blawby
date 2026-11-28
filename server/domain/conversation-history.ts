@@ -6,7 +6,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type Conver
 import { accountActivityPath } from '~/shared/account-activity'
 import { formatFormAnswer } from '~/shared/form-questions'
 import type { ProductKind } from '~/shared/product-details'
-import { formatCalendarRange } from '~/utils/timezone'
+import { formatCalendarRange, formatTimestamp } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { assignedMemberSql, bookingOperationsScope, isOrganizationWideRole, roleAllows } from '~/server/utils/member-access'
 import {
@@ -27,7 +27,7 @@ import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
 type TranscriptViewer = { conversationId: string; userId: string; organizationId?: string }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'>
-type HistoryContext = { organization_name: string; timezone: string; record_title: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
+type HistoryContext = { organization_name: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1 }
 
@@ -55,6 +55,16 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
     confirmation = { message_id: facts.confirmation?.event === 'booking.confirm' ? facts.confirmation.message_id : null, text: `${subject} for ${party} on ${dates}.` }
   }
   return { at, day: { type: 'day', id: `day:${day.key}`, label: dayFormat.label(instant, day) }, confirmation }
+}
+
+/** The class or experience date a session's conversation is for, and when it is, in its own clock. */
+function sessionInThread(value: string | null): ConversationHeader['session'] {
+  if (value === null) return null
+  const session = JSON.parse(value) as { id: string; product_id: string; starts_at: string; timezone: string }
+  return {
+    id: session.id, product_id: session.product_id, date: bookingDay(session.starts_at, session.timezone),
+    when: formatTimestamp(session.starts_at, 'en-US', session.timezone, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+  }
 }
 
 function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind'>, context: MessageContext, input: {
@@ -95,7 +105,7 @@ export async function projectSentConversationMessage(
   if (!authorized) conversationAccessDenied()
   return presentMessage(message, photosAndDeliveries, {
     author: message.author_user_id === userId ? 'You' : senderName, viewerRole: role,
-    guestName: role === 'member' && conversation.kind !== 'team' ? participantLabel(parseGuestRequest(conversation)) : senderName,
+    guestName: conversation.kind === 'session' ? 'guests' : role === 'member' && conversation.kind !== 'team' ? participantLabel(parseGuestRequest(conversation)) : senderName,
     authorUserId: message.author_user_id, body: message.body, side: message.author_kind === 'guest' ? 'guest' : 'business',
     sentAt: message.occurred_at, automatic: false, showAlerts: conversation.kind === 'team',
   })
@@ -140,7 +150,9 @@ function eventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'pay
 
 function presentEntries(
   viewer: { conversation: ConversationRow; userId: string; role: ConversationViewerRole }, history: ConversationHistory,
-  context: HistoryContext & { guestName: string; contactAnswers: string[]; references: ReadonlyMap<string, ChecklistPhoto> }, now: Date,
+  context: HistoryContext & { guestName: string; contactAnswers: string[]; references: ReadonlyMap<string, ChecklistPhoto>
+    /** A session guest's message is named as its booking names them. */
+    sessionGuestName: (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => string | null }, now: Date,
 ): ConversationEntry[] {
   const { conversation, userId, role } = viewer
   const { guestName, airbnb, contactAnswers } = context
@@ -153,7 +165,7 @@ function presentEntries(
     const automatic = scheduled || (message.event_name === null && isPlatformMessageAuthor(message.author_kind))
     const opening = message.event_name === OPENING_EVENT || message.event_name === SUBMISSION_EVENT
     const authorKind = messageRole(message, conversation.user_id)
-    const name = message.author_user_id === null ? null : history.actors.get(message.author_user_id) ?? null
+    const name = context.sessionGuestName(message) ?? (message.author_user_id === null ? null : history.actors.get(message.author_user_id) ?? null)
     const mine = message.author_user_id === userId
     if (isEventMessage(message)) {
       // Every party to an agreement signs as themselves, so its record names each one.
@@ -171,7 +183,7 @@ function presentEntries(
     const side = authorKind === 'guest' || opening || support ? 'guest' : 'business'
     const authorUserId = guestViewer && (!mine || authorKind !== 'guest') ? null : message.author_user_id
     const author = support ? providerName || 'Airbnb Support'
-      : side === 'guest' ? guestViewer && (mine || opening) ? 'You' : providerName || (message.author_user_id !== conversation.user_id && name) || guestName
+      : side === 'guest' ? guestViewer && (mine || opening) ? 'You' : providerName || (message.author_user_id !== conversation.user_id && name && (conversation.kind === 'session' && guestViewer ? firstName(name) : name)) || guestName
         : guestViewer ? context.organization_name
           : scheduled ? 'Automatic'
             : mine ? 'You' : mirrored ? providerName || context.organization_name : name ? (conversation.kind === 'team' ? name : firstName(name)) : isPlatformMessageAuthor(message.author_kind) ? 'Sent automatically' : 'Deleted account'
@@ -240,7 +252,15 @@ export async function loadConversationPage(
           LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
           WHERE p.organization_id = c.organization_id AND p.id = COALESCE(
             (SELECT about.product_id FROM bookings about WHERE about.organization_id = c.organization_id AND about.id = c.booking_id),
-            (SELECT ct.product_id FROM channel_threads ct WHERE ct.organization_id = c.organization_id AND ct.conversation_id = c.id)))` : 'NULL'} AS record_title,
+            (SELECT ct.product_id FROM channel_threads ct WHERE ct.organization_id = c.organization_id AND ct.conversation_id = c.id),
+            (SELECT s.product_id FROM product_sessions s WHERE s.organization_id = c.organization_id AND s.id = c.product_session_id)))` : 'NULL'} AS record_title,
+        -- The class or experience date a session's conversation is for.
+        ${head ? `(SELECT json_object('id', s.id, 'product_id', s.product_id, 'starts_at', s.starts_at, 'timezone', s.timezone) FROM product_sessions s
+          WHERE c.kind = 'session' AND s.organization_id = c.organization_id AND s.id = c.product_session_id)` : 'NULL'} AS session,
+        -- Each booking in the session, and the name its guest booked under, to name their messages.
+        CASE WHEN c.kind = 'session' THEN (SELECT json_group_array(json_object('booking_id', sb.id, 'user_id', bc.user_id, 'name', NULLIF(TRIM(json_extract(bc.payload_json, '$.guest.name')), '')))
+          FROM bookings sb JOIN conversations bc ON bc.organization_id = sb.organization_id AND bc.booking_id = sb.id AND bc.kind = 'booking'
+          WHERE sb.organization_id = c.organization_id AND sb.product_session_id = c.product_session_id) END AS session_guests,
         -- A job action belongs to its latest assignment post in the current team's conversation.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND (c.booking_id IS NOT NULL OR (c.kind = 'team' AND c.location_id IS NOT NULL)) THEN (
           SELECT json_group_array(json_object('task_id', job.task_id, 'version', job.version, 'message_id', job.message_id, 'respond', job.respond))
@@ -292,14 +312,20 @@ export async function loadConversationPage(
   if (!context) conversationAccessDenied()
   const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
   const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
-  const thread = conversation.kind === 'team' ? null : parseGuestRequest(conversation)
-  const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : context.organization_name
+  const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
+  const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? 'Guest' : context.organization_name
+  const sessionGuests = context.session_guests === null ? [] : JSON.parse(context.session_guests) as { booking_id: string; user_id: string | null; name: string | null }[]
+  const sessionGuestName = (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => {
+    if (conversation.kind !== 'session' || message.author_kind !== 'guest') return null
+    const booking = parseMessagePayload(message).booking_id
+    return (sessionGuests.find(guest => guest.booking_id === booking) ?? sessionGuests.find(guest => guest.user_id !== null && guest.user_id === message.author_user_id))?.name ?? null
+  }
   const contactAnswers = thread?.kind === 'contact' && history.entries.some(entry => entry.event_name === SUBMISSION_EVENT)
     ? thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: 'Yes', no: 'No' })}`) : []
   // A submitted checklist's reference photos are linked for this reader as the page is read.
   const references = await submittedReferencePhotos(db, env, conversation.organization_id, history.entries.map(entry => parseMessagePayload(entry).checklist))
   const result = {
-    entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references }, now),
+    entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now),
     page: { ...history.page, read_through: readThrough },
   }
   if (!head) return { conversation_id: conversation.id, ...result }
@@ -337,6 +363,7 @@ export async function loadConversationPage(
         return { ...person, can_remove, ...(can_remove && invitation_id !== null ? { invitation_id } : {}) }
       }),
       composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : 'email' },
+      session: sessionInThread(context.session),
     },
     ...result, viewer_role: role,
     capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },
@@ -344,6 +371,6 @@ export async function loadConversationPage(
     ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
     ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
     // A guest's message can become a maintenance job for whoever creates tasks.
-    ...(createsTasks ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(guestName) } } : {}),
+    ...(createsTasks && conversation.kind !== 'session' ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(guestName) } } : {}),
   }
 }

@@ -101,6 +101,8 @@ export interface ConversationHeader {
   }
   participants: ConversationParticipant[]
   composer: { channel: 'airbnb' | 'email' | 'team' }
+  /** The class or experience date a session's conversation is for; it opens that session. */
+  session: { id: string; product_id: string; date: string; when: string } | null
 }
 
 export interface ConversationEntriesPage {

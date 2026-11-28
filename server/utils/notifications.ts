@@ -59,7 +59,7 @@ import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath } from '~/shared/messages-contract'
 import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
-import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type MessageRow } from '~/server/domain/conversations'
+import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
@@ -1751,6 +1751,52 @@ export async function notifyGuestThreadReply(
     target: { kind: 'guest', conversation_id: opts.threadId },
   })))
   raiseUnrecordedOwnerAlertFailures('notifyGuestThreadReply', `thread ${opts.threadId}`, results.map(result => ({ result, task: 'ownerAlert' })))
+}
+
+/**
+ * A guest wrote in a session's conversation: the members who answer it hear
+ * who wrote and what, about the class or experience date it is for.
+ */
+export async function notifySessionGuestMessage(env: NotificationEnv, db: DbClient, opts: {
+  conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'location_id' | 'product_session_id'>
+  message: MessageRow
+  guestName: string
+  guestEmail: string | null
+  inboundChannel: 'email' | 'web'
+}) {
+  const { conversation, message } = opts
+  if (message.author_kind !== 'guest' || message.conversation_id !== conversation.id) throw new Error(`Message ${message.id} is not a guest's in session conversation ${conversation.id}`)
+  const facts = await queryFirst<{ product_name: string; organization_name: string | null; starts_at: string; timezone: string }>(db, `SELECT p.name AS product_name, o.name AS organization_name, s.starts_at, s.timezone
+    FROM product_sessions s JOIN products p ON p.organization_id = s.organization_id AND p.id = s.product_id JOIN organization o ON o.id = s.organization_id
+    WHERE s.organization_id = ? AND s.id = ?`, [conversation.organization_id, conversation.product_session_id])
+  if (!facts) throw new Error(`Session conversation ${conversation.id} has no session`)
+  const business = organizationName({ organizationId: conversation.organization_id, organizationName: facts.organization_name })
+  const replyUrl = await buildOwnerThreadInboxUrl(env, db, { organizationId: conversation.organization_id, locationId: conversation.location_id, threadId: conversation.id })
+  const photos = await listMessagePhotos(db, env, [message.id])
+  const attached = photos.get(message.id) ?? []
+  const preview = message.body?.trim() || messagePreview(null, attached.length)
+  const ownerMessage = {
+    ...messageReceived({
+      sender: { kind: 'person', name: opts.guestName, email: opts.guestEmail },
+      conversationLabel: { email: 'Email reply', web: 'Website reply' }[opts.inboundChannel],
+      about: `${facts.product_name}, ${formatTimestamp(facts.starts_at, 'en-US', facts.timezone)}`,
+      messagePreview: preview, body: message.body?.trim() ?? '',
+      photos: attached.map(photo => ({ imageUrl: photo.url, alt: photo.alt ?? `Photo from ${opts.guestName}` })),
+      history: [], record: null, organizationName: business, replyUrl,
+    }),
+    organizationLogoUrl: await organizationLogo(db, conversation.organization_id),
+  }
+  const recipients = await resolveOwnerRecipients(env, db, {
+    organizationId: conversation.organization_id, category: ownerMessage.category, emailPurpose: ownerMessage.emailPurpose, requestId: conversation.id, guestMessage: true,
+  })
+  const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
+    organizationId: conversation.organization_id, locationId: conversation.location_id, organizationName: business,
+    context: { conversationId: conversation.id, subject: { messageId: message.id } },
+    template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push', whatsappTemplate: 'guest_thread_reply_whatsapp',
+    payload: { request_id: conversation.id, submission_type: 'session', submission_id: conversation.id, participant_label: opts.guestName, inbound_channel: opts.inboundChannel, deep_link: replyUrl ?? '' },
+    message: ownerMessage, target: { kind: 'guest', conversation_id: conversation.id },
+  })))
+  raiseUnrecordedOwnerAlertFailures('notifySessionGuestMessage', `conversation ${conversation.id}`, results.map(result => ({ result, task: 'ownerAlert' })))
 }
 
 /** How many earlier messages an alert shows under the new one. */

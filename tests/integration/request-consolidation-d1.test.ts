@@ -73,12 +73,13 @@ test('a thread and the record it refers to commit and cancel as one', { timeout:
     assert.equal(await db.prepare('SELECT count(*) FROM bookings').first('count(*)'), 1)
     // Nothing to clean up after the guest who lost the seat: the conversation and
     // its opening message are conditional on the claim, so neither was written.
-    assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
+    // The class date's own conversation is written once, with the winning booking.
+    assert.deepEqual((await db.prepare('SELECT kind, count(*) AS n FROM conversations GROUP BY kind ORDER BY kind').all()).results, [{ kind: 'booking', n: 1 }, { kind: 'session', n: 1 }])
     assert.equal(await db.prepare("SELECT count(*) FROM messages WHERE event_name='thread.opening'").first('count(*)'), 1)
 
     const winner = await db.prepare('SELECT c.id FROM conversations c JOIN bookings b ON b.id = c.booking_id').first<string>('id')
     assert.ok(winner)
-    assert.deepEqual((await db.prepare('SELECT conversation_id, user_id, role FROM conversation_participants').all()).results,
+    assert.deepEqual((await db.prepare("SELECT p.conversation_id, p.user_id, p.role FROM conversation_participants p JOIN conversations c ON c.id = p.conversation_id WHERE c.kind = 'booking'").all()).results,
       [{ conversation_id: winner, user_id: ACTOR, role: 'member' }])
     // The thread holds no copy of when or for how many; the booking does.
     const record = await getThreadOperationalRecord(db, winner)

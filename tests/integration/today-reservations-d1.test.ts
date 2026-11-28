@@ -190,10 +190,11 @@ test('Today shows every booking type as one card for its own business, with the 
       { id: `booking:${await record(ianConsultation)}`, headline: 'Ian’s consultation', line: 'Initial Case Review · law office', action: { title: 'Say hello to your client', detail: 'See if they have any questions' }, to: `/dashboard/law/messages/${ianConsultation}` },
     ])
     assert.deepEqual([law.title, law.cards[0]!.when], ['You have 2 upcoming consultations', visit(estate.startsAt)])
-    // A class is one card for everyone booked into it.
+    // A class is one card for everyone booked into it, and opens the date's own conversation to write to them all.
+    const classConversation = String(await db.prepare("SELECT id FROM conversations WHERE kind = 'session' AND product_session_id = ?").bind(pottery.session.id).first('id'))
     assert.deepEqual(studio.cards.map(shape), [
-      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Review availability', detail: 'See this scheduled session' },
-        to: `/dashboard/studio/calendar/sessions/${pottery.session.id}?date=${inTwoDays}&product_id=${pottery.product.id}` },
+      { id: `class:${pottery.session.id}`, headline: 'Wheel Throwing Class', line: 'studio office · 3 guests', action: { title: 'Message guests', detail: 'Write once to everyone booked' },
+        to: `/dashboard/studio/messages/${classConversation}` },
     ])
     assert.equal(studio.title, 'You have 1 upcoming class')
     // The owner looks after the home, so the clean after Diana's stay is theirs too, on its own day.

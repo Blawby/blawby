@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:53f1d74f540756d40f9c3bbb96a32a0d90aff03c48742f7a2343b9540ecf07fe",
-  "documentationFingerprint": "sha256:7d98f654fbc7ac94e70ecabb28faa5fb8292819f9b7e2017542cad56e0a6d3d7",
+  "fingerprint": "sha256:8ae54be1a7ccdc0479372692eb76694aadfa848e89811202656a7263b108dec5",
+  "documentationFingerprint": "sha256:875b00a4da628373406e672dc635e44986bb50e8c66b5f69b9582bb77757e98b",
   "tools": [
     {
       "name": "add_organization_language",
@@ -50354,7 +50354,7 @@
     {
       "name": "get_guest_messaging_context",
       "title": "Get guest messaging context",
-      "description": "Read what a canonical guest conversation is about: its booked record (a stay or booking: what, where, for how many and when, in its own timezone), and for a home its listing and stay, including private check-in instructions the host may choose to share. An inquiry has no record; a channel inquiry can have a home without a booked stay.",
+      "description": "Read what a canonical guest conversation is about: its booked record (a stay or booking, or a class or experience date with everyone booked into it: what, where, for how many and when, in its own timezone), and for a home its listing and stay, including private check-in instructions the host may choose to share. An inquiry has no record; a channel inquiry can have a home without a booked stay.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

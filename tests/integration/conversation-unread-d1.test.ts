@@ -6,7 +6,7 @@ import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain
 import { appendMessage, markConversationRead, markConversationUnread, type ConversationRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { planTemplateMessages, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import type { MessageTemplateRow } from '../../server/domain/guest-messaging.ts'
+import { guestThreadMessagingContext, type MessageTemplateRow } from '../../server/domain/guest-messaging.ts'
 import { receiveGuestEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { claimSessionCapacity } from '../../server/utils/availability.ts'
 import { buildReplyToAddress, parseReplyToAddress } from '../../server/utils/reply-address.ts'
@@ -265,6 +265,11 @@ test('a class date is one conversation: the host writes once to everyone booked,
     const hosted = await loadConversationPage(db, env, { userId: OWNER, conversationId: session.id }, { before: null, limit: 40 })
     assert.deepEqual(hosted.conversation.session, { id: 'session', product_id: 'class', date: '2099-01-01', when: 'Thu, Jan 1, 6:00 PM' })
     assert.deepEqual(hosted.conversation.participants.filter(person => person.role === 'guest').map(person => person.name).sort(), ['Ana Booked', 'Ben Booked'], 'each guest is named as they booked')
+
+    // Suggested replies and MCP read the date as what the conversation is about.
+    const ownerPrincipal = joinedMemberPrincipal({ userId: OWNER, organizationId: ORG, memberId: 'm-owner', role: 'owner' }, { env })
+    assert.deepEqual((await guestThreadMessagingContext(db, ownerPrincipal, session.id)).record,
+      { unit: 'slot', status: 'scheduled', name: 'Pizza Night', location: 'Kitchen', address: null, phone: null, party_size: 2, timezone: 'UTC', starts: '2099-01-01 18:00', ends: '2099-01-01 20:00' })
 
     // Ben answers on the web: Ana reads it as his, and it is unread to the host.
     await write({ userId: BEN, role: 'guest', body: 'Can I bring my kid?', key: 'ben-reply-1' })

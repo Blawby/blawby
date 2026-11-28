@@ -28,6 +28,7 @@ import { conversationTaskQueries } from '~/server/domain/guest-threads/repositor
 import { depositTaskQuery, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
 import { stayRequestConfirmationKey } from '~/server/domain/requests'
 import { checkoutStayChangedEvent, isStayNightConflict, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
+import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 
 export interface CheckoutHold {
   id:string; organization_id:string; product_id:string|null; variant_id:string|null; session_id:string|null; location_id:string|null
@@ -389,7 +390,8 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
    {query:`UPDATE conversations SET booking_id=v.id,payload_json=CASE WHEN json_type(payload_json,'$.provenance')='object' THEN json_set(payload_json,'$.provenance.creation_status',v.status) ELSE payload_json END FROM bookings v
      WHERE v.id=? AND conversations.id=? AND conversations.organization_id=v.organization_id AND conversations.kind='booking' AND conversations.booking_id IS NULL`,params:[bookingId,hold.conversation_id]},
    ...conversationTaskQueries({ query: '(SELECT id FROM conversations WHERE id=? AND organization_id=? AND booking_id=?)',
-     params: [hold.conversation_id, payment.organization_id, bookingId] }, now)]
+     params: [hold.conversation_id, payment.organization_id, bookingId] }, now),
+   ...sessionConversationQueries(payment.organization_id, bookingId, now)]
  }else{
   const purchase=snapshot.stay
   if(!isStayPurchase(purchase)||purchase.product_id!==hold.product_id||!isStayInstallments(snapshot.installments)||stayCheckoutAmount(purchase,snapshot.installments)!==payment.amount)throw new Error('Stay payment has no valid stay purchase')

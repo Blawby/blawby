@@ -30,6 +30,7 @@ import { formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapsho
 import type { StayCancellationPolicy, StayLongTermCancellationPolicy } from '~/shared/stay-listing'
 import { prepareFormQuestionsWrite } from '~/server/domain/form-questions'
 import { depositTaskQuery } from '~/server/domain/unpaid'
+import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 import { addLocalDays, assertCalendarDate, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 
 /**
@@ -1739,6 +1740,7 @@ export async function claimSessionCapacity(db: DbClient, input: {
   try {
     writes = await executeBatch(db, [...preceding, claim, assertBookingBatchWrite({ query: 'changes() = 1' }),
       ...(input.following?.(bookingId) ?? []),
+      ...sessionConversationQueries(input.organizationId, bookingId, now),
       // The offering's deposit or retainer is owed from the moment the booking stands.
       depositTaskQuery(input.organizationId, { sql: '?', params: [bookingId] }, now)], { operation: 'Claim session capacity' })
   } catch (error) {

@@ -1,9 +1,10 @@
 import EmailReplyParser from 'email-reply-parser'
 import { compile } from 'html-to-text'
 import { getGuestRequest } from '~/server/domain/requests'
-import { MessageDedupeConflictError, findMessageByDedupeKey, getMessage } from '~/server/domain/conversations'
+import { MessageDedupeConflictError, findMessageByDedupeKey, getMessage, type ConversationRow } from '~/server/domain/conversations'
+import { sessionEmailSender } from '~/server/domain/session-conversations'
 import { sortGuestFiles, type MessagePhoto } from '~/server/domain/guest-threads/attachments'
-import { sendGuestProviderMessage } from '~/server/domain/send-conversation-message'
+import { sendGuestProviderMessage, sendSessionGuestEmail } from '~/server/domain/send-conversation-message'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { findSubmissionByPhone } from '~/server/utils/submission-messages'
 import { queryFirst } from '~/server/db'
@@ -55,6 +56,12 @@ export function guestReplyText(mime: { text?: string, html?: string }): string {
   return new EmailReplyParser().read(text).getVisibleText().trim()
 }
 
+/** The session conversation a signed reply address's message is in, if it is in one. */
+async function sessionOfMessage(env: CloudflareEnv, entryId: string): Promise<ConversationRow | null> {
+  return await queryFirst<ConversationRow>(env.DB, `SELECT c.* FROM messages m JOIN conversations c ON c.id = m.conversation_id AND c.organization_id = m.organization_id
+    WHERE m.id = ? AND c.kind = 'session'`, [entryId]) ?? null
+}
+
 /** The conversation a signed reply address's message belongs to. */
 async function addressedConversation(env: CloudflareEnv, entryId: string) {
   const message = await getMessage(env.DB, entryId)
@@ -65,11 +72,23 @@ async function addressedConversation(env: CloudflareEnv, entryId: string) {
 
 export async function receiveGuestEmail(env: CloudflareEnv, email: InboundGuestEmail): Promise<void> {
   if (!await verifyReplyToken(env, email.entryId, { kind: 'guest' }, email.token)) throw new InboundEmailRejection('This reply address is not valid.')
-  const thread = await addressedConversation(env, email.entryId)
-
   // A reply with nothing newly written (only the quoted thread or a signature)
   // is accepted and records nothing.
   const { photos, unshown } = sortGuestFiles(email.files)
+  const session = await sessionOfMessage(env, email.entryId)
+  if (session) {
+    const sender = await sessionEmailSender(env.DB, session, email.headers.from)
+    if (!sender) throw new InboundEmailRejection('Reply from the address your booking was made with.')
+    if (!email.body && !photos.length && !unshown.length) return
+    try {
+      await sendSessionGuestEmail(env, { conversation: session, sender, body: email.body, photos, unshown, dedupeKey: `email:${email.messageId}`, headers: email.headers })
+    } catch (error) {
+      if (error instanceof MessageDedupeConflictError) throw new InboundEmailRejection('A different message with this Message-ID was already received.')
+      throw error
+    }
+    return
+  }
+  const thread = await addressedConversation(env, email.entryId)
   if (!email.body && !photos.length && !unshown.length) return
 
   try {

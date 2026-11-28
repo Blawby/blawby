@@ -1,9 +1,9 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
-import { assertConversationAccess } from '~/server/domain/conversations'
+import { assertConversationAccess, type ConversationRow } from '~/server/domain/conversations'
 import { organizationEventQuery } from '~/server/utils/organization-events'
-import { BOOKING_RECORDS_SQL, bookedRecordWindow, getGuestRequest, type BookedRecord } from '~/server/domain/requests'
+import { BOOKING_RECORDS_SQL, bookedRecordWindow, type BookedRecord } from '~/server/domain/requests'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
@@ -193,9 +193,8 @@ export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublica
 
 /** No provider ID, location guess, or historical guest contact substitutes for a home. */
 export async function guestThreadMessagingContext(db: DbClient, principal: MemberAccessPrincipal, conversationId: string) {
-  const thread = await getGuestRequest(db, conversationId, principal.organizationId)
-  if (!thread) messagingError(404, 'THREAD_NOT_FOUND', 'This conversation is not in the workspace', 'conversation_id')
-  await assertConversationAccess(db, principal, conversationId)
+  // A guest's conversation or a class date's; the team's own has no guest to answer.
+  const conversation = await assertConversationAccess(db, principal, conversationId, true)
   const access = await stayAccessFor(principal)
   const [stay, channel] = await Promise.all([
     queryFirst<{ id: string; product_id: string }>(db, 'SELECT b.id, b.product_id FROM conversations c JOIN bookings b ON b.organization_id = c.organization_id AND b.id = c.booking_id WHERE c.organization_id = ? AND c.id = ? AND b.product_session_id IS NULL', [principal.organizationId, conversationId]),
@@ -204,7 +203,22 @@ export async function guestThreadMessagingContext(db: DbClient, principal: Membe
   if (stay && channel && stay.product_id !== channel.product_id) messagingError(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The stay and provider conversation name different homes', 'productId')
   const productId = stay ? stay.product_id : channel ? channel.product_id : null
   return { conversation_id: conversationId, home: productId === null ? null : await readStayHome(db, access, productId), stay: stay ? await getStay(db, access, stay.id) : null,
-    record: await conversationRecord(db, principal.organizationId, conversationId) }
+    record: conversation.kind === 'session' ? await sessionRecord(db, conversation) : await conversationRecord(db, principal.organizationId, conversationId) }
+}
+
+/** A class or experience date, as its guests would read it: whether it is held, what and where, how many are booked, and its start and end. */
+async function sessionRecord(db: DbClient, conversation: Pick<ConversationRow, 'organization_id' | 'product_session_id'>) {
+  const session = await queryFirst<{ id: string; status: string; name: string; location: string | null; address: string | null; phone: string | null; timezone: string; starts_at: string; ends_at: string; party_size: number }>(db, `
+    SELECT s.id, s.status, p.name, l.title AS location, l.address, l.phone, s.timezone, s.starts_at, s.ends_at,
+      (SELECT COALESCE(SUM(b.party_size), 0) FROM bookings b WHERE b.organization_id = s.organization_id AND b.product_session_id = s.id AND b.status = 'confirmed') AS party_size
+    FROM product_sessions s JOIN products p ON p.organization_id = s.organization_id AND p.id = s.product_id
+    LEFT JOIN business_locations l ON l.organization_id = s.organization_id AND l.id = s.location_id
+    WHERE s.organization_id = ? AND s.id = ?`, [conversation.organization_id, conversation.product_session_id])
+  if (!session) messagingError(500, 'INVALID_SESSION_CONVERSATION', 'The class or experience date of this conversation is missing', 'product_session_id')
+  const window = bookedRecordWindow(session)
+  const local = (at: { date: string; instant: string | null }) => at.instant === null ? at.date : (({ date, time }) => `${date} ${time}`)(localNow(session.timezone, new Date(at.instant)))
+  return { unit: 'slot' as const, status: session.status, name: session.name, location: session.location, address: session.address ? formatPostalAddress(parsePostalAddress(session.address)) : null,
+    phone: session.phone, party_size: session.party_size, timezone: session.timezone, starts: local(window.start), ends: local(window.end) }
 }
 
 /**
@@ -263,7 +277,7 @@ export const SCHEDULED_MESSAGE_VIEW_SQL = `SELECT m.id, m.organization_id, m.pro
 
 export function scheduledGuestMessage(row: ScheduledGuestMessageRow) {
   if (!row.body.trim()) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no text', 'body')
-  if (row.author_user_id === null && (!row.template_title?.trim() || row.booking_id === null || row.timezone === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The automatic message has no template_title, booking or timezone', 'template_title')
+  if (row.author_user_id === null && (!row.template_title?.trim() || (row.booking_id === null && row.conversation_id === null) || row.timezone === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The automatic message has no template_title, booking or session, or timezone', 'template_title')
   if (row.author_user_id !== null && row.conversation_id === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled reply has no conversation', 'conversation_id')
   timestamp(row.created_at, 'created_at')
   timestamp(row.updated_at, 'updated_at')

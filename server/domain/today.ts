@@ -199,10 +199,13 @@ async function presentToday(
         held.card.bookings.push(record.id); byBooking.set(record.id, held.card)
         continue
       }
+      // It opens the session's conversation, where the host writes once to everyone booked, as Airbnb's Message guests does.
+      const thread = record.session_conversation_id ?? null
       const card = add({ ...base, id: `class:${record.product_session_id}`, noun: 'class', order: [0, record.starts_at], draft: null, when: visitWhen(record.starts_at, zone), headline: '',
-        to: `/dashboard/${encodeURIComponent(viewer.slug)}/calendar/sessions/${encodeURIComponent(record.product_session_id)}?${new URLSearchParams({ date: start, product_id: record.product_id })}`,
-        destination: { native: 'session', title: 'Edit availability', query: { product_id: record.product_id, product_session_id: record.product_session_id, date: start } },
-        action: { title: 'Review availability', detail: 'See this scheduled session' } })
+        to: thread ? guestConversationPath(viewer.slug, thread)
+          : `/dashboard/${encodeURIComponent(viewer.slug)}/calendar/sessions/${encodeURIComponent(record.product_session_id)}?${new URLSearchParams({ date: start, product_id: record.product_id })}`,
+        destination: thread ? null : { native: 'session', title: 'Edit availability', query: { product_id: record.product_id, product_session_id: record.product_session_id, date: start } },
+        action: thread ? { title: 'Message guests', detail: 'Write once to everyone booked' } : { title: 'Review availability', detail: 'See this scheduled session' } })
       byClass.set(record.product_session_id, { card, party: record.party_size })
       continue
     }

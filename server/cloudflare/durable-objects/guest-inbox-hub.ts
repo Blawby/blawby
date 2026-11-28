@@ -3,7 +3,7 @@ import { HTTPError } from 'nitro'
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../shared/dashboard-invalidations'
 import { queryAll, queryFirst } from '~/server/db'
 import { assignedMemberSql, memberAccessPrincipal, resolveMembership, roleAllows, type ResolvedMembership } from '~/server/utils/member-access'
-import { assertConversationAccess, guestVisibleSql } from '~/server/domain/conversations'
+import { assertConversationAccess, conversationGuestUsersQuery, guestVisibleSql } from '~/server/domain/conversations'
 import { loadConversationPage } from '~/server/domain/conversation-history'
 import type { ConversationEntriesPage } from '~/shared/messages-contract'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
@@ -102,25 +102,23 @@ async function writtenMessageTail(env: GuestInboxHubEnv, event: DashboardInvalid
   }
 }
 
-/** Use the conversation's guest seats and the same visibility rule as its history. */
+/** The conversation's guests (`conversationGuestUsersQuery`) and the same visibility rule as its history. */
 async function guestAudience(env: GuestInboxHubEnv, event: DashboardInvalidation): Promise<string[]> {
   if (!('conversation_id' in event)) return []
+  const guests = conversationGuestUsersQuery(event.organization_id, event.conversation_id)
   if (event.type === 'CONVERSATION_LEAVE') {
     // The committed removal names a former recipient. A retry must not remove
-    // a traveler who gained a seat again in the meantime.
-    const removed = await queryFirst(env.DB, `SELECT 1 FROM conversations c
-      WHERE c.organization_id = ? AND c.id = ? AND c.kind <> 'team' AND NOT EXISTS (
-        SELECT 1 FROM conversation_participants seat WHERE seat.conversation_id = c.id AND seat.user_id = ? AND seat.role = 'guest')`,
-    [event.organization_id, event.conversation_id, event.user_id])
+    // a traveler who is a guest again in the meantime.
+    const removed = await queryFirst(env.DB, `SELECT 1 FROM conversations c WHERE c.organization_id = ? AND c.id = ? AND c.kind <> 'team'
+      AND NOT EXISTS (SELECT 1 FROM (${guests.query}) guest WHERE guest.user_id = ?)`,
+    [event.organization_id, event.conversation_id, ...guests.params!, event.user_id])
     return removed ? [event.user_id] : []
   }
   const message = 'message' in event ? event.message : undefined
-  const rows = await queryAll<{ user_id: string }>(env.DB, `SELECT seat.user_id
-    FROM conversation_participants seat JOIN conversations c ON c.id = seat.conversation_id AND c.organization_id = seat.organization_id
-    WHERE c.organization_id = ? AND c.id = ? AND c.kind <> 'team' AND seat.role = 'guest'
-    ${event.type === 'MESSAGE_ACK' ? 'AND seat.user_id = ?' : ''}
-    ${message ? `AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.id = ? AND ${guestVisibleSql('m', 'c.user_id = seat.user_id')})` : ''}`,
-  [event.organization_id, event.conversation_id, ...(event.type === 'MESSAGE_ACK' ? [event.user_id] : []), ...(message ? [message.id] : [])])
+  const rows = await queryAll<{ user_id: string }>(env.DB, `SELECT guest.user_id FROM (${guests.query}) guest
+    WHERE ${event.type === 'MESSAGE_ACK' ? 'guest.user_id = ?' : '1'}
+    ${message ? `AND EXISTS (SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ? AND ${guestVisibleSql('m', 'c.user_id = guest.user_id')})` : ''}`,
+  [...guests.params!, ...(event.type === 'MESSAGE_ACK' ? [event.user_id] : []), ...(message ? [message.id] : [])])
   return rows.map(row => row.user_id)
 }
 

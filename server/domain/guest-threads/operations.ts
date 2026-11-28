@@ -120,7 +120,7 @@ function deliveryDedupeKey(input: Pick<ExecuteOperationInput, 'threadId' | 'idem
 
 // Provider mode records the provider it asks; a reserved test address is then
 // refused by sendEmail with RESERVED_TEST_EMAIL_DOMAIN on that resend receipt.
-function emailProvider(env: ReplyEmailEnv): GuestThreadDeliveryProvider {
+export function emailProvider(env: ReplyEmailEnv): GuestThreadDeliveryProvider {
   return shouldSendRealEmail(env) ? 'resend' : 'log_only'
 }
 
@@ -271,13 +271,13 @@ function deliveryReceiptQuery(
   }
 }
 
-async function getOrganizationBrandName(db: DbClient, organizationId: string): Promise<string> {
+export async function getOrganizationBrandName(db: DbClient, organizationId: string): Promise<string> {
   const row = await queryFirst<{ name: string | null }>(db, 'SELECT name FROM organization WHERE id = ? LIMIT 1', [organizationId])
   if (!row?.name?.trim()) throw new Error(`Organization ${organizationId} has no configured brand name`)
   return row.name.trim()
 }
 
-function replySubject(submissionType: GuestThreadSubmissionType, fromName: string): string {
+export function replySubject(submissionType: GuestThreadSubmissionType, fromName: string): string {
   if (submissionType === 'contact') return `Re: your message to ${fromName}`
   return `Re: your booking at ${fromName}`
 }
@@ -287,12 +287,13 @@ function replySubject(submissionType: GuestThreadSubmissionType, fromName: strin
  * outbound message. A member's reply leads with their own words; a status
  * update leads with what changed.
  */
-async function renderMemberReply(env: ReplyEmailEnv & MediaLinkEnv, db: DbClient, organizationId: string, organizationName: string, entry: MessageRow, locale: string | undefined, photoCount: number) {
+/** `threadId` is the conversation the guest manages it from: a session message's recipient's own booking. */
+export async function renderMemberReply(env: ReplyEmailEnv & MediaLinkEnv, db: DbClient, organizationId: string, organizationName: string, entry: MessageRow, locale: string | undefined, photoCount: number, threadId = entry.conversation_id) {
   const [guest, organizationLogoUrl, photoRows, manageUrl] = await Promise.all([
     guestPresentation(db, { organizationId, organizationName, locale }),
     organizationLogo(db, organizationId),
     photoCount ? listMessagePhotos(db, env, [entry.id]) : null,
-    buildBuyerRequestActivityUrl(env, db, { organizationId, threadId: entry.conversation_id }),
+    buildBuyerRequestActivityUrl(env, db, { organizationId, threadId }),
   ])
   const photos = photoRows?.get(entry.id) ?? []
   return renderNotificationEmail(guestThreadReplyMessage({

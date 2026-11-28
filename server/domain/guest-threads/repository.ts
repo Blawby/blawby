@@ -308,7 +308,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: row.location_title, when, preview: message ? messagePreview(message.text, message.photos) : '', preview_from: from, time, unread: row.unread === 1,
+        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos) : '', preview_from: from, time, unread: row.unread === 1,
       } satisfies InboxRow
     }
     const request = parseGuestRequest(row)

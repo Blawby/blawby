@@ -33,6 +33,7 @@ import { getGuestRequest, getThreadOperationalRecord, readBookedRecord, requestS
 import type { StayAccess } from '~/server/domain/stays'
 import type { GuestThreadRow } from './types'
 import type { ProductKind } from '~/shared/product-details'
+import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 
 /**
  * Guest-facing copy uses the tenant's own word for the booking, resolved from
@@ -577,6 +578,7 @@ export async function moveBooking(db: DbClient, env: CloudflareEnv, thread: Gues
       query: 'UPDATE bookings SET party_size_is_minimum = 0 WHERE id = ? AND organization_id = ? AND EXISTS (SELECT 1 FROM messages WHERE id = ?)',
       params: [before.recordId, thread.organization_id, id],
     }, ...conversationTaskQueries(thread.id, now, before.sessionId),
+    ...sessionConversationQueries(thread.organization_id, before.recordId, now),
     assertBookingBatchWrite({ query: 'EXISTS (SELECT 1 FROM messages WHERE id=?)', params: [id] })]
     try {
       const writes = await executeBatch(db, queries, { operation: 'move booking' })
@@ -686,6 +688,7 @@ export async function respondToBookingChange(db: DbClient, env: ChangeEnv, input
       })
     }
     queries.push(...conversationTaskQueries(thread.id, now, current.sessionId))
+    if (destination) queries.push(...sessionConversationQueries(thread.organization_id, current.recordId, now))
 
     if (destination) queries.push(assertBookingBatchWrite({ query: guard, params: [id] }))
     try {

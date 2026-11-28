@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
-import { appendMessage, markConversationRead, markConversationUnread } from '../../server/domain/conversations.ts'
+import { appendMessage, markConversationRead, markConversationUnread, type ConversationRow } from '../../server/domain/conversations.ts'
+import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
+import { planTemplateMessages, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import type { MessageTemplateRow } from '../../server/domain/guest-messaging.ts'
+import { receiveGuestEmail } from '../../server/domain/guest-threads/inbound-email.ts'
+import { claimSessionCapacity } from '../../server/utils/availability.ts'
+import { buildReplyToAddress, parseReplyToAddress } from '../../server/utils/reply-address.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { archiveConversation, listConversations, readGuestInbox, readGuestUnreadCount, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
@@ -185,6 +191,116 @@ test('unread is a message from someone else after your read position, the same c
       .map(write => db.prepare(write.query).bind(...write.params)))
     await assert.rejects(readWorkspaceInbox(db, 'other-org', { userId: ADMIN }), { statusCode: 404 })
     await assert.rejects(transcript(ADMIN, 'other-contact'), { statusCode: 404 })
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+// A class or experience date is one conversation (conversations.ts, kind
+// `session`), as Airbnb's group thread for an experience date: its guests are
+// whoever is seated on the session's confirmed bookings, so a cancellation
+// takes a guest out of it without a seat to forget.
+test('a class date is one conversation: the host writes once to everyone booked, guests reply on the web and by email, and a cancelled booking leaves it', { timeout: 120_000 }, async () => {
+  const runtime = new Miniflare({ workers: [{ config: {
+    name: 'session-conversation-proof', compatibilityDate: '2024-11-01',
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
+    exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
+    env: { DB: { type: 'd1' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'session-conversation-proof', exportName: 'Hub' } },
+  } }] })
+  try {
+    const db = await runtime.getD1Database('DB')
+    await applySchema(db)
+    const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example',
+      STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
+      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' }
+    const ANA = 'ana', BEN = 'ben'
+    await db.batch([
+      `INSERT INTO organization (id,name,slug,subdomain,default_currency,timezone) VALUES ('${ORG}','Proof Kitchen','proof','proof','USD','UTC')`,
+      `INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('proof-en', '${ORG}', 'en', 1, 'published')`,
+      ...[[OWNER, 'Owner'], [ANA, 'Ana Account'], [BEN, 'Ben Account']].map(([id, name]) => `INSERT INTO user (id,name,email,emailVerified) VALUES ('${id}','${name}','${id}@proof.example',1)`),
+      `INSERT INTO member (id,organizationId,userId,role,createdAt) VALUES ('m-owner','${ORG}','${OWNER}','owner',0)`,
+      `INSERT INTO business_locations (id,organization_id,slug,title,timezone) VALUES ('loc','${ORG}','loc','Kitchen','UTC')`,
+      `INSERT INTO products (kind,id,organization_id,name,slug,active,created_by,updated_by) VALUES ('experience','class','${ORG}','Pizza Night','pizza',1,'${OWNER}','${OWNER}')`,
+      `INSERT INTO product_variants (id,organization_id,product_id,name,created_by,updated_by) VALUES ('seat','${ORG}','class','Seat','${OWNER}','${OWNER}')`,
+      `INSERT INTO product_locations (organization_id,product_id,location_id,active,published,created_by,updated_by) VALUES ('${ORG}','class','loc',1,1,'${OWNER}','${OWNER}')`,
+      `INSERT INTO product_booking_configs (product_id,organization_id,unit,duration_minutes,default_capacity,scheduling_mode,assigned_member_id,created_by,updated_by) VALUES ('class','${ORG}','slot',60,8,'business','m-owner','${OWNER}','${OWNER}')`,
+      `INSERT INTO product_sessions (id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES ('session','${ORG}','class','loc','UTC','2099-01-01T18:00:00.000Z','2099-01-01T20:00:00.000Z',8,'scheduled','${OWNER}','${OWNER}')`,
+    ].map(statement => db.prepare(statement)))
+    const policy = JSON.stringify({ advance_notice_minutes: null, party_size_min: null, party_size_max: null, minimum_guest_age: null, accessibility_contact_required: false, payment: null, cancellation: null })
+    // Ana and Ben each book the same date the way checkout does: the booking, then its own conversation.
+    const book = (userId: string, name: string) => claimSessionCapacity(db, { env, organizationId: ORG, productId: 'class', sessionId: 'session', productVariantId: 'seat', partySize: 1,
+      userId, policyJson: policy, websiteSource: null,
+      following: bookingId => requestInsertQueries({ id: `${userId}-booking-conversation`, kind: 'booking', organization_id: ORG, location_id: 'loc', booking_id: bookingId, user_id: userId,
+        payload: threadPayloadForGuest({ name, email: `${userId}@guest.example` }), created_at: NOW }, { query: 'SELECT 1 FROM bookings WHERE id = ?', params: [bookingId] }, { opening: 'Pizza Night for 1', note: null }) })
+    await book(ANA, 'Ana Booked')
+    const { bookingId: benBooking } = await book(BEN, 'Ben Booked')
+    const sessions = (await db.prepare("SELECT * FROM conversations WHERE kind = 'session'").all<ConversationRow>()).results
+    assert.equal(sessions.length, 1, 'one conversation for the date, however many book it')
+    const session = sessions[0]!
+    assert.equal(session.product_session_id, 'session')
+    const listed = async (userId: string) => (await listConversations(db, ORG, { userId })).map(row => row.id)
+    const guestListed = async (userId: string) => (await readGuestInbox(db, { userId })).threads.map(row => row.id)
+    assert.equal((await listed(OWNER)).includes(session.id), false, 'nobody has written in it yet')
+
+    const write = (input: { userId: string; role: 'guest' | 'member'; body: string; key: string }) =>
+      sendConversationMessage(env, { conversation: session, role: input.role, userId: input.userId, senderName: input.userId, body: input.body, photos: [], idempotencyKey: input.key })
+    const note = await write({ userId: OWNER, role: 'member', body: 'Bring an apron', key: 'session-note-1' })
+    // Written once, emailed to each booking's guest.
+    const receipts = async (messageId: string) => (await db.prepare('SELECT d.status, d.email_json FROM guest_thread_deliveries d WHERE d.message_id = ? ORDER BY d.id').bind(messageId).all<{ status: string; email_json: string }>()).results
+      .map(row => ({ status: row.status, to: JSON.parse(row.email_json).message.to }))
+    assert.deepEqual((await receipts(note.id)).map(row => row.to).sort(), [`${ANA}@guest.example`, `${BEN}@guest.example`])
+    assert.deepEqual((await receipts(note.id)).map(row => row.status), ['sent', 'sent'])
+    await write({ userId: OWNER, role: 'member', body: 'Bring an apron', key: 'session-note-1' })
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM messages WHERE conversation_id = ? AND body = 'Bring an apron'").bind(session.id).first<number>('n')), 1, 'a replay writes nothing more')
+    assert.equal((await receipts(note.id)).length, 2, 'and sends nothing more')
+
+    assert.equal((await listed(OWNER))[0], session.id)
+    for (const guest of [ANA, BEN]) {
+      assert.equal((await guestListed(guest))[0], session.id, 'the newest conversation in each guest’s inbox')
+      const page = await loadConversationPage(db, env, { userId: guest, conversationId: session.id }, { before: null, limit: 40 })
+      assert.equal(page.viewer_role, 'guest')
+      assert.equal(page.conversation.title, 'Pizza Night')
+      assert.deepEqual(page.entries.flatMap(entry => entry.type === 'message' ? [[entry.author, entry.body]] : []), [['Proof Kitchen', 'Bring an apron']])
+    }
+    const hosted = await loadConversationPage(db, env, { userId: OWNER, conversationId: session.id }, { before: null, limit: 40 })
+    assert.deepEqual(hosted.conversation.session, { id: 'session', product_id: 'class', date: '2099-01-01', when: 'Thu, Jan 1, 6:00 PM' })
+    assert.deepEqual(hosted.conversation.participants.filter(person => person.role === 'guest').map(person => person.name).sort(), ['Ana Booked', 'Ben Booked'], 'each guest is named as they booked')
+
+    // Ben answers on the web: Ana reads it as his, and it is unread to the host.
+    await write({ userId: BEN, role: 'guest', body: 'Can I bring my kid?', key: 'ben-reply-1' })
+    const anaView = await loadConversationPage(db, env, { userId: ANA, conversationId: session.id }, { before: null, limit: 40 })
+    assert.deepEqual(anaView.entries.flatMap(entry => entry.type === 'message' ? [[entry.author, entry.body]] : []).at(-1), ['Ben', 'Can I bring my kid?'])
+    assert.equal((await listConversations(db, ORG, { userId: OWNER, unreadOnly: true })).some(row => row.id === session.id), true)
+    // Ana answers the email from the address she booked with; it is hers in the same conversation.
+    const address = parseReplyToAddress(await buildReplyToAddress(env, note.id, { kind: 'guest' }))
+    const headers = { from: `Ana <${ANA}@guest.example>`, subject: 'Re: your booking at Proof Kitchen', messageId: '<ana-1@guest.example>', inReplyTo: null, references: null }
+    await receiveGuestEmail(env, { entryId: note.id, token: address.token, body: 'Yes, see you there', files: [], messageId: 'ana-1', headers })
+    const hostView = await loadConversationPage(db, env, { userId: OWNER, conversationId: session.id }, { before: null, limit: 40 })
+    assert.deepEqual(hostView.entries.flatMap(entry => entry.type === 'message' ? [[entry.author, entry.body]] : []).slice(-2),
+      [['Ben Booked', 'Can I bring my kid?'], ['Ana Booked', 'Yes, see you there']])
+    await assert.rejects(receiveGuestEmail(env, { entryId: note.id, token: address.token, body: 'Hi', files: [], messageId: 'stranger-1', headers: { ...headers, from: 'stranger@else.example' } }),
+      { message: 'Reply from the address your booking was made with.' })
+
+    // A thank-you two hours after the class is one message for the date, not one per booking, sent into its conversation.
+    await db.prepare(`INSERT INTO message_templates (id,organization_id,title,body,schedule_json,schedule_enabled_at,version,created_at,updated_at)
+      VALUES ('thanks','${ORG}','Thank you','Thanks for cooking with us',?, '${NOW}',1,'${NOW}','${NOW}')`).bind(JSON.stringify({ trigger: 'check_out', product_ids: ['class'], offset_hours: 2 })).run()
+    const template = (await db.prepare("SELECT * FROM message_templates WHERE id = 'thanks'").first<MessageTemplateRow>())!
+    await planTemplateMessages(db, template, NOW)
+    const planned = (await db.prepare("SELECT booking_id, conversation_id, status, due_at FROM scheduled_guest_messages WHERE template_id = 'thanks'").all()).results
+    assert.deepEqual(planned, [{ booking_id: null, conversation_id: session.id, status: 'pending', due_at: '2099-01-01T22:00:00.000Z' }])
+    const outbox = await sendDueOutbox(db, env, ORG, '2099-01-01T22:00:00.000Z')
+    assert.equal(outbox.sent, 1)
+    const thanked = await loadConversationPage(db, env, { userId: ANA, conversationId: session.id }, { before: null, limit: 40 })
+    assert.deepEqual(thanked.entries.flatMap(entry => entry.type === 'message' ? [[entry.author, entry.body]] : []).at(-1), ['Proof Kitchen', 'Thanks for cooking with us'])
+    const thanks = (await db.prepare("SELECT message_id FROM scheduled_guest_messages WHERE template_id = 'thanks'").first<string>('message_id'))!
+    assert.deepEqual((await receipts(thanks)).map(row => row.to).sort(), [`${ANA}@guest.example`, `${BEN}@guest.example`])
+
+    // Ben cancels: the date's conversation is no longer his, and the next note is not emailed to him.
+    await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ?").bind(NOW, benBooking).run()
+    await assert.rejects(loadConversationPage(db, env, { userId: BEN, conversationId: session.id }, { before: null, limit: 40 }), { statusCode: 404 })
+    assert.equal((await guestListed(BEN)).includes(session.id), false)
+    const later = await write({ userId: OWNER, role: 'member', body: 'Doors open at 5:45', key: 'session-note-2' })
+    assert.deepEqual((await receipts(later.id)).map(row => row.to), [`${ANA}@guest.example`])
   } finally {
     await runtime.dispose()
   }

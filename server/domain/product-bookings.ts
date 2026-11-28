@@ -814,6 +814,8 @@ export interface BookedRecordInRange {
   conversation_id: string | null
   /** 1 when the viewer sits in the booking's guest conversation and so can open it. */
   viewer_seated: number
+  /** The conversation of the session it is booked into, when the viewer answers it. */
+  session_conversation_id?: string | null
   viewer_can_read_details: number
 }
 
@@ -864,7 +866,9 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         ${paid} AS paid_minor${owed},
         c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
           WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, r.id AS conversation_id,
-        ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${range.guest ? '1' : known} AS viewer_can_read_details
+        ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${range.guest ? '1' : known} AS viewer_can_read_details,
+        ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
+          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id
       FROM ${range.search ? `(${when.sql}) found CROSS JOIN ` : ''}bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id

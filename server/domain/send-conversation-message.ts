@@ -8,7 +8,8 @@ import { projectSentConversationMessage } from './conversation-history'
 import { participantLabel, validateGuestRequest, type GuestRequest } from './requests'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { creationRequestHash } from '~/server/utils/organization-events'
-import { notifyGuestThreadReply } from '~/server/utils/notifications'
+import { notifyGuestThreadReply, notifySessionGuestMessage } from '~/server/utils/notifications'
+import { deliverSessionReply, sessionGuestName } from './session-conversations'
 import type { ConversationMessage } from '~/shared/messages-contract'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -88,6 +89,42 @@ async function deliverLocalMessage(env: CloudflareEnv, input: LocalMessage, appe
   return message
 }
 
+/**
+ * A guest's message in a session's conversation, on the web or by email: theirs
+ * to everyone in it. An emailed one is from the booking whose address sent it,
+ * which names its guest when the booking has no account.
+ */
+async function deliverSessionGuestMessage(env: CloudflareEnv, input: {
+  conversation: ConversationRow; userId: string | null; body: string; photos: MessagePhotoInput; dedupeKey: string
+} & ({ channel: 'web' } | { channel: 'email'; bookingId: string; guestName: string; guestEmail: string; unshown: string[]; headers: InboundGuestEmail['headers'] }), append: typeof appendChatMessage): Promise<MessageRow> {
+  const { conversation, body, photos, channel, dedupeKey } = input
+  const hashes = Array.isArray(photos) ? await messagePhotoHashes(photos) : []
+  const payload = {
+    ...(channel === 'email' ? { booking_id: input.bookingId, email: input.headers, ...input.unshown.length ? { unshownFiles: input.unshown } : {} } : {}),
+    ...(channel === 'web' || hashes.length ? { photos: Array.isArray(photos)
+      ? photos.map((photo, index) => ({ filename: photo.filename, sha256: hashes[index] }))
+      : { sourceIds: photos.sourceIds } } : {}),
+  }
+  const message = await append(env.DB, {
+    conversation, role: 'guest', authorKind: 'guest', authorUserId: input.userId, channel, body: body || null, dedupeKey, payload,
+  }, { env, photos, uploaderUserId: input.userId })
+  const sender = channel === 'email' ? { name: input.guestName, email: input.guestEmail } : await sessionGuestName(env.DB, conversation, input.userId!)
+  await notifySessionGuestMessage(env, env.DB, { conversation, message, guestName: sender.name, guestEmail: sender.email, inboundChannel: channel })
+  return message
+}
+
+/** An emailed reply to a session's message, from the booking whose address sent it. */
+export async function sendSessionGuestEmail(env: CloudflareEnv, input: {
+  conversation: ConversationRow; sender: { booking_id: string; user_id: string | null; name: string | null; email: string }
+  body: string; photos: MessagePhotoInput; unshown: string[]; dedupeKey: string; headers: InboundGuestEmail['headers']
+}): Promise<void> {
+  const { conversation, sender } = input
+  await commitChatMessage(env, conversation, append => deliverSessionGuestMessage(env, {
+    conversation, userId: sender.user_id, body: input.body, photos: input.photos, channel: 'email', dedupeKey: input.dedupeKey,
+    bookingId: sender.booking_id, guestName: sender.name ?? sender.email, guestEmail: sender.email, unshown: input.unshown, headers: input.headers,
+  }, append))
+}
+
 /** One write callback records the saved message, and one command publishes its send outcome. */
 async function commitChatMessage(env: CloudflareEnv, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'location_id' | 'kind'>,
   deliver: (append: typeof appendChatMessage) => Promise<MessageRow>) {
@@ -151,6 +188,12 @@ export async function sendConversationMessage(env: CloudflareEnv, input: Message
       if (conversation.kind === 'team') {
         if (role !== 'member') conversationAccessDenied()
         return deliverLocalMessage(env, { conversation, userId, senderName, body, photos, channel: null, dedupeKey: teamMessageKey(threadId, idempotencyKey) }, append)
+      }
+      if (conversation.kind === 'session') {
+        if (role === 'guest') return deliverSessionGuestMessage(env, { conversation, userId, body, photos, channel: 'web', dedupeKey: `guest-web-reply:${threadId}:${idempotencyKey}` }, append)
+        const outcome = await deliverSessionReply(db, { conversation, actorUserId: userId, body, photos, idempotencyKey, env }, append)
+        assertConversationOperation(outcome)
+        return outcome.message
       }
       if (role === 'guest') {
         return deliverLocalMessage(env, { conversation: await validateGuestRequest(db, conversation), userId, body, photos, channel: 'web', dedupeKey: `guest-web-reply:${threadId}:${idempotencyKey}` }, append)

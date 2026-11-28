@@ -84,12 +84,17 @@ export const business_locations = sqliteTable("business_locations", {
 // them: a guest's with the business, or the team's own.
 // Kinds: `contact` (a guest wrote to the site), `booking` (about a booking, or
 //   one being made: a checkout or a channel inquiry), `team` (members of one
-//   organization: a direct conversation, a group, or a job's about a booking).
+//   organization: a direct conversation, a group, or a job's about a booking),
+//   `session` (one scheduled class or experience date: the host and everyone
+//   booked into it, as Airbnb's group message thread for an experience date).
+// product_session_id: the session a `session` conversation is about. Its
+//   guests are not seated here: they are the guests seated on the booking
+//   conversations of the session's confirmed bookings (conversations.ts).
 // booking_id: the booking it is about, where it has one. A booking has at most
 //   one guest conversation; any number of team conversations may name it.
 // user_id: the guest's Better Auth user when linked; NULL if unclaimed or on team.
 // payload_json: what the guest gave when they wrote or booked (contact,
-//   provenance, the emailed cancellation token); '{}' on team.
+//   provenance, the emailed cancellation token); '{}' on team and session.
 // name/is_group/participants_key/created_by_user_id: team only. A group keeps
 //   is_group after people leave; participants_key makes a direct or job
 //   conversation one per roster and a group one per creation key.
@@ -103,9 +108,10 @@ export const business_locations = sqliteTable("business_locations", {
 export const conversations = sqliteTable("conversations", {
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
-	kind: text({ enum: ["contact", "booking", "team"] }).notNull(),
+	kind: text({ enum: ["contact", "booking", "team", "session"] }).notNull(),
 	location_id: text(),
 	booking_id: text(),
+	product_session_id: text(),
 	user_id: text().references((): AnySQLiteColumn => user.id, { onDelete: "set null" }),
 	name: text(),
 	is_group: integer({ mode: "boolean" }).default(false).notNull(),
@@ -120,13 +126,16 @@ export const conversations = sqliteTable("conversations", {
 	foreignKey({ columns: [table.organization_id, table.location_id], foreignColumns: [business_locations.organization_id, business_locations.id], name: "conversations_location_scope_fk" }),
 	// Not SET NULL: that would null organization_id too, because this is a composite key.
 	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "conversations_booking_scope_fk" }).onDelete("no action"),
+	foreignKey({ columns: [table.organization_id, table.product_session_id], foreignColumns: [product_sessions.organization_id, product_sessions.id], name: "conversations_session_scope_fk" }).onDelete("no action"),
 	check("conversations_payload_check", sql`json_valid(payload_json) AND json_type(payload_json) = 'object'`),
-	check("conversations_kind_check", sql`(kind = 'team' AND user_id IS NULL AND blocked_at IS NULL AND payload_json = '{}' AND participants_key IS NOT NULL)
-		OR (kind IN ('contact', 'booking') AND name IS NULL AND is_group = 0 AND participants_key IS NULL AND created_by_user_id IS NULL)`),
+	check("conversations_kind_check", sql`(kind = 'team' AND user_id IS NULL AND blocked_at IS NULL AND payload_json = '{}' AND participants_key IS NOT NULL AND product_session_id IS NULL)
+		OR (kind IN ('contact', 'booking') AND name IS NULL AND is_group = 0 AND participants_key IS NULL AND created_by_user_id IS NULL AND product_session_id IS NULL)
+		OR (kind = 'session' AND product_session_id IS NOT NULL AND booking_id IS NULL AND user_id IS NULL AND name IS NULL AND is_group = 1
+			AND participants_key IS NULL AND created_by_user_id IS NULL AND blocked_at IS NULL AND payload_json = '{}')`),
 	check("conversations_contact_check", sql`kind <> 'contact' OR booking_id IS NULL`),
 	// A booking's guest may be known by name alone (an imported reservation);
 	// a contact needs an email or a phone to be answered.
-	check("conversations_guest_payload_check", sql`kind = 'team' OR (
+	check("conversations_guest_payload_check", sql`kind IN ('team', 'session') OR (
     (json_type(payload_json, '$.participant') IS NULL AND json_type(payload_json, '$.guest.name') IS 'text'
       AND (json_type(payload_json, '$.guest.email') IS 'text' OR json_type(payload_json, '$.guest.email') IS 'null')
       AND (json_type(payload_json, '$.guest.phone') IS 'text' OR json_type(payload_json, '$.guest.phone') IS 'null')
@@ -142,6 +151,7 @@ export const conversations = sqliteTable("conversations", {
 	check("conversations_team_name_check", sql`name IS NULL OR (length(trim(name)) BETWEEN 1 AND 100 AND name = trim(name))`),
 	uniqueIndex("conversations_scope_id_unique").on(table.organization_id, table.id),
 	uniqueIndex("conversations_guest_booking_unique").on(table.booking_id).where(sql`kind = 'booking' AND booking_id IS NOT NULL`),
+	uniqueIndex("conversations_session_unique").on(table.organization_id, table.product_session_id).where(sql`kind = 'session'`),
 	uniqueIndex("conversations_participants_unique").on(table.organization_id, table.participants_key).where(sql`participants_key IS NOT NULL`),
 	index("conversations_org_activity_idx").on(table.organization_id, table.last_message_at),
 	index("conversations_org_location_idx").on(table.organization_id, table.location_id),
@@ -1568,7 +1578,8 @@ export const scheduled_guest_messages = sqliteTable("scheduled_guest_messages", 
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	product_id: text(),
 	booking_id: text(),
-	// A send-later reply's conversation; an automatic message's is its booking's (conversations.booking_id).
+	// A send-later reply's conversation; an automatic message's is its booking's (conversations.booking_id),
+	// or, for a class or experience date's start or end, its session's conversation (no booking: everyone booked reads it).
 	conversation_id: text(),
 	// A job's reminder or a task's start alert: sent for this task while it is open, into conversation_id when it has one.
 	task_id: text(),
@@ -1593,6 +1604,7 @@ export const scheduled_guest_messages = sqliteTable("scheduled_guest_messages", 
 	foreignKey({ columns: [table.organization_id, table.template_id], foreignColumns: [message_templates.organization_id, message_templates.id], name: "scheduled_guest_messages_template_scope_fk" }).onDelete("no action"),
 	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "scheduled_guest_messages_booking_scope_fk" }).onDelete("cascade"),
 	uniqueIndex("scheduled_guest_messages_template_booking_unique").on(table.template_id, table.booking_id),
+	uniqueIndex("scheduled_guest_messages_template_session_unique").on(table.template_id, table.conversation_id).where(sql`booking_id IS NULL AND template_id IS NOT NULL`),
 	// The built-in check-in message: one per nights booking, with no template.
 	uniqueIndex("scheduled_guest_messages_check_in_unique").on(table.booking_id).where(sql`template_id IS NULL AND template_title = 'Check-in instructions'`),
 	index("scheduled_guest_messages_booking_idx").on(table.booking_id),
@@ -1600,7 +1612,7 @@ export const scheduled_guest_messages = sqliteTable("scheduled_guest_messages", 
 	index("scheduled_guest_messages_author_idx").on(table.author_user_id),
 	index("scheduled_guest_messages_due_idx").on(table.status, table.due_at),
 	index("scheduled_guest_messages_org_created_idx").on(table.organization_id, table.created_at, table.id),
-	check("scheduled_guest_messages_kind_check", sql`(task_id IS NULL AND author_user_id IS NULL AND conversation_id IS NULL AND product_id IS NOT NULL AND booking_id IS NOT NULL AND template_title IS NOT NULL AND template_version IS NOT NULL AND timezone IS NOT NULL) OR (task_id IS NULL AND author_user_id IS NOT NULL AND conversation_id IS NOT NULL AND due_at IS NOT NULL AND status <> 'skipped' AND product_id IS NULL AND booking_id IS NULL AND template_id IS NULL AND template_title IS NULL AND template_version IS NULL AND timezone IS NULL) OR (task_id IS NOT NULL AND author_user_id IS NULL AND due_at IS NOT NULL AND status <> 'skipped' AND product_id IS NULL AND booking_id IS NULL AND template_id IS NULL AND template_title IS NULL AND template_version IS NULL AND timezone IS NOT NULL)`),
+	check("scheduled_guest_messages_kind_check", sql`(task_id IS NULL AND author_user_id IS NULL AND conversation_id IS NULL AND product_id IS NOT NULL AND booking_id IS NOT NULL AND template_title IS NOT NULL AND template_version IS NOT NULL AND timezone IS NOT NULL) OR (task_id IS NULL AND author_user_id IS NULL AND conversation_id IS NOT NULL AND product_id IS NOT NULL AND booking_id IS NULL AND template_id IS NOT NULL AND template_title IS NOT NULL AND template_version IS NOT NULL AND timezone IS NOT NULL) OR (task_id IS NULL AND author_user_id IS NOT NULL AND conversation_id IS NOT NULL AND due_at IS NOT NULL AND status <> 'skipped' AND product_id IS NULL AND booking_id IS NULL AND template_id IS NULL AND template_title IS NULL AND template_version IS NULL AND timezone IS NULL) OR (task_id IS NOT NULL AND author_user_id IS NULL AND due_at IS NOT NULL AND status <> 'skipped' AND product_id IS NULL AND booking_id IS NULL AND template_id IS NULL AND template_title IS NULL AND template_version IS NULL AND timezone IS NOT NULL)`),
 	check("scheduled_guest_messages_status_check", sql`status IN ('pending', 'sending', 'sent', 'failed', 'needs_review', 'cancelled', 'skipped')`),
 	check("scheduled_guest_messages_due_check", sql`due_at IS NOT NULL OR status IN ('failed', 'skipped')`),
 	check("scheduled_guest_messages_error_check", sql`(status NOT IN ('failed', 'needs_review') OR (length(trim(reason)) > 0 AND length(trim(error_code)) > 0 AND length(trim(error_field)) > 0)) IS TRUE`),

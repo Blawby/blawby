@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b9115d2406dbf388cddab956fc10c6db44948c287499f4c3206953c4e9d66a15",
-  "documentationFingerprint": "sha256:cfd5dd10c984e7f62fe33f9454bf5cb98745b2498cc3b23d53a00f4e3ce2608c",
+  "fingerprint": "sha256:53f1d74f540756d40f9c3bbb96a32a0d90aff03c48742f7a2343b9540ecf07fe",
+  "documentationFingerprint": "sha256:7d98f654fbc7ac94e70ecabb28faa5fb8292819f9b7e2017542cad56e0a6d3d7",
   "tools": [
     {
       "name": "add_organization_language",
@@ -49787,6 +49787,33 @@
                   "participants": {
                     "type": "array"
                   },
+                  "session": {
+                    "description": "The class or experience date a session conversation is for: everyone booked into it reads what you send.",
+                    "properties": {
+                      "date": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "product_id": {
+                        "type": "string"
+                      },
+                      "when": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "product_id",
+                      "date",
+                      "when"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "title": {
                     "type": "string"
                   }
@@ -49798,7 +49825,8 @@
                   "kind",
                   "participants",
                   "composer",
-                  "booking_id"
+                  "booking_id",
+                  "session"
                 ],
                 "type": "object"
               },
@@ -70337,7 +70365,7 @@
     {
       "name": "list_conversations",
       "title": "List conversations",
-      "description": "Read Messages: every conversation you can see, newest first — guests (contacts and bookings: classes, consultations, tables and stays), Airbnb Support and your team conversations — with unread counts per kind as the filter menu shows them. Filter by kind, current/past/blocked, unread, type and words. Follow page_info. Read one with get_conversation.",
+      "description": "Read Messages: every conversation you can see, newest first — guests (contacts and bookings: classes, consultations, tables and stays, and each class or experience date’s own conversation with everyone booked into it), Airbnb Support and your team conversations — with unread counts per kind as the filter menu shows them. Filter by kind, current/past/blocked, unread, type and words. Follow page_info. Read one with get_conversation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -104533,7 +104561,7 @@
     {
       "name": "send_message",
       "title": "Send message",
-      "description": "Send text and/or one photo in a conversation, as you. Check conversation.composer.channel from get_conversation. Airbnb replies accept text or one photo, sent separately. Email replies accept text, a photo or both. A guest with neither email nor account is refused with GUEST_UNREACHABLE. Team replies reach participants according to their notification choices. Reuse the same idempotency_key for an identical retry. A failed Airbnb attempt may retry only when retry_with_same_idempotency_key is true; a realtime failure may report committed:true and must retry that same request. A saved message does not prove delivery.",
+      "description": "Send text and/or one photo in a conversation, as you. Check conversation.composer.channel from get_conversation. Airbnb replies accept text or one photo, sent separately. Email replies accept text, a photo or both. A guest with neither email nor account is refused with GUEST_UNREACHABLE. In a session conversation (conversation.session) it reaches everyone booked into that date, in their inbox and by email; SESSION_EMAIL_FAILED names whose email did not go, and the same idempotency_key retries only those. Team replies reach participants according to their notification choices. Reuse the same idempotency_key for an identical retry. A failed Airbnb attempt may retry only when retry_with_same_idempotency_key is true; a realtime failure may report committed:true and must retry that same request. A saved message does not prove delivery.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -134949,18 +134977,18 @@
       "toolContracts": {
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
         "confirm_product_booking": "sha256:4118dab8bbbbab4f28b8fe280cb5bd845a83fbc2fac367597fb9aa6e73ceef3d",
-        "get_conversation": "sha256:5007b5cc2485f51db503b10ae92e88691fe6d2ffa56dafced5194e41abd1fd3f",
+        "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_product_booking": "sha256:081821091eaf5bab3211017493c5223b9577b1bbc01091d96a6bd75054013e94",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
-        "list_conversations": "sha256:5efc262d1e75b8dfe19318f81b756d196a5244255dec58a22242eabdd932a179",
+        "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
         "list_location_reviews": "sha256:95068cff21ac3fea416a9fa8ec3a8ad2d01db79ea0825274c0295b89f15f5d92",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
         "mark_conversation_unread": "sha256:93abd5acbb4e271d1a1bf843bc1c9a3ef04a44e20b3252461c089d612ab69161",
         "reject_product_booking": "sha256:e32106c950ae05df69644bff5533cee3a4bd1fbdf5b6fffdaaebe361c0cad461",
         "request_product_booking_change": "sha256:ead83389d5ea58e0ad416069344037b793a38c7517aa274e0c2a1895deeb28a2",
-        "send_message": "sha256:4cac8008e1434c5ec878d41deec75950ca99aad5e6f94092a3e5fdf0731a85ec",
+        "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
         "start_conversation": "sha256:a39d46341c069673d967628f78638bb7ddbcf94a8689796860962531e8d2192d",
         "update_conversation_group": "sha256:9e592077c678b7f3e11eb78535391b0d8ae3cff57f58e5ba78923e20710142c5"
       }
@@ -135079,15 +135107,15 @@
       },
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
-        "get_conversation": "sha256:5007b5cc2485f51db503b10ae92e88691fe6d2ffa56dafced5194e41abd1fd3f",
+        "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:c48d286a1c8e9c89006c19cfad37dcaa7b11a2f9ea4acb5bdbd35ea9e9255d9d",
         "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "list_conversations": "sha256:5efc262d1e75b8dfe19318f81b756d196a5244255dec58a22242eabdd932a179",
+        "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
-        "send_message": "sha256:4cac8008e1434c5ec878d41deec75950ca99aad5e6f94092a3e5fdf0731a85ec",
+        "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
         "update_product": "sha256:f6594777a4dd8f128e1e31385348c6a0db725e1a9517d7ad4a8bfebc674fcfae"
       }
     }

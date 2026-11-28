@@ -6,13 +6,21 @@
         <span class="flex shrink-0 -space-x-3">
           <InboxAvatar v-for="(person, index) in headerPeople" :key="index" :name="person.name" :initial="[...person.name.trim()][0]?.toUpperCase() ?? ''" :image="person.image" :support="conversation.kind === 'support'" size="sm" class="ring-2 ring-default" />
         </span>
-        <span class="truncate text-xl font-semibold text-highlighted">{{ conversation.title }}</span>
+        <span class="min-w-0">
+          <span class="block truncate text-xl font-semibold text-highlighted">{{ conversation.title }}</span>
+          <!-- A class or experience date's conversation says which date it is. -->
+          <span v-if="conversation.session" class="block truncate text-sm text-muted">{{ conversation.session.when }}</span>
+        </span>
         <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" />
       </button>
     </template>
     <!-- Sent and upcoming messages for this guest, one round button beside the header rather than a row above the composer. -->
-    <template v-if="scheduledTo" #right>
-      <UTooltip text="Sent and upcoming">
+    <template v-if="scheduledTo || sessionTo" #right>
+      <!-- The session it is about: who is going, and each guest's own conversation. -->
+      <UTooltip v-if="sessionTo" text="Open the session">
+        <UButton :to="sessionTo" icon="i-lucide-calendar" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" aria-label="Open the session" />
+      </UTooltip>
+      <UTooltip v-if="scheduledTo" text="Sent and upcoming">
         <UButton :to="scheduledTo" icon="i-lucide-clock" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" aria-label="Sent and upcoming" />
       </UTooltip>
     </template>
@@ -64,6 +72,11 @@ const scheduledTo = computed(() => !personalScope && conversation.value && conve
   path: `${listPath}/scheduled`,
   query: { ...route.query, conversation_id: threadId.value },
 } : null)
+const sessionTo = computed(() => {
+  const session = conversation.value?.session
+  if (personalScope || !session) return null
+  return `/dashboard/${encodeURIComponent(String(route.params.org_slug))}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({ date: session.date, product_id: session.product_id })}`
+})
 const sheetOpen = ref(false)
 const manageGuests = ref(false)
 const bookingParty = ref<'clients' | 'guests'>()

@@ -42,10 +42,11 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
   const { id, organization_id: organizationId } = conversation
   const guard = participantGuard('c', userId, role)
   const [factsResult, photosResult] = await executeBatch(db, [
-    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, b.ends_at, ${SUPPORT_CONVERSATION_SQL('c')} AS support
+    { query: `SELECT c.blocked_at, c.last_message_at, seat.archived_at, COALESCE(b.ends_at, s.ends_at) AS ends_at, ${SUPPORT_CONVERSATION_SQL('c')} AS support
         FROM conversations c
         LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = ?
         LEFT JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
+        LEFT JOIN product_sessions s ON c.kind = 'session' AND s.id = c.product_session_id AND s.organization_id = c.organization_id
         WHERE c.id = ? AND c.organization_id = ? AND ${guard.sql}`, params: [userId, id, organizationId, ...guard.params] },
     { query: messagePhotoRowsSql(
       `mp.owner_type = 'message' AND m.conversation_id = ? AND mp.organization_id = ? AND ${guard.sql}
@@ -67,7 +68,8 @@ export async function getConversationDetails(db: DbClient, env: MediaLinkEnv, co
     }
   }))).sort((a, b) => b.sent_at.localeCompare(a.sent_at))
   const mailbox = resolveGuestThreadMailbox(facts, facts.ends_at === null ? null : { ends_at: facts.ends_at }, now.toISOString(), { lastMessageAt: facts.last_message_at }, role === 'member' ? 'member' : 'buyer')
-  const canModerate = role === 'member' && conversation.kind !== 'team' && !facts.support
+  // A guest is reported or blocked from their own conversation, not from a session's that others share.
+  const canModerate = role === 'member' && (conversation.kind === 'contact' || conversation.kind === 'booking') && !facts.support
   return {
     photos,
     actions: {

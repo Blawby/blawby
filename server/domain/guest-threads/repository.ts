@@ -48,9 +48,11 @@ function successfulBusinessReplySql(reply: string): string {
  * says it has no booking rather than printing a fabricated slot.
  */
 /** Built when read: requests.ts reaches this module through payments and notifications (the app badge). */
+/** A session's conversation is about its session (`ps`) and every booking in it, so it names no booking. */
 const operationalRecordSql = () => `
-  LEFT JOIN bookings op ON op.id = gt.booking_id AND op.organization_id = gt.organization_id`
-const RECORD_UNIT_SQL = "CASE WHEN op.id IS NULL THEN NULL WHEN op.product_session_id IS NULL THEN 'nights' ELSE 'slot' END"
+  LEFT JOIN bookings op ON op.id = gt.booking_id AND op.organization_id = gt.organization_id
+  LEFT JOIN product_sessions ps ON gt.kind = 'session' AND ps.organization_id = gt.organization_id AND ps.id = gt.product_session_id`
+const RECORD_UNIT_SQL = "CASE WHEN ps.id IS NOT NULL THEN 'slot' WHEN op.id IS NULL THEN NULL WHEN op.product_session_id IS NULL THEN 'nights' ELSE 'slot' END"
 
 /** Business inbox labels use the home's private identity; buyer labels keep the location's public title. */
 function threadLocationTitleSql(buyerAudience = false): string {
@@ -86,17 +88,26 @@ const STAY_CONVERSATION_SQL = `(gt.kind = 'booking' AND ((${RECORD_UNIT_SQL}) = 
  * A checkout's conversation waits on the guest: it is a conversation once payment has created its booking.
  */
 const HAS_CONVERSATION_SQL = `(gt.kind = 'team' OR json_extract(gt.payload_json, '$.provenance.creation_kind') IS NOT 'checkout' OR gt.booking_id IS NOT NULL)`
+/** The name a session guest's message is from: the booking it came from by email, or the booking whose guest wrote it. */
+export const SESSION_AUTHOR_NAME_SQL = (conversation: string, message: string) => `SELECT NULLIF(TRIM(json_extract(bc.payload_json, '$.guest.name')), '')
+  FROM bookings sb JOIN conversations bc ON bc.organization_id = sb.organization_id AND bc.booking_id = sb.id AND bc.kind = 'booking'
+  WHERE sb.organization_id = ${conversation}.organization_id AND sb.product_session_id = ${conversation}.product_session_id
+    AND (sb.id = json_extract(${message}.payload_json, '$.booking_id') OR bc.user_id = ${message}.author_user_id)
+  ORDER BY sb.id = json_extract(${message}.payload_json, '$.booking_id') DESC, sb.status = 'confirmed' DESC LIMIT 1`
+/** A session's conversation is listed once someone has written in it; until then the session itself is where it is opened. */
+const SESSION_WRITTEN_SQL = `(gt.kind <> 'session' OR EXISTS (SELECT 1 FROM messages written WHERE written.conversation_id = gt.id))`
 
 /** A conversation's type as the inbox filters it: a contact, a stay's, or any other booking's. */
 function threadTypeWhere(type: GuestThreadSubmissionType): string {
   if (type === 'contact') return " AND gt.kind = 'contact'"
-  return ` AND gt.kind = 'booking' AND ${type === 'stay' ? '' : 'NOT '}${STAY_CONVERSATION_SQL}`
+  if (type === 'stay') return ` AND gt.kind = 'booking' AND ${STAY_CONVERSATION_SQL}`
+  return ` AND (gt.kind = 'session' OR (gt.kind = 'booking' AND NOT ${STAY_CONVERSATION_SQL}))`
 }
 
 /** The list kinds: a guest's conversation, an Airbnb Support case, or the team's own. */
 function kindWhere(kind: NonNullable<ListGuestThreadsOptions['kind']>): string {
   if (kind === 'team') return " AND gt.kind = 'team'"
-  return ` AND gt.kind IN ('contact', 'booking') AND ${kind === 'support' ? '' : 'NOT '}${SUPPORT_CONVERSATION_SQL('gt')}`
+  return ` AND gt.kind IN ('contact', 'booking', 'session') AND ${kind === 'support' ? '' : 'NOT '}${SUPPORT_CONVERSATION_SQL('gt')}`
 }
 
 /**
@@ -147,7 +158,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
     return found.join(' UNION ALL ')
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId }) : null
   if (search) { where += ' AND gt.rowid = found.id'; params.unshift(...search.params) }
-  where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''})`
+  where += ` AND (${HAS_CONVERSATION_SQL}${opts.buyerAudience ? ' OR gt.user_id IS NOT me.user_id' : ''}) AND ${SESSION_WRITTEN_SQL}`
   const mailbox = mailboxWhere(search ? null : opts.mailbox ?? null, now, opts.buyerAudience)
   where += mailbox.sql
   params.push(...mailbox.params)
@@ -158,7 +169,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
 
 type ListRow = {
   id: string
-  kind: 'contact' | 'booking' | 'team'
+  kind: 'contact' | 'booking' | 'team' | 'session'
   user_id: string | null
   name: string | null
   created_at: string
@@ -218,16 +229,17 @@ export function conversationListQuery(organizationId: string | null, opts: ListG
     WITH listed AS (
     SELECT gt.*, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, COALESCE(bl.timezone, o.timezone) AS time_zone,
-      ${RECORD_UNIT_SQL} AS record_unit, op.starts_at AS record_starts_at, op.ends_at AS record_stored_ends_at, op.timezone AS record_timezone,
+      ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
+      COALESCE(op.timezone, ps.timezone) AS record_timezone,
       (SELECT COALESCE(sc.internal_name, p.name) FROM products p LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
-        WHERE p.organization_id = gt.organization_id AND p.id = op.product_id) AS record_title,
+        WHERE p.organization_id = gt.organization_id AND p.id = COALESCE(op.product_id, ps.product_id)) AS record_title,
       -- A buyer's order conversation is about its order, not the branch it ships from.
       (SELECT 'Order #' || ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_label,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
         WHERE mp.organization_id = gt.organization_id AND mp.owner_type = 'product' AND mp.status = 'active' AND mp.slot IN ('image', 'gallery')
-          AND mp.owner_id = COALESCE(op.product_id, (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))
+          AND mp.owner_id = COALESCE(op.product_id, ps.product_id, (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))
         ORDER BY mp.slot = 'gallery', mp.sort_order, mp.id LIMIT 1) AS record_image_url,
       (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1) AS latest_message_id,
       ${unread.sql} AS unread
@@ -240,7 +252,9 @@ export function conversationListQuery(organizationId: string | null, opts: ListG
     )
     SELECT listed.*, e.author_kind AS latest_author_kind, e.author_user_id AS latest_author_user_id,
       -- A host message typed on Airbnb names its sender in the provider's meta.
-      COALESCE(u.name, CASE WHEN e.event_name = '${MIRRORED_EVENT}' AND json_type(e.payload_json, '$.meta.name') = 'text'
+      -- A session's guest is named as they booked; one who replied by email may have no account.
+      COALESCE(CASE WHEN listed.kind = 'session' AND e.author_kind = 'guest' THEN (${SESSION_AUTHOR_NAME_SQL('listed', 'e')}) END,
+        u.name, CASE WHEN e.event_name = '${MIRRORED_EVENT}' AND json_type(e.payload_json, '$.meta.name') = 'text'
         THEN NULLIF(trim(json_extract(e.payload_json, '$.meta.name')), '') END) AS latest_actor_name,
       e.event_name AS latest_event_name, e.body AS latest_body,
       CASE WHEN e.event_name = 'agreement.sent' THEN json_extract(e.payload_json, '$.signers') END AS latest_signers,
@@ -282,6 +296,19 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         preview: message ? messagePreview(message.text, message.photos) : '',
         preview_from: message ? message.actorUserId === opts.userId ? 'You' : message.actorName ? firstName(message.actorName) : 'Blawby' : null,
         time, unread: row.unread === 1,
+      } satisfies InboxRow
+    }
+    if (row.kind === 'session') {
+      // A class or experience date is headed by itself, for its hosts and its guests alike.
+      const title = row.record_title ?? row.organization_name
+      const from = !message ? null
+        : message.actorUserId === opts.userId ? 'You'
+          : message.authorKind === 'guest' ? message.actorName ? firstName(message.actorName) : 'Guest'
+            : opts.buyerAudience ? row.organization_name
+              : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
+      return {
+        id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
+        channel: 'direct', home: row.location_title, when, preview: message ? messagePreview(message.text, message.photos) : '', preview_from: from, time, unread: row.unread === 1,
       } satisfies InboxRow
     }
     const request = parseGuestRequest(row)

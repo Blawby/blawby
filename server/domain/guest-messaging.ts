@@ -263,7 +263,7 @@ export const SCHEDULED_MESSAGE_VIEW_SQL = `SELECT m.id, m.organization_id, m.pro
 
 export function scheduledGuestMessage(row: ScheduledGuestMessageRow) {
   if (!row.body.trim()) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no text', 'body')
-  if (row.author_user_id === null && (!row.template_title?.trim() || row.booking_id === null || row.timezone === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The automatic message has no template_title, booking or timezone', 'template_title')
+  if (row.author_user_id === null && (!row.template_title?.trim() || (row.booking_id === null && row.conversation_id === null) || row.timezone === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The automatic message has no template_title, booking or session, or timezone', 'template_title')
   if (row.author_user_id !== null && row.conversation_id === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled reply has no conversation', 'conversation_id')
   timestamp(row.created_at, 'created_at')
   timestamp(row.updated_at, 'updated_at')

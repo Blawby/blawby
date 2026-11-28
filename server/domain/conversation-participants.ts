@@ -3,14 +3,14 @@ import type { StoredListingAccess } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publishAccessInvalidation, publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { conversationAccessDenied, conversationMemberSql, conversationProductSql, CURRENT_GUEST_SQL } from '~/server/domain/conversations'
+import { conversationAccessDenied, conversationMemberSql, conversationProductSql, CURRENT_GUEST_SQL, guestConversationSql } from '~/server/domain/conversations'
 import { hashIdentifier } from '~/server/utils/hourly-rate-limit'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
 import { rehomeTurnoversQuery } from '~/server/domain/tasks'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
 
 const OWNER_ROLE = "((',' || replace(m.role, ' ', '') || ',') LIKE '%,owner,%')"
-const GUEST_THREAD = "c.kind IN ('contact', 'booking')"
+const GUEST_THREAD = guestConversationSql('c')
 
 const listingOfConversation = conversationProductSql('c')
 
@@ -28,6 +28,27 @@ export function initialConversationParticipants(conversationId: string, organiza
       WHERE conversation_participants.role IS NULL`,
     params: [conversationId, organizationId, conversationId, organizationId],
   }
+}
+
+/**
+ * A class or experience date's conversation exists once a booking stands in it
+ * (conversations.ts, kind `session`): created with the booking's write, or a
+ * move's, after the booking statement and anything guarded on its changes().
+ * Its hosts are seated as a guest thread's are; its guests are the session's
+ * confirmed bookings'. A table seating or a consultation slot has none: the
+ * people booked into one are strangers to each other.
+ */
+export function sessionConversationQueries(organizationId: string, bookingId: string, now: string): BatchQuery[] {
+  const id = crypto.randomUUID()
+  return [{
+    query: `INSERT INTO conversations (id, organization_id, kind, location_id, product_session_id, is_group, payload_json, last_message_at, created_at)
+      SELECT ?, s.organization_id, 'session', s.location_id, s.id, 1, '{}', ?, ?
+        FROM bookings b JOIN product_sessions s ON s.organization_id = b.organization_id AND s.id = b.product_session_id
+        JOIN products p ON p.organization_id = s.organization_id AND p.id = s.product_id AND p.kind = 'experience'
+        WHERE b.organization_id = ? AND b.id = ?
+      ON CONFLICT DO NOTHING`,
+    params: [id, now, now, organizationId, bookingId],
+  }, initialConversationParticipants(id, organizationId), initialListingParticipants(organizationId, id)]
 }
 
 /** Attach a booking account and remove any former guest seat in the same write batch. */

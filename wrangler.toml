@@ -120,8 +120,8 @@ MCP_DIAGNOSTICS_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v30"
-database_id = "3d6cd489-972b-4ec8-9838-903adc178168"
+database_name = "blawby-production-v31"
+database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
 migrations_dir = "migrations"
 remote = false
 
@@ -237,8 +237,8 @@ WHATSAPP_DELIVERY_MODE = "provider"
 
 [[env.dev.d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v30"
-database_id = "3d6cd489-972b-4ec8-9838-903adc178168"
+database_name = "blawby-production-v31"
+database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
 migrations_dir = "migrations"
 remote = false
 
@@ -340,8 +340,8 @@ E2E_ALLOW_DEV_ROUTES = "true"
 
 [[env.staging.d1_databases]]
 binding = "DB"
-database_name = "blawby-staging-v30"
-database_id = "ee3f01f1-a43b-4d4f-8f59-2d297a822088"
+database_name = "blawby-staging-v31"
+database_id = "2e855e0e-19c4-45ec-bfb7-d7e50e591588"
 migrations_dir = "migrations"
 remote = false
 
@@ -454,8 +454,8 @@ WHATSAPP_DELIVERY_MODE = "log_only"
 
 [[env.e2e.d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v30"
-database_id = "3d6cd489-972b-4ec8-9838-903adc178168"
+database_name = "blawby-production-v31"
+database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
 migrations_dir = "migrations"
 remote = false
 

@@ -70,7 +70,7 @@ export function resolveGuestThreadMailbox(
  */
 export function pastByRuleSql(now: string): { sql: string; params: string[] } {
   return {
-    sql: `(MAX(gt.last_message_at, COALESCE(${BOOKING_ENDS_SQL('op')}, '')) < ?)`,
+    sql: `(MAX(gt.last_message_at, COALESCE(${BOOKING_ENDS_SQL('op')}, ps.ends_at, '')) < ?)`,
     params: [quietSince(now)],
   }
 }

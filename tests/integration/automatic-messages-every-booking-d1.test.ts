@@ -181,13 +181,18 @@ test('consultations, classes and table bookings are sent their automatic message
 
     // Each booking's plan, read from the table rather than from the planner that wrote it.
     const planned = (id: string, templateId: string) => db.prepare('SELECT * FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(id, templateId).first<Record<string, string | null>>()
+    // A class date's reminder is one message into the date's conversation, for everyone booked into it.
+    const classPlanned = (sessionId: string, templateId: string) => db.prepare(`SELECT m.* FROM scheduled_guest_messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.kind = 'session' AND c.product_session_id = ? AND m.template_id = ? AND m.booking_id IS NULL`).bind(sessionId, templateId).first<Record<string, string | null>>()
+    const classConversation = (sessionId: string) => db.prepare("SELECT id FROM conversations WHERE kind = 'session' AND product_session_id = ?").bind(sessionId).first<string>('id')
     const anaCreated = await db.prepare('SELECT created_at FROM bookings WHERE id = ?').bind(ana.bookingId).first<string>('created_at')
     assert.deepEqual(Object.fromEntries(Object.entries((await planned(ana.bookingId, received.id))!).filter(([key]) => ['status', 'due_at', 'product_id', 'booking_id', 'timezone'].includes(key))),
       { product_id: consultation, booking_id: ana.bookingId, due_at: plus(anaCreated!, 5), timezone: 'America/New_York', status: 'pending' })
     assert.deepEqual([(await planned(ana.bookingId, prepare.id))?.status, (await planned(ana.bookingId, prepare.id))?.due_at], ['pending', plus(hourOn(3, 15), -120)])
     const classDay = localDateAt(new Date(hourOn(5, 16)), 'America/Denver')
-    assert.deepEqual([(await planned(cy.bookingId, reminder.id))?.status, (await planned(cy.bookingId, reminder.id))?.due_at],
+    assert.deepEqual([(await classPlanned('clay-1', reminder.id))?.status, (await classPlanned('clay-1', reminder.id))?.due_at],
       ['pending', localDateTimeToInstant(addLocalDays(classDay, -1), '09:00', 'America/Denver', 'reject').toISOString()])
+    assert.equal(await planned(cy.bookingId, reminder.id), null, 'not one per booking')
     const table = await db.prepare('SELECT s.starts_at, s.ends_at FROM bookings b JOIN product_sessions s ON s.id = b.product_session_id WHERE b.id = ?').bind(dee.reservationId).first<{ starts_at: string; ends_at: string }>()
     assert.equal(table?.starts_at, localDateTimeToInstant(dinner.date, dinner.time, 'Asia/Bangkok', 'reject').toISOString())
     const deeThanks = (await planned(dee.reservationId, thanks.id))!
@@ -224,7 +229,8 @@ test('consultations, classes and table bookings are sent their automatic message
     await queue.runNext(env, 'booking.change')
     assert.equal(await db.prepare('SELECT product_session_id FROM bookings WHERE id = ?').bind(cy.bookingId).first('product_session_id'), 'clay-2')
     const nextClassDay = localDateAt(new Date(hourOn(6, 16)), 'America/Denver')
-    assert.equal((await planned(cy.bookingId, reminder.id))?.due_at, localDateTimeToInstant(addLocalDays(nextClassDay, -1), '09:00', 'America/Denver', 'reject').toISOString())
+    assert.equal((await classPlanned('clay-2', reminder.id))?.due_at, localDateTimeToInstant(addLocalDays(nextClassDay, -1), '09:00', 'America/Denver', 'reject').toISOString())
+    assert.deepEqual([(await classPlanned('clay-1', reminder.id))?.status, (await classPlanned('clay-1', reminder.id))?.reason], ['cancelled', 'Nobody is booked into this date any more.'])
     await moveBooking(db, env, await thread(bistro.organizationId, dee.requestId), { userId: OWNER }, { kind: 'booking', product_session_id: await seatingAt('20:30'), party_size: 2, version: await version(dee.reservationId) }, 'move-dee')
     await queue.runNext(env, 'booking.change')
     const movedTable = await db.prepare('SELECT s.ends_at FROM bookings b JOIN product_sessions s ON s.id = b.product_session_id WHERE b.id = ?').bind(dee.reservationId).first<string>('ends_at')
@@ -241,11 +247,12 @@ test('consultations, classes and table bookings are sent their automatic message
       WHERE organization_id = ? AND conversation_id = ? AND event_name = 'thread.scheduled_message' ORDER BY sequence`).bind(organizationId, requestId).all<{ body: string }>()).results.map(row => row.body)
     assert.deepEqual((await conversation(law.organizationId, ana.requestId)).sort(), ['Please bring your lease and any notices.', 'We have your consultation request.'])
     assert.deepEqual(await conversation(law.organizationId, ben.requestId), [])
-    assert.deepEqual(await conversation(studio.organizationId, cy.requestId), ['Wear clothes you can get clay on.'])
+    assert.deepEqual(await conversation(studio.organizationId, cy.requestId), [])
+    assert.deepEqual(await conversation(studio.organizationId, (await classConversation('clay-2'))!), ['Wear clothes you can get clay on.'])
     assert.deepEqual(await conversation(bistro.organizationId, dee.requestId), ['Thank you for dining with us.'])
     // Each send is the conversation's own email delivery, linked from its plan.
-    for (const [id, templateId, requestId] of [[ana.bookingId, prepare.id, ana.requestId], [cy.bookingId, reminder.id, cy.requestId], [dee.reservationId, thanks.id, dee.requestId]] as const) {
-      const sent = (await planned(id, templateId))!
+    const classReminder = (await classPlanned('clay-2', reminder.id))!
+    for (const [sent, requestId] of [[(await planned(ana.bookingId, prepare.id))!, ana.requestId], [classReminder, (await classConversation('clay-2'))!], [(await planned(dee.reservationId, thanks.id))!, dee.requestId]] as const) {
       assert.equal(sent.status, 'sent')
       assert.deepEqual(await db.prepare('SELECT e.conversation_id, e.author_kind, d.channel, d.purpose, d.status FROM messages e JOIN guest_thread_deliveries d ON d.message_id = e.id WHERE e.id = ?').bind(sent.message_id).first(),
         { conversation_id: requestId, author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, channel: 'email', purpose: 'scheduled_message', status: 'sent' })

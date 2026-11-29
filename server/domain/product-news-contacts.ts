@@ -121,6 +121,16 @@ async function contactTopicSubscription(provider: ProductNewsProvider, email: st
   return topics.find(topic => topic.id === provider.topicId)?.subscription ?? null
 }
 
+/**
+ * Ineligible people leave the Segment. Their global Contact stays, and its
+ * global subscription is not touched: eligibility is not a preference.
+ */
+async function leaveSegment(provider: ProductNewsProvider, email: string, counts: ProductNewsSyncCounts): Promise<void> {
+  if (!(await contactSegmentIds(provider, email)).has(provider.segmentId)) return
+  await resendData('contacts.segments.remove', () => provider.resend.contacts.segments.remove({ email, segmentId: provider.segmentId }))
+  counts.segment_removed += 1
+}
+
 async function syncUser(
   db: DbClient,
   provider: ProductNewsProvider,
@@ -133,13 +143,7 @@ async function syncUser(
   const contact = await resendData('contacts.get', () => resend.contacts.get({ email }), { notFound: 'null' })
 
   if (!isEligible(user)) {
-    // Ineligible people leave the Segment. Their global Contact stays, and its
-    // global subscription is not touched: eligibility is not a preference.
-    if (!contact) return
-    if ((await contactSegmentIds(provider, email)).has(segmentId)) {
-      await resendData('contacts.segments.remove', () => resend.contacts.segments.remove({ email, segmentId }))
-      counts.segment_removed += 1
-    }
+    if (contact) await leaveSegment(provider, email, counts)
     return
   }
 
@@ -218,6 +222,18 @@ export async function syncProductNewsContact(
   if (!user) throw new Error(`User ${userId} not found for Product News sync`)
   await syncUser(db, productNewsProvider(env), user, reason, counts)
   return counts
+}
+
+/**
+ * Takes a deleted account's address out of the Product News Segment. It runs
+ * before Better Auth deletes the user, while the address is still known; a
+ * Resend failure stops the deletion rather than leaving the address mailed.
+ */
+export async function removeProductNewsContact(env: ProductNewsEnv, email: string): Promise<void> {
+  if (!shouldSendRealEmail(env)) return
+  const provider = productNewsProvider(env)
+  const contact = await resendData('contacts.get', () => provider.resend.contacts.get({ email }), { notFound: 'null' })
+  if (contact) await leaveSegment(provider, email, zeroCounts())
 }
 
 export interface ProductNewsReconciliation {

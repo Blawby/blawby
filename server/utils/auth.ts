@@ -39,6 +39,7 @@ import { anonymousLinkQueries, linkGuestIdentitiesByVerifiedEmail } from '~/serv
 import { isTracingTranscript, recordRequestExternalCall, timeTranscriptPhase, unwrapInstrumentedD1 } from '~/server/utils/request-metrics'
 import { timingSafeEqualText } from '~/server/utils/dev-route-auth'
 import { notifyOrganizationInvited, notifyOrganizationInvitationAccepted } from '~/server/utils/notifications'
+import { removeProductNewsContact, syncProductNewsContact } from '~/server/domain/product-news-contacts'
 import { cleanupOrganizationBeforeDelete } from '~/server/utils/tenant-deletion'
 import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
@@ -722,6 +723,7 @@ function buildAuth(env: CloudflareEnv) {
       user: {
         delete: {
           before: async (user) => {
+            await removeProductNewsContact(env, user.email)
             // A deleted account's Customer at every business it paid goes with it, and the cards saved there.
             await deleteBuyerCustomers(db, env, user.id)
             accountDepartures.set(user.id, await queryAll<AccountDeparture>(db, `
@@ -749,6 +751,8 @@ function buildAuth(env: CloudflareEnv) {
         },
         update: {
           after: async (user) => {
+            // Verification, ban, unban and an email change all arrive here, whichever route made them.
+            if (!(user as { isAnonymous?: boolean }).isAnonymous) await syncProductNewsContact(db, env, user.id, 'reconcile')
             // A renamed member reads under the new name wherever they are a member.
             const memberships = await queryAll<{ organizationId: string }>(db, 'SELECT "organizationId" FROM member WHERE "userId" = ?', [user.id])
             for (const membership of memberships ?? []) await recordMemberChange(membership.organizationId)
@@ -757,6 +761,8 @@ function buildAuth(env: CloudflareEnv) {
         create: {
           after: async (user, context) => {
             if ((user as { isAnonymous?: boolean }).isAnonymous) return
+            // A social sign-up arrives already verified, so it joins Product News here.
+            await syncProductNewsContact(db, env, user.id, 'reconcile')
             // Organizations are created on demand — either by organization-provisioning.ts
             // (first site) or by an admin/invitation flow the user is joining.
             // Signup itself must not assume why the user is here: they may be

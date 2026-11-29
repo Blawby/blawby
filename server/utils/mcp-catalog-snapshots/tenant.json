@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:2e06bb0d8c1f91d18124a5cb643f64ccd2481364ce73bf3340093662100c79a2",
-  "documentationFingerprint": "sha256:1bb892c1ea3c091aeb99b27bcee62f56a8c21e07217640738f41a303eb583139",
+  "fingerprint": "sha256:25eb9bcc294b1aa70fd6bb469749a0b67e6c8a5bbde1645df2664bd08c628d4a",
+  "documentationFingerprint": "sha256:5382d5edf4e80370c0c7aa10eaae7b252ccf4942fce7a2e989ec93da41262b08",
   "tools": [
     {
       "name": "add_organization_language",
@@ -104420,10 +104420,6 @@
               "public_url": {
                 "type": "string"
               },
-              "reconciled_users": {
-                "description": "Accounts the subscriber list was brought in line with before sending.",
-                "type": "number"
-              },
               "title": {
                 "type": "string"
               }
@@ -104435,7 +104431,6 @@
               "public_url",
               "provider_broadcast_id",
               "mode",
-              "reconciled_users",
               "created_at"
             ],
             "type": "object"

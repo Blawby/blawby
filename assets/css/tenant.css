@@ -52,13 +52,9 @@
   --site-button-hover-bg:   color-mix(in oklab, var(--site-button-bg) 80%, white);
 }
 
-/* Authored prose takes the site's heading face; a policy's numbered clauses read in the body face. */
+/* Authored prose takes the site's heading face. */
 .tenant-theme .prose :where(h1, h2, h3, h4) {
   font-family: var(--font-heading);
-}
-
-.tenant-theme .prose.tenant-policy-prose :where(h1, h2, h3, h4) {
-  font-family: var(--font-sans);
 }
 
 .tenant-footer-copy :where(.prose, p, a) {
@@ -156,10 +152,6 @@
   text-transform: uppercase;
   color: var(--ui-primary);
 }
-
-.tenant-body { font-size: 16px; line-height: 1.65; }
-
-.tenant-body-lg { font-size: 18px; line-height: 1.6; }
 
 /* Menu dotted leader line */
 .tenant-dotted-leader {

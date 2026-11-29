@@ -55,7 +55,8 @@ export interface DashboardLocation {
 }
 
 
-export type DashboardWorkspaceLink = Pick<DashboardOrganization, 'id' | 'name' | 'slug'>
+/** A workspace the account belongs to, with its mark (`logo` placement) for the switcher; null when it has none. */
+export type DashboardWorkspaceLink = Pick<DashboardOrganization, 'id' | 'name' | 'slug'> & { image_url: string | null }
 
 interface DashboardContextResponse {
   success: boolean
@@ -121,7 +122,8 @@ const isDashboardContextResponse = (value: unknown): value is DashboardContextRe
   && typeof value.has_unread === 'boolean'
   && Array.isArray(value.workspaces)
   && value.workspaces.every(workspace => isRecord(workspace)
-    && typeof workspace.id === 'string' && typeof workspace.name === 'string' && typeof workspace.slug === 'string')
+    && typeof workspace.id === 'string' && typeof workspace.name === 'string' && typeof workspace.slug === 'string'
+    && (workspace.image_url === null || typeof workspace.image_url === 'string'))
   && Array.isArray(value.locations)
   && value.locations.every(isDashboardLocation)
 

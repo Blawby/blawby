@@ -50,7 +50,9 @@
               loading="lazy"
               decoding="async"
             >
-            <UIcon v-if="!item.lead.image" :name="item.lead.icon" class="size-7 text-dimmed" aria-hidden="true" />
+            <!-- A workspace with no mark shows its initials, never a glyph standing in for a business. -->
+            <UAvatar v-if="!item.lead.image && item.lead.alt" :alt="item.lead.alt" aria-hidden="true" class="size-full rounded-none bg-transparent text-base" />
+            <UIcon v-else-if="!item.lead.image" :name="item.lead.icon" class="size-7 text-dimmed" aria-hidden="true" />
           </span>
           <!-- A requirement's state: met is a filled success check, open an empty circle. The summary says it in words. -->
           <span v-else-if="item.mark === 'met'" class="flex size-6 shrink-0 items-center justify-center rounded-full bg-success" aria-hidden="true">
@@ -167,7 +169,8 @@ export interface EditorNavigationItem {
    * has a picture, `icon` in its place when it has none — or on its own, for
    * a product known by its logo.
    */
-  lead?: { image?: string | null; darkImage?: string; imageFit?: 'cover' | 'contain'; icon?: string }
+  /** `alt`: the name whose initials stand in when there is no image (a workspace); `icon` otherwise. */
+  lead?: { image?: string | null; darkImage?: string; imageFit?: 'cover' | 'contain'; icon?: string; alt?: string }
   /** A dot ahead of the summary: the thing the row names is working, failing, or off. */
   status?: 'success' | 'error' | 'neutral'
   /** Renders the summary as absent rather than as a value. */

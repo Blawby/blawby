@@ -47,7 +47,7 @@
           >
             <div role="row" class="contents">
               <div role="columnheader" class="sticky left-0 top-0 z-30 border-b border-r border-default bg-default" />
-              <div v-for="day in dates" :key="day" role="columnheader" :data-date="day" class="sticky top-0 z-20 border-b border-default px-1 py-1 text-center text-xs sm:py-2 bg-default">
+              <div v-for="day in dates" :key="day" role="columnheader" :data-date="day" class="sticky top-0 z-20 border-b border-default px-1 py-1 text-center text-xs sm:py-2" :class="day === todayKey ? 'bg-[color-mix(in_oklab,var(--ui-primary)_10%,var(--ui-bg))]' : 'bg-default'">
                 <span class="block text-muted">{{ day.endsWith('-01') || day === dates[0] ? formatCalendarDate(day, 'en', { month: 'short' }) : formatCalendarDate(day, 'en', { weekday: 'short' }) }}</span>
                 <span class="block font-semibold" :class="day === todayKey ? 'text-primary' : 'text-highlighted'">{{ Number(day.slice(-2)) }}</span>
               </div>
@@ -98,6 +98,7 @@
                   </span>
                   <span v-else-if="cell.label" class="truncate" :class="cell.strike ? 'line-through' : ''">{{ cell.label }}</span>
                 </button>
+                <div v-if="dates.includes(todayKey)" class="pointer-events-none relative z-[1] bg-primary/10" :style="{ gridRow: 1, gridColumn: dates.indexOf(todayKey) + 1 }" aria-hidden="true" />
                 <div
                   v-for="(piece, pieceIndex) in pills(rowIndex)"
                   :key="piece.column"

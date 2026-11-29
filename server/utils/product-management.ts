@@ -46,8 +46,10 @@ import { preparePublicTenantOrigin } from '~/server/utils/public-base'
 import { FormQuestionDefinitionError, formQuestionsRevision, normalizeFormQuestionsInput, parseStoredFormQuestions } from '~/shared/form-questions'
 
 /** The home's weekend rate, read alongside the rest of its calendar policy. */
+// A home keeps a price row per dated night, so a price read by (organization, variant) walks every night of the site.
+// `+pr.organization_id` keeps the tenant match but leaves the variant's own index (stay date, weekend) to the planner.
 export function stayWeekendPriceSql(home: string) {
-  return `(SELECT pr.unit_amount FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+  return `(SELECT pr.unit_amount FROM product_variants v JOIN prices pr ON +pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
     WHERE v.organization_id = ${home}.organization_id AND v.product_id = ${home}.product_id AND pr.weekend = 1)`
 }
 
@@ -281,9 +283,11 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY sort_order, id`, params },
     // Variants first, then each one's prices by index. Joined the other way
     // the planner walked every price of the site and re-read the product list
-    // for each: 184,000 rows for one 365-dish menu.
+    // for each: 184,000 rows for one 365-dish menu. `+pr.organization_id`
+    // keeps it off the (organization, variant) index, which walks a home's
+    // dated night prices: 12,852 rows for 59 homes' 61 base prices.
     { query: `SELECT pr.* FROM product_variants v
-      CROSS JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+      CROSS JOIN prices pr ON +pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
       WHERE v.organization_id = ${org} AND v.product_id IN (${selection.query}) AND pr.stay_date IS NULL AND pr.weekend = 0
       ORDER BY pr.product_variant_id, pr.valid_from_at, pr.id`, params },
     { query: `SELECT product_id, organization_id, published FROM product_publications

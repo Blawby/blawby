@@ -47,6 +47,7 @@
 <script setup lang="ts">
 import { offerDestination, offerPlanName as planName, offerSummary, type Offer } from '~/shared/offers'
 import { PAID_PLAN_PRICES, SERVICES } from '~/shared/billing-model'
+import { formatMinorAmount } from '~/shared/prices'
 
 const props = defineProps<{
   offer: Offer
@@ -66,7 +67,7 @@ const actionLabel = computed(() => 'plan' in props.offer.unlock ? `Upgrade to ${
 const priceLine = computed(() => {
   const unlock = props.offer.unlock
   if ('plan' in unlock) {
-    const monthly = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(PAID_PLAN_PRICES[unlock.plan].monthly / 100)
+    const monthly = formatMinorAmount(PAID_PLAN_PRICES[unlock.plan].monthly, 'USD', 'en-US', 0)
     return `${planName(unlock.plan)} is ${monthly} per month. Change or cancel from Plan and billing.`
   }
   return `${SERVICES[unlock.service].price}. ${SERVICES[unlock.service].billing}`

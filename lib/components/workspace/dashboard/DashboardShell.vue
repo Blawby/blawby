@@ -476,8 +476,7 @@ async function stopImpersonating() {
     await refreshSession()
     await navigateTo('/dashboard')
   } catch (error) {
-    console.error('Failed to stop impersonation:', error)
-    impersonationError.value = 'Failed to stop impersonation'
+    impersonationError.value = getErrorMessage(error, 'Failed to stop impersonation')
   } finally {
     stoppingImpersonation.value = false
   }

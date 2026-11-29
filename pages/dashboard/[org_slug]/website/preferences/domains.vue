@@ -488,8 +488,8 @@ async function copy(value: string) {
     setTimeout(() => {
       if (copiedValue.value === value) copiedValue.value = null
     }, 1500)
-  } catch {
-    actionError.value = 'Failed to copy to clipboard'
+  } catch (cause) {
+    actionError.value = getErrorMessage(cause, 'Failed to copy to clipboard')
   }
 }
 
@@ -525,8 +525,8 @@ async function syncGroup(group: DomainGroup) {
     })
     expandedGroups.value[group.id] = true
     checkRequested.value = group.id
-  } catch {
-    actionError.value = 'Domain check failed'
+  } catch (cause) {
+    actionError.value = getErrorMessage(cause, 'Domain check failed')
   } finally {
     syncingGroupId.value = null
   }
@@ -549,8 +549,8 @@ async function makePrimary(group: DomainGroup) {
         isRecord(value) && value.success === true && isRecord(value.domain),
     })
     await loadDomains()
-  } catch {
-    actionError.value = 'Failed to update primary domain'
+  } catch (cause) {
+    actionError.value = getErrorMessage(cause, 'Failed to update primary domain')
   } finally {
     promotingGroupId.value = null
   }
@@ -572,9 +572,9 @@ async function deleteGroup(group: DomainGroup) {
     if (domainSettings.value) {
       domainSettings.value = { ...domainSettings.value, domain_groups: domainSettings.value.domain_groups.filter(candidate => candidate.id !== group.id) }
     }
-  } catch {
+  } catch (cause) {
     await loadDomains()
-    actionError.value = 'Failed to remove domain'
+    actionError.value = getErrorMessage(cause, 'Failed to remove domain')
   } finally {
     deletingGroupId.value = null
   }

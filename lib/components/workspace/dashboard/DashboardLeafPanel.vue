@@ -43,9 +43,9 @@
           :disabled="saving"
           @click.prevent="cancel"
         />
-        <!-- The sheet's title is small and centred; the pane's is every level's (dashboardTitleClass at lg). -->
-        <h1 class="flex min-w-0 items-center justify-center gap-3 text-center text-base font-semibold text-highlighted lg:flex-1 lg:justify-start lg:text-start lg:text-[32px] lg:leading-tight">
-          <UIcon v-if="icon" :name="icon" class="size-5 shrink-0 lg:size-8" />
+        <!-- The sheet's title is small and centred; the pane's is every level's (dashboardTitleClass at lg), with a leaf's mark above it. -->
+        <h1 class="flex min-w-0 items-center justify-center gap-3 text-center text-base font-semibold text-highlighted lg:flex-1 lg:flex-col lg:items-start lg:justify-start lg:text-start lg:text-[32px] lg:leading-tight">
+          <UIcon v-if="icon" :name="icon" class="size-5 shrink-0 lg:size-12" aria-hidden="true" />
           <span class="min-w-0 break-words">{{ title }}</span>
         </h1>
         <!-- An action that belongs to the whole leaf — adding a domain — is a round button beside the title. -->
@@ -100,7 +100,7 @@ import { dashboardGutterClass, dashboardLeafParentKey, dashboardOverlayOpenKey }
 const props = withDefaults(defineProps<{
   id: string
   title: string
-  /** A mark beside the title, for a leaf known by a logo. */
+  /** A leaf known by a logo: beside the sheet's small title, above the pane's large one. */
   icon?: string
   /** One muted sentence under the title: the only explanation a leaf carries. */
   lead?: string

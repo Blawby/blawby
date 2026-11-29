@@ -27,7 +27,7 @@ export interface ConnectedIntegration {
   last_error: string | null
   connected_at: string
   /** Whose linked account the connection acts through. */
-  connected_through: { email: string | null; name: string | null } | null
+  connected_through: { email: string | null; name: string | null; image: string | null } | null
 }
 export interface IntegrationsSummary {
   google_maps: Array<{
@@ -43,7 +43,7 @@ export interface IntegrationsSummary {
     review_count: number | null
     last_synced_at: string | null
   }>
-  google_calendar: { account_id: string; calendar_name: string; status: 'active' | 'disabled' | 'error'; last_error: string | null; connected_at: string; connected_through: { email: string | null; name: string | null } | null } | null
+  google_calendar: { account_id: string; calendar_name: string; status: 'active' | 'disabled' | 'error'; last_error: string | null; connected_at: string; connected_through: { email: string | null; name: string | null; image: string | null } | null } | null
   google_analytics: ConnectedIntegration | null
   google_ads: ConnectedIntegration | null
   meta_ads: ConnectedIntegration | null

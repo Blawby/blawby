@@ -2,8 +2,8 @@
   <div class="min-h-screen bg-default text-default">
     <section class="tenant-container max-w-2xl py-16">
       <div v-if="validationStatus === 'idle' || validationStatus === 'pending'" class="rounded-lg border border-default p-8">
-        <USkeleton class="h-5 w-40 rounded" />
-        <USkeleton class="mt-4 h-20 rounded" />
+        <div class="h-5 w-40 animate-pulse rounded bg-elevated" />
+        <div class="mt-4 h-20 animate-pulse rounded bg-elevated" />
       </div>
 
       <div v-else-if="loadError" class="rounded-lg border border-default p-8">

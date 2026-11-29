@@ -4,7 +4,7 @@
     <!-- Loading skeleton -->
     <template v-if="pending">
       <div class="relative min-h-160 bg-muted">
-        <USkeleton class="absolute inset-0 bg-muted" />
+        <div class="absolute inset-0 animate-pulse bg-muted" />
       </div>
     </template>
 

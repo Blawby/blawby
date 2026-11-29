@@ -18,7 +18,7 @@
     <div class="flex min-h-0 flex-1 flex-col">
       <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
       <div v-if="calendarPending && !calendar" class="grid grid-cols-7 gap-2">
-        <USkeleton v-for="i in 35" :key="i" class="size-10 rounded-full bg-muted" />
+        <div v-for="i in 35" :key="i" class="size-10 animate-pulse rounded-full bg-muted" />
       </div>
       <UAlert v-if="calendarError" role="alert" color="error" variant="soft" :description="calendarError" />
       <template v-if="calendar">

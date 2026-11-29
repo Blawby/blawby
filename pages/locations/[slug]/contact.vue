@@ -3,7 +3,7 @@
 
     <template v-if="pending">
       <div class="tenant-container py-20">
-        <USkeleton class="h-64 rounded-2xl" />
+        <div class="h-64 animate-pulse rounded-2xl bg-elevated" />
       </div>
     </template>
 

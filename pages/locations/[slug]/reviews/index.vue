@@ -4,7 +4,7 @@
     <!-- Loading -->
     <template v-if="pending">
       <div class="mx-auto max-w-2xl px-4 py-20 text-center">
-        <USkeleton class="mx-auto h-24 w-48 rounded-lg" />
+        <div class="mx-auto h-24 w-48 animate-pulse rounded-lg bg-elevated" />
       </div>
     </template>
 

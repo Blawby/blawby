@@ -6,8 +6,8 @@
       </NuxtLink>
 
       <div v-if="pending" class="mt-12 rounded-lg border border-default p-8">
-        <USkeleton class="h-6 w-48 rounded" />
-        <USkeleton class="mt-5 h-32 rounded" />
+        <div class="h-6 w-48 animate-pulse rounded bg-elevated" />
+        <div class="mt-5 h-32 animate-pulse rounded bg-elevated" />
       </div>
 
       <div v-else-if="!review" class="mt-12 rounded-lg border border-default p-8">

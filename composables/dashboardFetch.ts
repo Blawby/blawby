@@ -1,4 +1,3 @@
-import { dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogEditor, rendersWebsiteDocument, websiteBlogPost, websiteSocialPost } from '~/utils/dashboard-document'
 import type { FetchOptions } from 'ofetch'
 import type { MaybeRefOrGetter } from 'vue'
 import { $fetch } from 'ofetch'
@@ -18,6 +17,18 @@ export interface DashboardRequestScope {
 }
 
 const dashboardInFlightReads = new Map<string, Promise<unknown>>()
+
+/** During SSR, the dashboard page's own document answers the reads it names (server/middleware/dashboard-document-provider.ts). */
+function readDashboardDocument<T>(orgSlug: string, request: string, options: DashboardFetchOptions<T>): Promise<T> | undefined {
+  const provider = useRequestEvent()?.context.dashboardDocumentProvider as {
+    read: (orgSlug: string, resource: string, query: Record<string, unknown>, request: { method?: string; body?: unknown }) => Promise<unknown> | undefined
+  } | undefined
+  const read = provider?.read(orgSlug, request, (options.query as Record<string, unknown> | undefined) ?? {}, { method: options.method, body: options.body })
+  return read?.then((value) => {
+    if (!options.validate(value)) throw createError({ statusCode: 502, statusMessage: 'Invalid dashboard document resource' })
+    return value
+  })
+}
 
 const stableValue = (value: unknown): string => {
   if (value === undefined) return ''
@@ -87,45 +98,9 @@ export async function dashboardFetch<T>(
   if (!scope.orgSlug) {
     throw createError({ statusCode: 400, statusMessage: 'Dashboard organization scope is required' })
   }
-  const postDocument = import.meta.server && (() => {
-    const url = useRequestURL()
-    const panel = url.pathname.replace(/^\/dashboard\/[^/]+/, '')
-    return websiteSocialPost(panel) && rendersWebsiteDocument(panel, Object.fromEntries(url.searchParams))
-  })()
-  const homeSetupDocument = import.meta.server && request === '/api/dashboard/stay-homes/setup' && options.method === 'POST'
-    && options.body !== null && typeof options.body === 'object' && Object.keys(options.body).length === 0
-    && rendersStayHomeSetup(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, ''), Object.fromEntries(useRequestURL().searchParams))
-  if (import.meta.server && (homeSetupDocument || (!options.method || options.method === 'GET') && (
-    (/^\/api\/editor\/organizations\/[^/]+\/(?:locations\/[^/]+\/)?products\/[^/]+(?:\/availability)?$/.test(request)
-      && Boolean(dashboardProductId(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, ''))))
-    || (/^\/api\/editor\/organizations\/[^/]+\/products$/.test(request) && options.query?.include === 'collections' && rendersCatalogEditor(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, '')))
-    || (/^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(request) && options.query?.view === 'assignment')
-    || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(request)
-    || (request === '/api/dashboard/locations' && (rendersCatalogEditor(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, '')) || /^\/dashboard\/[^/]+\/locations(?:\/|$)/.test(useRequestURL().pathname) && options.query?.status !== 'all' || rendersProductCreation(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, ''), Object.fromEntries(useRequestURL().searchParams))))
-    || (/^\/api\/organizations\/[^/]+\/domains$/.test(request) && /\/website\/preferences\/domains\/?$/.test(useRequestURL().pathname))
-    || (/^\/api\/editor\/organizations\/[^/]+\/locales$/.test(request) && /\/website\/preferences\/localization\/?$/.test(useRequestURL().pathname))
-    || (/^\/api\/dashboard\/stay-homes\/[^/]+$/.test(request) && rendersProductArrival(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, ''), Object.fromEntries(useRequestURL().searchParams)))
-    || (/^\/api\/organizations\/[^/]+\/billing\/homes$/.test(request) && /^\/dashboard\/[^/]+\/products\/[^/]+\/publication(?:\/|$)/.test(useRequestURL().pathname))
-    || request === '/api/dashboard/agenda' || request === '/api/dashboard/bookings/calendar'
-    || (request === '/api/dashboard/stay-homes' && options.query?.view === 'calendar')
-    || request === '/api/dashboard/menu' || request === '/api/dashboard/insights/overview'
-    || /^\/api\/dashboard\/insights\/(?!marketing\/)[^/]+\/[^/]+$/.test(request)
-    || (request === '/api/dashboard/payments' && ['overview', 'performance', 'payouts', 'booking_value'].includes(String(options.query?.view)))
-    || (request === '/api/dashboard/settings' && (options.query?.connections === '1' || options.query?.view === 'website'))
-    || (/^\/api\/editor\/organizations\/[^/]+\/media$/.test(request) && /^\/dashboard\/[^/]+\/locations\/[^/]+\/photos\/?$/.test(useRequestURL().pathname))
-    || /^\/api\/editor\/organizations\/[^/]+\/(?:reviews|blog\/[^/]+|posts|qa|locations\/[^/]+\/qa|pages\/[^/]+)$/.test(request)
-      && (!request.endsWith('/blog/categories') || /\/website\/blog\/categories(?:\/|$)/.test(useRequestURL().pathname) || Boolean(websiteBlogPost(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, ''))))
-    || (postDocument && (request === '/api/integrations/social-connections' || request === '/api/dashboard/locations' && options.query?.organization === 'true'
-      || /^\/api\/editor\/organizations\/[^/]+\/posts\/[^/]+$/.test(request)))
-    || request === '/api/dashboard/integrations/google-calendar'
-  ))) {
-    const provider = useRequestEvent()?.context.dashboardDocumentProvider as {
-      read: (orgSlug: string, resource: string, query: Record<string, unknown>) => Promise<unknown>
-    } | undefined
-    if (!provider) throw createError({ statusCode: 502, statusMessage: 'Dashboard document reader is unavailable' })
-    const value = await provider.read(scope.orgSlug, request, (options.query as Record<string, unknown> | undefined) ?? {})
-    if (!options.validate(value)) throw createError({ statusCode: 502, statusMessage: 'Invalid dashboard document resource' })
-    return value
+  if (import.meta.server) {
+    const document = readDashboardDocument(scope.orgSlug, request, options)
+    if (document) return await document
   }
   // `request` is always a relative path. `ofetch` is imported directly here
   // (not Nuxt's magic `$fetch`), so it has no implicit notion of the current
@@ -173,12 +148,10 @@ export async function applicationFetch<T>(
   request: string,
   options: DashboardFetchOptions<T>,
 ): Promise<T> {
-  if (import.meta.server && (!options.method || options.method === 'GET') && ((/^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(request) && options.query?.view === 'assignment')
-      || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(request))
-    && dashboardProductId(useRequestURL().pathname.replace(/^\/dashboard\/[^/]+/, ''))) {
-    const slug = useRoute().params.org_slug
-    if (typeof slug !== 'string') throw createError({ statusCode: 400, statusMessage: 'Dashboard organization scope is required' })
-    return dashboardFetch(request, { orgSlug: slug }, options)
+  const orgSlug = import.meta.server ? useRoute().params.org_slug : undefined
+  if (typeof orgSlug === 'string') {
+    const document = readDashboardDocument(orgSlug, request, options)
+    if (document) return await document
   }
   // See the comment in dashboardFetch above: a bare relative path is only
   // resolvable during SSR when we give ofetch an explicit baseURL.

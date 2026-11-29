@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { calendarCoverageQuery, memberCalendarCoverageQuery } from '~/server/domain/member-scheduling'
+import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
 import type { GoogleCalendarIntegration } from '~/shared/organization-settings'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -13,7 +13,7 @@ import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { z } from 'zod'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { getDashboardContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { assertOrganizationWideAccess, BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 
@@ -207,11 +207,6 @@ function calendarConnectionFromRow(row: CalendarConnectionRow | undefined) {
   const { cleanup_pending, connected_name, connected_email, ...calendar } = row
   if (!connected_name?.trim() || !connected_email?.trim()) throw new HTTPError({ statusCode: 409, message: 'The connected Google account could not be read', data: { code: 'INTEGRATION_ACCOUNT_MISSING', field: 'account_id' } })
   return { calendar, cleanup_pending: Boolean(cleanup_pending), connected_through: { name: connected_name, email: connected_email } }
-}
-
-export async function readCalendarConnection(db: DbClient, organizationId: string) {
-  const { query, params } = calendarConnectionQuery(organizationId)
-  return calendarConnectionFromRow(await queryFirst<CalendarConnectionRow>(db, query, params) ?? undefined)
 }
 
 // The canonical subject query serves both changed-subject batches and one
@@ -478,18 +473,9 @@ export async function readGoogleCalendarSettings(event: H3Event, organizationId:
   return includeCoverage ? calendarSettingsFromRows(rows) : calendarConnectionFromRow(rows[0]!.results[0] as CalendarConnectionRow | undefined)
 }
 
-export async function readCalendarSettingsForMember(db: DbClient, membership: Parameters<typeof memberCalendarCoverageQuery>[0]) {
-  return calendarSettingsFromRows(await executeBatch(db, [
-    calendarConnectionQuery(membership.organizationId),
-    await memberCalendarCoverageQuery(membership),
-  ], { operation: 'Read Google Calendar connection and coverage' }))
-}
-
-export function readCalendarSettingsDocument(event: H3Event, orgSlug: string, preloaded?: ReturnType<typeof calendarSettingsFromRows>) {
-  return oncePerRequest(event, `dashboard-google-calendar:${orgSlug}`, async () => {
-    const { db, organization } = await getDashboardContext(event, { organizationSlug: orgSlug })
-    return preloaded ?? readCalendarSettingsForMember(db, organization)
-  })
+/** The Google Calendar leaf's document: what the page's batch read, or the route's own read. */
+export function readCalendarSettingsDocument(event: H3Event, orgSlug: string, read: () => unknown) {
+  return oncePerRequest(event, `dashboard-google-calendar:${orgSlug}`, async () => read())
 }
 
 export function calendarSettingsFromRows([calendarResult, coverageResult]: D1Result[]) {

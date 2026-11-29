@@ -539,7 +539,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     if (today) await readDashboardTodayDocument(event, slug, () => today.read([viewerResult!, ...panelRows]))
     if (connections && (viewer as { organization_wide: number }).organization_wide === 1) {
       await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))
-      if (google) await readCalendarSettingsDocument(event, slug, calendarSettingsFromRows(panelRows.slice(connections.queries.length)))
+      if (google) await readCalendarSettingsDocument(event, slug, () => calendarSettingsFromRows(panelRows.slice(connections.queries.length)))
     }
     if (catalog) await readDashboardCatalogDocument(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
     if (locales && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardLocales = { organization_id: organization.id, resource: locales.read(panelRows.slice(website?.queries.length ?? 0), organization.id, organization.slug) }

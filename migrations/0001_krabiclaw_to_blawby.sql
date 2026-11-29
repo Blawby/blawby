@@ -84,10 +84,12 @@ WHERE status = 'retired'
 -- target shown to their owners. Every custom hostname lives in the zone whose
 -- target is customers.blawby.com; the krabiclaw.com zone holds none. Only the
 -- target changes: the provider state on these rows is syncDomainWithCloudflare's
--- to write. Production: 2 rows (kikuzuki-thailand.com and
+-- to write. updated_at advances so a sync that read the row before this
+-- statement fails persistCloudflareState's guard instead of writing the old
+-- target back. Production: 2 rows (kikuzuki-thailand.com and
 -- northcarolinalegalservices.org, both secondary to their www canonical).
 UPDATE organization_domains
-SET dns_target = 'customers.blawby.com'
+SET dns_target = 'customers.blawby.com', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE type = 'custom' AND dns_target = 'customers.krabiclaw.com';--> statement-breakpoint
 -- Usage the platform recorded under its old name. Production: 90 rows.
 UPDATE usage_events SET provider = 'blawby' WHERE provider = 'krabiclaw';--> statement-breakpoint

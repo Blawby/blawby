@@ -71,6 +71,9 @@ function productNewsProvider(env: ProductNewsEnv): ProductNewsProvider {
  * excluded for the same reason sendEmail refuses them — seeded fixture
  * addresses must never become provider Contacts.
  */
+/** The user columns isEligible reads; a write that changes none of them cannot change eligibility. */
+export const PRODUCT_NEWS_ELIGIBILITY_FIELDS = ['email', 'emailVerified', 'isAnonymous', 'banned'] as const
+
 function isEligible(user: ProductNewsUser): boolean {
   return user.emailVerified === 1
     && user.isAnonymous === 0

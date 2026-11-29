@@ -64,8 +64,6 @@ async function expectTenantDocument(page: Page, tenant: Tenant) {
   const media = page.locator([
     'img[src^="https://media.blawby.com/"]',
     'video[src^="https://media.blawby.com/"]',
-    'img[src^="https://media.krabiclaw.com/"]',
-    'video[src^="https://media.krabiclaw.com/"]',
     'img[src*="imagedelivery.net"]',
     'video[src*="imagedelivery.net"]',
   ].join(', ')).first()

@@ -57,6 +57,11 @@ export function logOnlyEmailProviderId(prefix = 'email'): string {
   return `log-only:${prefix}:${crypto.randomUUID()}`
 }
 
+/** Whether a provider id was recorded where email is not delivered, so nothing was sent. */
+export function isLogOnlyEmailProviderId(id: string | null | undefined): boolean {
+  return id?.startsWith('log-only:') ?? false
+}
+
 // RFC 2606 reserves .test/.example/.invalid (plus .localhost) as non-resolvable, always-fake
 // domains for documentation/testing — a real mailbox can never exist there, so any send here
 // is guaranteed to hard-bounce. A provider-mode send to one is refused with a coded failure

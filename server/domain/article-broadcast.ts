@@ -4,7 +4,7 @@ import { renderNotificationEmail } from '~/server/emails/render'
 import { articleAnnouncementMessage } from '~/server/notifications/guest-events'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
 import { getPlatformDomain, platformOrigin } from '~/server/utils/dashboard-notification-links'
-import { emailSender, logOnlyEmailProviderId, shouldSendRealEmail } from '~/server/utils/email-delivery'
+import { emailSender, isLogOnlyEmailProviderId, logOnlyEmailProviderId, shouldSendRealEmail } from '~/server/utils/email-delivery'
 import { getResendClient, resendData } from '~/server/utils/resend'
 import type { ProductNewsEnv } from '~/server/domain/product-news-contacts'
 import { collectionArticlePath, isArticleCollection } from '~/utils/article-collections'
@@ -134,7 +134,9 @@ export async function sendArticleBroadcast(
     const existing = await queryFirst<{ provider_broadcast_id: string | null; created_at: string }>(db, 'SELECT provider_broadcast_id, created_at FROM broadcasts WHERE content_document_id = ?', [article.id])
     // The conflicting request's send was refused by Resend and it deleted its row before this read.
     if (!existing) throw new HTTPError({ statusCode: 409, message: `Another send of article "${article.title}" was in progress and did not complete; nothing was sent by this request. Send it again.`, data: { code: 'ARTICLE_BROADCAST_IN_PROGRESS', post_id: article.id } })
-    const message = existing.provider_broadcast_id
+    const message = isLogOnlyEmailProviderId(existing.provider_broadcast_id)
+      ? `Article "${article.title}" was already recorded as sent on ${existing.created_at} in an environment that does not deliver email; no email was sent`
+      : existing.provider_broadcast_id
       ? `Article "${article.title}" was already sent to subscribers on ${existing.created_at} (Resend broadcast ${existing.provider_broadcast_id})`
       : `A send of article "${article.title}" started on ${existing.created_at} and has no Resend broadcast id recorded; check the Resend dashboard for a broadcast named "${broadcastName(article.title)}"`
     throw new HTTPError({ statusCode: 409, message, data: { code: 'ARTICLE_ALREADY_BROADCAST', post_id: article.id, provider_broadcast_id: existing.provider_broadcast_id, created_at: existing.created_at } })

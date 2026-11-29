@@ -83,7 +83,8 @@ async function discordRequest<T>(path: string, init: { authorization: string; me
 
 const asBot = (env: CloudflareEnv) => `Bot ${botToken(env)}`
 
-export interface DiscordGuild { id: string; name: string }
+/** `icon`: the server's icon on Discord's CDN, from the hash its guild list already returns; null when it has none. */
+export interface DiscordGuild { id: string; name: string; icon: string | null }
 export interface DiscordChannel { id: string; guild_id: string; name: string; type: number }
 
 /**
@@ -91,7 +92,7 @@ export interface DiscordChannel { id: string; guild_id: string; name: string; ty
  * servers this organization can choose a channel from.
  */
 export async function listConnectableGuilds(env: CloudflareEnv, userAccessToken: string): Promise<DiscordGuild[]> {
-  type Guild = DiscordGuild & { owner?: boolean; permissions?: string }
+  type Guild = { id: string; name: string; icon: string | null; owner?: boolean; permissions?: string }
   const [mine, bots] = await Promise.all([
     discordRequest<Guild[]>('/users/@me/guilds', { authorization: `Bearer ${userAccessToken}` }),
     discordRequest<Guild[]>('/users/@me/guilds', { authorization: asBot(env) }),
@@ -99,7 +100,10 @@ export async function listConnectableGuilds(env: CloudflareEnv, userAccessToken:
   const botIn = new Set(bots.map(guild => guild.id))
   // Manage Server (0x20) or Administrator (0x8): who may choose where the bot posts.
   const manages = (guild: Guild) => guild.owner === true || (BigInt(guild.permissions ?? '0') & 0x28n) !== 0n
-  return mine.filter(guild => manages(guild) && botIn.has(guild.id)).map(guild => ({ id: guild.id, name: guild.name }))
+  // https://discord.com/developers/docs/reference#image-formatting-cdn-endpoints: Guild Icon.
+  return mine.filter(guild => manages(guild) && botIn.has(guild.id)).map(guild => ({
+    id: guild.id, name: guild.name, icon: guild.icon ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png` : null,
+  }))
 }
 
 /** The server's text and announcement channels the bot can see. */

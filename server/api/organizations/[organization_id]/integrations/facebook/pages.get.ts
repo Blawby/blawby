@@ -12,7 +12,7 @@ import { requireOrganizationAccess } from '~/server/utils/location-access'
  *
  * Which account is the caller's to say (`account_id`, one of their own linked
  * Facebook accounts); without one, the account the organization already uses.
- * Only names and ids leave here — Page tokens are read again whenever one is
+ * Only names, ids and Page pictures leave here — Page tokens are read again whenever one is
  * needed and never stored.
  */
 export default defineHandler(async (event) => {
@@ -32,7 +32,8 @@ export default defineHandler(async (event) => {
     const pages = await listLinkedFacebookPages(env, accountId)
     return jsonResponse({
       success: true, account_id: accountId, connection: summary,
-      choices: pages.map(page => ({ id: page.id, name: page.name })),
+      // The Page's picture comes with the list Facebook already returns.
+      choices: pages.map(page => ({ id: page.id, name: page.name, image: page.picture?.data.url ?? null })),
       error: pages.length ? null : 'That Facebook account manages no Pages. Connect the account that manages the business Page.',
     })
   } catch (error) {

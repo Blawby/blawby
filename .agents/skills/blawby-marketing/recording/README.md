@@ -84,7 +84,7 @@ missing or ambiguous matches; another Chrome window is never substituted.
   first (`organization_integrations` by `account_id`), then Disconnect →
   Connect → pick → save each one and load its leaf to see it reads data.
   Better Auth keeps the old scope list on the account; only a live read
-  proves access. Search Console saves with "Connect property", not "Save".
+  proves access. Each leaf saves with "Connect this {noun}" ("Connect this site"), not "Save".
 - Before replying to a provider, check the video plays
   (`https://www.youtube.com/oembed?url=<link>`). Reply on the provider's own
   thread: Reply, insert the body with `execCommand('insertText')`, click

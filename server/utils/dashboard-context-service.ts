@@ -65,6 +65,12 @@ export function readDashboardWorkspaceAccess(
   })
 }
 
+/** An organization's `logo` placement as `mediaStillUrl` reads it: an image's file, a video's still. */
+const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN ma.public_url WHEN 'video' THEN ma.thumbnail_url END, '')
+  FROM media_placements mp JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
+  WHERE mp.organization_id = o.id AND mp.owner_type = 'organization' AND mp.owner_id = o.id AND mp.slot = 'logo' AND mp.status = 'active'
+  ORDER BY mp.sort_order LIMIT 1)`
+
 export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean) {
   const plan = prepareOrganizationPlan(organizationId)
   const user = typeof userId === 'string' ? '?' : userId.sql
@@ -76,7 +82,8 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
       organizationFeaturesQuery(organizationId),
       ...(locations ? [
         hasUnreadQuery(organizationId, userId, new Date()),
-        { query: `SELECT o.id, o.name, o.slug FROM member m JOIN organization o ON o.id = m.organizationId
+        // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
+        { query: `SELECT o.id, o.name, o.slug, ${ORGANIZATION_LOGO_URL_SQL} AS image_url FROM member m JOIN organization o ON o.id = m.organizationId
           WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
         ...locations.queries,
       ] : []),

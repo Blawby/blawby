@@ -694,6 +694,25 @@ a purchasable version of one offering, never a section. Collection never
 appears in the menu workflow. `ProductPresentation` names item kinds and their
 plurals for public pages.
 
+## Connections
+
+Every connection opens the one `IntegrationLeaf`, drawn like Airbnb's settings
+pages: no card outline, section headings at 18px semibold, rows parted by one
+hairline, a picture on every row, and Disconnect as an underlined text link.
+The panel's save bar is the only other line. What a host reads (name, purpose,
+the three "What you get" lines, what the provider asks to approve, the item
+noun) is the provider's definition in `shared/integrations.ts`; what differs
+in loading and saving is its adapter in `composables/integrationAdapters.ts`,
+served by `O/integrations/:provider`. Airbnb, Google Calendar and Google Maps
+keep their own screens and render the same leaf.
+
+Not connected shows What you get, one button and the approval line. Signed
+in, it asks "Which Page is this business?" from the provider's list; connected,
+the same list shows what is in use, and can change it where the server takes a
+new choice. A row that cannot be chosen says why. Pictures are the provider's
+own (a Page's picture, a server icon, a home's photo) or initials, never a
+generic glyph; the same holds for every workspace row and the switcher.
+
 ## Moving from Hostaway
 
 The one-time migration lives at `O/integrations/hostaway-migration`, reached

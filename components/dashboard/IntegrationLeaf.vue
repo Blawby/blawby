@@ -1,111 +1,152 @@
 <template>
   <div class="space-y-8">
-    <div v-if="!connection" class="space-y-4"><slot /></div>
+    <!-- A row's picture, name, state and note: square for listings and homes, round for accounts and Pages. -->
+    <DefineRow v-slot="{ item }: { item: IntegrationLeafItem }">
+      <span class="flex min-w-0 flex-1 items-center gap-3.5">
+        <UAvatar :src="item.image ?? undefined" :alt="item.title" aria-hidden="true" :ui="{ root: ['size-11 shrink-0 text-base', one ? '' : 'rounded-lg'].join(' ') }" />
+        <span class="min-w-0 flex-1">
+          <span class="block break-words font-medium text-highlighted">{{ item.title }}</span>
+          <span v-if="item.subtitle" class="block text-sm text-muted">{{ item.subtitle }}</span>
+          <span class="flex items-center gap-1.5 text-sm text-muted"><span class="size-2 shrink-0 rounded-full" :class="statusDot(item.status)" aria-hidden="true" />{{ statusLabel(item.status) }}</span>
+          <span v-if="item.note" class="block text-sm" :class="item.status === 'attention' ? 'text-error' : 'text-muted'">{{ item.note }}</span>
+        </span>
+      </span>
+    </DefineRow>
 
-    <template v-else>
-      <!-- 1. Account: whose account this is, and who linked it. -->
-      <slot name="account">
-      <section class="space-y-3">
-        <h2 class="text-sm font-semibold text-muted">Account</h2>
-        <div class="flex flex-wrap items-center gap-4">
-          <UAvatar :src="connection.image ?? undefined" :icon="definition.logo" alt="" size="lg" />
+    <!-- Before anything is connected: what the connection gets the business, each line tied to something Blawby does with it. -->
+    <section v-if="state === 'not_connected'" class="space-y-4">
+      <h2 class="text-lg font-semibold text-highlighted">What you get</h2>
+      <ul class="space-y-4">
+        <li v-for="gain in definition.gains" :key="gain.title" class="flex items-start gap-3.5">
+          <UIcon :name="gain.icon" class="size-6 shrink-0 text-highlighted" aria-hidden="true" />
+          <div>
+            <p class="font-medium text-highlighted">{{ gain.title }}</p>
+            <p class="text-[15px] text-muted">{{ gain.text }}</p>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <slot />
+
+    <!-- The account: whose account this is, its picture, and the state the host would act on. -->
+    <slot v-if="connection" name="account">
+      <section class="space-y-3.5">
+        <h2 class="text-lg font-semibold text-highlighted">Account</h2>
+        <div class="flex items-center gap-3.5">
+          <UAvatar :src="connection.image ?? undefined" :alt="connection.name" aria-hidden="true" :ui="{ root: 'size-14 text-xl' }" />
           <div class="min-w-0 flex-1">
-            <p class="truncate font-semibold text-highlighted">{{ connection.name }}</p>
-            <!-- One line: who linked it, when, and the state the host would act on. No Health section: each state sits where it is acted on. -->
-            <p class="mt-0.5 text-sm text-muted">
-              <template v-if="connection.through">Linked by {{ connection.through.email || connection.through.name }}<template v-if="connection.through.name && connection.through.email"> ({{ connection.through.name }})</template> · </template>
-              <template v-if="connectedOn">Connected {{ connectedOn }} · </template>
-              <span :class="state.tone === 'warning' ? 'text-warning' : ''">{{ state.label }}</span>
+            <p class="truncate text-[17px] font-semibold text-highlighted">{{ connection.name }}</p>
+            <p class="text-sm text-muted">
+              <template v-if="state === 'choosing'">Signed in just now. Choose below to finish.</template>
+              <template v-else>
+                <template v-if="connection.through?.email">Linked by {{ connection.through.email }} · </template>
+                <template v-if="connectedOn">Connected {{ connectedOn }} · </template>
+                <span :class="accountState.tone === 'warning' ? 'text-warning' : ''">{{ accountState.label }}</span>
+              </template>
             </p>
             <p v-if="connection.status === 'error' && connection.lastError" class="mt-1 text-sm text-warning">{{ connection.lastError }}</p>
           </div>
         </div>
       </section>
-      </slot>
+    </slot>
 
-      <!-- 3. Linked items: the provider's items that map to ours, chosen here and changeable any time. -->
-      <section v-if="definition.items && items" class="space-y-4">
-        <div>
-          <h2 class="text-sm font-semibold text-muted">{{ itemsTitle }}</h2>
-          <p v-if="itemsLead" class="mt-1 text-sm text-muted">{{ itemsLead }}</p>
-          <!-- Where the items stand: a failed change, changes in progress, or how many sync. Retry sits with the items it retries. -->
-          <div v-if="itemsStatus" class="mt-2 flex flex-wrap items-center gap-3">
-            <p class="text-sm" :class="itemsStatus.tone === 'warning' ? 'text-warning' : 'text-muted'" data-testid="integration-items-status">{{ itemsStatus.text }}</p>
-            <UButton v-if="itemsStatus.retryable" color="neutral" variant="outline" size="sm" class="rounded-full" :loading="applying" data-testid="integration-retry" @click="emit('retryFailed')">Retry</UButton>
+    <!-- The provider's items that map to ours: chosen here, each with its picture and where it stands. -->
+    <section v-if="definition.items && items" class="space-y-3.5">
+      <div>
+        <h2 class="text-lg font-semibold text-highlighted">{{ itemsTitle ?? defaultItemsTitle }}</h2>
+        <p v-if="itemsLead" class="mt-1 text-sm text-muted">{{ itemsLead }}</p>
+        <!-- Where the items stand: a failed change, changes in progress, or how many sync. Retry sits with the items it retries. -->
+        <div v-if="itemsStatus" class="mt-1 flex flex-wrap items-center gap-3.5">
+          <p class="text-sm" :class="itemsStatus.tone === 'warning' ? 'text-warning' : 'text-muted'" data-testid="integration-items-status">{{ itemsStatus.text }}</p>
+          <UButton v-if="itemsStatus.retryable" color="neutral" variant="soft" size="sm" :loading="applying" data-testid="integration-retry" @click="emit('retryFailed')">Retry</UButton>
+        </div>
+      </div>
+
+      <p v-if="itemsLoading" class="text-sm text-muted">Finding your {{ definition.items.plural }}…</p>
+      <UAlert v-else-if="itemsError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="itemsError" />
+      <p v-else-if="!items.length" class="text-sm text-muted">{{ itemsEmpty }}</p>
+
+      <!-- Rows that each act on their own (a Vrbo home): no choice, a button per row. -->
+      <div v-else-if="!selectable" class="divide-y divide-default">
+        <div v-for="item in items" :key="item.id" class="flex items-center gap-3.5 py-3.5" :data-testid="`integration-item-${item.id}`">
+          <ReuseRow :item="item" />
+          <UButton v-for="action in item.actions ?? []" :key="action" color="neutral" variant="soft" class="shrink-0" :loading="busyItem === item.id" :disabled="applying" @click="emit('act', item.id, action)">{{ action }}</UButton>
+        </div>
+      </div>
+
+      <template v-else-if="definition.items.selection === 'many'">
+        <div class="flex items-center gap-3.5">
+          <UButton color="neutral" variant="soft" size="sm" :disabled="applying" data-testid="integration-select-all" @click="selectAll">{{ allSelected ? 'Select none' : 'Select all' }}</UButton>
+          <span class="text-sm text-muted">{{ selected.length }} of {{ items.length }} selected</span>
+        </div>
+        <div class="divide-y divide-default">
+          <div v-for="item in items" :key="item.id" class="flex items-center gap-3.5" :data-testid="`integration-item-${item.id}`">
+            <UCheckbox
+              :model-value="selected.includes(item.id)"
+              :disabled="applying || !choosable(item)"
+              color="neutral"
+              indicator="end"
+              class="min-w-0 flex-1"
+              :ui="{ root: 'items-center py-3.5', container: 'h-auto', wrapper: 'min-w-0 flex-1 me-3.5', label: 'flex items-center gap-3.5 font-normal' }"
+              @update:model-value="toggle(item.id, $event === true)"
+            >
+              <template #label><ReuseRow :item="item" /></template>
+            </UCheckbox>
+            <UButton v-for="action in item.actions ?? []" :key="action" color="neutral" variant="soft" size="sm" class="shrink-0" :disabled="applying" @click="emit('act', item.id, action)">{{ action }}</UButton>
+            <NuxtLink v-if="item.to" :to="item.to" class="group -me-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-elevated" :aria-label="`Open ${item.title}`">
+              <UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform group-hover:translate-x-0.5" />
+            </NuxtLink>
           </div>
         </div>
+      </template>
 
-        <p v-if="itemsLoading" class="text-sm text-muted">Finding your {{ definition.items.noun }}s…</p>
-        <UAlert v-else-if="itemsError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="itemsError" />
-        <p v-else-if="!items.length" class="text-sm text-muted">{{ itemsEmpty }}</p>
+      <URadioGroup
+        v-else
+        :model-value="selected[0]"
+        :items="items.map(item => ({ value: item.id, label: item.title, disabled: !changeable || !choosable(item) }))"
+        color="neutral"
+        indicator="end"
+        :disabled="applying"
+        :ui="{ fieldset: 'gap-y-0 divide-y divide-default', item: 'items-center py-3.5', container: 'h-auto', wrapper: 'min-w-0 me-3.5', label: 'flex items-center gap-3.5 font-normal' }"
+        @update:model-value="value => selected = [String(value)]"
+      >
+        <template #label="{ item: choice }"><span class="flex min-w-0 flex-1" :data-testid="`integration-item-${choice.value}`"><ReuseRow :item="itemById(choice.value)!" /></span></template>
+      </URadioGroup>
 
-        <template v-else-if="definition.items.selection === 'many'">
-          <div class="flex items-center gap-4">
-            <UButton color="neutral" variant="outline" class="rounded-full" :disabled="applying" data-testid="integration-select-all" @click="selectAll">{{ allSelected ? 'Select none' : 'Select all' }}</UButton>
-            <span class="text-sm text-muted">{{ selected.length }} of {{ items.length }} selected</span>
-          </div>
-          <div class="-mx-4 divide-y divide-default">
-            <div v-for="item in items" :key="item.id" class="flex items-start gap-3 px-4 py-4" :data-testid="`integration-item-${item.id}`">
-              <UCheckbox
-                :model-value="selected.includes(item.id)"
-                :disabled="applying || item.status === 'pending'"
-                class="min-w-0 flex-1"
-                :ui="{ root: 'items-start', wrapper: 'min-w-0 flex-1', label: 'text-base font-medium text-highlighted', description: 'text-sm text-muted' }"
-                @update:model-value="toggle(item.id, $event === true)"
-              >
-                <template #label>{{ item.title }}</template>
-                <template #description>
-                  <span v-if="item.subtitle" class="block">{{ item.subtitle }}</span>
-                  <span class="mt-1 flex items-center gap-1.5"><span class="size-2 shrink-0 rounded-full" :class="statusDot(item.status)" aria-hidden="true" />{{ statusLabel(item.status) }}</span>
-                  <span v-if="item.note" class="mt-0.5 block" :class="item.status === 'attention' ? 'text-error' : ''">{{ item.note }}</span>
-                </template>
-              </UCheckbox>
-              <UButton v-for="action in item.actions ?? []" :key="action" color="neutral" variant="link" class="shrink-0 px-0" :disabled="applying" @click="emit('act', item.id, action)">{{ action }}</UButton>
-              <NuxtLink v-if="item.to" :to="item.to" class="group -me-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-elevated" :aria-label="`Open ${item.title}`">
-                <UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform group-hover:translate-x-0.5" />
-              </NuxtLink>
-            </div>
-          </div>
-        </template>
+      <!-- Signed in with an account that has nothing it can choose (none listed, or every row says why not): sign in with another. -->
+      <UButton v-if="state === 'choosing' && buttonLabel && !itemsLoading && (itemsError || !items.some(choosable))" color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="connecting" @click="emit('connect')">Use another account</UButton>
+    </section>
 
-        <URadioGroup
-          v-else
-          :model-value="selected[0]"
-          :items="items.map(item => ({ value: item.id, label: item.title, disabled: item.status === 'pending' }))"
-          variant="list"
-          :disabled="applying"
-          @update:model-value="value => selected = [String(value)]"
-        >
-          <template #description="{ item: choice }">
-            <span v-if="itemById(choice.value)?.subtitle" class="block">{{ itemById(choice.value)?.subtitle }}</span>
-            <span class="mt-1 flex items-center gap-1.5"><span class="size-2 shrink-0 rounded-full" :class="statusDot(itemById(choice.value)!.status)" aria-hidden="true" />{{ statusLabel(itemById(choice.value)!.status) }}</span>
-            <span v-if="itemById(choice.value)?.note" class="mt-0.5 block" :class="itemById(choice.value)?.status === 'attention' ? 'text-error' : ''">{{ itemById(choice.value)?.note }}</span>
-            <NuxtLink v-if="itemById(choice.value)?.to" :to="itemById(choice.value)!.to" class="mt-1 inline-flex items-center gap-1 text-highlighted underline underline-offset-4">Open<UIcon name="i-lucide-chevron-right" class="size-4" /></NuxtLink>
-          </template>
-        </URadioGroup>
-      </section>
+    <!-- The one approval line: what the provider asks for, under the one button. -->
+    <section v-if="state === 'not_connected'" class="space-y-3.5">
+      <UButton v-if="buttonLabel" size="xl" block :loading="connecting" @click="emit('connect')">{{ buttonLabel }}</UButton>
+      <p class="text-sm text-muted">{{ definition.asks }}<template v-if="buttonLabel"> You can disconnect any time.</template></p>
+    </section>
 
-      <slot name="connected" />
+    <slot v-if="state === 'connected'" name="connected" />
 
-      <slot name="disconnect">
-      <div class="border-t border-default pt-6">
-        <UButton icon="i-lucide-link-2-off" color="error" variant="outline" :loading="disconnecting" :disabled="applying" @click="emit('disconnect')">Disconnect</UButton>
+    <slot v-if="state === 'connected'" name="disconnect">
+      <div>
+        <UButton color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="disconnecting" :disabled="applying" @click="emit('disconnect')">Disconnect {{ integrationShortName(definition) }}</UButton>
       </div>
-      </slot>
-    </template>
+    </slot>
   </div>
 </template>
 
 <script setup lang="ts">
-import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
+import { createReusableTemplate } from '@vueuse/core'
+import { integrationDefinition, integrationShortName, type IntegrationKey } from '~/shared/integrations'
 
 /*
-  The one connection leaf: below the panel's title and lead, the account
-  with its state on its own line, then the provider's items the host maps to
-  ours — a checklist for a `many` integration, a radio list for `one` — with
-  where they stand on their heading, and Disconnect. There is no Health
-  section: each state sits on the row the host acts from. The page owns the data and the apply action (the panel's Save
-  bar, labelled by `itemsApplyLabel`); the leaf owns how it reads.
+  The one connection leaf, drawn the way Airbnb draws a settings page: no
+  boxes, section headings, rows parted by one hairline, a picture on every
+  row. Not connected, it says what the connection gets the business, offers
+  the one button and what the provider will ask to approve. Signed in or
+  connected, it shows the account with its picture, then the provider's items
+  that map to ours — a checklist for a `many` integration, a radio list for
+  `one` — and Disconnect as a text link. The page owns the data and the apply
+  action (the panel's save bar); the leaf owns how it reads.
 */
 export interface IntegrationLeafConnection {
   name: string
@@ -129,14 +170,17 @@ export interface IntegrationLeafItemsStatus {
   retryable?: boolean
 }
 
-export type IntegrationLeafItemStatus = 'syncing' | 'not_syncing' | 'attention' | 'pending'
+/** `available`: offered to choose; `unavailable`: listed with the reason it cannot be chosen in its note. */
+export type IntegrationLeafItemStatus = 'syncing' | 'not_syncing' | 'available' | 'unavailable' | 'attention' | 'pending'
 
 export interface IntegrationLeafItem {
   id: string
   title: string
   subtitle?: string | null
+  /** The provider's picture for it — a Page picture, a server icon, a home's photo — else its initials. */
+  image?: string | null
   status: IntegrationLeafItemStatus
-  /** One line under the status: what a pending item is doing, or why one needs attention. */
+  /** One line under the status: what a pending item is doing, why one needs attention or cannot be chosen. */
   note?: string | null
   /** Its detail here, when it has one: an imported listing's home. */
   to?: string
@@ -144,10 +188,17 @@ export interface IntegrationLeafItem {
   actions?: string[]
 }
 
+export type IntegrationLeafState = 'not_connected' | 'choosing' | 'connected'
+
 // Each organization has one connection per provider. Disconnect before connecting again.
 const props = withDefaults(defineProps<{
   integration: IntegrationKey
-  connection: IntegrationLeafConnection | null
+  state: IntegrationLeafState
+  /** The account section: the linked account, or the one just signed in while choosing. */
+  connection?: IntegrationLeafConnection | null
+  /** The one button before anything is connected; null where each row connects itself. */
+  connectLabel?: string | null
+  connecting?: boolean
   disconnecting?: boolean
   items?: IntegrationLeafItem[] | null
   itemsStatus?: IntegrationLeafItemsStatus | null
@@ -156,14 +207,21 @@ const props = withDefaults(defineProps<{
   itemsLoading?: boolean
   itemsError?: string | null
   itemsEmpty?: string
+  /** Rows are chosen with a checkbox or radio; off where each row carries its own button. */
+  selectable?: boolean
+  /** A connected `one` integration whose choice can be changed here; read-only otherwise. */
+  changeable?: boolean
+  /** The row whose own action is running. */
+  busyItem?: string | null
   /** While a change applies, the list is read-only. */
   applying?: boolean
-}>(), { disconnecting: false, items: null, itemsStatus: null, itemsTitle: 'Linked items', itemsLead: '', itemsLoading: false, itemsError: null, itemsEmpty: 'Nothing to choose from yet.', applying: false })
+}>(), { connection: null, connectLabel: undefined, connecting: false, disconnecting: false, items: null, itemsStatus: null, itemsTitle: undefined, itemsLead: '', itemsLoading: false, itemsError: null, itemsEmpty: 'Nothing to choose from yet.', selectable: true, changeable: true, busyItem: null, applying: false })
 
-/** The ids the host has chosen; the page compares them with what syncs today. */
+/** The ids the host has chosen; the page compares them with what is in use today. */
 const selected = defineModel<string[]>('selected', { default: () => [] })
 
 const emit = defineEmits<{
+  connect: []
   disconnect: []
   /** The page asks for the failed changes again. */
   retryFailed: []
@@ -174,10 +232,11 @@ const emit = defineEmits<{
 }>()
 
 const definition = computed(() => integrationDefinition(props.integration))
+const buttonLabel = computed(() => props.connectLabel === undefined ? `Connect ${integrationShortName(definition.value)}` : props.connectLabel)
 const connectedOn = computed(() => props.connection?.connectedAt
   ? new Date(props.connection.connectedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })
   : '')
-const state = computed<{ label: string; tone?: 'warning' }>(() => {
+const accountState = computed<{ label: string; tone?: 'warning' }>(() => {
   switch (props.connection?.status) {
     case 'active': return { label: 'Active' }
     case 'disabled': return { label: 'Not active yet', tone: 'warning' }
@@ -186,10 +245,24 @@ const state = computed<{ label: string; tone?: 'warning' }>(() => {
     default: return props.connection?.note ? { label: props.connection.note, tone: 'warning' } : { label: 'Active' }
   }
 })
+/** "Which Page is this business?" while choosing; the plural noun once connected. */
+const defaultItemsTitle = computed(() => {
+  const { noun, plural, selection } = definition.value.items!
+  if (props.state === 'choosing') return selection === 'many' ? `Which ${plural} are this business?` : `Which ${noun} is this business?`
+  const heading = selection === 'many' ? plural : noun
+  return `${heading.charAt(0).toUpperCase()}${heading.slice(1)}`
+})
 
-const statusLabel = (status: IntegrationLeafItemStatus) => ({ syncing: 'Syncing', not_syncing: 'Not syncing', attention: 'Needs attention', pending: 'Updating…' })[status]
-const statusDot = (status: IntegrationLeafItemStatus) => ({ syncing: 'bg-success', not_syncing: 'bg-(--ui-text-dimmed)', attention: 'bg-error', pending: 'bg-warning' })[status]
+const one = computed(() => definition.value.items?.selection === 'one')
+const statusLabel = (status: IntegrationLeafItemStatus) => ({
+  syncing: one.value ? 'In use' : 'Syncing', not_syncing: one.value ? 'Not connected' : 'Not syncing',
+  available: 'Available', unavailable: 'Can’t be chosen', attention: 'Needs attention', pending: 'Updating…',
+})[status]
+const statusDot = (status: IntegrationLeafItemStatus) => ({ syncing: 'bg-success', attention: 'bg-error', pending: 'bg-warning' } as Partial<Record<IntegrationLeafItemStatus, string>>)[status] ?? 'bg-(--ui-text-dimmed)'
+const [DefineRow, ReuseRow] = createReusableTemplate<{ item: IntegrationLeafItem }>()
 
+/** A row the host can pick now: not mid-change, not one the provider refuses. */
+const choosable = (item: IntegrationLeafItem) => item.status !== 'pending' && item.status !== 'unavailable'
 const itemById = (id: unknown) => props.items?.find(item => item.id === id)
 const allSelected = computed(() => Boolean(props.items?.length) && props.items!.every(item => selected.value.includes(item.id)))
 

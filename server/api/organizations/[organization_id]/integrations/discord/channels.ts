@@ -27,7 +27,7 @@ export default defineHandler((event) => {
  *
  * Which account is the caller's to say (`account_id`, one of their own linked
  * Discord accounts); without one, the account the organization already uses.
- * Only names and ids leave here.
+ * Only names, ids and server icons leave here.
  */
 async function list(event: H3Event) {
   const organizationId = getRouterParam(event, 'organization_id')
@@ -45,7 +45,7 @@ async function list(event: H3Event) {
   try {
     const guilds = await listConnectableGuilds(env, (await linkedAccountAccessToken(env, accountId)).accessToken)
     const choices = (await Promise.all(guilds.map(async guild => (await listMessageChannels(env, guild.id))
-      .map(channel => ({ id: channel.id, name: channel.name, server: guild.name }))))).flat()
+      .map(channel => ({ id: channel.id, name: channel.name, server: guild.name, image: guild.icon }))))).flat()
     return jsonResponse({
       success: true, account_id: accountId, connection: summary, choices,
       error: choices.length ? null : 'The Blawby bot is in no server you manage, or sees no text channel there. Connect Discord again and choose the server.',

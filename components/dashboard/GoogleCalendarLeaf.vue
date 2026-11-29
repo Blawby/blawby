@@ -3,17 +3,22 @@
     <!-- The sync is Business. A calendar connected under a lapsed plan can still be disconnected. -->
     <OfferCard v-if="!entitled && !connected" :offer="offer('calendar_sync')" />
     <template v-else>
-      <IntegrationLeaf integration="google-calendar" :connection="connected ? { name: calendar!.calendar_name, connectedAt: calendar!.created_at, through: integrations?.summary.value?.google_calendar?.connected_through ?? null, status: calendar!.status, lastError: calendar!.last_error } : null" :disconnecting="saving" @disconnect="disconnect">
-        <UButton icon="i-simple-icons-google" size="xl" block :loading="saving || connection.linking.value" @click="connect">Connect Google Calendar</UButton>
-        <!-- How the sync works, before it is on: the two sections the connected leaf shows. -->
-        <EditorNavigationList :groups="[{ id: 'how', items: howItWorks }]" />
+      <IntegrationLeaf
+        integration="google-calendar"
+        :state="connected ? 'connected' : 'not_connected'"
+        :connection="connected ? { name: through?.name || through?.email || calendar!.calendar_name, image: through?.image ?? null, connectedAt: calendar!.created_at, through, status: calendar!.status, lastError: calendar!.last_error } : null"
+        :connecting="saving || connection.linking.value"
+        :disconnecting="saving"
+        @connect="connect"
+        @disconnect="disconnect"
+      >
         <template #connected>
           <EditorNavigationList :groups="[{ id: 'conflicts', label: 'Check for conflicts', items: conflictRows }, { id: 'bookings', label: 'Add bookings to', items: bookingRows }]" />
         </template>
       </IntegrationLeaf>
     </template>
     <p v-if="data?.cleanup_pending" class="mt-6 text-sm text-muted">Disconnecting…</p>
-    <UButton v-if="calendar?.status === 'error' || data?.cleanup_pending || failure" class="mt-6" color="neutral" variant="outline" :loading="saving" @click="retry">Retry</UButton>
+    <UButton v-if="calendar?.status === 'error' || data?.cleanup_pending || failure" class="mt-6" color="neutral" variant="soft" :loading="saving" @click="retry">Retry</UButton>
   </DashboardLeafPanel>
 </template>
 <script setup lang="ts">
@@ -43,6 +48,11 @@ const isCalendarResponse = (value: unknown): value is {calendar:GoogleCalendarIn
 const { data, error, refresh } = await useAsyncData(`google-calendar:${organizationId}`, () => applicationFetch(api, { query: { coverage: '1' }, validate: isCalendarResponse }))
 const calendar = computed(() => data.value?.calendar ?? null)
 const connected = computed(() => calendar.value && calendar.value.status !== 'disabled')
+// Who linked the calendar, from the summary only when it names the same linked account as the calendar read here.
+const through = computed(() => {
+  const summary = integrations?.summary.value?.google_calendar
+  return summary && calendar.value && summary.account_id === calendar.value.account_id ? summary.connected_through : null
+})
 watch(error, value => { if(value) failure.value = getErrorMessage(value, 'Could not load Google Calendar.') }, {immediate:true})
 const conflictRows = computed<EditorNavigationItem[]>(() => {
  const coverage = data.value?.coverage
@@ -57,10 +67,6 @@ const bookingRows = computed<EditorNavigationItem[]>(() => [{
   summary: 'Every booking appears here with the guest’s name. It updates when a booking moves and disappears when it’s cancelled.',
   to: calendar.value ? `https://calendar.google.com/calendar/u/0/r?cid=${btoa(calendar.value.calendar_id).replace(/=+$/, '')}` : undefined,
 }])
-const howItWorks: EditorNavigationItem[] = [
-  { id: 'conflicts', label: 'Check for conflicts', icon: 'i-lucide-users', summary: 'Times a team member is busy in Google Calendar can’t be booked with them.' },
-  { id: 'bookings', label: 'Add bookings to your calendar', icon: 'i-lucide-calendar-check', summary: 'Every booking appears on a Blawby calendar in your Google account, and follows the booking.' },
-]
 async function run(action:()=>Promise<void>) {
  saving.value=true; failure.value=''
  try { await action(); await refresh(); if(error.value)throw error.value; await refreshNuxtData(`dashboard-integrations:${String(route.params.org_slug)}`) }

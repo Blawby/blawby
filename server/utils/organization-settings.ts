@@ -98,7 +98,7 @@ export function prepareConnectionSummary(organizationId: string | { sql: string 
   const params = typeof organizationId === 'string' ? [organizationId] : []
   const queries = [
     integrationsQuery(organizationId),
-    { query: `SELECT a.id AS account_id, u.email, u.name FROM account a JOIN user u ON u.id = a.userId
+    { query: `SELECT a.id AS account_id, u.email, u.name, u.image FROM account a JOIN user u ON u.id = a.userId
       WHERE a.id IN (SELECT i.account_id FROM organization_integrations i WHERE i.organization_id = ${org} AND i.status IS NOT 'setting_up')`, params },
     { query: `SELECT status, connected_at FROM channex_connections WHERE organization_id = ${org} ORDER BY status = 'connected' DESC, connected_at, id LIMIT 1`, params },
     ...(locations ? [] : [{ query: `SELECT ${INTEGRATION_LOCATIONS_JSON} AS locations_json FROM organization WHERE id = ${org}`, params }]),
@@ -107,8 +107,8 @@ export function prepareConnectionSummary(organizationId: string | { sql: string 
     const organization = business?.results[0] as { locations_json: string } | undefined
     if (!locations && !organization) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
     const addressRows = locations ?? JSON.parse(organization!.locations_json) as IntegrationLocation[]
-    const owners = new Map((ownerRows!.results as { account_id: string; email: string | null; name: string | null }[])
-      .map(({ account_id, email, name }) => [account_id, { email, name }]))
+    const owners = new Map((ownerRows!.results as { account_id: string; email: string | null; name: string | null; image: string | null }[])
+      .map(({ account_id, email, name, image }) => [account_id, { email, name, image }]))
     const channex = channels!.results[0] as { status: string; connected_at: string | null } | undefined
     return integrationsSummary(integrationsFromRows(linked!.results), addressRows, owners, channex)
   } }
@@ -285,7 +285,7 @@ interface IntegrationLocation {
  */
 function integrationsSummary(
   integrations: ReturnType<typeof integrationsFromRows>, locations: IntegrationLocation[],
-  owners: Map<string, { email: string | null; name: string | null }>,
+  owners: Map<string, { email: string | null; name: string | null; image: string | null }>,
   channex: { status: string; connected_at: string | null } | undefined,
 ) {
   const connected = (provider: typeof integrations[number]['provider']) => {

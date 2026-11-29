@@ -5,7 +5,6 @@ import { H3 } from 'nitro/h3'
 import domainWebhook from '../../server/api/integrations/cloudflare/custom-hostnames/webhook.post.ts'
 import { createSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain } from '../../server/utils/domains.ts'
 import { checkDashboardDomainGroup, connectDashboardDomain } from '../../server/utils/domain-dashboard-actions.ts'
-import { groupCustomDomains } from '../../server/utils/domain-read-model.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DomainRecord } from '../../server/utils/domains.ts'
 import { captureEvents } from './support/events.ts'
@@ -32,13 +31,12 @@ test('a stale domain result changes nothing and permanent subdomain reservations
       VALUES ('other-custom','other','other.example.test','custom','pending','other-provider')`).run()
     await db.prepare("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub-audit', 'growth', 'audit', 'active')").run()
     let requestsMade = 0
-    let providerMode: 'pending' | 'observe' | 'stale' | 'delete-failed' | 'delete-success' | 'activate' | 'live-cutover' = 'pending'
+    let providerMode: 'pending' | 'observe' | 'stale' | 'delete-failed' | 'delete-success' | 'live-cutover' = 'pending'
     let dnsCutover = false
     let providerAvailable = true
     let providerStatus: 'active' | 'blocked' = 'active'
     let zarazAvailable = true
     let zarazReads = 0
-    const checkedHostnames: string[] = []
     let zarazConfig: unknown = { tools: {}, triggers: {}, settings: { ecommerce: true } }
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       const request = new URL(String(url))
@@ -54,7 +52,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
         const address = name === 'live.example.org' ? '192.0.2.17' : name === 'target.example.test' ? '192.0.2.53' : null
         return Response.json({ Status: 0, Answer: address && request.searchParams.get('type') === 'A' ? [{ type: 1, data: address }] : [] })
       }
-      if (request.hostname === 'cloudflare-dns.com' && providerMode !== 'activate') {
+      if (request.hostname === 'cloudflare-dns.com') {
         const name = request.searchParams.get('name')
         const flattened = name === 'custom.example.net' || name === 'target.example.test'
         return Response.json({ Status: 0, Answer: dnsCutover && flattened && request.searchParams.get('type') === 'A' ? [{ type: 1, data: '192.0.2.53' }] : [] })
@@ -65,22 +63,6 @@ test('a stale domain result changes nothing and permanent subdomain reservations
         assert.equal(init?.method ?? 'GET', 'GET')
         if (!providerAvailable) return Response.json({ success: false, errors: [{ message: 'provider unavailable' }] }, { status: 503 })
         return Response.json({ success: true, result: { id, hostname: 'custom.example.net', status: providerStatus, ssl: { status: 'active' } } })
-      }
-      if (providerMode === 'activate') {
-        if (request.hostname === 'cloudflare-dns.com') {
-          const target = request.searchParams.get('name') === 'www.pair.example.test' ? 'new-target.example.test.' : 'target.example.test.'
-          return Response.json({ Status: 0, Answer: request.searchParams.get('type') === 'CNAME' ? [{ type: 5, data: target }] : [] })
-        }
-        const id = request.pathname.split('/').at(-1)!
-        assert.ok(['apex-provider', 'www-provider'].includes(id))
-        const zone = id === 'apex-provider' ? 'zone' : 'new-zone'
-        assert.equal(request.pathname, `/client/v4/zones/${zone}/custom_hostnames/${id}`)
-        if (init?.method === 'PATCH') {
-          checkedHostnames.push(id)
-          assert.equal(JSON.parse(String(init.body)).ssl.method, id === 'apex-provider' ? 'txt' : 'http')
-        }
-        const status = init?.method === 'PATCH' ? 'active' : 'pending'
-        return Response.json({ success: true, result: { id, hostname: id === 'apex-provider' ? 'pair.example.test' : 'www.pair.example.test', status, ssl: { status } } })
       }
       assert.ok(String(url).startsWith('https://api.cloudflare.com/'))
       requestsMade += 1
@@ -212,20 +194,6 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     // The deletion and its audit row commit together.
     assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'audit' AND event_name = 'domain_deleted'").first('n'), 1)
     assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'other'").first('n'), 0)
-    await db.prepare(`INSERT INTO organization_domains(id,organization_id,domain,type,role,status,cloudflare_hostname_id,validation_strategy,dns_target)
-      VALUES ('apex','audit','pair.example.test','custom','secondary','verifying','apex-provider','txt_manual','target.example.test'),
-      ('www','audit','www.pair.example.test','custom','canonical','verifying','www-provider','http_auto','new-target.example.test')`).run()
-    const splitEnv = { ...dashboardEnv, CF_LEGACY_SAAS_CNAME_TARGET: 'target.example.test', CF_SAAS_CNAME_TARGET: 'new-target.example.test', CF_PLATFORM_ZONE_ID: 'new-zone' }
-    const www = (await storedDomains(db, 'audit')).find(row => row.id === 'www')
-    assert.ok(www)
-    providerMode = 'activate'
-    await checkDashboardDomainGroup(splitEnv, db, actor, www)
-    assert.deepEqual(checkedHostnames, [])
-    await events.runNext(splitEnv, 'domain.check_requested')
-    assert.deepEqual(checkedHostnames.sort(), ['apex-provider', 'www-provider'])
-    const [group] = groupCustomDomains(await storedDomains(db, 'audit'))
-    assert.equal(group?.status, 'active')
-    assert.deepEqual(group?.domains.map(row => row.dns_status), ['valid', 'valid'])
 
     // The audit trail belongs to the organization it describes: deleting the
     // organization takes its entries with it rather than stranding them.

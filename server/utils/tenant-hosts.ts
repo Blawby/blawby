@@ -7,14 +7,14 @@ export interface TenantHostEnv {
   NUXT_PUBLIC_PLATFORM_DOMAIN?: string
 }
 
-const PAGES_DEV_HOST = 'krabiclaw.pages.dev'
+// iPhone builds before 1.8.8 (53) call this host for the API and web handoff,
+// so production serves it as the platform until IOS_MINIMUM_VERSION retires them.
 export const LEGACY_FREE_SITE_HOST = 'krabiclaw.com'
 export const BLAWBY_FREE_SITE_HOST = 'blawby.com'
 export const STAGING_PLATFORM_HOST = 'staging.blawby.com'
-export const LEGACY_STAGING_PLATFORM_HOST = 'staging.krabiclaw.com'
 
 const ENVIRONMENT_PLATFORM_HOST_PATTERN = /^(staging)\.(.+)$/
-const ENVIRONMENT_TENANT_ALIAS_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-staging\.(?:blawby|krabiclaw)\.com$/
+const ENVIRONMENT_TENANT_ALIAS_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-staging\.blawby\.com$/
 const TENANT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
 
 // Strip protocol, path, and port so config values (which may be
@@ -41,21 +41,16 @@ export function getPlatformHosts(env: TenantHostEnv): string[] {
     freeSiteHost,
     freeSiteHost === BLAWBY_FREE_SITE_HOST ? LEGACY_FREE_SITE_HOST : '',
     platformHost,
-    platformHost === STAGING_PLATFORM_HOST ? LEGACY_STAGING_PLATFORM_HOST : '',
   ].filter((value): value is string => Boolean(value))))
 }
 
 export function isPlatformHost(host: string, env: TenantHostEnv): boolean {
-  const hostname = hostnameOf(host)
-  if (hostname === PAGES_DEV_HOST || hostname.endsWith(`.${PAGES_DEV_HOST}`)) {
-    return true
-  }
-  return getPlatformHosts(env).includes(hostname)
+  return getPlatformHosts(env).includes(hostnameOf(host))
 }
 
 export function isStagingPlatformHost(host: string): boolean {
   const hostname = hostnameOf(host).toLowerCase().replace(/\.$/, '')
-  return hostname === STAGING_PLATFORM_HOST || hostname === LEGACY_STAGING_PLATFORM_HOST
+  return hostname === STAGING_PLATFORM_HOST
 }
 
 export function isEnvironmentTenantAliasHost(host: string): boolean {
@@ -82,10 +77,7 @@ export function environmentTenantAliasSlug(host: string, env: TenantHostEnv): st
 
   const [, environment, rootDomain] = match
   if (!environment || !rootDomain) return null
-  const legacySuffix = `-${environment}.${LEGACY_FREE_SITE_HOST}`
-  const suffix = platformHost === STAGING_PLATFORM_HOST && hostname.endsWith(legacySuffix)
-    ? legacySuffix
-    : `-${environment}.${rootDomain}`
+  const suffix = `-${environment}.${rootDomain}`
   if (!hostname.endsWith(suffix)) return null
 
   const slug = hostname.slice(0, -suffix.length)

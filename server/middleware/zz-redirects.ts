@@ -187,7 +187,6 @@ export default defineHandler(async (event) => {
         try {
           const targetUrl = new URL(tenantRedirect.toPath || '')
           if (targetUrl.protocol !== 'https:') return false
-          if (['media.krabiclaw.com', 'images.krabiclaw.com'].includes(targetUrl.hostname)) return true
           return getR2KeyFromPublicUrl(cloudflareEnv(event), targetUrl.href) !== null
         } catch {
           return false

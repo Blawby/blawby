@@ -8,6 +8,13 @@
       "when": 1795887492779,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795935965433,
+      "tag": "0001_krabiclaw_to_blawby",
+      "breakpoints": true
     }
   ]
 }

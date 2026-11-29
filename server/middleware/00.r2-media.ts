@@ -1,4 +1,4 @@
-// Serves legacy media URLs and the staging and local media proxy.
+// Serves media on the app origin for staging and local development.
 // Must run before tenant-resolution (filename prefix "00." ensures alphabetical priority).
 // Handles range requests so video seeking works in browsers.
 
@@ -10,11 +10,10 @@ import { privateMediaPlacementSql } from '~/shared/media-placement-contract'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { isNonProductionHost } from '~/server/utils/tenant-hosts'
 
-const MEDIA_HOST = 'media.krabiclaw.com'
 const WORKER_MEDIA_PREFIX = '/__media/'
 
 // Staging and local public media URLs use /__media on the app origin.
-// Production media uses the dedicated CDN hosts.
+// Production media is the R2 custom domain in MEDIA_BASE_URL.
 function isWorkerMediaPathAllowed(event: Parameters<typeof getHeader>[0]): boolean {
   if (import.meta.dev) return true
   const hostname = ((event.req.headers.get('host')) || '').split(':')[0] ?? ''
@@ -30,44 +29,32 @@ function isolateWorkerMediaResponse(event: Parameters<typeof getHeader>[0]): voi
   for (const [name, value] of Object.entries(WORKER_MEDIA_ISOLATION_HEADERS)) setHeader(event, name, value)
 }
 
-// This host serves R2 objects and nothing else, so every answer it gives is a
+// This path serves R2 objects and nothing else, so every answer it gives is a
 // bare response. Throwing here instead sent the request into Nuxt's error
 // pipeline, which renders /__nuxt_error through an internal self-fetch — and a
 // nested self-fetch inherits no Cloudflare bindings, so this same handler ran
 // again with no MEDIA_BUCKET and answered 503. That is how a missing
 // robots.txt reached the client as "Media storage unavailable" instead of 404.
-function mediaResponse(
-  isolated: boolean,
-  status: number,
-  headers: Record<string, string> = {},
-): Response {
-  return new Response(null, {
-    status,
-    headers: { ...(isolated ? WORKER_MEDIA_ISOLATION_HEADERS : {}), ...headers },
-  })
+function mediaResponse(status: number, headers: Record<string, string> = {}): Response {
+  return new Response(null, { status, headers: { ...WORKER_MEDIA_ISOLATION_HEADERS, ...headers } })
 }
 
 export default defineHandler(async (event) => {
-  const host = ((event.req.headers.get('host')) || '').split(':')[0]
   const url = event.url
-  const isMediaHost = host === MEDIA_HOST
-  const isWorkerMediaPath = url.pathname.startsWith(WORKER_MEDIA_PREFIX) && isWorkerMediaPathAllowed(event)
-  if (!isMediaHost && !isWorkerMediaPath) return
-  if (isWorkerMediaPath) isolateWorkerMediaResponse(event)
+  if (!url.pathname.startsWith(WORKER_MEDIA_PREFIX) || !isWorkerMediaPathAllowed(event)) return
+  isolateWorkerMediaResponse(event)
 
   const env = cloudflareEnv(event)
   const bucket = env.MEDIA_BUCKET
-  if (!bucket) return mediaResponse(isWorkerMediaPath, 503)
+  if (!bucket) return mediaResponse(503)
 
-  const key = isWorkerMediaPath
-    ? url.pathname.slice(WORKER_MEDIA_PREFIX.length)
-    : url.pathname.replace(/^\/+/, '')
+  const key = url.pathname.slice(WORKER_MEDIA_PREFIX.length)
   // This bucket holds public files only; a private slot's file is in PRIVATE_MEDIA_BUCKET.
-  if (!key) return mediaResponse(isWorkerMediaPath, 404)
+  if (!key) return mediaResponse(404)
   const privateFile = await queryFirst<{ id: string }>(env.DB, `SELECT ma.id FROM media_assets ma JOIN media_placements mp
     ON mp.asset_id = ma.id AND mp.organization_id = ma.organization_id
     WHERE ma.r2_key = ? AND ma.status = 'active' AND mp.status = 'active' AND ${privateMediaPlacementSql('mp')} LIMIT 1`, [key])
-  if (privateFile) return mediaResponse(isWorkerMediaPath, 404)
+  if (privateFile) return mediaResponse(404)
 
   const rangeHeader = (event.req.headers.get('range'))
 
@@ -76,22 +63,22 @@ export default defineHandler(async (event) => {
     try {
       head = await bucket.head(key)
     } catch {
-      return mediaResponse(isWorkerMediaPath, 502)
+      return mediaResponse(502)
     }
-    if (!head) return mediaResponse(isWorkerMediaPath, 404)
+    if (!head) return mediaResponse(404)
 
     const totalSize = head.size
     const rangeMatch = rangeHeader.match(/bytes=(\d+)-(\d*)/)
     // A missing object and an unsatisfiable range are answers, not R2 faults,
     // so they keep the status this block chose rather than becoming a 502.
-    if (!rangeMatch) return mediaResponse(isWorkerMediaPath, 416, { 'content-range': `bytes */${totalSize}` })
+    if (!rangeMatch) return mediaResponse(416, { 'content-range': `bytes */${totalSize}` })
 
     const start = parseInt(rangeMatch[1] ?? '0', 10)
     // An end past the object is satisfiable and means its last byte (RFC 9110 §14.1.2).
     const end = rangeMatch[2] ? Math.min(parseInt(rangeMatch[2], 10), totalSize - 1) : totalSize - 1
 
     if (start >= totalSize || start > end || start < 0) {
-      return mediaResponse(isWorkerMediaPath, 416, { 'content-range': `bytes */${totalSize}` })
+      return mediaResponse(416, { 'content-range': `bytes */${totalSize}` })
     }
 
     const length = end - start + 1
@@ -100,9 +87,9 @@ export default defineHandler(async (event) => {
     try {
       obj = await bucket.get(key, { range: { offset: start, length } })
     } catch {
-      return mediaResponse(isWorkerMediaPath, 502)
+      return mediaResponse(502)
     }
-    if (!obj) return mediaResponse(isWorkerMediaPath, 404)
+    if (!obj) return mediaResponse(404)
 
     setResponseStatus(event, 206)
     setHeader(event, 'content-type', obj.httpMetadata?.contentType ?? 'application/octet-stream')
@@ -117,9 +104,9 @@ export default defineHandler(async (event) => {
   try {
     obj = await bucket.get(key)
   } catch {
-    return mediaResponse(isWorkerMediaPath, 502)
+    return mediaResponse(502)
   }
-  if (!obj) return mediaResponse(isWorkerMediaPath, 404)
+  if (!obj) return mediaResponse(404)
 
   setHeader(event, 'content-type', obj.httpMetadata?.contentType ?? 'application/octet-stream')
   setHeader(event, 'content-length', String(obj.size))

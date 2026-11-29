@@ -30,16 +30,14 @@ upstream_protocol = "http"
 # Keep this list in sync with SCHEDULED_TASKS in server/scheduled-tasks.ts.
 crons = ["0 0 * * SUN"]
 
+# The previous domain: older iPhone builds call krabiclaw.com, and retired
+# *.krabiclaw.com sites redirect to their successors from organization_domains.
 [[routes]]
 pattern = "*.krabiclaw.com/*"
 zone_name = "krabiclaw.com"
 
 [[routes]]
 pattern = "krabiclaw.com/*"
-zone_name = "krabiclaw.com"
-
-[[routes]]
-pattern = "*/*"
 zone_name = "krabiclaw.com"
 
 [[routes]]
@@ -285,9 +283,7 @@ binding = "IMAGES"
 name = "blawby-staging"
 routes = [
   { pattern = "staging.blawby.com/*", zone_name = "blawby.com" },
-  { pattern = "*-staging.blawby.com/*", zone_name = "blawby.com" },
-  { pattern = "staging.krabiclaw.com/*", zone_name = "krabiclaw.com" },
-  { pattern = "*-staging.krabiclaw.com/*", zone_name = "krabiclaw.com" }
+  { pattern = "*-staging.blawby.com/*", zone_name = "blawby.com" }
 ]
 
 # Staging runs where production runs, beside the database, so its timings predict production's.

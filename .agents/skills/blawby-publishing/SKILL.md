@@ -106,15 +106,16 @@ There is no background cron job broadcasting newly published articles to subscri
 An article publish creates or updates the website and RSS/feed representation only.
 
 When an email broadcast to the Product News list is desired:
-- It requires **explicit owner authorization** and is dispatched via an intentional
-  operator command or authorized tool call, never as a silent background side-effect.
-- In a real-email environment, the canonical sender uses Resend's Product News
-  Segment and Topic. The title becomes the subject, summary becomes preview
-  text, cover becomes the hero, and text blocks become the email body.
+- It requires **explicit owner authorization** and is sent with the MCP tool
+  `send_article_broadcast` on the published, listed platform article, never as
+  a silent background side-effect. Each article can be sent once.
+- In a real-email environment it sends one Resend Broadcast to the Product News
+  Segment and Topic, which account writes keep current. The
+  title becomes the subject, summary becomes preview text, cover becomes the
+  hero, and text blocks become the email body.
 - Video, FAQ, and CTA blocks are not carried directly in email markup; the article
   link allows the reader to reach the full interactive surface.
-- An explicit broadcast must check recipient preferences and excluded test addresses.
-  A stored claim or provider ID is not proof of receipt; verify actual provider status.
+- A provider ID is not proof of receipt; read the Broadcast's status in Resend.
 
 ## Package for performance
 

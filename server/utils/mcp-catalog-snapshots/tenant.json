@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:39d685bbf1d598aefdfb1bf0448dd72f3428c7253e627f237c0002e09ff5e85d",
-  "documentationFingerprint": "sha256:240642c4e3998e1a40a17fd0e8c204758e388192e6ca9ecaa323aabb7c20d256",
+  "fingerprint": "sha256:25eb9bcc294b1aa70fd6bb469749a0b67e6c8a5bbde1645df2664bd08c628d4a",
+  "documentationFingerprint": "sha256:5382d5edf4e80370c0c7aa10eaae7b252ccf4942fce7a2e989ec93da41262b08",
   "tools": [
     {
       "name": "add_organization_language",
@@ -77438,7 +77438,7 @@
     {
       "name": "publish_blog_post",
       "title": "Publish blog post",
-      "description": "Publish the selected draft blog or documentation article when publication is requested. Requires updated_at from the latest read. An already published article is unchanged, including its date and announcement. Returns its publication state, revision and website URL; this does not publish to Facebook or Instagram.",
+      "description": "Publish the selected draft blog or documentation article when publication is requested. Requires updated_at from the latest read. An already published article is unchanged, including its date. Publishing emails no one. Returns its publication state, revision and website URL; this does not publish to Facebook or Instagram.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -104362,6 +104362,101 @@
       ],
       "domain": "guest_messaging",
       "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "send_article_broadcast",
+      "title": "Send article broadcast",
+      "description": "Email one published, listed article of the Blawby platform organization to everyone subscribed to Blawby news (the Resend Product News list), as a Resend Broadcast with Resend's unsubscribe link. Only the platform organization can use it, and each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "post_id": {
+            "description": "The article id from create_blog_post, get_blog_post or list_blog_posts.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "post_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "broadcast": {
+            "additionalProperties": false,
+            "properties": {
+              "broadcast_id": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "provider",
+                  "log_only"
+                ],
+                "type": "string"
+              },
+              "post_id": {
+                "type": "string"
+              },
+              "provider_broadcast_id": {
+                "description": "The Resend Broadcast id; starts with log-only: where the environment does not deliver email.",
+                "type": "string"
+              },
+              "public_url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "broadcast_id",
+              "post_id",
+              "title",
+              "public_url",
+              "provider_broadcast_id",
+              "mode",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "broadcast"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Send article broadcast"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "blog",
+      "minimumRole": "owner",
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null

@@ -13,7 +13,7 @@ import { notifyGuestThreadReply } from '../../server/utils/notifications.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { reconcileProductNewsContacts, reconcileProductNewsFromProvider, syncProductNewsContact } from '../../server/domain/product-news-contacts.ts'
 import { disableCategoryEmail, getNotificationPreferences, setNotificationPreference } from '../../server/domain/notification-preferences.ts'
-import { runArticleBroadcast } from '../../server/domain/article-broadcast.ts'
+import { sendArticleBroadcast } from '../../server/domain/article-broadcast.ts'
 import { buildUnsubscribeUrls } from '../../server/utils/unsubscribe.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -722,7 +722,7 @@ test('Product News opt-in, opt-out and provider unsubscribes follow the exact su
   }
 })
 
-test('an article is announced once as a native Broadcast whose id is stored before it is sent', async (t) => {
+test('a platform article is sent once as a Resend Broadcast, and the stored row refuses every later send', async (t) => {
   const resend = fakeResend(t)
   const { runtime, db } = await runtimeWithSchema()
   try {
@@ -741,15 +741,24 @@ test('an article is announced once as a native Broadcast whose id is stored befo
        ('block-proof-body', 'article-proof', 'markdown', 2, NULL, '{"markdown":"Compare the [plans](/pricing) first.","editor_mode":"rich"}')`,
     ]) await db.prepare(statement).run()
 
-    // The send fails once: the tick throws, and the draft id is already stored.
-    resend.failNext('POST /broadcasts/broadcast-')
-    await assert.rejects(() => runArticleBroadcast(db, PROVIDER_ENV), /broadcasts\.send failed/)
-    const row = await db.prepare("SELECT id, provider_broadcast_id FROM broadcasts WHERE content_document_id = 'article-proof'").first<{ id: string; provider_broadcast_id: string }>()
-    assert.ok(row?.provider_broadcast_id)
+    const send = () => sendArticleBroadcast(db, PROVIDER_ENV, { organizationId: 'org-platform', postId: 'article-proof' })
+    const rowCount = async () => (await db.prepare("SELECT count(*) AS n FROM broadcasts WHERE content_document_id = 'article-proof'").first<{ n: number }>())!.n
+
+    // Resend refuses the send: the claimed row goes with it, so the article can be sent again.
+    resend.failNext('POST /broadcasts')
+    await assert.rejects(send, /broadcasts\.create failed/)
+    assert.equal(await rowCount(), 0)
+
+    const sent = await send()
+    const row = await db.prepare("SELECT provider_broadcast_id FROM broadcasts WHERE content_document_id = 'article-proof'").first<{ provider_broadcast_id: string }>()
+    assert.equal(row?.provider_broadcast_id, sent.provider_broadcast_id)
+    assert.equal(resend.broadcasts.get(sent.provider_broadcast_id)!.status, 'sent')
     const creates = resend.calls.filter(call => call.method === 'POST' && call.path === '/broadcasts')
-    assert.equal(creates.length, 1)
-    const draft = creates[0]!.body as Record<string, string>
-    assert.deepEqual([draft.segment_id, draft.topic_id, draft.subject, draft.from, draft.send], [SEGMENT, TOPIC, 'Proof article', 'Blawby <hello@blawby.com>', undefined])
+    assert.equal(creates.length, 2)
+    const draft = creates[1]!.body as Record<string, string | boolean>
+    assert.deepEqual([draft.segment_id, draft.topic_id, draft.subject, draft.from, draft.send], [SEGMENT, TOPIC, 'Proof article', 'Blawby <hello@blawby.com>', true])
+    assert.equal(sent.public_url, 'https://proof.example/blog/proof-article')
+    if (typeof draft.html !== 'string' || typeof draft.text !== 'string') throw new Error('Broadcast was created without html and text')
     assert.ok(draft.html.includes('{{{RESEND_UNSUBSCRIBE_URL}}}'))
     // The article's own text is the email, read in the order it was written,
     // with the repeated title dropped and the site link made absolute.
@@ -758,23 +767,16 @@ test('an article is announced once as a native Broadcast whose id is stored befo
     assert.equal(draft.html.split('Proof article').length - 1, 1)
     assert.ok(draft.text.includes('Show the receipts before the pitch.'))
     assert.ok(!draft.html.includes('/api/public/notifications/unsubscribe'))
-    // The reconciliation ran before the draft was created.
-    const firstCreate = resend.calls.findIndex(call => call.path === '/broadcasts')
-    assert.ok(resend.calls.slice(0, firstCreate).some(call => call.method === 'POST' && call.path === '/contacts'))
-
-    // The retry sends that same Broadcast; nothing is created or rendered again.
-    const retried = await runArticleBroadcast(db, PROVIDER_ENV)
-    assert.equal(retried.provider_broadcast_id, row.provider_broadcast_id)
-    assert.equal(resend.broadcasts.get(row.provider_broadcast_id)!.status, 'sent')
-    assert.equal(resend.calls.filter(call => call.path === '/broadcasts').length, 1)
-    assert.deepEqual(resend.calls.filter(call => call.path.endsWith('/send')).map(call => call.path), [`/broadcasts/${row.provider_broadcast_id}/send`, `/broadcasts/${row.provider_broadcast_id}/send`])
-
-    // Sent once: the next tick has nothing to announce, and no recipient was
-    // mailed one at a time.
-    assert.equal((await runArticleBroadcast(db, PROVIDER_ENV)).skipped, 'no article to announce')
+    // Two more requests — overlapping, or a client retrying a timed-out call —
+    // are refused by the stored row and never reach Resend.
+    const again = await Promise.allSettled([send(), send()])
+    for (const outcome of again) {
+      assert.equal(outcome.status, 'rejected')
+      assert.equal((outcome as PromiseRejectedResult).reason?.data?.code, 'ARTICLE_ALREADY_BROADCAST')
+    }
+    assert.equal(resend.calls.filter(call => call.method === 'POST' && call.path === '/broadcasts').length, 2)
+    assert.equal(await rowCount(), 1)
     assert.equal(resend.calls.filter(call => call.path === '/emails').length, 0)
-    assert.equal((await db.prepare("SELECT count(*) AS n FROM broadcasts").first<{ n: number }>())!.n, 1)
-    assert.equal((await db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = 'broadcast_deliveries'").first<{ n: number }>())!.n, 0)
   } finally {
     await runtime.dispose()
   }

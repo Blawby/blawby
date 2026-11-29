@@ -1,9 +1,9 @@
 /**
  * Brings the Resend Product News Segment and Topic into line with every Better
  * Auth user in an environment's D1, then removes Segment members who are not
- * an eligible user there. It runs the same reconciliation the article
- * broadcast runs before every send, so it is safe to repeat: a second run
- * over unchanged state reports zero changes.
+ * an eligible user there. Account writes keep the Segment current from then
+ * on; this catches up accounts verified before they did. It is safe to
+ * repeat: a second run over unchanged state reports zero changes.
  *
  * It must complete with no failures before the first native Product News
  * Broadcast is sent.

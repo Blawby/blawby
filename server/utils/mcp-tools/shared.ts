@@ -872,6 +872,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_organizations: R,
   list_site_pages: R,
   publish_blog_post: { ...D, openWorldHint: true },
+  // Emails every Product News subscriber through a Resend Broadcast.
+  send_article_broadcast: { ...D, openWorldHint: true },
   publish_post: { ...D, openWorldHint: true },
   put_resource_localization: { ...D, openWorldHint: true },
   remove_media: { ...D, openWorldHint: true },

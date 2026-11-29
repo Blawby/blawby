@@ -1,4 +1,4 @@
-import { queryAll } from '~/server/db'
+import { execute, queryAll, queryFirst } from '~/server/db'
 import { isPlatformSite } from '~/utils/site-routing'
 import { customHostnameZone, type DomainEnv } from '~/server/utils/domains'
 import { LEGACY_NATIVE_PAGEVIEW_ZARAZ_EVENT, NATIVE_PAGEVIEW_ZARAZ_EVENT, ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME } from '~/utils/zaraz-consent'
@@ -87,6 +87,8 @@ type CloudflareEnvelope<T> = {
 }
 
 const CF_API_BASE = 'https://api.cloudflare.com/client/v4'
+const LOCK_STALE_MS = 60_000
+const LOCK_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000]
 const TENANT_KEY_PREFIX = 'ga-tenant-'
 // Not under TENANT_KEY_PREFIX: it is shared by every GA4 tool and outlives any one tenant's.
 const NATIVE_PAGEVIEW_TRIGGER_KEY = 'blawby-native-pageview'
@@ -129,6 +131,28 @@ async function zarazRequest<T>(zoneId: string, token: string, init: RequestInit 
     throw new Error(message || `Cloudflare Zaraz API request failed (${response.status})`)
   }
   return payload.result
+}
+
+async function acquireLock(db: D1Database, zoneId: string): Promise<number> {
+  const key = 'lease:zaraz:' + zoneId
+  for (const delay of LOCK_RETRY_DELAYS_MS) {
+    const now = new Date()
+    const lease = await queryFirst<{ count: number }>(db, `
+      INSERT INTO rate_limits (key, count, updated_at, expires_at) VALUES (?, 1, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET count = rate_limits.count + 1,
+        updated_at = excluded.updated_at, expires_at = excluded.expires_at
+      WHERE rate_limits.expires_at <= excluded.updated_at
+      RETURNING count
+    `, [key, now.toISOString(), new Date(now.getTime() + LOCK_STALE_MS).toISOString()])
+    if (lease) return lease.count
+    await new Promise(resolve => setTimeout(resolve, delay))
+  }
+  throw new Error('Timed out waiting for Zaraz configuration sync lock')
+}
+
+async function releaseLock(db: D1Database, zoneId: string, generation: number): Promise<void> {
+  await execute(db, `UPDATE rate_limits SET expires_at = ? WHERE key = ? AND count = ?`,
+    [new Date().toISOString(), 'lease:zaraz:' + zoneId, generation])
 }
 
 function tenantKey(organizationId: string): string {
@@ -525,27 +549,32 @@ export async function reconcileZarazAnalytics(
   }
   let platformTemplate: PlatformZarazTemplate | undefined
   for (const zone of zones) {
-    const input = { tenants: zone.tenants, platformOrigin: platformUrl.origin, platformTemplate: zone.id === platformZone ? platformTemplate : undefined }
-    const config = await zarazRequest<ZarazConfig>(zone.id, token)
-    const changes = reconcileZarazAnalyticsConfig(config, input)
-    if (changes.updated) {
-      await zarazRequest<ZarazConfig>(zone.id, token, { method: 'PUT', body: JSON.stringify(config) })
-      const persisted = await zarazRequest<ZarazConfig>(zone.id, token)
-      if (reconcileZarazAnalyticsConfig(persisted, input).updated) {
-        throw new Error(`Zaraz zone ${zone.id} did not retain the reconciled native analytics settings`)
+    const generation = await acquireLock(db, zone.id)
+    try {
+      const input = { tenants: zone.tenants, platformOrigin: platformUrl.origin, platformTemplate: zone.id === platformZone ? platformTemplate : undefined }
+      const config = await zarazRequest<ZarazConfig>(zone.id, token)
+      const changes = reconcileZarazAnalyticsConfig(config, input)
+      if (changes.updated) {
+        await zarazRequest<ZarazConfig>(zone.id, token, { method: 'PUT', body: JSON.stringify(config) })
+        const persisted = await zarazRequest<ZarazConfig>(zone.id, token)
+        if (reconcileZarazAnalyticsConfig(persisted, input).updated) {
+          throw new Error(`Zaraz zone ${zone.id} did not retain the reconciled native analytics settings`)
+        }
       }
-    }
-    if (zone.id === saasZone && platformTemplateKey) {
-      const tool = config.tools[platformTemplateKey]
-      const allTracks = config.triggers.AllTracks
-      if (!isGa4Tool(tool) || !allTracks || !Array.isArray(allTracks.loadRules)
-        || !Object.values(tool.actions).some(action => action.actionType === 'event' && action.enabled)) {
-        throw new Error('The existing platform Zaraz tool must support ordinary events before it can be configured on the separate platform zone')
+      if (zone.id === saasZone && platformTemplateKey) {
+        const tool = config.tools[platformTemplateKey]
+        const allTracks = config.triggers.AllTracks
+        if (!isGa4Tool(tool) || !allTracks || !Array.isArray(allTracks.loadRules)
+          || !Object.values(tool.actions).some(action => action.actionType === 'event' && action.enabled)) {
+          throw new Error('The existing platform Zaraz tool must support ordinary events before it can be configured on the separate platform zone')
+        }
+        platformTemplate = { tool, allTracks: allTracks as ZarazTrigger }
       }
-      platformTemplate = { tool, allTracks: allTracks as ZarazTrigger }
+      result.removedAnalyticsTools += changes.removedAnalyticsTools
+      result.updated ||= changes.updated
+    } finally {
+      await releaseLock(db, zone.id, generation)
     }
-    result.removedAnalyticsTools += changes.removedAnalyticsTools
-    result.updated ||= changes.updated
   }
   return result
 }

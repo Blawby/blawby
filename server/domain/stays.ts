@@ -574,10 +574,12 @@ function stayHomeQueries(organization: BatchQuery, product: string | BatchQuery 
      ORDER BY c.internal_name, p.id`,
     params: [...organization.params!, ...target?.params ?? [], ...scope.params],
   }, {
-    query: `SELECT pr.*, v.product_id FROM prices pr
-      JOIN product_variants v ON v.organization_id = pr.organization_id AND v.id = pr.product_variant_id
-      JOIN product_stay_configs c ON c.organization_id = v.organization_id AND c.product_id = v.product_id
-     WHERE pr.organization_id = ${organization.query} ${target ? `AND v.product_id IN (${target.query})` : ''} AND v.active = 1 AND pr.stay_date IS NULL AND pr.weekend = 0
+    // Homes' variants first, then each one's base price by its own index: read from the
+    // organization's prices it walked every dated night of every home (13,034 rows for 61 prices).
+    query: `SELECT pr.*, v.product_id FROM product_stay_configs c
+      JOIN product_variants v ON v.organization_id = c.organization_id AND v.product_id = c.product_id
+      CROSS JOIN prices pr ON +pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+     WHERE c.organization_id = ${organization.query} ${target ? `AND v.product_id IN (${target.query})` : ''} AND v.active = 1 AND pr.stay_date IS NULL AND pr.weekend = 0
      ORDER BY v.sort_order, v.id`,
     params: [...organization.params!, ...target?.params ?? []],
   }]

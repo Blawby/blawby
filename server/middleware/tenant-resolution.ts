@@ -16,6 +16,7 @@ import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from "~/server/db";
 import { TENANT_TYPES } from "~/utils/tenant-routing";
 import { cloudflareEnv, isInternalSelfFetch, readRequiredBody } from "../utils/api-response";
+import { platformHostname } from "../utils/domains";
 import {
   BLAWBY_FREE_SITE_HOST, environmentTenantAliasSlug, isNonProductionHost, LEGACY_FREE_SITE_HOST, normalizeHost,
   hostnameOf,
@@ -164,7 +165,7 @@ function tenantSelectFor(event: H3Event) {
     FROM (${redirect.query})) AS redirect_json`, params: redirect.params }
 }
 
-async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain: string, selection: string, parameters: string[]) {
+async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain: string, selection: string, parameters: string[], servedHere?: { sql: string; params: unknown[] }) {
   const read = tenantSelectFor(event)
   const host = { query: `${read.query}, ${canonicalDomain} AS canonical_domain ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   if ((event.url.searchParams.has(PREVIEW_TOKEN_QUERY) || getCookie(event, PREVIEW_COOKIE_NAME))
@@ -313,9 +314,12 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
     ? await preparePaymentReturn(tenantScope, returningId, claim) : null
+  // A page request that tenant-routing will redirect to the canonical host reads only the host row.
+  const documentViewer = servedHere && !path.startsWith('/api/') ? { query: `SELECT o.id ${selection}
+    AND o.status = 'active' AND o.onboarding_status = 'active' AND ${servedHere.sql} LIMIT 1`, params: [...parameters, ...servedHere.params] } : authorized
   const [hostRows, ...results] = await executeBatch(db, [
     host, ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...authored?.queries ?? [], ...inquiry ? [inquiry.statement] : []]
-      .map(query => withViewer(authorized, query)),
+      .map(query => withViewer(documentViewer, query)),
     ...(returnPlan ? [returnPlan] : []),
   ], {
     operation: 'Read the public tenant document',
@@ -929,6 +933,8 @@ export async function resolveTenant(
   const hostname = hostnameOf(host);
 
   if (!db || !hostname) return null;
+  // tenant-routing redirects a page on any host but the canonical one, unless the canonical one is a free subdomain.
+  const freeDomainSuffix = `.${platformHostname(runtimeEnv)}`
 
   // Local development support (e.g., demo.localhost)
   if (hostname.includes(".localhost")) {
@@ -946,7 +952,8 @@ export async function resolveTenant(
     LEFT JOIN organization_domains canonical
       ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
     WHERE sd.domain = ? AND sd.type IN ('custom', 'subdomain') AND sd.status = 'active'
-  `, [hostname])
+  `, [hostname], { sql: '(canonical.domain IS NULL OR canonical.domain = sd.domain OR substr(canonical.domain, -?) = ?)',
+    params: [freeDomainSuffix.length, freeDomainSuffix] })
   if (tenant || event.context.authorizedPaymentReturn) return tenant
 
   const spent = await queryFirst<{ successor_domain: string | null }>(

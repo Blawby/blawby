@@ -246,7 +246,9 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   async function openBooking() {
     bookingStep.value = 1
     bookingError.value = ''
-    month.value ??= calendarMonth.value
+    // The calendar opens on the month of the next open time the page was served with, not on a month with nothing left in it.
+    const next = upcomingSessions.value[0]
+    month.value ??= next ? `${localDateOf(next).slice(0, 7)}-01` : calendarMonth.value
     await loadSessions()
   }
 

@@ -23,9 +23,7 @@ export const DEMO_HOSTS = new Set([
   'demo.blawby.com',
   'saltleaf-stays-demo.blawby.com',
   'cedar-legal.blawby.com',
-  'demo.krabiclaw.com',
   'demo.localhost',
-  'cedar-legal.krabiclaw.com',
   'cedar-legal.localhost',
 ])
 

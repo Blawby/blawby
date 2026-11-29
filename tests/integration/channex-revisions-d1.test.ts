@@ -280,9 +280,9 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     assert.equal(setup.searchParams.get('oauth_session_key'), 'channex-test-token')
     assert.equal(setup.searchParams.get('channels'), 'VRB')
     assert.equal(setup.searchParams.get('property_id'), 'prop-1')
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', status: 'needs_review' }])
+    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'needs_review' }])
     active = true
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', status: 'connected' }])
+    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'connected' }])
     channex.revise('vrbo-revision', {
       id: 'vrbo-booking', property_id: 'prop-1', ota_name: 'VRBO', status: 'new',
       arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: 'vrbo-revision',
@@ -373,7 +373,7 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
     return await channex.fetch(input, init)
   }) as typeof fetch
   try {
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', status: 'not_connected' }])
+    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'not_connected' }])
     assert.deepEqual(await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner'), { preparing: true })
     confirmInventory = true
     const ready = await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner')

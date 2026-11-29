@@ -26,7 +26,7 @@ export default defineHandler(async event=>{
    draft = screen ? prepareActiveOnboardingDraft(user) : undefined
    const owners = { sql: `SELECT o.id FROM member m JOIN organization o ON o.id=m.organizationId WHERE m.userId=${user.query} AND (? = 0 OR o.onboarding_status = ?)`, params: [...user.params ?? [], Number(activeOnly), 'active'] }
    return [{ query: `SELECT o.id,o.slug,o.name,o.vertical,o.default_currency,m.role, (${calendar.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id=m.organizationId WHERE m.userId=${user.query} AND (? = 0 OR o.onboarding_status = ?) ORDER BY o.name`, params: [...calendar.query.params ?? [], ...owners.params] },
-     mediaPlacementsQuery({ organizationId: { sql: 'mp.owner_id' }, ownerType: 'organization', owners, slot: 'logo' }), ...(draft ? [draft.query] : [])]
+     mediaPlacementsQuery({ organizationId: { sql: 'mp.owner_id' }, ownerType: 'organization', owners, slot: ['favicon', 'logo'] }), ...(draft ? [draft.query] : [])]
  }
  const document: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
  const session=await getAuthSession(event,env,{document,forwardCookies:true})

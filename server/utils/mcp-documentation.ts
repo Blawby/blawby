@@ -6,7 +6,6 @@ import type { McpToolDefinition } from '~/server/utils/mcp-tools/shared'
 
 /** An entire source-mode Markdown block opts a CMS article into the deployed reference. */
 export const MCP_TOOL_REFERENCE_DIRECTIVE = '<!-- blawby:mcp-tool-reference -->'
-const LEGACY_MCP_TOOL_REFERENCE_DIRECTIVE = '<!-- krabiclaw:mcp-tool-reference -->'
 
 interface DocumentationBlock {
   type: string
@@ -190,8 +189,7 @@ export function renderMcpToolReference(tools: McpToolDefinition[]) {
 }
 
 function isMcpToolReference(block: DocumentationBlock): boolean {
-  return block.type === 'markdown' && (block.data.markdown === MCP_TOOL_REFERENCE_DIRECTIVE
-    || block.data.markdown === LEGACY_MCP_TOOL_REFERENCE_DIRECTIVE)
+  return block.type === 'markdown' && block.data.markdown === MCP_TOOL_REFERENCE_DIRECTIVE
 }
 
 export function hasMcpToolReference(blocks: DocumentationBlock[]) {

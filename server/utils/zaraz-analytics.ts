@@ -1,7 +1,7 @@
 import { execute, queryAll, queryFirst } from '~/server/db'
 import { isPlatformSite } from '~/utils/site-routing'
-import { customHostnameZone, type DomainEnv } from '~/server/utils/domains'
-import { LEGACY_NATIVE_PAGEVIEW_ZARAZ_EVENT, NATIVE_PAGEVIEW_ZARAZ_EVENT, ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME } from '~/utils/zaraz-consent'
+import type { DomainEnv } from '~/server/utils/domains'
+import { NATIVE_PAGEVIEW_ZARAZ_EVENT, ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME } from '~/utils/zaraz-consent'
 import english from '~/i18n/locales/en'
 
 const ZARAZ_ANALYTICS_PURPOSE = {
@@ -92,8 +92,7 @@ const LOCK_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000]
 const TENANT_KEY_PREFIX = 'ga-tenant-'
 // Not under TENANT_KEY_PREFIX: it is shared by every GA4 tool and outlives any one tenant's.
 const NATIVE_PAGEVIEW_TRIGGER_KEY = 'blawby-native-pageview'
-// Active tabs and older Worker versions may still send the legacy event.
-const NATIVE_PAGEVIEW_EVENT_PATTERN = `^(?:${NATIVE_PAGEVIEW_ZARAZ_EVENT}|${LEGACY_NATIVE_PAGEVIEW_ZARAZ_EVENT})$`
+const NATIVE_PAGEVIEW_EVENT_PATTERN = `^${NATIVE_PAGEVIEW_ZARAZ_EVENT}$`
 const nativePageviewRule = { id: 'kc-native-pageview', match: '{{ client.__zarazTrack }}', op: 'MATCH_REGEX', value: NATIVE_PAGEVIEW_EVENT_PATTERN }
 const excludeNativePageviewRule = { ...nativePageviewRule, id: 'kc-exclude-native-pageview', op: 'NOT_MATCH_REGEX' }
 const GOOGLE_VENDOR_NAME = 'Google Analytics'
@@ -417,21 +416,6 @@ export function reconcileZarazAnalyticsConfig(
   config.triggers ||= {}
   config.tools ||= {}
   const before = stableStringify(config)
-  const legacyPageviewKey = 'krabiclaw-native-pageview'
-  const { [legacyPageviewKey]: legacyPageviewTrigger, ...currentTriggers } = config.triggers
-  if (legacyPageviewTrigger) {
-    config.triggers = { ...currentTriggers, [NATIVE_PAGEVIEW_TRIGGER_KEY]: currentTriggers[NATIVE_PAGEVIEW_TRIGGER_KEY] ?? legacyPageviewTrigger }
-    for (const tool of Object.values(config.tools)) {
-      for (const action of Object.values(tool.actions ?? {})) {
-        if (action.firingTriggers) {
-          action.firingTriggers = action.firingTriggers.map(key => key === legacyPageviewKey ? NATIVE_PAGEVIEW_TRIGGER_KEY : key)
-        }
-        if (action.blockingTriggers) {
-          action.blockingTriggers = action.blockingTriggers.map(key => key === legacyPageviewKey ? NATIVE_PAGEVIEW_TRIGGER_KEY : key)
-        }
-      }
-    }
-  }
   const desiredToolKeys = new Set(input.tenants.map(tenant => tenantKey(tenant.organizationId)))
   const desiredTriggerKeys = new Set(input.tenants.flatMap(tenant => {
     const k = tenantKey(tenant.organizationId)
@@ -514,12 +498,9 @@ export async function reconcileZarazAnalytics(
     const tenantHosts = zones[0]!.tenants
     let platformTenants = tenantHosts
     if (separateZones) {
-      const managedPlatformHostnames = new Set(rows.filter(row =>
-        row.type === 'custom' && customHostnameZone(env, row.dns_target) === platformZone,
-      ).map(row => row.domain.toLowerCase()))
+      // Custom hostnames all live in the SaaS zone.
       const hostedByPlatformZone = (hostname: string) =>
         hostname === platformUrl.hostname || hostname.endsWith(`.${platformUrl.hostname}`)
-        || managedPlatformHostnames.has(hostname)
       const selectHosts = (matches: (hostname: string) => boolean) => tenantHosts
         .map(tenant => ({ ...tenant, hostnames: tenant.hostnames.filter(matches) }))
         .filter(tenant => tenant.hostnames.length > 0)

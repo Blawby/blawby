@@ -1,4 +1,4 @@
-import { BLAWBY_FREE_SITE_HOST, environmentTenantAliasHostname, LEGACY_FREE_SITE_HOST, normalizeHost } from '~/server/utils/tenant-hosts'
+import { environmentTenantAliasHostname, normalizeHost } from '~/server/utils/tenant-hosts'
 
 /**
  * Where a site lives, from the browser's point of view.
@@ -23,8 +23,7 @@ export function tenantOrganizationOrigin(input: {
   const protocol = input.freeOrganizationDomain.startsWith('http://') ? 'http:' : 'https:'
   const canonicalHost = normalizeHost(input.canonicalDomain)
   const freeSiteHost = normalizeHost(input.freeOrganizationDomain)
-  if (canonicalHost && (canonicalHost === freeSiteHost
-    || (freeSiteHost === BLAWBY_FREE_SITE_HOST && canonicalHost === LEGACY_FREE_SITE_HOST))) {
+  if (canonicalHost && canonicalHost === freeSiteHost) {
     return input.platformDomain.replace(/\/$/, '')
   }
 

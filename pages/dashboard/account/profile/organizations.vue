@@ -31,7 +31,7 @@
           :data-testid="`account-organization-${item.id}`"
           @click="enter(item)"
         >
-          <UAvatar :src="item.image ?? undefined" :alt="item.title" icon="i-lucide-building-2" size="lg" />
+          <UAvatar :src="item.image ?? undefined" :alt="item.title" size="lg" class="rounded-lg" aria-hidden="true" />
           <span class="min-w-0">
             <span class="block truncate text-sm font-medium text-highlighted">{{ item.title }}</span>
             <span v-if="item.description" class="block truncate text-sm text-muted">{{ item.description }}</span>

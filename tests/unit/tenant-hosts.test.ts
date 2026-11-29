@@ -71,7 +71,7 @@ test('isPlatformHost', async (t) => {
     assert.equal(isPlatformHost('www.blawby.com:443', prodEnv), false)
   })
 
-  await t.test('accepts the legacy apex when the current production free-site domain is configured', () => {
+  await t.test('accepts the previous apex, which older iPhone builds call, beside the production free-site domain', () => {
     assert.equal(isPlatformHost('krabiclaw.com', prodEnv), true)
     assert.equal(isPlatformHost('krabiclaw.com:443', prodEnv), true)
     assert.equal(isPlatformHost('www.krabiclaw.com', prodEnv), false)
@@ -92,11 +92,6 @@ test('isPlatformHost', async (t) => {
     }
   })
 
-  await t.test('recognizes the deployed *.pages.dev preview host', () => {
-    assert.equal(isPlatformHost('krabiclaw.pages.dev', prodEnv), true)
-    assert.equal(isPlatformHost('preview-123.krabiclaw.pages.dev', prodEnv), true)
-  })
-
   await t.test('treats workers.dev hosts as no platform host', () => {
     assert.equal(isPlatformHost('blawby-preview.paulchrisluke.workers.dev', prodEnv), false)
     assert.equal(isPlatformHost('some-other-worker.paulchrisluke.workers.dev', prodEnv), false)
@@ -107,12 +102,10 @@ test('non-production is local and staging, including staging tenant aliases', ()
   assert.equal(isNonProductionHost('localhost'), true)
   assert.equal(isNonProductionHost('localhost:3000'), true)
   assert.equal(isNonProductionHost('127.0.0.1:3000'), true)
-  assert.equal(isNonProductionHost('preview.krabiclaw.com'), false)
-  assert.equal(isNonProductionHost('staging.krabiclaw.com'), true)
+  assert.equal(isNonProductionHost('preview.blawby.com'), false)
   assert.equal(isNonProductionHost('staging.blawby.com'), true)
   assert.equal(isNonProductionHost('pottery-house-staging.blawby.com'), true)
-  assert.equal(isNonProductionHost('pottery-house-preview.krabiclaw.com'), false)
-  assert.equal(isNonProductionHost('pottery-house-staging.krabiclaw.com'), true)
+  assert.equal(isNonProductionHost('pottery-house-preview.blawby.com'), false)
   assert.equal(isNonProductionHost('preview.customer.com'), false)
   assert.equal(isNonProductionHost('some-other-worker.paulchrisluke.workers.dev'), false)
 })
@@ -120,9 +113,9 @@ test('non-production is local and staging, including staging tenant aliases', ()
 test('tenant headers are confined to local hosts', () => {
   assert.equal(usesTenantHeader('localhost:3000'), true)
   assert.equal(usesTenantHeader('blawby-preview.paulchrisluke.workers.dev'), false)
-  assert.equal(usesTenantHeader('preview.krabiclaw.com'), false)
-  assert.equal(usesTenantHeader('staging.krabiclaw.com'), false)
-  assert.equal(usesTenantHeader('pottery-house-staging.krabiclaw.com'), false)
+  assert.equal(usesTenantHeader('preview.blawby.com'), false)
+  assert.equal(usesTenantHeader('staging.blawby.com'), false)
+  assert.equal(usesTenantHeader('pottery-house-staging.blawby.com'), false)
 })
 
 test('Cloudflare Quick Tunnels are development hosts without implicit tenant or platform identity', () => {
@@ -151,21 +144,15 @@ test('environment tenant aliases use first-level staging hostnames', () => {
     environmentTenantAliasHostname('staging.blawby.com', 'pottery-house'),
     'pottery-house-staging.blawby.com',
   )
-  assert.equal(environmentTenantAliasHostname('preview.krabiclaw.com', 'ncls'), '')
-  assert.equal(environmentTenantAliasHostname('krabiclaw.com', 'ncls'), '')
-  assert.equal(environmentTenantAliasHostname('staging.krabiclaw.com', '../ncls'), '')
+  assert.equal(environmentTenantAliasHostname('preview.blawby.com', 'ncls'), '')
+  assert.equal(environmentTenantAliasHostname('blawby.com', 'ncls'), '')
+  assert.equal(environmentTenantAliasHostname('staging.blawby.com', '../ncls'), '')
 
-  assert.equal(
-    environmentTenantAliasSlug('pottery-house-staging.krabiclaw.com', stagingEnv),
-    'pottery-house',
-  )
   assert.equal(environmentTenantAliasSlug('pottery-house-staging.blawby.com', stagingEnv), 'pottery-house')
   assert.equal(environmentTenantAliasSlug('pottery-house-staging.blawby.com', prodEnv), null)
   assert.equal(environmentTenantAliasSlug('staging.blawby.com', stagingEnv), null)
-  assert.equal(environmentTenantAliasSlug('staging.krabiclaw.com', stagingEnv), null)
-  assert.equal(isPlatformHost('staging.krabiclaw.com', stagingEnv), true)
   assert.equal(isPlatformHost('staging.blawby.com', stagingEnv), true)
   assert.equal(isPlatformHost('staging.blawby.com', prodEnv), false)
-  assert.equal(environmentTenantAliasSlug('pottery-house-preview.krabiclaw.com', stagingEnv), null)
+  assert.equal(environmentTenantAliasSlug('pottery-house-preview.blawby.com', stagingEnv), null)
   assert.equal(environmentTenantAliasSlug('unknown.example.com', stagingEnv), null)
 })

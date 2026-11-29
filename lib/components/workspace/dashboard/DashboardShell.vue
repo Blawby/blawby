@@ -189,12 +189,15 @@ onMounted(() => {
 const dashboard = useDashboardOrganization()
 const userId = computed(() => sessionData.value?.user.id)
 const accountScope = computed(() => dashboard.scope.value === null)
+const isAccountWorkspaces = (value: unknown): value is { organizations: DashboardWorkspaceLink[] } => isRecord(value) && Array.isArray(value.organizations)
+  && value.organizations.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.name === 'string' && typeof row.slug === 'string'
+    && (row.image_url === null || typeof row.image_url === 'string'))
 const accountWorkspaces = useAsyncData('dashboard:account-workspaces', async (_app, { signal }) => {
   const reader = userId.value
   if (!reader || !accountScope.value) return null
-  const result = await authClient.organization.list({ fetchOptions: { signal } })
-  if (result.error) throw createError({ statusCode: result.error.status, statusMessage: result.error.message ?? 'Workspaces could not be loaded' })
-  return { user_id: reader, workspaces: result.data }
+  // The account's organizations with their marks: the same read the Organizations list and the iOS switcher use.
+  const result = await applicationFetch('/api/account/organizations', { signal, validate: isAccountWorkspaces })
+  return { user_id: reader, workspaces: result.organizations.map(({ id, name, slug, image_url }) => ({ id, name, slug, image_url })) }
 }, { immediate: false, server: false })
 if (import.meta.client) {
   watch([accountScope, userId], ([account, reader]) => {
@@ -324,13 +327,11 @@ const scopeHeaderModel = computed<DashboardScopeHeaderModel>(() => {
       avatarFit: !personal.value && (scopeOrganizationLogo.value?.presentation?.shape ?? 'original') === 'original' ? 'contain' : 'cover',
     },
     parent: null,
-    // Peers carry no mark. `organization.logo` is Better Auth's column and
-    // nothing here writes it, and the dashboard context loads media for the
-    // active organization only — drawing anything for a peer would claim
-    // "no logo" where the truth is "not loaded".
-    peers: [{ label: 'Personal', active: personal.value, onSelect: () => void selectOrganization(null) }, ...organizations.value.map((org) => ({
+    // Each peer carries its mark from the workspace read (its `logo` placement); one without shows its initials.
+    peers: [{ label: 'Personal', avatar: sessionData.value?.user?.image ?? undefined, active: personal.value, onSelect: () => void selectOrganization(null) }, ...organizations.value.map((org) => ({
       id: org.id,
       label: org.name,
+      avatar: org.image_url ?? undefined,
       active: org.id === scopeOrganization.value?.id,
       // Which one is a plain link is the *session's* question, not the route's.
       // A route can be open in an organization the session is not active in,

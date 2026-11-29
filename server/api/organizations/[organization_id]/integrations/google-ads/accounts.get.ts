@@ -33,10 +33,8 @@ export default defineHandler(async (event) => {
     const accounts = await listGoogleAdsAccounts(accessToken, env.GOOGLE_ADS_DEVELOPER_TOKEN)
     const not_enabled = accounts.filter(account => account.not_enabled).map(account => account.customerId)
     if (not_enabled.length) console.info('google_ads_accounts_not_enabled', { organizationId: organization.id, accountId, customerIds: not_enabled })
-    return jsonResponse({ success: true, account_id: accountId, ads, revision,
-      accounts: event.url.searchParams.get('service') === 'managed-ads'
-        ? accounts.filter(account => account.currencyCode === 'USD' && !account.is_manager && !account.error && !account.not_enabled) : accounts,
-      error: null })
+    // Every account is listed; one that cannot be chosen (cancelled, a manager, not billed in USD for managed ads) says why on its row.
+    return jsonResponse({ success: true, account_id: accountId, ads, revision, accounts, error: null })
   } catch (error) {
     rethrowHttpError(error)
     console.error('google_ads_accounts_failed', { organizationId: organization.id, error })

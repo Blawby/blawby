@@ -22,7 +22,6 @@ import { slugifyTitle } from '~/utils/post-slugs'
 
 type DraftSourceType = 'google_places' | 'manual'
 export const ONBOARDING_ORGANIZATION_MARKER = '__blawby_organization_creation_marker'
-export const LEGACY_ONBOARDING_ORGANIZATION_MARKER = '__krabiclaw_organization_creation_marker'
 
 export interface SavedOnboardingDraft {
   id: string
@@ -46,8 +45,8 @@ export function prepareActiveOnboardingDraft(user: string | BatchQuery, includeA
   const id = typeof user === 'string' ? { query: '?', params: [user] } : user
   return { query: { query: `SELECT d.*, o.id AS resolved_organization_id, o.subdomain AS resolved_subdomain FROM onboarding_drafts d
     LEFT JOIN organization o ON o.id = d.organization_id AND o.subdomain = d.subdomain_candidate AND o.onboarding_status = 'pending'
-    WHERE d.user_id = ${id.query} AND (d.status = 'active' OR (d.status = 'abandoned' AND EXISTS (SELECT 1 FROM organization WHERE (id = d.organization_id OR COALESCE(json_extract(metadata, ?), json_extract(metadata, ?)) = d.id) AND onboarding_status <> 'active'))) ORDER BY d.created_at, d.id LIMIT 2`,
-    params: [...id.params ?? [], `$.${ONBOARDING_ORGANIZATION_MARKER}`, `$.${LEGACY_ONBOARDING_ORGANIZATION_MARKER}`] },
+    WHERE d.user_id = ${id.query} AND (d.status = 'active' OR (d.status = 'abandoned' AND EXISTS (SELECT 1 FROM organization WHERE (id = d.organization_id OR json_extract(metadata, ?) = d.id) AND onboarding_status <> 'active'))) ORDER BY d.created_at, d.id LIMIT 2`,
+    params: [...id.params ?? [], `$.${ONBOARDING_ORGANIZATION_MARKER}`] },
     read(result: D1Result) {
       const rows = result.results as Array<SavedOnboardingDraft & { resolved_organization_id: string | null; resolved_subdomain: string | null }>
       if (rows.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'More than one unfinished website draft needs recovery', data: { code: 'ONBOARDING_DRAFT_CONFLICT', draft_ids: rows.map(row => row.id) } })

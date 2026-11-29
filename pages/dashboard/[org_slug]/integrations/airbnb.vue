@@ -17,60 +17,72 @@
       v-else
       v-model:selected="checked"
       integration="airbnb"
+      :state="connection ? 'connected' : 'not_connected'"
       :connection="connection"
+      :connecting="starting"
       :disconnecting="disconnecting"
       :items="connected ? rows : null"
-      items-title="Choose listings to sync"
       items-lead="Checked listings keep their calendar, prices and guest messages in sync with Airbnb and take bookings on your site. Uncheck one any time to stop; it stays here as a free draft."
       :items-loading="listingsPending"
       items-empty="Airbnb returned no listings for this account. Check that you connected your hosting account."
       :items-status="itemsStatus"
       :applying="applying || pending"
+      @connect="startConnection"
       @choose="choose"
       @act="actOnListing"
       @retry-failed="retryFailed"
     >
-      <div v-if="!connection" class="space-y-4">
-        <p class="text-sm text-muted">
-          Connect your Airbnb host account to sync listings, availability, rates, and guest messages directly to your dashboard.
-        </p>
-        <UButton icon="i-simple-icons-airbnb" size="xl" block :loading="starting" @click="startConnection">Connect Airbnb</UButton>
-        <p class="text-center text-xs text-dimmed">You can also connect and sync directly within the Blawby app on iOS.</p>
-      </div>
+      <!-- Each Airbnb account linked to this business; a host may link several, each disconnected on its own. -->
       <template #account>
-        <section class="space-y-3">
-          <h2 class="text-sm font-semibold text-muted">Airbnb accounts</h2>
-          <div v-for="account in connectedAccounts" :key="account.channel_id" class="flex items-center justify-between gap-3">
-            <div>
-              <p class="font-medium">{{ accountsListingName(account.channel_id) }}</p>
-              <p class="text-sm text-muted">{{ account.listing_count }} linked</p>
+        <section class="space-y-3.5">
+          <h2 class="text-lg font-semibold text-highlighted">{{ connectedAccounts.length > 1 ? 'Accounts' : 'Account' }}</h2>
+          <div v-for="account in connectedAccounts" :key="account.channel_id" class="flex items-center gap-3.5">
+            <UAvatar :alt="accountsListingName(account.channel_id)" aria-hidden="true" :ui="{ root: 'size-14 text-xl' }" />
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-[17px] font-semibold text-highlighted">{{ accountsListingName(account.channel_id) }}</p>
+              <p class="text-sm text-muted">{{ account.listing_count }} linked<template v-if="connection?.note"> · <span class="text-warning">{{ connection.note }}</span></template></p>
               <p v-if="account.disconnect_error" class="text-sm text-error">{{ account.disconnect_error }}</p>
             </div>
-            <UButton v-if="canManage" color="error" variant="outline" :loading="account.status === 'disconnecting'" :disabled="disconnecting || applying || pending" @click="disconnect(account)">
-              {{ account.disconnect_error ? 'Retry disconnect' : 'Disconnect' }}
-            </UButton>
           </div>
-          <UButton v-if="canManage && entitled" icon="i-lucide-plus" color="neutral" variant="outline" :loading="starting" @click="startConnection">
+          <UButton v-if="canManage && entitled" icon="i-lucide-plus" color="neutral" variant="soft" :loading="starting" @click="startConnection">
             {{ connected ? 'Connect another Airbnb account' : 'Continue with Airbnb' }}
           </UButton>
         </section>
       </template>
-      <template #disconnect />
       <template #connected>
-        <section v-if="missingListings.length" class="space-y-3">
+        <section v-if="missingListings.length" class="space-y-3.5">
           <div>
-            <h2 class="text-sm font-semibold text-muted">Missing from Airbnb</h2>
+            <h2 class="text-lg font-semibold text-highlighted">Missing from Airbnb</h2>
             <p class="mt-1 text-sm text-muted">Airbnb no longer lists these homes on this account. Stopping Airbnb sync keeps the home and its reservations in Blawby.</p>
           </div>
-          <div v-for="listing in missingListings" :key="listing.listing_id" class="flex items-center justify-between gap-3">
-            <NuxtLink :to="`/dashboard/${String(route.params.org_slug)}/products/${listing.product_id}`" class="font-medium text-highlighted underline">
-              {{ listing.internal_name }}
-            </NuxtLink>
-            <UButton v-if="canManage" color="neutral" variant="outline" :disabled="applying || pending || disconnecting" @click="submitChanges({ stop_listing_ids: [listing.listing_id] })">
-              Stop Airbnb sync
-            </UButton>
+          <div class="divide-y divide-default">
+            <div v-for="listing in missingListings" :key="listing.listing_id" class="flex items-center justify-between gap-3.5 py-3.5">
+              <NuxtLink :to="`/dashboard/${String(route.params.org_slug)}/products/${listing.product_id}`" class="font-medium text-highlighted underline underline-offset-4">
+                {{ listing.internal_name }}
+              </NuxtLink>
+              <UButton v-if="canManage" color="neutral" variant="soft" :disabled="applying || pending || disconnecting" @click="submitChanges({ stop_listing_ids: [listing.listing_id] })">
+                Stop Airbnb sync
+              </UButton>
+            </div>
           </div>
         </section>
+      </template>
+      <!-- Disconnect is each linked account's own text link. -->
+      <template #disconnect>
+        <div v-if="canManage" class="flex flex-col items-start gap-2">
+          <UButton
+            v-for="account in connectedAccounts"
+            :key="account.channel_id"
+            color="neutral"
+            variant="link"
+            class="px-0 font-semibold text-highlighted underline underline-offset-4"
+            :loading="account.status === 'disconnecting'"
+            :disabled="disconnecting || applying || pending"
+            @click="disconnect(account)"
+          >
+            {{ account.disconnect_error ? 'Retry disconnecting' : 'Disconnect' }} {{ connectedAccounts.length > 1 ? accountsListingName(account.channel_id) : 'Airbnb' }}
+          </UButton>
+        </div>
       </template>
     </IntegrationLeaf>
   </DashboardLeafPanel>
@@ -85,7 +97,7 @@ import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
 import OfferCard from '~/components/dashboard/OfferCard.vue'
-import { integrationDefinition, itemsApplyLabel } from '~/shared/integrations'
+import { integrationDefinition, itemsApplyLabel, itemsCount } from '~/shared/integrations'
 import { IMPORT_STAGES, importStageTitle, isInterruptedStage, type ImportStage } from '~/shared/airbnb-import'
 import { isSuccessfulChannelPush, type SuccessfulChannelPush } from '~/shared/channel-push'
 import { offer } from '~/shared/offers'
@@ -325,7 +337,7 @@ const itemsStatus = computed<IntegrationLeafItemsStatus | null>(() => {
   const firstFailed = retryable[0] ?? failed.value[0]
   if (firstFailed) return { text: `Needs attention: ${firstFailed.error!.message}`, tone: 'warning', retryable: retryable.length > 0 }
   const running = jobs.value.filter(job => job.status === 'queued' || job.status === 'running').length
-  if (running) return { text: `Updating ${running} ${running === 1 ? 'listing' : 'listings'}…`, tone: 'warning' }
+  if (running) return { text: `Updating ${itemsCount(integrationDefinition('airbnb').items!, running)}…`, tone: 'warning' }
   return { text: `${listings.value.filter(syncing).length} of ${listings.value.length} syncing` }
 })
 

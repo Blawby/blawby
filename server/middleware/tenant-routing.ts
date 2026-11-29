@@ -20,8 +20,7 @@ export default defineHandler((event) => {
   const organization = event.context.organization as { vertical?: string | null } | undefined
   const { sourcePath } = splitLocalePrefix(pathname)
   if (!hasPublicLocationPages(organization?.vertical)
-    && (isPublicLocationPath(sourcePath)
-      || pathname === '/api/public/locations' || pathname.startsWith('/api/public/locations/'))) {
+    && (isPublicLocationPath(sourcePath) || pathname.startsWith('/api/public/locations/'))) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'Page not found' })
   }
   if (event.context.previewAuthorized === true) return

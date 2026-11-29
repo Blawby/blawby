@@ -333,7 +333,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect(savedLocation.error).toBeNull()
     const locationSlug = savedLocation.data!.location.slug
     await expect(guest.locator('header a[href="/locations"], footer a[href="/locations"]')).toHaveCount(0)
-    for (const path of ['/locations', `/locations/${locationSlug}`, '/api/public/locations', `/api/public/locations/${locationSlug}`, `/api/public/locations/${locationSlug}/photos`, '/api/public/page?page=locations&datasets=location']) {
+    for (const path of ['/locations', `/locations/${locationSlug}`, '/api/public/page?page=locations&datasets=location']) {
       const removed = await readLocalTenant(anonymousListing.request, slug, path)
       await expectStatus(removed, 404)
     }

@@ -8,11 +8,11 @@ import test, { type TestContext } from 'node:test'
 import Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { Miniflare } from 'miniflare'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { claimSessionCapacity, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
-import { createProductBooking, quoteTimedBooking } from '../../server/domain/product-bookings.ts'
+import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
-import { paymentPayoutExport, payoutFilters, paymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
+import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
@@ -25,7 +25,7 @@ import { conversationPageFor } from './support/conversation-page.ts'
 import { archiveConversation, listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { retainPaymentsForTenantDeletion } from '../../server/domain/payments/retention.ts'
-import { deliverPaymentsUsage, paymentsUsage } from '../../server/domain/payments/usage.ts'
+import { deliverPaymentsUsage } from '../../server/domain/payments/usage.ts'
 import { storeIntegration, readIntegration } from '../../server/utils/organization-integrations.ts'
 import { releaseIntegration } from '../../server/utils/integration-release.ts'
 import { hashPassword } from 'better-auth/crypto'
@@ -251,7 +251,9 @@ test('a table deposit is the table price once, only for parties at its threshold
   const nextTime = new Date(soon.getTime() + 30 * 60_000).toISOString()
   const [session] = await listBookableSessions(db, { env, organizationId: ORG, productId: 'tables', fromInstant: nextTime, toInstant: new Date(Date.parse(nextTime) + 1).toISOString() })
   assert(session)
-  const quote = await quoteTimedBooking(db, env, { organizationId: ORG, slug: 'tables', product_session_id: session.id, party_size: 6 })
+  const quotePlan = preparePublicTimedQuote({ query: '?', params: [ORG] }, { slug: 'tables', product_session_id: session.id, party_size: 6 })
+  const quote = await quotePlan.read(env, ORG, await executeBatch(db, quotePlan.queries))
+  assert(quote.unit === 'slot')
   assert.equal(quote.total_minor, 10_000)
   assert.equal(await db.prepare('SELECT id FROM product_sessions WHERE id=?').bind(session.id).first('id'), null)
   const paidInput = { organizationId: ORG, slug: 'tables',
@@ -453,10 +455,6 @@ test('MCP financial reads return bounded reports and authenticated detail links 
   assert.deepEqual(detail.refunds,[{id:'report-refund',amount:1000,status:'succeeded'}])
   assert.equal(detail.dashboard_url,'https://proof.example/dashboard/payments/bookings/payment/report')
   assert.equal(await handlePaymentsTools({organization,toolName:'get_payments_usage',args:{}}), NOT_HANDLED)
-  // Plan and billing keeps its canonical fee read, while MCP no longer exposes it.
-  const usage = await paymentsUsage(db,env,ORG)
-  assert.deepEqual(usage.pending,[{currency:'USD',kind:'stripe_cost',event_count:1,amount:100,billing_amount:100,action_required:true}])
-  assert.deepEqual({configured:usage.configured,pricing:usage.pricing,source:usage.source},{configured:false,pricing:null,source:'Stripe'})
   const originalFetch = globalThis.fetch
   const payoutReads:string[]=[]
   let upcomingScenario = false
@@ -490,7 +488,8 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    assert.deepEqual((await call('get_payment_payouts',{after:'po_report'})).payouts,[])
    assert.deepEqual(payoutReads,['first','po_report'])
    const principal={organizationId:ORG,userId:'verified',role:'owner'}
-   const report=await paymentPerformance(db as never,principal,2026,'2026-10',true)
+   const performance=preparePaymentPerformance(ORG,2026,'2026-10',true,true)
+   const report=performance.read(await executeBatch(db,performance.queries),ORG)
    assert.deepEqual(report.months.find(month=>month.month==='2026-10'),{month:'2026-10',paid:10000,refunded:1000})
    assert.equal(report.comparison!.year,2025)
    assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0})))

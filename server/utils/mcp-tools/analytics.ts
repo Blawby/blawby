@@ -1,7 +1,7 @@
 import type { McpToolDefinition } from './shared'
 import { organizationTool } from './shared'
 import { z } from 'zod'
-import { INSIGHTS_KINDS, INSIGHTS_STORED_PAGE_IDS, insightsPageSchema } from '~/shared/insights'
+import { INSIGHTS_KINDS, INSIGHTS_PAGES, INSIGHTS_STORED_PAGE_IDS, insightsPageSchema } from '~/shared/insights'
 import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, optionalString } from './execution'
 import { readInsightsPage } from '~/server/domain/insights'
@@ -18,13 +18,13 @@ const nullableString = { type: ['string', 'null'] } as const
 export const ANALYTICS_TOOLS: McpToolDefinition[] = [
   organizationTool({
     name: 'get_organization_analytics',
-    description: 'Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. Pages: rating and reviews, occupancy or bookings, cancellations, length of stay, party size, nightly rate or average value, income by channel, booking conversion (with website clicks to book, call or order), lead time, returning guests, page views, top pages and sources.',
+    description: `Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: ${INSIGHTS_PAGES.filter(page => (INSIGHTS_STORED_PAGE_IDS as readonly string[]).includes(page.id)).map(page => `${page.id} (${page.kinds ? page.kinds.join(', ') : 'every business'})`).join('; ')}. Booking conversion includes website clicks to book, call or order.`,
     domain: 'analytics',
     minimumRole: 'admin',
     required: ['page'],
     inputSchema: {
       page: { type: 'string', enum: INSIGHTS_STORED_PAGE_IDS, description: 'The page, as section/page.' },
-      kind: { type: 'string', enum: ['all', ...INSIGHTS_KINDS], description: 'What is booked: stay, experience, service (consultations) or table. Default all. Not read by page views, top pages and sources.' },
+      kind: { type: 'string', enum: ['all', ...INSIGHTS_KINDS], description: 'What is booked: stay, experience, service (consultations) or table, one the page reads and the business books. Default all. Not read by page views, top pages and sources.' },
       location_id: { type: 'string', description: 'One location. Read by rating, Bookings & rates, lead time and returning pages only.' },
       start_date: { type: 'string', description: 'Inclusive local start date in YYYY-MM-DD format. Defaults to 29 days before end_date.' },
       end_date: { type: 'string', description: 'Inclusive local end date in YYYY-MM-DD format. Defaults to today.' },

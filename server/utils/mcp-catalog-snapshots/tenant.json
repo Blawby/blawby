@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:25eb9bcc294b1aa70fd6bb469749a0b67e6c8a5bbde1645df2664bd08c628d4a",
-  "documentationFingerprint": "sha256:5382d5edf4e80370c0c7aa10eaae7b252ccf4942fce7a2e989ec93da41262b08",
+  "fingerprint": "sha256:c63a83e4283cda640df2eeab0057670bb604d4b677c2e8ea9cfad486b467cf35",
+  "documentationFingerprint": "sha256:3407fc997cac0bdcc92927309e6a654ae7491f8095b35b1a61445f2e0a93c41c",
   "tools": [
     {
       "name": "add_organization_language",
@@ -52118,7 +52118,7 @@
     {
       "name": "get_organization_analytics",
       "title": "Get organization analytics",
-      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. Pages: rating and reviews, occupancy or bookings, cancellations, length of stay, party size, nightly rate or average value, income by channel, booking conversion (with website clicks to book, call or order), lead time, returning guests, page views, top pages and sources.",
+      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -52127,7 +52127,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What is booked: stay, experience, service (consultations) or table. Default all. Not read by page views, top pages and sources.",
+            "description": "What is booked: stay, experience, service (consultations) or table, one the page reads and the business books. Default all. Not read by page views, top pages and sources.",
             "enum": [
               "all",
               "stay",
@@ -135203,7 +135203,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:c48d286a1c8e9c89006c19cfad37dcaa7b11a2f9ea4acb5bdbd35ea9e9255d9d",
+        "get_organization_analytics": "sha256:f1de795453594d5e7a12d2f31be197a5b768ca56f243b60e02d22ea54e63ce86",
         "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

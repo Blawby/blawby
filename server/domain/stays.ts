@@ -1,4 +1,5 @@
 import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
+import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
@@ -77,7 +78,14 @@ import { requireStays } from '~/server/utils/cms-capabilities'
 
 /** Who is asking: managers act on every home; assigned members read the homes they look after. */
 export type StayAccess = { organizationId: string; actorId: string; audit?: OrganizationEvent['context'] } & ({ manage: true; listingId?: string; operationalOnly?: boolean } | { manage: false; userId: string; memberId?: string; role?: string })
-type StayMutationEnv = ChannexEnv & GuestInboxPublicationEnv & EventsEnv
+type StayMutationEnv = ChannexEnv & GuestInboxPublicationEnv & EventsEnv & { EMAIL_DELIVERY_MODE?: string }
+
+/** A host gives a guest's email under the rule online booking uses (server/utils/email-delivery.ts guestEmailRefusal). */
+function assertGuestEmail(env: { EMAIL_DELIVERY_MODE?: string }, email: string | null) {
+  const refusal = email === null ? null : guestEmailRefusal(env, email)
+  if (refusal === 'invalid') fail(422, 'INVALID_STAY_FIELD', 'guest_email must be an email address', 'guest_email')
+  if (refusal === 'undeliverable') fail(422, 'GUEST_EMAIL_INVALID', 'Enter the guest’s real email address.', 'guest_email')
+}
 
 /** Resolve a member's stay access from their Better Auth role: operations update manages, operations assigned reads assigned homes. */
 export async function stayAccessFor(principal: MemberAccessPrincipal): Promise<StayAccess> {
@@ -1894,7 +1902,6 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   const guestName = optionalText(input.guest_name, 'guest_name', 200)
   if (!guestName) fail(422, 'INVALID_STAY_FIELD', 'guest_name is required', 'guest_name')
   const email = optionalText(input.guest_email, 'guest_email', 254)
-  if (email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(422, 'INVALID_STAY_FIELD', 'guest_email must be an email address', 'guest_email')
   const enteredPhone = optionalText(input.guest_phone, 'guest_phone', 40)
   const phone = enteredPhone === null ? null : toE164(enteredPhone)
   if (enteredPhone !== null && !phone) fail(422, 'INVALID_STAY_FIELD', 'guest_phone must be an international number with its country calling code, such as +66812345678', 'guest_phone')
@@ -2035,6 +2042,8 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     if (earlier) return publish(earlier)
   }
   if (channel === 'direct' && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
+  // After the replay: a stay already saved under this key is returned, not re-judged.
+  assertGuestEmail(env, fields.guest_email)
   if (!imported) assertStayCheckoutHorizon(fields.check_out_date, homeToday(home.timezone))
   // A stay the host takes asks the home's questions as its direct booking does; the host's words are in the site's own language.
   const questions = parseStoredFormQuestions(home.questions)
@@ -2134,6 +2143,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     guest_name: current.guest_name ?? '', guest_email: current.guest_email, guest_phone: current.guest_phone, total_minor: current.total_minor, private_notes: current.private_notes }
   const fields = stayFields({ ...before, ...input }, home)
   if (before.guest_email !== null && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
+  if (fields.guest_email !== before.guest_email) assertGuestEmail(env, fields.guest_email)
   if (fields.check_in_date !== before.check_in_date || fields.check_out_date !== before.check_out_date) {
     assertStayCheckoutHorizon(fields.check_out_date, homeToday(home.timezone))
   }

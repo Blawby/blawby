@@ -6,7 +6,7 @@ import { publishConversationEvent, scheduleBusinessWake } from '~/server/cloudfl
 import { planSourceMessages } from '~/server/domain/scheduled-guest-messages'
 import { bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, paidQuantity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
 import { cloudflareEnv, cleanString } from '~/server/utils/api-response'
-import { isReservedTestDomain, shouldSendRealEmail } from '~/server/utils/email-delivery'
+import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { notifyBookingCreated, raiseSettledFailures } from '~/server/utils/notifications'
 import { measurementOutcome, readPageEventId, readWebsiteSource, recordOrganizationConversionEvent } from '~/server/utils/organization-conversions'
 import { resolveLocationContact } from '~/server/utils/contact-resolution'
@@ -429,9 +429,9 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     return creationResult({ error: message }, { status: slotStatus })
   }
   if (!guestName) return invalid('GUEST_NAME_REQUIRED', 'Name is required', 'guest_name')
-  if (!guestEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) return invalid('GUEST_EMAIL_INVALID', 'A valid email address is required', 'guest_email')
-  // Reserved test domains hard-bounce where the environment sends real email.
-  if (shouldSendRealEmail(env) && isReservedTestDomain(guestEmail)) return invalid('GUEST_EMAIL_INVALID', 'Please enter a real email address.', 'guest_email', 422)
+  const emailRefusal = guestEmail ? guestEmailRefusal(env, guestEmail) : 'invalid'
+  if (emailRefusal === 'invalid') return invalid('GUEST_EMAIL_INVALID', 'A valid email address is required', 'guest_email')
+  if (emailRefusal === 'undeliverable') return invalid('GUEST_EMAIL_INVALID', 'Please enter a real email address.', 'guest_email', 422)
   if (guestPhone && !normalizedGuestPhone) return invalid('GUEST_PHONE_INVALID', 'A valid phone number is required.', 'guest_phone')
   if (!idempotencyKey || idempotencyKey.length > 200) return invalid('IDEMPOTENCY_KEY_REQUIRED', 'A stable booking request key is required', 'idempotency_key')
 

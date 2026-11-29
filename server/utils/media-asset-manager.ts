@@ -403,7 +403,8 @@ export function mediaPlacementsQuery(input: {
   organizationId: string | { sql: string }
   ownerType: MediaPlacementOwnerType | { sql: string }
   owners: string[] | { sql: string; params?: unknown[] }
-  slot?: string
+  /** One slot, or several: rows come back in slot name order. */
+  slot?: string | string[]
   includePendingSocialCard?: boolean
   includeOrganizationFallback?: boolean
 }): BatchQuery {
@@ -418,13 +419,13 @@ export function mediaPlacementsQuery(input: {
        AND ((mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND mp.owner_id IN (${owners.sql}))
          ${input.includeOrganizationFallback ? "OR (mp.owner_type = 'organization' AND mp.owner_id = mp.organization_id AND mp.slot = 'social_share')" : ''})
        -- A turnover checklist's reference photos are read only by the checklist (server/domain/turnover-checklists.ts).
-       ${input.slot ? 'AND mp.slot = ?' : "AND mp.slot NOT GLOB 'turnover_checklist.*'"}
+       ${input.slot ? 'AND mp.slot IN (SELECT value FROM json_each(?))' : "AND mp.slot NOT GLOB 'turnover_checklist.*'"}
        AND (mp.status = 'active' ${input.includePendingSocialCard ? "OR (mp.slot = 'social_card' AND mp.status = 'pending')" : ''}) AND ma.status = 'active'
        -- A private slot's file (a conversation's photo, a booking's PDF, a listing's template) is read by its owner's own read, with a link that expires, never as public media.
        AND NOT ${privateMediaPlacementSql('mp')}
      ORDER BY mp.owner_id, mp.slot, mp.sort_order
   `,
-    params: [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...(owners.params ?? []), ...(input.slot ? [input.slot] : [])],
+    params: [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...(owners.params ?? []), ...(input.slot ? [d1JsonStringSet([input.slot].flat())] : [])],
   }
 }
 

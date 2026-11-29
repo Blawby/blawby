@@ -16,11 +16,11 @@
       </div>
     </div>
     <div class="flex min-h-0 flex-1 flex-col">
-      <p v-if="bookingError" role="alert" class="mb-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-error">{{ bookingError }}</p>
+      <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
       <div v-if="calendarPending && !calendar" class="grid grid-cols-7 gap-2">
         <div v-for="i in 35" :key="i" class="size-10 animate-pulse rounded-full bg-muted" />
       </div>
-      <p v-if="calendarError" role="alert" class="rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-error">{{ calendarError }}</p>
+      <UAlert v-if="calendarError" role="alert" color="error" variant="soft" :description="calendarError" />
       <template v-if="calendar">
         <p v-if="!calendarPending && !firstCheckIn && !checkIn" class="pb-4 text-sm text-muted">
           {{ t('stay.no_dates', 1) }}

@@ -96,6 +96,7 @@ import {
   validateVariantGoods,
   type NormalizedProductVariant,
 } from '~/server/utils/product-validation'
+import { notFound } from '~/server/utils/api-response'
 
 /**
  * The canonical catalog write and read path.
@@ -170,10 +171,6 @@ export function publicProduct<T extends Product>(product: T): PublicProduct<T> {
     return shown
   }
   return { ...rest, booking: booking ? strip(booking) : null, stay: stay ? publicStay(stay) : null }
-}
-
-function notFound(message = 'Product not found'): never {
-  throw new HTTPError({ statusCode: 404, statusMessage: message })
 }
 
 function invalid(message: string): never {
@@ -483,7 +480,7 @@ export function prepareOrganizationProduct(organizationId: string | { sql: strin
 export async function getProduct(db: DbClient, organizationId: string, productId: string): Promise<Product> {
   const plan = prepareOrganizationProduct(organizationId, productId)
   const [product] = plan.read(await executeBatch(db, plan.queries, { operation: 'Read product' }))
-  return product ?? notFound()
+  return product ?? notFound('Product not found')
 }
 
 /** Publication links participate in the caller's product batch. Readiness retains its domain check. */
@@ -530,10 +527,6 @@ export function prepareProductPublicPresentation(organization: string | { sql: s
 export async function productPublicPresentation(db: DbClient, env: CloudflareEnv, organizationId: string, product: Product) {
   const plan = prepareProductPublicPresentation(organizationId, product.id)
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read product publication and links' }), db, env, product)
-}
-
-export async function listProducts(db: DbClient, organizationId: string): Promise<Product[]> {
-  return listOrganizationProducts(db, { organizationId })
 }
 
 /**
@@ -746,14 +739,6 @@ async function readProductList(db: DbClient, input: ProductListInput & { withCou
   if (!input.withCounts) return requireReadiness ? publicProductWindow(db, input.organizationId, products, input.window, input.env, input.paymentSetup, input.bookableOnly) : products
   const matching = requireReadiness ? await publicProductWindow(db, input.organizationId, products, undefined, input.env, input.paymentSetup, input.bookableOnly) : products
   return { products: requireReadiness && input.window ? matching.slice(input.window.offset, input.window.offset + input.window.limit + 1) : matching, counts: productListCounts(counts ?? matching) }
-}
-
-/** Count the location’s products by their explicit type without hydrating the catalog. */
-export async function summarizeLocationProducts(db: DbClient, input: {
-  organizationId: string; locationId: string
-}): Promise<CatalogCounts> {
-  const plan = prepareLocationProductSummary(input.organizationId, input.locationId)
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read location catalog counts' }))
 }
 
 export function prepareLocationProductSummary(organization: string | { sql: string }, location: string | { sql: string }) {
@@ -1539,7 +1524,6 @@ export async function publishStayProducts(env: CloudflareEnv, products: readonly
   }
 }
 
-
 /**
  * Create one product, and — when the caller asks — the source page it owns,
  * in one batch: the product, its default variant, its publication, the page
@@ -2252,7 +2236,7 @@ export async function updateProduct(db: DbClient, input: {
   const currentRows = await executeBatch(db, [...currentPlan.queries, {
     query: 'SELECT default_currency FROM organization WHERE id = ?', params: [input.organizationId],
   }], { operation: 'Read product update facts' })
-  const current = currentPlan.read(currentRows.slice(0, currentPlan.queries.length))[0] ?? notFound()
+  const current = currentPlan.read(currentRows.slice(0, currentPlan.queries.length))[0] ?? notFound('Product not found')
   const defaultCurrency = checkedOrganizationCurrency(input.organizationId, (currentRows.at(-1)!.results[0] as { default_currency: string } | undefined)?.default_currency ?? null)
   const roomChanged = (): never => {
     throw new HTTPError({ statusCode: 409, statusMessage: 'The room or listing changed while you were editing. Nothing was changed; reload the room and try again.', data: { code: 'ROOM_DETAILS_CHANGED', field: 'expected_details_version', product_id: input.productId } })
@@ -3231,7 +3215,6 @@ export async function reconcileProducts(db: DbClient, input: {
   }
   return complete(await readProductBatch(db, input.organizationId, answered), channelCompletion)
 }
-
 
 export interface MenuSectionInput {
   collection_id?: string

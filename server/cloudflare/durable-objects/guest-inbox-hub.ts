@@ -9,6 +9,7 @@ import type { ConversationEntriesPage } from '~/shared/messages-contract'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { BUSINESS_WAKE_KINDS, guestInboxTarget, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
 import { sendDueOutbox } from '~/server/domain/scheduled-guest-messages'
+import { isRecord } from '~/server/utils/type-guards'
 
 /** The business whose outbox this hub wakes for, using the existing alarm's storage key. */
 const OUTBOX_ORGANIZATION = 'jobs:organization'
@@ -20,17 +21,12 @@ type BusinessWakes = Partial<Record<BusinessWakeKind, Wake | null>>
 
 type GuestInboxHubEnv = CloudflareEnv
 
-
 interface InboxSocketAttachment {
   organizationId: string | null
   userId: string
   sessionId: string
   /** Better Auth's opaque session credential, private across hibernation. */
   sessionToken: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isSocketAttachment(value: unknown): value is InboxSocketAttachment {

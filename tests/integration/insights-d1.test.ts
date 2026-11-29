@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3Event } from 'h3'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch, type DbClient } from '../../server/db/index.ts'
 import { recordTenantPageview } from '../../server/utils/pageview-tracking.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { recordOrganizationConversionEvent } from '../../server/utils/organization-conversions.ts'
@@ -10,7 +10,7 @@ import { executeGuestThreadOperation } from '../../server/domain/guest-threads/o
 import { listBookableSessions } from '../../server/utils/availability.ts'
 import { createStay, setStayNights } from '../../server/domain/stays.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { readInsightsIndex, readInsightsPage, readInsightsOverview, type InsightsReader } from '../../server/domain/insights.ts'
+import { prepareInsightsIndex, prepareInsightsOverview, readInsightsPage, type InsightsReader } from '../../server/domain/insights.ts'
 import { handleAnalyticsTools } from '../../server/utils/mcp-tools/analytics.ts'
 import { addLocalDays, localDateAt, localDateTimeToInstant, localNow } from '../../utils/timezone.ts'
 import { createTables } from './support/table-product.ts'
@@ -19,6 +19,19 @@ import { captureEvents } from './support/events.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import type { InsightsPage } from '../../shared/insights.ts'
 import { applySchema } from './support/schema.ts'
+
+// The index and overview as the dashboard reads them, scoped to the reader's organization instead of the session's.
+const scope = (id: string | null) => id === null ? { sql: 'NULL', params: [] } : { sql: '?', params: [id] }
+async function insightsIndex(db: DbClient, reader: InsightsReader) {
+  const plan = prepareInsightsIndex(scope(reader.organizationId))
+  return plan.read(reader, await executeBatch(db, plan.queries))
+}
+async function insightsOverview(db: DbClient, reader: InsightsReader, days: string, opportunities: boolean) {
+  const plan = prepareInsightsOverview(db, days, { organization: scope(reader.organizationId), analyticsOrganization: scope(reader.analytics ? reader.organizationId : null),
+    opportunitiesOrganization: scope(opportunities ? reader.organizationId : null), reviewScope: reader.analytics ? null : { sql: '0', params: [] } })
+  return plan.read(reader, opportunities, await executeBatch(db, plan.queries))
+}
+
 
 const TZ = 'Asia/Bangkok'
 
@@ -104,14 +117,14 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     const reader: InsightsReader = { organizationId: 'org-tables', slug: 'tables', timezone: TZ, defaultCurrency: 'THB', userId: 'tables-owner', analytics: true }
     const range = { start_date: addLocalDays(today, -1), end_date: addLocalDays(today, 3) }
     const read = (page: string, query: Record<string, string> = {}) => readInsightsPage(db as never, reader, page, { ...range, ...query }, env)
-    const index = await readInsightsIndex(db as never, reader)
+    const index = await insightsIndex(db, reader)
     // A restaurant's pages, in its words: no homes, Reservations, Returning diners.
     assert.deepEqual(index.sections.map(section => [section.title, section.pages.map(page => page.title)]), [['Quality', ['Overall rating']],
       ['Reservations & rates', ['Reservations', 'Cancellation rate', 'Party size', 'Average value', 'Income by channel']],
       ['Conversion', ['Reservation conversion', 'Reservation lead time', 'Returning diners', 'Page views', 'Top pages', 'Sources']], ['Marketing', ['Instagram', 'Google Ads']]])
 
     for (const length of ['7', '30', '365']) {
-      const overview = await readInsightsOverview(db as never, reader, length, true)
+      const overview = await insightsOverview(db, reader, length, true)
       assert.equal((Date.parse(overview.range.end_date) - Date.parse(overview.range.start_date)) / 86_400_000 + 1, Number(length))
       assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/bookings', 'confirmed'], ['rates/average-value', 'income'], ['quality/overall-rating', 'five_star']])
       assert.deepEqual(overview.sections.map(section => section.title), ['Quality', 'Reservations & rates', 'Conversion'])
@@ -122,10 +135,10 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
         assert.equal(metric.display, detail.metrics.find(value => value.key === metric.key)!.display)
       }
     }
-    const staffOverview = await readInsightsOverview(db as never, { ...reader, analytics: false }, '7', false)
+    const staffOverview = await insightsOverview(db, { ...reader, analytics: false }, '7', false)
     assert.deepEqual(staffOverview.sections.map(section => section.id), ['quality'])
     assert.deepEqual(staffOverview.opportunities, [])
-    await assert.rejects(readInsightsOverview(db as never, reader, '8', false), (error: { statusCode?: number; data?: { code?: string; field?: string } }) => error.statusCode === 400 && error.data?.code === 'INVALID_FILTER' && error.data?.field === 'days')
+    await assert.rejects(insightsOverview(db, reader, '8', false), (error: { statusCode?: number; data?: { code?: string; field?: string } }) => error.statusCode === 400 && error.data?.code === 'INVALID_FILTER' && error.data?.field === 'days')
 
     const bookings = await read('rates/bookings')
     assert.equal(bookings.title, 'Reservations')
@@ -222,7 +235,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
 
     const reader: InsightsReader = { organizationId: 'org-stays', slug: 'retreat', timezone: TZ, defaultCurrency: 'USD', userId: 'stays-owner', analytics: true }
     const read = (page: string) => readInsightsPage(db as never, reader, page, { start_date: today, end_date: addLocalDays(today, 19) }, env)
-    const overview = await readInsightsOverview(db as never, reader, '30', true)
+    const overview = await insightsOverview(db, reader, '30', true)
     assert.equal((Date.parse(overview.range.end_date) - Date.parse(overview.range.start_date)) / 86_400_000 + 1, 30)
     assert.deepEqual(overview.summary.map(metric => [metric.page, metric.key]), [['rates/occupancy-rate', 'nights_booked'], ['rates/nightly-rate', 'income'], ['quality/overall-rating', 'five_star']])
     assert.equal(overview.sections[1]!.title, 'Occupancy & rates')
@@ -232,7 +245,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
       assert.equal(metric.display, detail.metrics.find(value => value.key === metric.key)!.display)
     }
     const occupancy = await read('rates/occupancy-rate')
-    assert.equal((await readInsightsIndex(db as never, reader)).sections[1]!.title, 'Occupancy & rates')
+    assert.equal((await insightsIndex(db, reader)).sections[1]!.title, 'Occupancy & rates')
     // 20 nights, 2 closed: 5 of 18 open nights booked.
     assert.deepEqual(metrics(occupancy), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights' })
     const chart = occupancy.series.charts.occupancy!

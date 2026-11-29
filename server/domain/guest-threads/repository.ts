@@ -398,33 +398,6 @@ export async function readWorkspaceInbox(db: DbClient, organizationId: string, o
   return { threads: presentConversationList(list!.results as ListRow[], opts, now), has_unread: presentHasUnread(unread) }
 }
 
-/** The count contract used by older iOS builds, scoped to the same Current mailbox as the inbox dot. */
-export async function readWorkspaceUnreadCounts(db: DbClient, organizationId: string, userId: string) {
-  type CountRow = { kind: 'guests' | 'support' | 'team'; count: number }
-  const scope = currentUnreadScope(organizationId, userId, new Date())
-  const [membership, counts] = await executeBatch(db, [
-    workspaceMembershipQuery(organizationId, userId),
-    { query: `
-      SELECT CASE WHEN gt.kind = 'team' THEN 'team' WHEN ${SUPPORT_CONVERSATION_SQL('gt')} THEN 'support' ELSE 'guests' END AS kind,
-             count(*) AS count FROM ${scope.from} WHERE ${scope.where} GROUP BY 1`, params: scope.params },
-  ], { operation: 'Read workspace unread counts' })
-  requireInboxMembership(membership)
-  if (!counts) throw new Error('Workspace unread counts could not be read')
-  const unread = { all: 0, guests: 0, support: 0, team: 0 }
-  for (const row of counts.results as CountRow[]) {
-    unread[row.kind] = row.count
-    unread.all += row.count
-  }
-  return unread
-}
-
-export async function readGuestUnreadCount(db: DbClient, userId: string): Promise<number> {
-  const scope = currentUnreadScope(null, userId, new Date())
-  const row = await queryFirst<{ count: number }>(db, `SELECT count(*) AS count FROM ${scope.from} WHERE ${scope.where}`, scope.params)
-  if (!row) throw new Error('Guest unread count could not be read')
-  return row.count
-}
-
 /** A guest's own inbox: their conversations with every business, and whether its Current mailbox holds an unread one. */
 export async function readGuestInbox(db: DbClient, opts: ListGuestThreadsOptions, now = new Date()) {
   const guest = { ...opts, buyerAudience: true }

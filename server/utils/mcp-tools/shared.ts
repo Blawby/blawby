@@ -148,15 +148,6 @@ export const locationObject = {
   required: ['id', 'slug', 'title', 'stay_map_sharing', 'latitude', 'longitude', 'status', 'timezone', 'created_at', 'updated_at', 'media'],
 }
 
-export const locationMutationResultObject = {
-  type: 'object',
-  properties: {
-    success: { type: 'boolean' },
-    location: locationObject,
-  },
-  required: ['success', 'location'],
-}
-
 export const locationMutationSummaryObject = {
   type: 'object',
   properties: {
@@ -188,23 +179,6 @@ export function contentBlockTypeBranches(schema: {
     },
     required: [...schema.required],
   }))
-}
-
-const blogComponentProperties = {
-  type: { type: 'string', enum: ['faq', 'how_to', 'ai_assistance'] },
-  label: { type: ['string', 'null'] },
-  status: { type: ['string', 'null'], enum: ['active', 'inactive', null] },
-  render_enabled: { type: ['boolean', 'null'] },
-  schema_enabled: { type: ['boolean', 'null'] },
-  position: { type: ['number', 'null'] },
-  data: { anyOf: (['faq', 'how_to', 'ai_assistance'] as const).map(type => ({ ...contentBlockDataSchema(type), title: type })) },
-}
-
-export const blogComponentInputSchema = {
-  type: 'object',
-  properties: blogComponentProperties,
-  required: ['type', 'data'],
-  anyOf: contentBlockTypeBranches({ properties: blogComponentProperties, required: ['type', 'data'] }, ['faq', 'how_to', 'ai_assistance']),
 }
 
 /** Fixed names, indexed patterns and cardinality come from the placement writer's registry. */
@@ -609,18 +583,6 @@ export const reviewObject = {
   required: ['id', 'rating', 'source', 'status', 'created_at', 'updated_at', 'publication_authorized', 'verified'],
 }
 
-export const submissionObject = {
-  type: 'object',
-  properties: {
-    id: { type: 'string' },
-    name: { type: ['string', 'null'] },
-    email: { type: ['string', 'null'] },
-    phone: { type: ['string', 'null'] },
-    message: { type: ['string', 'null'] },
-    created_at: { type: 'string' },
-  },
-}
-
 export const organizationSummaryItem = {
   type: 'object',
   properties: {
@@ -872,6 +834,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_organizations: R,
   list_site_pages: R,
   publish_blog_post: { ...D, openWorldHint: true },
+  // Emails every Product News subscriber through a Resend Broadcast.
+  send_article_broadcast: { ...D, openWorldHint: true },
   publish_post: { ...D, openWorldHint: true },
   put_resource_localization: { ...D, openWorldHint: true },
   remove_media: { ...D, openWorldHint: true },

@@ -284,7 +284,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const liveHtml = await live.text()
   expect(liveHtml).toContain(name)
   // The look the owner chose is the site's: the Forest palette and Lora.
-  const settings = await (await page.request.get(`/api/organizations/${organizationId}/settings`)).json() as { settings: { palette: { light: { action: string } }; palette_source: string; font_preset: string } }
+  const settings = await (await page.request.get('/api/dashboard/settings', { params: { org: created!.slug } })).json() as { settings: { palette: { light: { action: string } }; palette_source: string; font_preset: string } }
   expect(settings.settings.palette_source).toBe('custom')
   expect(settings.settings.palette.light.action).toBe(starterPalette('forest').light.action)
   expect(settings.settings.font_preset).toBe('lora')

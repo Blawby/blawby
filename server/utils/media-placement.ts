@@ -468,13 +468,6 @@ export function productPhotosFromPlacements(placements: Map<string, MediaPlaceme
   ])]))
 }
 
-/** Every listing feature is present in catalog order; absence of an answer is explicitly unknown. */
-export async function readStayHomeAccessibility(db: DbClient, organizationId: string, productIds: string[]): Promise<Map<string, StayHomeAccessibility[]>> {
-  if (!productIds.length) return new Map()
-  const plan = prepareStayHomeAccessibility(organizationId, { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(productIds)] })
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read listing accessibility' }), productIds)
-}
-
 export function prepareStayHomeAccessibility(organizationId: string | { sql: string }, ids: BatchQuery) {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   const params = [...(typeof organizationId === 'string' ? [organizationId] : []), ...ids.params ?? []]
@@ -510,13 +503,6 @@ export function prepareStayHomeAccessibility(organizationId: string | { sql: str
     }
     return answers
   }
-}
-
-/** The authored tour; each room follows the Product's deduplicated photo order. */
-export async function readStayPhotoRooms(db: DbClient, organizationId: string, productIds: string[]): Promise<Map<string, StayPhotoRoom[]>> {
-  if (!productIds.length) return new Map()
-  const plan = prepareStayPhotoRooms(organizationId, { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(productIds)] })
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read stay photo rooms' }), productIds)
 }
 
 export function prepareStayPhotoRooms(organizationId: string | { sql: string }, ids: BatchQuery) {

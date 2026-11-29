@@ -92,7 +92,7 @@ export function guestThreadListPage(inbox: { threads: InboxRow[]; has_unread: bo
   return { threads, pagination, has_unread: inbox.has_unread }
 }
 
-/** The list response the dashboard and the app read; the contract fixtures in contracts/inbox are generated from it. */
+/** The list response the dashboard and the app read. */
 export async function memberInbox(db: DbClient, organizationId: string, userId: string, query: DashboardGuestThreadListQuery): Promise<InboxListPage> {
   const options = {
     conversationIds: query.conversationIds,

@@ -3020,8 +3020,8 @@ export const broadcasts = sqliteTable("broadcasts", {
 	id: text().primaryKey(),
 	content_document_id: text().notNull().unique().references(() => content_documents.id, { onDelete: "cascade" }),
 	category: text().$type<NotificationCategory>().notNull(),
-	// The Resend broadcast this article was sent as. NULL until the provider
-	// has created it; Resend owns per-recipient delivery state.
+	// The Resend broadcast this article was sent as; Resend owns per-recipient
+	// delivery state.
 	provider_broadcast_id: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [

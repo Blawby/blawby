@@ -104,11 +104,6 @@ function insightsIndex(reader: InsightsReader, booked: InsightsKind[]): Insights
   })
 }
 
-export async function readInsightsIndex(db: DbClient, reader: InsightsReader): Promise<InsightsIndex> {
-  const plan = prepareInsightsIndex(organizationScope(reader.organizationId))
-  return plan.read(reader, await executeBatch(db, plan.queries, { operation: 'read Insights index' }))
-}
-
 export interface InsightsQuery { kind?: string; location_id?: string; start_date?: string; end_date?: string }
 
 /** Auth, membership, opportunities and every overview card can share the caller's D1 batch. */
@@ -202,17 +197,6 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       })
     }
   }
-}
-
-export async function readInsightsOverview(db: DbClient, reader: InsightsReader, requestedDays: string | undefined, showOpportunities: boolean) {
-  const organization = organizationScope(reader.organizationId)
-  const plan = prepareInsightsOverview(db, requestedDays, {
-    organization,
-    analyticsOrganization: reader.analytics ? organization : { sql: 'NULL', params: [] },
-    opportunitiesOrganization: showOpportunities ? organization : { sql: 'NULL', params: [] },
-    reviewScope: reader.analytics ? null : assignedReviewScope(assignedGuestThreadScope('q', reader.userId))
-  })
-  return plan.read(reader, showOpportunities, await executeBatch(db, plan.queries, { operation: 'read Insights overview' }))
 }
 
 const percent = (part: number, whole: number) => whole ? Math.round(part / whole * 1000) / 10 : null
@@ -354,8 +338,10 @@ function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage 
   const { definition, kind, locationId, range } = context
   const { booked, hasMenu, locations } = context.business
   const kinds = covered(definition, booked)
-  if (!pageShown(definition, booked)) throw new HTTPError({ statusCode: 404, message: 'Insights page not found', data: { code: 'INSIGHTS_PAGE_NOT_FOUND', field: 'page' } })
-  if (kind !== 'all' && !booked.includes(kind)) throw new HTTPError({ statusCode: 400, message: 'This business does not book that kind', data: { code: 'INVALID_FILTER', field: 'kind' } })
+  // A page is there only for a business that books what it reads; the refusal names what this one books and its pages.
+  const booksWords = booked.length ? `books ${booked.join(', ')}` : 'books nothing yet'
+  if (!pageShown(definition, booked)) throw new HTTPError({ statusCode: 404, message: `${definition.id} reads ${definition.kinds?.join(', ')}; this business ${booksWords}. Its pages: ${INSIGHTS_PAGES.filter(page => pageShown(page, booked)).map(page => page.id).join(', ')}`, data: { code: 'INSIGHTS_PAGE_NOT_FOUND', field: 'page' } })
+  if (kind !== 'all' && !booked.includes(kind)) throw new HTTPError({ statusCode: 400, message: `This business ${booksWords}, not ${kind}`, data: { code: 'INVALID_FILTER', field: 'kind' } })
   if (locationId && !locations.some(location => location.id === locationId)) throw new HTTPError({ statusCode: 404, message: 'Location not found', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
 
   // One chip names what is shown and opens the kinds and locations the page reads, when there is more than one of either.

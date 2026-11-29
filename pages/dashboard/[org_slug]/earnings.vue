@@ -9,7 +9,7 @@
           <h2 class="text-center text-sm font-semibold">Performance</h2>
           <p class="mt-3 break-words text-center text-4xl font-semibold tracking-tight">{{ total }}</p>
           <p class="mt-2 text-center text-xs text-muted">Total for {{ monthName }} ({{ data.performance.currency }})</p>
-          <EarningsBars preview class="mt-5" :months="[{month: selected!.month, amount: selected!.paid-selected!.refunded}]" :selected="data.month" :currency="data.performance.currency" :presentation="data.presentation" @select="navigateTo(`${level.path.value}/performance`)" />
+          <EarningsBars preview class="mt-5" :months="[{month: selected!.month, amount: selected!.total}]" :selected="data.month" :currency="data.performance.currency" :presentation="data.presentation" @select="navigateTo(`${level.path.value}/performance`)" />
           <dl class="my-5 space-y-3 text-sm"><div v-for="row in data.performance.breakdown.slice(0, 2)" :key="row.key" class="flex flex-wrap justify-between gap-2"><dt class="text-muted">{{ row.label }}</dt><dd class="font-medium">{{ row.display }}</dd></div></dl>
           <UButton block color="neutral" variant="soft" label="View all details" :to="`${level.path.value}/performance`" />
         </DashboardSurface>
@@ -46,7 +46,7 @@ const showingBookingValue = computed(() => route.path.endsWith('/earnings/bookin
 const { data, error } = await useAsyncData(() => `earnings-overview:${route.params.org_slug}:${showingBookingValue.value}`, () => showingBookingValue.value ? Promise.resolve(null) : api<EarningsOverview>('/api/dashboard/payments', { query: { view: 'overview' }, validate: isEarningsOverview }))
 const selected = computed(() => data.value?.performance.months.find(row => row.month === data.value?.month))
 const monthName = computed(() => data.value ? formatCalendarDate(`${data.value.month}-01`, 'en', { month: 'long' }) : '')
-const total = computed(() => selected.value && data.value ? paymentMoney(selected.value.paid - selected.value.refunded, data.value.performance.currency) : '')
+const total = computed(() => selected.value && data.value ? paymentMoney(selected.value.total, data.value.performance.currency) : '')
 const payoutGroups = computed(() => {
   const rows = data.value?.payouts?.payouts ?? []
   const other = rows.filter(row => row.status === 'failed' || row.status === 'canceled')

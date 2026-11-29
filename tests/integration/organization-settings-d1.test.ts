@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { getConfig, setConfig } from '../../server/utils/organization-config.ts'
-import { deleteIntegration, listIntegrations, readIntegration, storeIntegration } from '../../server/utils/organization-integrations.ts'
+import { deleteIntegration, readIntegration, storeIntegration } from '../../server/utils/organization-integrations.ts'
 import { isLastWhatsAppInbound, recordWhatsAppInbound, whatsAppServiceWindowOpen, getMcpWorkspacePreference, upsertMcpWorkspacePreference } from '../../server/utils/mcp-context.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -38,7 +38,7 @@ test('organization settings and workspace patches preserve independent owners an
     assert.equal(stored?.account_id, 'google-account')
     assert.equal(stored?.measurement_id, 'G-SELECTED')
     assert.equal(stored?.revision, attempts.find(result => result.status === 'fulfilled')?.value)
-    assert.deepEqual((await listIntegrations(db, 'org')).map(integration => integration.provider), ['google_analytics'])
+    assert.deepEqual((await db.prepare("SELECT provider FROM organization_integrations WHERE organization_id = 'org' ORDER BY provider").all<{ provider: string }>()).results.map(row => row.provider), ['google_analytics'])
     // A failed older verification must not remove the selection that replaced it.
     assert.equal(await deleteIntegration(db, 'org', 'google_analytics', { revision: 'stale-verification' }), false)
     assert.equal((await readIntegration(db, 'org', 'google_analytics'))?.measurement_id, 'G-SELECTED')

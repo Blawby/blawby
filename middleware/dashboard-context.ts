@@ -29,7 +29,7 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
   if (import.meta.server) {
     const context = useDashboardContext(scope)
     const provider = useRequestEvent()?.context.dashboardDocumentProvider as {
-      read: (orgSlug: string, resource: string, query: Record<string, unknown>) => Promise<unknown>
+      read: (orgSlug: string, resource: string, query: Record<string, unknown>) => Promise<unknown> | undefined
       catalog: (orgSlug: string) => Promise<unknown>
       today: (orgSlug: string) => Promise<unknown>
     } | undefined
@@ -44,10 +44,7 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
       await Promise.allSettled([context, ...Array.from(months, month =>
         provider?.read(scope.orgSlug, '/api/dashboard/payments', { view: 'performance', year: Number(month.slice(0, 4)), month }))])
     } else if (/^\/dashboard\/[^/]+\/integrations(?:\/google-calendar)?\/?$/.test(to.path)) {
-      const calendar = /\/google-calendar\/?$/.test(to.path)
-        ? provider?.read(scope.orgSlug, '/api/dashboard/integrations/google-calendar', {})
-        : undefined
-      await Promise.allSettled([context, calendar, provider?.read(scope.orgSlug, '/api/dashboard/settings', { connections: '1' })])
+      await Promise.allSettled([context, provider?.read(scope.orgSlug, '/api/dashboard/settings', { connections: '1' })])
     } else if (isReservation) {
       await Promise.all([context, useDashboardReservation(scope, String(to.params.record_id))])
     } else {

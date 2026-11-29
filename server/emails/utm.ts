@@ -36,12 +36,3 @@ export function appendEmailUtms(rawUrl: string | null | undefined, params: Email
   }
 }
 
-/**
- * Replaces HTTP(S) links in markdown text with UTM-tagged equivalents.
- */
-export function tagMarkdownLinks(markdown: string | undefined, params: EmailUtmParams): string {
-  if (!markdown || typeof markdown !== 'string') return markdown ?? ''
-  return markdown.replace(/\[([^\]]+)\]\((https?:\/\/[^\s()]+(?:\([^\s()]+\)[^\s()]*)*)\)/g, (_match, label, url) => {
-    return `[${label}](${appendEmailUtms(url, { ...params, content: params.content ?? 'body_link' })})`
-  })
-}

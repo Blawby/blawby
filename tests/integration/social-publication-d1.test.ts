@@ -14,7 +14,7 @@ import { createPost, deletePost, getPost, listPublicSocialPosts, updatePost } fr
 import { connectedSocialTarget, getSocialConnections, publishPost, reconcilePostPublication, type PublishTarget } from '../../server/utils/social-publication.ts'
 import { listChannelPosts, getChannelPost, deleteChannelPost } from '../../server/utils/social-channel-posts.ts'
 import { remainingMetaSubjectData } from '../../server/utils/integration-release.ts'
-import { deleteIntegration, listIntegrations, readIntegration, storeIntegration } from '../../server/utils/organization-integrations.ts'
+import { deleteIntegration, readIntegration, storeIntegration } from '../../server/utils/organization-integrations.ts'
 import { verifyMetaSignedRequest, configuredMetaApps } from '../../server/utils/meta-graph.ts'
 import { attachMediaPlacement } from '../../server/utils/media-placement.ts'
 import connectionAuthorization from '../../server/api/dashboard/connection-authorization.ts'
@@ -583,8 +583,8 @@ test('a provider resource belongs to one organization, and an organization has o
     assert.equal(await deleteIntegration(db, 'org-a', 'instagram'), true)
     await storeIntegration(db, 'org-b', 'facebook', { account_id: 'fb-account', target_id: PAGE, target_name: 'Blawby' }, { revision: 'fb-rev-org-b' })
     await storeIntegration(db, 'org-b', 'instagram', { account_id: 'ig-account', target_id: IG, target_name: 'blawby' }, { revision: 'ig-rev-org-b' })
-    assert.deepEqual((await listIntegrations(db, 'org-b')).map(row => `${row.provider}:${row.target_id}`), [`facebook:${PAGE}`, `instagram:${IG}`])
-    assert.deepEqual(await listIntegrations(db, 'org-a'), [])
+    assert.deepEqual((await db.prepare("SELECT provider || ':' || target_id AS connection FROM organization_integrations WHERE organization_id = 'org-b' ORDER BY provider").all<{ connection: string }>()).results.map(row => row.connection), [`facebook:${PAGE}`, `instagram:${IG}`])
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM organization_integrations WHERE organization_id = 'org-a'").first('n'), 0)
   } finally {
     restore()
     await runtime.dispose()

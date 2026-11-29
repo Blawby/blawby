@@ -234,16 +234,18 @@ interface Location { id: string; title: string; status: string }
 interface Stay { id: string; product_id: string; status: string; version: number; check_in_date: string; check_out_date: string }
 
 async function organization(): Promise<{ id: string; slug: string }> {
-  const listed = await call<{ organizations: Array<{ id: string; slug: string; onboarding_status: string }> }>('GET', '/api/organizations')
+  type Listed = { organizations: Array<{ id: string; slug: string }> }
+  const listed = await call<Listed>('GET', '/api/account/organizations')
   let found = listed.data.organizations.find(row => row.slug === DEMO.slug)
   if (!found) {
     const created = await call<{ id: string; slug: string }>('POST', '/api/auth/organization/create', {
       name: DEMO.name, slug: DEMO.slug, default_currency: DEMO.currency, timezone: DEMO.timezone, keepCurrentActiveOrganization: true,
     })
     console.log(`Created organization ${created.data.id}`)
-    found = { id: created.data.id, slug: created.data.slug, onboarding_status: 'pending' }
+    found = { id: created.data.id, slug: created.data.slug }
   }
-  if (found.onboarding_status !== 'active') {
+  const active = await call<Listed>('GET', '/api/account/organizations?onboarding_status=active')
+  if (!active.data.organizations.some(row => row.id === found.id)) {
     await call('POST', '/api/organizations', { organization_id: found.id, name: DEMO.name, subdomain: DEMO.slug, vertical: 'lodging', source_locale: DEMO.sourceLocale })
     console.log(`Provisioned ${DEMO.slug} as a lodging site`)
   }

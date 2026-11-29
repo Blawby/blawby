@@ -114,11 +114,6 @@ export const STAY_PAYMENT_METHODS = ['cash', 'bank_transfer', 'card_external', '
 export type StayPaymentMethod = typeof STAY_PAYMENT_METHODS[number]
 export const STAY_PAYMENT_METHOD_LABELS: Record<StayPaymentMethod, string> = { cash: 'Cash', bank_transfer: 'Bank transfer', card_external: 'Card (outside Blawby)', other: 'Other' }
 
-/** Pending review requests and confirmed bookings both hold capacity. */
-export function bookingConsumesCapacity(booking: { status: BookingStatus }): boolean {
-  return booking.status === 'pending' || booking.status === 'confirmed'
-}
-
 /** The same rule as SQL, for use inside a capacity-claim predicate. */
 export const CAPACITY_CONSUMING_SQL = `b.status IN ('pending', 'confirmed')`
 

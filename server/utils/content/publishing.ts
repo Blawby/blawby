@@ -50,6 +50,7 @@ import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { ARTICLE_CATEGORY_SELECT, articleCategoriesQuery, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
 import { renderContentBlocksForLlm } from '~/server/utils/platform-llm'
+import { badRequest, notFound } from '~/server/utils/api-response'
 
 const BLOG_TITLE_MAX = 200
 const BLOG_EXCERPT_MAX = 500
@@ -65,10 +66,6 @@ export const BLOG_UPDATE_MUTATION_FIELDS: Array<keyof PlatformBlogUpdateInput> =
   'slug',
   'content_blocks',
 ]
-
-
-
-
 
 export interface BlogScope {
   organization_id?: string | null
@@ -120,14 +117,6 @@ export function parseBlogLifecycleInput(body: unknown): PlatformBlogLifecycleInp
   if (unknownField) badRequest(`Unknown request field: ${unknownField}`)
   if (typeof record.updated_at !== 'string' || !record.updated_at.trim()) badRequest('updated_at is required')
   return { updated_at: record.updated_at }
-}
-
-function badRequest(message: string): never {
-  throw new HTTPError({ statusCode: 400, statusMessage: message })
-}
-
-function notFound(message: string): never {
-  throw new HTTPError({ statusCode: 404, statusMessage: message })
 }
 
 // Lets every blog/doc tool accept either the row id or its public slug, so a
@@ -330,7 +319,6 @@ async function normalizeCanonicalBlogBlocks(
   if (!Array.isArray(input.content_blocks) || !input.content_blocks.length) badRequest('content_blocks are required')
   return await normalizeEditorContentBlocks(db, input.content_blocks, scope)
 }
-
 
 export interface ContentReviewContext { orgSlug: string; publicOrigin: string | null }
 

@@ -11,7 +11,7 @@ import { notifyDomainLifecycle } from '../../server/utils/domain-notifications.t
 import type { DomainRecord } from '../../server/utils/domains.ts'
 import { notifyContactSubmitted, notifyGuestThreadReply } from '../../server/utils/notifications.ts'
 import { requestInsertQueries } from '../../server/domain/requests.ts'
-import { createDeliveryReceipt, getDeliveryById, isDeliverySent, isVisibleDeliveryFailure, recordDeliveryOutcome } from '../../server/domain/guest-threads/deliveries.ts'
+import { createDeliveryReceipt, getDeliveryById, isDeliverySent, recordDeliveryOutcome } from '../../server/domain/guest-threads/deliveries.ts'
 import { appendMessage, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import whatsappWebhook from '../../server/api/whatsapp/webhook.post.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
@@ -124,7 +124,6 @@ test('organization messaging entitlement fences Meta calls while preserving noti
       assert(persisted)
       assert.equal(persisted.status, 'skipped')
       assert.equal(persisted.provider_message_id, null)
-      assert.equal(isVisibleDeliveryFailure(persisted), false)
       assert.equal(isDeliverySent(persisted), false)
       assert.equal(metaCalls, before)
     } finally {

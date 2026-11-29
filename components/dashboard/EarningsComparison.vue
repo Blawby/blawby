@@ -38,7 +38,7 @@ const selectedIndex = computed(() => Number(props.selected.slice(5))-1)
 const first=computed(()=>mobile.value?Math.max(0,Math.min(7,selectedIndex.value-3)):0)
 const visibleMonths=computed(()=>props.performance.months.slice(first.value,first.value+(mobile.value?5:12)))
 const step=(direction:number)=>{const row=props.performance.months[selectedIndex.value+direction];if(row)emit('select',row.month)}
-const net = (row: {paid:number; refunded:number}) => row.paid-row.refunded
+const net = (row: {total:number}) => row.total
 const major = (amount:number, currency:string) => Math.sign(amount) * Number(minorAmountToMajor(Math.abs(amount), currency as CurrencyCode))
 const maximum = computed(() => Math.max(1,...props.performance.months.filter(row=>row.month<=currentMonth).map(net).map(n=>major(n,props.performance.currency)),...props.performance.comparison!.months.map(net).map(n=>major(n,props.performance.comparison!.currency))))
 const minimum = computed(() => Math.min(0,...props.performance.months.filter(row=>row.month<=currentMonth).map(net).map(n=>major(n,props.performance.currency)),...props.performance.comparison!.months.map(net).map(n=>major(n,props.performance.comparison!.currency))))

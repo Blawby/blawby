@@ -1,4 +1,4 @@
-import { createWithStripeMetadata, stripeMetadataId } from './stripe-metadata'
+import { STRIPE_METADATA_KEY, stripeMetadataId } from './stripe-metadata'
 import type Stripe from 'stripe'
 import { publishEvent } from '~/server/events'
 import { cancelRefundedOrderQueries } from '~/server/domain/goods'
@@ -289,8 +289,7 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
     const message=existing?.note??note
     const params: Stripe.RefundCreateParams = { payment_intent: payment.stripe_payment_intent_id, ...(amount === null ? {} : { amount }), reason }
     const options = { stripeAccount: payment.stripe_account_id, idempotencyKey: `krabiclaw-refund:${payment.id}:${key}` }
-    refund = await createWithStripeMetadata(stripe, 'refund', id, Boolean(existing?.attempted_at), metadata =>
-      stripe.refunds.create({ ...params, metadata: { ...metadata, ...(message ? { note: message.slice(0, 500) } : {}) } }, options))
+    refund = await stripe.refunds.create({ ...params, metadata: { [STRIPE_METADATA_KEY.refund]: id, ...(message ? { note: message.slice(0, 500) } : {}) } }, options)
   }catch(error){
     await execute(db,'UPDATE payment_refunds SET error=?,updated_at=? WHERE id=?',[error instanceof Error?error.message:String(error),new Date().toISOString(),id])
     throw error

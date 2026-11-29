@@ -18,6 +18,7 @@ import { STARTER_PALETTES } from '~/shared/site-palette'
 import { isOrganizationFontPreset } from '~/shared/organization-fonts'
 import { LOGO_SHAPES } from '~/shared/media-placement-contract'
 import type { OnboardingStepId } from '~/shared/onboarding-flow'
+import { slugifyTitle } from '~/utils/post-slugs'
 
 type DraftSourceType = 'google_places' | 'manual'
 export const ONBOARDING_ORGANIZATION_MARKER = '__blawby_organization_creation_marker'
@@ -330,12 +331,8 @@ export interface PlaceDetailsSnapshot {
   reviews: PlaceReview[]
 }
 
-export function slugify(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-}
-
 export function onboardingSubdomainCandidate(name: string) {
-  return slugify(name.normalize('NFKD').replace(/\p{M}/gu, '')).slice(0, 40).replace(/-+$/, '')
+  return slugifyTitle(name.normalize('NFKD').replace(/\p{M}/gu, '')).slice(0, 40).replace(/-+$/, '')
 }
 
 export function isOnboardingSubdomain(value: string) {
@@ -422,11 +419,11 @@ export function buildOnboardingDraftPayload(input: {
     const name = product.name.trim()
     const collection = product.category.trim() || defaultProductCategory(input.vertical)
     return {
-      id: `draft-product-${slugify(name) || index}`,
+      id: `draft-product-${slugifyTitle(name) || index}`,
       location_id: locationId,
       collection,
       name,
-      slug: slugify(name) || `item-${index + 1}`,
+      slug: slugifyTitle(name) || `item-${index + 1}`,
       description: '',
       // No currency of its own when the onboarding details carry none: the
       // price is normalized against the site's currency, and hardcoding USD

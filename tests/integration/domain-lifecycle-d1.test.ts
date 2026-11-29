@@ -4,12 +4,14 @@ import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import domainWebhook from '../../server/api/integrations/cloudflare/custom-hostnames/webhook.post.ts'
 import { createSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain } from '../../server/utils/domains.ts'
-import { listDashboardEvents } from '../../server/utils/dashboard-events.ts'
 import { checkDashboardDomainGroup, connectDashboardDomain } from '../../server/utils/domain-dashboard-actions.ts'
-import { getOrganizationDomains, groupCustomDomains } from '../../server/utils/domain-read-model.ts'
+import { groupCustomDomains } from '../../server/utils/domain-read-model.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
+import type { DomainRecord } from '../../server/utils/domains.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
+
+const storedDomains = async (db: D1Database, organizationId: string) => (await db.prepare("SELECT * FROM organization_domains WHERE organization_id = ? AND status != 'deleted' ORDER BY type, role, created_at").bind(organizationId).all<DomainRecord>()).results
 
 test('a stale domain result changes nothing and permanent subdomain reservations survive organization deletion', async (t) => {
   const miniflare = new Miniflare({ workers: [{ config: { name: 'owner-domain-test', compatibilityDate: '2024-11-01', manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } }, env: { DB: { type: 'd1' } } } }] })
@@ -105,7 +107,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
         },
       },
     })
-    assert.deepEqual(await getOrganizationDomains(db, 'audit'), [])
+    assert.deepEqual(await storedDomains(db, 'audit'), [])
     providerMode = 'pending'
     const [custom] = await connectDashboardDomain(dashboardEnv, db, actor, 'custom.example.net', false, false)
     assert.ok(custom)
@@ -118,7 +120,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await events.runNext(dashboardEnv, 'domain.check_requested')
     assert.equal(requestsMade, 2)
     assert.equal(events.take('domain.check_requested'), undefined)
-    const [otherDomain] = await getOrganizationDomains(db, 'other')
+    const [otherDomain] = await storedDomains(db, 'other')
     assert.equal(otherDomain?.status, 'pending')
     const auditCount = async (eventName: string) => (await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id='audit' AND event_name=?").bind(eventName).first())?.n
     assert.equal(await auditCount('domain_state_changed'), 1)
@@ -146,7 +148,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     providerMode = 'observe'
     assert.equal((await deliverWebhook(notification())).status, 202)
     await events.runNext(dashboardEnv, 'domain.check_requested')
-    const [beforeCutover] = await getOrganizationDomains(db, 'audit')
+    const [beforeCutover] = await storedDomains(db, 'audit')
     assert.deepEqual([beforeCutover?.status, beforeCutover?.dns_status, beforeCutover?.cloudflare_ssl_status], ['verifying', 'pending', 'active'])
     assert.equal(await auditCount('domain.verified'), 0)
     assert.equal(events.take('domain.check_requested'), undefined)
@@ -155,16 +157,16 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.ok(beforeCutover)
     await checkDashboardDomainGroup(dashboardEnv, db, actor, beforeCutover)
     await assert.rejects(events.runNext(dashboardEnv, 'domain.check_requested'), /provider unavailable/)
-    const [afterProviderFailure] = await getOrganizationDomains(db, 'audit')
+    const [afterProviderFailure] = await storedDomains(db, 'audit')
     assert.deepEqual([afterProviderFailure?.status, afterProviderFailure?.error_message], ['verifying', 'provider unavailable'])
     providerAvailable = true
     zarazAvailable = false
     await assert.rejects(events.runNext(dashboardEnv, 'domain.check_requested'), /Zaraz unavailable/)
-    assert.equal((await getOrganizationDomains(db, 'audit'))[0]?.status, 'active')
+    assert.equal((await storedDomains(db, 'audit'))[0]?.status, 'active')
     zarazAvailable = true
     const readsBeforeActivationRetry = zarazReads
     await events.runNext(dashboardEnv, 'domain.check_requested')
-    const [active] = await getOrganizationDomains(db, 'audit')
+    const [active] = await storedDomains(db, 'audit')
     assert.deepEqual([active?.status, active?.error_message, active?.dns_status, active?.dns_resolved_target],
       ['active', null, 'valid', 'A:192.0.2.53'])
     assert.ok(zarazReads > readsBeforeActivationRetry)
@@ -175,7 +177,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     zarazAvailable = false
     assert.equal((await deliverWebhook(notification())).status, 202)
     await assert.rejects(events.runNext(dashboardEnv, 'domain.check_requested'), /Zaraz unavailable/)
-    const [blocked] = await getOrganizationDomains(db, 'audit')
+    const [blocked] = await storedDomains(db, 'audit')
     assert.equal(blocked?.status, 'blocked')
     assert.ok(blocked?.activated_at)
     zarazAvailable = true
@@ -186,7 +188,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
 
     const domainChanges = await auditCount('domain_state_changed')
     providerMode = 'stale'
-    const [beforeStale] = await getOrganizationDomains(db, 'audit')
+    const [beforeStale] = await storedDomains(db, 'audit')
     assert.ok(beforeStale)
     await assert.rejects(syncDomainWithCloudflare(dashboardEnv, db, beforeStale), /superseded/)
     assert.equal((await db.prepare('SELECT status FROM organization_domains WHERE id=?').bind(customId).first())?.status, 'disabled')
@@ -208,20 +210,20 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await deleteCustomDomain(dashboardEnv, db, customId, 'system')
     assert.equal((await db.prepare("SELECT status FROM organization_domains WHERE id=?").bind(customId).first())?.status, 'deleted')
     // The deletion and its audit row commit together.
-    assert.ok((await listDashboardEvents(db, 'audit', {})).events.some(event => event.event_name === 'domain_deleted'))
-    assert.equal((await listDashboardEvents(db, 'other', {})).events.length, 0)
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'audit' AND event_name = 'domain_deleted'").first('n'), 1)
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'other'").first('n'), 0)
     await db.prepare(`INSERT INTO organization_domains(id,organization_id,domain,type,role,status,cloudflare_hostname_id,validation_strategy,dns_target)
       VALUES ('apex','audit','pair.example.test','custom','secondary','verifying','apex-provider','txt_manual','target.example.test'),
       ('www','audit','www.pair.example.test','custom','canonical','verifying','www-provider','http_auto','new-target.example.test')`).run()
     const splitEnv = { ...dashboardEnv, CF_LEGACY_SAAS_CNAME_TARGET: 'target.example.test', CF_SAAS_CNAME_TARGET: 'new-target.example.test', CF_PLATFORM_ZONE_ID: 'new-zone' }
-    const www = (await getOrganizationDomains(db, 'audit')).find(row => row.id === 'www')
+    const www = (await storedDomains(db, 'audit')).find(row => row.id === 'www')
     assert.ok(www)
     providerMode = 'activate'
     await checkDashboardDomainGroup(splitEnv, db, actor, www)
     assert.deepEqual(checkedHostnames, [])
     await events.runNext(splitEnv, 'domain.check_requested')
     assert.deepEqual(checkedHostnames.sort(), ['apex-provider', 'www-provider'])
-    const [group] = groupCustomDomains(await getOrganizationDomains(db, 'audit'))
+    const [group] = groupCustomDomains(await storedDomains(db, 'audit'))
     assert.equal(group?.status, 'active')
     assert.deepEqual(group?.domains.map(row => row.dns_status), ['valid', 'valid'])
 

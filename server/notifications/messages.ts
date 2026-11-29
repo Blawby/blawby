@@ -107,6 +107,3 @@ export interface NotificationMessage {
  */
 export type MemberAlertMessage = NotificationMessage & { primaryAction: NotificationAction }
 
-export function leadFacts(message: NotificationMessage): NotificationFact[] {
-  return message.facts.filter(fact => fact.lead)
-}

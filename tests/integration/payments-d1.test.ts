@@ -8,11 +8,11 @@ import test, { type TestContext } from 'node:test'
 import Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { Miniflare } from 'miniflare'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { claimSessionCapacity, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
-import { createProductBooking, quoteTimedBooking } from '../../server/domain/product-bookings.ts'
+import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
-import { paymentPayoutExport, payoutFilters, paymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
+import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
@@ -25,7 +25,7 @@ import { conversationPageFor } from './support/conversation-page.ts'
 import { archiveConversation, listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { retainPaymentsForTenantDeletion } from '../../server/domain/payments/retention.ts'
-import { deliverPaymentsUsage, paymentsUsage } from '../../server/domain/payments/usage.ts'
+import { deliverPaymentsUsage } from '../../server/domain/payments/usage.ts'
 import { storeIntegration, readIntegration } from '../../server/utils/organization-integrations.ts'
 import { releaseIntegration } from '../../server/utils/integration-release.ts'
 import { hashPassword } from 'better-auth/crypto'
@@ -147,10 +147,7 @@ test('guest table cancellation refunds until 24 hours before the start, through 
        earlierRefundId = sentId
        return Response.json({ error: { type: 'invalid_request_error', message: 'Stripe refund response unavailable' } }, { status: 400 })
       }
-      if (replay) {
-       assert.equal(sentId, earlierRefundId)
-       if (field === 'blawby_refund_id') return Response.json({ error: { type: 'idempotency_error', message: 'Parameters already used with this key differ' } }, { status: 400 })
-      }
+      if (replay) assert.equal(sentId, earlierRefundId)
       return Response.json({ id: `re_${key}`, object: 'refund', amount: 10500, currency: 'usd', status: 'succeeded', payment_intent: `pi_${key}`, reason: 'requested_by_customer', metadata: { [field]: sentId } })
      }
      assert.equal(init?.method, 'GET')
@@ -165,7 +162,7 @@ test('guest table cancellation refunds until 24 hours before the start, through 
      assert.equal(await db.prepare("SELECT json_extract(payload_json,'$.cancellation.used_at') used_at FROM conversations WHERE id=?").bind(paid.id).first('used_at'), policy.now)
      assert.deepEqual(await db.prepare('SELECT refunded_amount FROM payments WHERE id=?').bind(key).first(), { refunded_amount: policy.refundable ? 10500 : 0 })
      assert.deepEqual((await db.prepare('SELECT amount,status,created_by FROM payment_refunds WHERE payment_id=?').bind(key).all()).results, policy.refundable ? [{ amount: 10500, status: 'succeeded', created_by: credential === 'buyer' ? 'verified' : null }] : [])
-     assert.deepEqual(metadataRequests, !policy.refundable ? [] : replay ? ['blawby_refund_id', 'blawby_refund_id', 'krabiclaw_refund_id'] : ['blawby_refund_id'])
+     assert.deepEqual(metadataRequests, !policy.refundable ? [] : replay ? ['blawby_refund_id', 'blawby_refund_id'] : ['blawby_refund_id'])
      assert.equal(await seatingRemaining(db), 1)
     } finally { fetchMock.mock.restore() }
    }
@@ -251,7 +248,9 @@ test('a table deposit is the table price once, only for parties at its threshold
   const nextTime = new Date(soon.getTime() + 30 * 60_000).toISOString()
   const [session] = await listBookableSessions(db, { env, organizationId: ORG, productId: 'tables', fromInstant: nextTime, toInstant: new Date(Date.parse(nextTime) + 1).toISOString() })
   assert(session)
-  const quote = await quoteTimedBooking(db, env, { organizationId: ORG, slug: 'tables', product_session_id: session.id, party_size: 6 })
+  const quotePlan = preparePublicTimedQuote({ query: '?', params: [ORG] }, { slug: 'tables', product_session_id: session.id, party_size: 6 })
+  const quote = await quotePlan.read(env, ORG, await executeBatch(db, quotePlan.queries))
+  assert(quote.unit === 'slot')
   assert.equal(quote.total_minor, 10_000)
   assert.equal(await db.prepare('SELECT id FROM product_sessions WHERE id=?').bind(session.id).first('id'), null)
   const paidInput = { organizationId: ORG, slug: 'tables',
@@ -453,10 +452,6 @@ test('MCP financial reads return bounded reports and authenticated detail links 
   assert.deepEqual(detail.refunds,[{id:'report-refund',amount:1000,status:'succeeded'}])
   assert.equal(detail.dashboard_url,'https://proof.example/dashboard/payments/bookings/payment/report')
   assert.equal(await handlePaymentsTools({organization,toolName:'get_payments_usage',args:{}}), NOT_HANDLED)
-  // Plan and billing keeps its canonical fee read, while MCP no longer exposes it.
-  const usage = await paymentsUsage(db,env,ORG)
-  assert.deepEqual(usage.pending,[{currency:'USD',kind:'stripe_cost',event_count:1,amount:100,billing_amount:100,action_required:true}])
-  assert.deepEqual({configured:usage.configured,pricing:usage.pricing,source:usage.source},{configured:false,pricing:null,source:'Stripe'})
   const originalFetch = globalThis.fetch
   const payoutReads:string[]=[]
   let upcomingScenario = false
@@ -490,10 +485,11 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    assert.deepEqual((await call('get_payment_payouts',{after:'po_report'})).payouts,[])
    assert.deepEqual(payoutReads,['first','po_report'])
    const principal={organizationId:ORG,userId:'verified',role:'owner'}
-   const report=await paymentPerformance(db as never,principal,2026,'2026-10',true)
-   assert.deepEqual(report.months.find(month=>month.month==='2026-10'),{month:'2026-10',paid:10000,refunded:1000})
+   const performance=preparePaymentPerformance(ORG,2026,'2026-10',true,true)
+   const report=performance.read(await executeBatch(db,performance.queries),ORG)
+   assert.deepEqual(report.months.find(month=>month.month==='2026-10'),{month:'2026-10',paid:10000,refunded:1000,channels:0,total:9000})
    assert.equal(report.comparison!.year,2025)
-   assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0})))
+   assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0,channels:0,total:0})))
    const exported=await paymentPayoutExport(env,principal,await getStripeConnectedAccount(db,ORG),payoutFilters({status:'paid',arrival_from:'2030-01-01',arrival_to:'2030-12-31'}))
    const csv=await new Response(exported).text()
    assert.equal(csv.trim().split('\r\n').length,3)
@@ -512,7 +508,7 @@ test('MCP financial reads return bounded reports and authenticated detail links 
 
 
   } finally { fetchMock.mock.restore() }
-  for(const value of [listed,detail,usage,payouts])assert.doesNotMatch(JSON.stringify(value),/private-|acct_seller|buyer_user_id|stripe_account_id|price_snapshot_json|idempotency_key|created_by|source_types|connect_reserved/u)
+  for(const value of [listed,detail,payouts])assert.doesNotMatch(JSON.stringify(value),/private-|acct_seller|buyer_user_id|stripe_account_id|price_snapshot_json|idempotency_key|created_by|source_types|connect_reserved/u)
   assert.deepEqual(await Promise.all(tables.map(async table => (await db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results)),before)
  } finally { await runtime.dispose() }
 })
@@ -1608,7 +1604,7 @@ test('native Google unlink and full-user deletion require canonical Ads disconne
  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-01T12:00:00.000Z') })
  const { db, runtime, env: bootEnv } = await boot()
  try {
-  const env = { ...bootEnv, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-native-unlink-proof-secret-long-enough', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_native_unlink_boundary' }
+  const env = { ...bootEnv, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-native-unlink-proof-secret-long-enough', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_native_unlink_boundary', EMAIL_DELIVERY_MODE: 'log_only' }
   await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('unlink-owner',?,'verified','owner'),('remaining-owner',?,'other','owner')").bind(ORG, ORG).run()
   await db.prepare("INSERT INTO organization(id,name,slug,subdomain,settings_json,theme_id,default_currency,status,onboarding_status,url_structure,vertical,updated_at,timezone) VALUES('second-ads-org','Second Ads','second-ads','second-ads','{}','theme','USD','active','complete','flat','experience',?,'America/New_York')").bind(NOW).run()
   await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('second-admin','second-ads-org','verified','admin'),('second-owner','second-ads-org','other','owner')").run()

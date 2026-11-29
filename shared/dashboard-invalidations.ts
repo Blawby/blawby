@@ -1,4 +1,5 @@
 import type { ConversationEntriesPage } from './messages-contract'
+import { isRecord } from '../utils/api-clients'
 
 interface DashboardInvalidationBase {
   event_id: string
@@ -67,10 +68,6 @@ export interface BusinessInvalidation extends DashboardInvalidationBase {
 }
 
 export type DashboardInvalidation = ConversationEvent | ConversationAck | ConversationLeave | StayInvalidation | AccessInvalidation | BusinessInvalidation
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export function isDashboardInvalidation(value: unknown): value is DashboardInvalidation {
   if (!isRecord(value)

@@ -36,7 +36,6 @@ test('a restaurant that also takes bookings reaches both surfaces, menu first', 
   // Neither word names the other, so the level that holds both is the catalog.
   assert.equal(catalogLabel('restaurant', counts), 'Catalog')
   assert.equal(catalogSummary('restaurant', counts), '2 dishes · 1 experience')
-  // summarizeLocationProducts answers in this shape straight from SQL.
   assert.deepEqual(counts, { total: 3, experiences: 1, dishes: 2, stays: 0, products: 0 })
 })
 

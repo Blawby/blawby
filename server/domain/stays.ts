@@ -400,17 +400,13 @@ function days(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 }
 
-function addDays(day: string, count: number): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10)
-}
-
 /** Today's date where the home is. */
 function homeToday(timezone: string, now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
 function assertStayCheckoutHorizon(checkOut: string, today: string) {
-  if (checkOut > addDays(today, STAY_CALENDAR_DAYS)) fail(422, 'STAY_TOO_FAR_AHEAD', `Stays can be booked up to ${STAY_CALENDAR_DAYS} days ahead`, 'check_out_date')
+  if (checkOut > addLocalDays(today, STAY_CALENDAR_DAYS)) fail(422, 'STAY_TOO_FAR_AHEAD', `Stays can be booked up to ${STAY_CALENDAR_DAYS} days ahead`, 'check_out_date')
 }
 
 function range(input: { from: unknown; to: unknown }, max?: number): { from: string; to: string } {
@@ -1559,7 +1555,7 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
     const nights: Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>> = []
     const today = pushByNight?.size ? homeToday(home.timezone) : null
     for (let offset = 0; offset < days(from, to); offset++) {
-      const night = addDays(from, offset)
+      const night = addLocalDays(from, offset)
       const key = `${home.product_id} ${night}`
       const row = overrideByNight.get(key)
       const stayId = bookingByNight.get(key) ?? null
@@ -1589,7 +1585,7 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
 }
 
 function nightDates(ranges: ReadonlyArray<readonly [string, string]>): string[] {
-  return ranges.flatMap(([from, to]) => Array.from({ length: days(from, to) }, (_, offset) => addDays(from, offset)))
+  return ranges.flatMap(([from, to]) => Array.from({ length: days(from, to) }, (_, offset) => addLocalDays(from, offset)))
 }
 
 /**
@@ -1634,7 +1630,7 @@ export async function verifyStayCalendarOccupancy(db: DbClient, env: ChannexEnv,
       detail: pending ? 'Finish connecting this home before verifying Airbnb availability.' : 'Airbnb is not connected for this home. Its channel availability has not been verified.' }
   }
   const from = homeToday(home.timezone)
-  const to = addDays(from, STAY_CALENDAR_DAYS)
+  const to = addLocalDays(from, STAY_CALENDAR_DAYS)
   const checked = requested.filter(value => value >= from && value < to)
   const unverified = requested.filter(value => value < from || value >= to)
   const [actual, local] = await Promise.all([
@@ -1646,7 +1642,7 @@ export async function verifyStayCalendarOccupancy(db: DbClient, env: ChannexEnv,
   const mismatches = checked.filter(value => actualByDate.some(calendar => calendar.get(value)?.availability !== 0) || localByDate.get(value)?.available !== false)
   return {
     state: mismatches.length || unverified.length ? 'needs_attention' : 'verified', checked_dates: checked, unverified_dates: unverified, mismatches,
-    detail: mismatches.length ? 'Some occupied or blocked nights are still available in Blawby or Airbnb.' : unverified.length ? `Airbnb read-back covers ${from} through ${addDays(to, -1)}. The other dates have not been verified.` : null,
+    detail: mismatches.length ? 'Some occupied or blocked nights are still available in Blawby or Airbnb.' : unverified.length ? `Airbnb read-back covers ${from} through ${addLocalDays(to, -1)}. The other dates have not been verified.` : null,
   }
 }
 
@@ -1668,7 +1664,7 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     JOIN product_stay_configs c ON c.organization_id = m.organization_id AND c.product_id = m.product_id
     JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
     WHERE m.organization_id = ? AND m.provider = 'channex' AND m.enabled = 1`, [organizationId]))
-    .map((row) => { const from = localDateAt(new Date(now), row.timezone); return { ...row, from, to: addDays(from, STAY_CALENDAR_DAYS) } })
+    .map((row) => { const from = localDateAt(new Date(now), row.timezone); return { ...row, from, to: addLocalDays(from, STAY_CALENDAR_DAYS) } })
   const sent = new Map((await queryAll<{ product_id: string; nights: number }>(db, `SELECT json_extract(home.value, '$.product_id') AS product_id, COUNT(p.date) AS nights
     FROM json_each(?) home LEFT JOIN channel_night_pushes p ON p.organization_id = ? AND p.provider = 'channex'
       AND p.product_id = json_extract(home.value, '$.product_id') AND p.date >= json_extract(home.value, '$.from') AND p.date < json_extract(home.value, '$.to')
@@ -1677,13 +1673,13 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
   const syncFailures: unknown[] = []
   for (const row of homes) {
     // A home's calendar gains its next night at its own midnight.
-    next = Math.min(next, localDateTimeToInstant(addDays(row.from, 1), '00:00', row.timezone, 'compatible').getTime())
+    next = Math.min(next, localDateTimeToInstant(addLocalDays(row.from, 1), '00:00', row.timezone, 'compatible').getTime())
     const added: string[] = []
     if (sent.get(row.product_id) !== STAY_CALENDAR_DAYS) {
       const known = new Set((await queryAll<{ date: string }>(db, "SELECT date FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= ? AND date < ?",
         [organizationId, row.product_id, row.from, row.to])).map(night => night.date))
       for (let offset = 0; offset < STAY_CALENDAR_DAYS; offset++) {
-        const night = addDays(row.from, offset)
+        const night = addLocalDays(row.from, offset)
         if (!known.has(night)) added.push(night)
       }
     }
@@ -1695,7 +1691,7 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
       // One statement: the nights are pending until a delivery confirms them, so a failure before then leaves them due.
       await execute(db, `UPDATE channel_night_pushes SET sent_json = NULL, state = 'pending', detail = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND date >= ? AND date < ?`,
-      [organizationId, row.product_id, addDays(row.to, -CHANNEL_EDGE_NIGHTS), row.to])
+      [organizationId, row.product_id, addLocalDays(row.to, -CHANNEL_EDGE_NIGHTS), row.to])
     }
     const home = await readStayHome(db, { organizationId, actorId: 'system', manage: true }, row.product_id)
     const read = (start: string, end: string) => homeNights(db, organizationId, home, start, end)
@@ -1831,7 +1827,7 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
     if (!changes.nights) return null
     if (home.calendar_rules?.weekend_price_minor !== undefined) await scheduleBusinessWake(env, access.organizationId, 'channex_ari', Date.now())
     const today = homeToday(home.timezone)
-    return await pushNights(db, env, access, product.id, [[today, addDays(today, STAY_CALENDAR_DAYS)]], alreadyQueued ? 'saved' : 'defaults')
+    return await pushNights(db, env, access, product.id, [[today, addLocalDays(today, STAY_CALENDAR_DAYS)]], alreadyQueued ? 'saved' : 'defaults')
   } catch (cause) {
     return cause instanceof Error ? cause : new Error(String(cause))
   }
@@ -2858,7 +2854,6 @@ function stayPaymentInsert(access: StayAccess, stay: { id: string; currency: str
   ]
 }
 
-
 export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access: StayAccess, stayId: string, input: Record<string, unknown>): Promise<{ stay: StayDetail; payment: StayPayment }> {
   requireManager(access)
   const { query, params } = stayDetailQuery(access, stayId)
@@ -2996,7 +2991,7 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
     }
     weekdays = input.weekdays as number[]
   }
-  const dates = Array.from({ length: days(from, to) }, (_, offset) => addDays(from, offset)).filter(night => !weekdays || weekdays.includes(new Date(`${night}T00:00:00Z`).getUTCDay()))
+  const dates = Array.from({ length: days(from, to) }, (_, offset) => addLocalDays(from, offset)).filter(night => !weekdays || weekdays.includes(new Date(`${night}T00:00:00Z`).getUTCDay()))
   if (!dates.length) fail(422, 'INVALID_STAY_FIELD', 'No night in this range falls on the chosen weekdays', 'weekdays')
   const home = await readStayHome(db, access, input.product_id)
   const patch: Record<string, number | null> = {}
@@ -3087,8 +3082,8 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
   const ranges: Array<[string, string]> = []
   for (const night of dates) {
     const last = ranges.at(-1)
-    if (last?.[1] === night) last[1] = addDays(night, 1)
-    else ranges.push([night, addDays(night, 1)])
+    if (last?.[1] === night) last[1] = addLocalDays(night, 1)
+    else ranges.push([night, addLocalDays(night, 1)])
   }
   const channelPush = await pushNights(db, env, access, home.product_id, ranges, 'saved')
   return completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
@@ -3566,24 +3561,18 @@ function publicNight(night: Omit<StayNight, 'channel'>, today: string, lastDepar
   }
 }
 
-/** The bookable nights of [from, to), plus `to` so the guest can select that departure. No claims are shown. */
-export async function readPublicStayCalendar(db: DbClient, organizationId: string, productId: string, input: { from: unknown; to: unknown }): Promise<PublicStayCalendar> {
-  const read = publicStayCalendarRead(organizationId, { query: '?', params: [productId] }, input, new Date())
-  return read.calendar(await executeBatch(db, read.queries, { operation: 'Read public stay calendar' }))
-}
-
 export function publicStayCalendarRead(organizationId: string | BatchQuery, product: BatchQuery, input: { from: unknown; to: unknown }, now: Date) {
   const utcToday = now.toISOString().slice(0, 10)
   // Read the requested nights inside every possible home-local horizon. Once the
   // home supplies its time zone, trim the result to that home's exact horizon.
-  const earliest = addDays(utcToday, -1)
-  const latest = addDays(utcToday, STAY_CALENDAR_DAYS + 1)
+  const earliest = addLocalDays(utcToday, -1)
+  const latest = addLocalDays(utcToday, STAY_CALENDAR_DAYS + 1)
   const from = isStayDate(input.from) ? input.from : null
   const to = isStayDate(input.to) ? input.to : null
   const start = from && from > earliest ? from : earliest
   const departure = to && to < latest ? to : latest
   const queries = from && to && from < to && start <= departure
-    ? homeNightsQueries(typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : organizationId, product, start, addDays(departure, 1), false)
+    ? homeNightsQueries(typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : organizationId, product, start, addLocalDays(departure, 1), false)
     : []
   return {
     queries: [...publicStayHomeQueries(organizationId, product), ...queries],
@@ -3591,10 +3580,10 @@ export function publicStayCalendarRead(organizationId: string | BatchQuery, prod
       const home = publicStayHomeFrom(rows!, prices!)
       const requested = range(input)
       const today = homeToday(home.timezone, now)
-      const lastDeparture = addDays(today, STAY_CALENDAR_DAYS)
+      const lastDeparture = addLocalDays(today, STAY_CALENDAR_DAYS)
       const firstNight = requested.from < today ? today : requested.from
       const lastNight = requested.to > lastDeparture ? lastDeparture : requested.to
-      const nights = firstNight > lastNight ? [] : homeNightsFrom([home], nightRows, firstNight, addDays(lastNight, 1))[0]!
+      const nights = firstNight > lastNight ? [] : homeNightsFrom([home], nightRows, firstNight, addLocalDays(lastNight, 1))[0]!
       return {
         home: { currency: home.currency, timezone: home.timezone, today, check_in_time: home.check_in_time, check_out_time: home.check_out_time, max_guests: home.max_guests, min_nights: home.min_nights, calendar_rules: home.calendar_rules, base_price_minor: home.base_price_minor },
         nights: nights.map(night => publicNight(night, today, lastDeparture)),
@@ -3662,7 +3651,7 @@ export async function quoteStay(db: DbClient, organizationId: string, home: Stay
 export function stayQuoteNightQueries(organizationId: string, productId: string, input: Pick<StayQuoteInput, 'check_in_date' | 'check_out_date'>, { checkInventory = true } = {}): BatchQuery[] {
   const { check_in_date: from, check_out_date: until } = input
   if (!isStayDate(from) || !isStayDate(until) || from >= until || days(from, until) > MAX_STAY_NIGHTS) return []
-  return homeNightsQueries({ query: '?', params: [organizationId] }, { query: '?', params: [productId] }, from, addDays(until, 1), false, checkInventory)
+  return homeNightsQueries({ query: '?', params: [organizationId] }, { query: '?', params: [productId] }, from, addLocalDays(until, 1), false, checkInventory)
 }
 
 export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput, nights: D1Result[], { checkInventory = true } = {}): StayQuote {
@@ -3679,7 +3668,7 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const infants = count(input.infants ?? 0, 'infants', 0)
   if (adults + children > home.max_guests) fail(422, 'STAY_TOO_MANY_GUESTS', `This home sleeps at most ${home.max_guests} guests`, 'adults', { max_guests: home.max_guests })
   // The check-out day is read too: closed to departure is a rule of that day.
-  const to = addDays(checkOut, 1)
+  const to = addLocalDays(checkOut, 1)
   const [all] = homeNightsFrom([home], nights, checkIn, to)
   const stayed = all!.slice(0, count_)
   const departure = all![count_]!
@@ -4012,7 +4001,7 @@ export function channelReservationAmountQuery(organizationId: string | { sql: st
     query: `SELECT b.channel, b.currency, b.total_minor, b.starts_at, b.timezone
        FROM bookings b
       WHERE b.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND b.owner = 'channel' AND b.status = 'confirmed' AND b.product_session_id IS NULL AND b.starts_at >= ? AND b.starts_at < ?`,
-    params: [...(typeof organizationId === 'string' ? [organizationId] : []), addDays(from, -1), `${addDays(until, 1)}T14:00:00.000Z`],
+    params: [...(typeof organizationId === 'string' ? [organizationId] : []), addLocalDays(from, -1), `${addLocalDays(until, 1)}T14:00:00.000Z`],
   }
 }
 

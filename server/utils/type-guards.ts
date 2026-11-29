@@ -9,22 +9,10 @@ export const readString = (value: unknown, key: string): string | undefined => {
   return typeof field === 'string' ? field : undefined
 }
 
-export const readNumber = (value: unknown, key: string): number | undefined => {
-  if (!isRecord(value)) return undefined
-  const field = value[key]
-  return typeof field === 'number' ? field : undefined
-}
-
 export const readRecord = (value: unknown, key: string): UnknownRecord | undefined => {
   if (!isRecord(value)) return undefined
   const field = value[key]
   return isRecord(field) ? field : undefined
-}
-
-export const readArray = (value: unknown, key: string): ApiRecord[] => {
-  if (!isRecord(value)) return []
-  const field = value[key]
-  return Array.isArray(field) ? field : []
 }
 
 export const errorMessage = (error: unknown, fallback = 'Unknown error'): string => {

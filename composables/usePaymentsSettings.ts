@@ -158,21 +158,6 @@ const isMethods = (value: unknown): value is Methods => isRecord(value) && Array
 const BRANDS: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', discover: 'Discover', jcb: 'JCB', unionpay: 'UnionPay', diners: 'Diners' }
 export const cardBrandLabel = (brand: string) => BRANDS[brand] ?? brand
 
-/** The business's own cards on the Stripe customer Better Auth keeps for it. */
-export async function usePaymentMethods() {
-  const route = useRoute()
-  const dashboard = useDashboardOrganization()
-  const { data, error, refresh } = await useAsyncData(
-    `payment-methods:${String(route.params.org_slug)}`,
-    () => {
-      const organizationId = dashboard.organization.value?.id
-      if (!organizationId) throw new Error('Organization context is unavailable')
-      return applicationFetch<Methods>('/api/billing/payment-methods', { query: { organization_id: organizationId }, validate: isMethods })
-    },
-  )
-  return { methods: data, methodsError: error, refreshMethods: refresh }
-}
-
 /** One initial Plan and billing read, including every visible summary. */
 export function useOrganizationBillingScreen(organizationId: string) {
   const api = useDashboardApi()

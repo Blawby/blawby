@@ -18,8 +18,8 @@
             <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" square aria-label="Next year" :disabled="year >= thisYear" @click="year += 1" />
           </div>
         </div>
-        <EarningsBars v-if="data && !summaryTable" class="mt-6" :months="data.months.map(row=>({month:row.month,amount:row.month > currentMonth ? null : row.paid-row.refunded}))" :selected="month" :currency="data.currency" :presentation="data.presentation" @select="month = $event" />
-        <table v-if="data && summaryTable" class="mt-6 w-full text-sm"><thead><tr><th class="py-3 text-left">Month</th><th class="text-right">Total ({{ data.currency }})</th></tr></thead><tbody><tr v-for="row in data.months" :key="row.month" class="border-t border-default"><th class="py-3 text-left font-normal"><button class="underline" @click="month = row.month">{{ formatCalendarDate(`${row.month}-01`, 'en', { month: 'long' }) }}</button></th><td class="text-right">{{ row.month > currentMonth ? 'Not yet reported' : money(row.paid-row.refunded) }}</td></tr></tbody></table>
+        <EarningsBars v-if="data && !summaryTable" class="mt-6" :months="data.months.map(row=>({month:row.month,amount:row.month > currentMonth ? null : row.total}))" :selected="month" :currency="data.currency" :presentation="data.presentation" @select="month = $event" />
+        <table v-if="data && summaryTable" class="mt-6 w-full text-sm"><thead><tr><th class="py-3 text-left">Month</th><th class="text-right">Total ({{ data.currency }})</th></tr></thead><tbody><tr v-for="row in data.months" :key="row.month" class="border-t border-default"><th class="py-3 text-left font-normal"><button class="underline" @click="month = row.month">{{ formatCalendarDate(`${row.month}-01`, 'en', { month: 'long' }) }}</button></th><td class="text-right">{{ row.month > currentMonth ? 'Not yet reported' : money(row.total) }}</td></tr></tbody></table>
       </section>
 
       <DashboardSurface v-if="data && selected && status === 'success'" :presentation="data.presentation" :elevated="false" class="mt-8">

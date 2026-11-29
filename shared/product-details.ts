@@ -96,7 +96,6 @@ export function productDetailFields(kind: ProductKind): ProductDetailField[] {
   return PRODUCT_DETAIL_FIELDS.filter(field => field.kinds.includes(kind)).map(field => kind === 'service' && SERVICE_NAMES[field.key] ? { ...field, name: SERVICE_NAMES[field.key]! } : field)
 }
 export function productDetailKey(field: Pick<ProductDetailField, 'key'>): ProductDetailKey { return field.key }
-export function isProductDetailLocalizable(field: ProductDetailField): boolean { return field.localizable }
 export function assertProductKind(value: unknown): ProductKind {
   if (typeof value !== 'string' || !PRODUCT_KINDS.includes(value as ProductKind)) throw new ProductDetailError(`kind must be one of ${PRODUCT_KINDS.join(', ')}`)
   return value as ProductKind

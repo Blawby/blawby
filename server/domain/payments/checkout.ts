@@ -18,7 +18,7 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { quotePaymentsBillingFx, requireBillingFxQuote } from './fx'
 import type { CheckoutStay, StayQuote } from '~/server/domain/stays'
 import type { readCheckoutSeller } from '~/server/utils/billing-access'
-import { createWithStripeMetadata } from './stripe-metadata'
+import { STRIPE_METADATA_KEY } from './stripe-metadata'
 import { isStayInstallments, stayCheckoutAmount, stayInstallments, type StayInstallment } from '~/shared/stay-installments'
 
 interface CheckoutInputBase {
@@ -304,7 +304,7 @@ export async function openPaymentIntent(db: DbClient, stripe: Stripe, input: {
   const monthly = input.saveCard
   if (monthly && !customer) throw new Error('A stay paid monthly has no guest Customer to keep its card on')
   try {
-    const intent = await createWithStripeMetadata(stripe, 'payment', id, input.retry, metadata => stripe.paymentIntents.create({
+    const intent = await stripe.paymentIntents.create({
       amount: input.amount, currency: input.currency.toLowerCase(),
       ...(customer ? { customer: customer.customerId } : {}),
       // Stripe selects eligible methods from the business's connected configuration.
@@ -315,17 +315,17 @@ export async function openPaymentIntent(db: DbClient, stripe: Stripe, input: {
       ...(monthly ? { setup_future_usage: 'off_session' } : {}),
       application_fee_amount: 0,
       description: input.description,
-      metadata,
+      metadata: { [STRIPE_METADATA_KEY.payment]: id },
       // Stripe reports, per card, whether a surcharge may apply and how much at most; the amount is set when the buyer confirms.
       ...(input.surcharge !== null ? { amount_details: { surcharge: { enforce_validation: 'enabled' } } } : {}),
-    } as Stripe.PaymentIntentCreateParams, { stripeAccount, idempotencyKey: input.idempotencyKey }))
+    } as Stripe.PaymentIntentCreateParams, { stripeAccount, idempotencyKey: input.idempotencyKey })
     if (intent.livemode !== connected.livemode || !intent.client_secret) throw new Error('Stripe returned a PaymentIntent outside the connected mode')
     const linked = await execute(db, 'UPDATE payments SET stripe_payment_intent_id=?,updated_at=? WHERE id=? AND organization_id=?', [intent.id, new Date().toISOString(), id, input.organizationId])
     if (linked.meta.changes !== 1) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   } catch(error) {
     // A prior attempt may have reached Stripe even when its response was lost.
     // Only a first-call content/auth rejection proves no intent was created.
-    const rejected=!input.retry&&(error instanceof stripe.errors.StripeInvalidRequestError||error instanceof stripe.errors.StripeAuthenticationError||error instanceof stripe.errors.StripePermissionError)&&error.headers?.['stripe-should-retry']!=='true'
+    const rejected=!input.retry&&(error instanceof stripe.errors.StripeInvalidRequestError||error instanceof stripe.errors.StripeAuthenticationError||error instanceof stripe.errors.StripePermissionError)
     if (rejected) {
       await executeBatch(db, [
         { query: "UPDATE payment_checkout_holds SET status='released' WHERE payment_id=? AND status='active'", params: [id] },

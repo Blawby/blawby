@@ -14,6 +14,7 @@ import {
   PAID_PLAN_PRICES,
   STARTER_PLAN_ID,
 } from '~/shared/billing-model'
+import { isRecord } from '~/server/utils/type-guards'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -114,10 +115,6 @@ function isMarketingFeatureArray(value: ApiValue): value is MarketingFeature[] {
         typeof (item as MarketingFeature).name === 'string',
     )
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isPlanPrice(value: unknown): value is PlanPrice {

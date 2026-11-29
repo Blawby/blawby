@@ -22,7 +22,8 @@ import { requestInsertQueries, threadPayloadForGuest, getThreadOperationalRecord
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { appendMessage, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
-import { listDashboardLocations } from '../../server/utils/dashboard-context.ts'
+import { prepareDashboardLocations } from '../../server/utils/dashboard-context.ts'
+import { executeBatch, type DbClient } from '../../server/db/index.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
 import { readPublicProductAvailability } from '../../server/utils/public-session-booking.ts'
 import { createProduct, getProduct, removeProductLocation, setProductLocation, updateProduct } from '../../server/utils/product-management.ts'
@@ -247,13 +248,18 @@ test('a table is seated through its location\'s current hours and closing preser
   }
 })
 
+const assignedLocations = async (db: DbClient) => {
+  const plan = prepareDashboardLocations(ORG, ACTOR, true)
+  return plan.read(await executeBatch(db, plan.queries)).locations
+}
+
 test('calendar reads preserve cancelled and moved occurrences and assigned session locations', { timeout: 120_000 }, async () => {
   const { runtime, db, env } = await boot()
   try {
     await db.prepare("INSERT INTO member (id, organizationId, userId, role) VALUES ('member-actor', ?, ?, 'owner')").bind(ORG, ACTOR).run()
     const member = await db.prepare('SELECT id FROM member WHERE organizationId = ? AND userId = ?').bind(ORG, ACTOR).first<{ id: string }>()
     assert(member)
-    assert.deepEqual(await listDashboardLocations(db, ORG, ACTOR, true), [], 'an unassigned Product grants no location visibility')
+    assert.deepEqual(await assignedLocations(db), [], 'an unassigned Product grants no location visibility')
     await setProductBookingConfig(db, { organizationId: ORG, productId: PRODUCT, actorId: ACTOR, env, patch: { assigned_member_id: member.id } })
     assert.equal((await getProduct(db, ORG, PRODUCT)).booking?.assigned_member_id, member.id)
     await addRule(db, 'rule-sunday')
@@ -279,9 +285,9 @@ test('calendar reads preserve cancelled and moved occurrences and assigned sessi
     const sessionsBeforeRemoval = await savedOccurrences()
     assert.equal(sessionsBeforeRemoval.length, 2)
     assert(sessionsBeforeRemoval.every(session => session.location_id === LOCATION))
-    const assignedLocations = await listDashboardLocations(db, ORG, ACTOR, true)
-    assert.deepEqual(assignedLocations.map(location => location.id), [LOCATION])
-    const [retainedLocation] = assignedLocations
+    const visibleLocations = await assignedLocations(db)
+    assert.deepEqual(visibleLocations.map(location => location.id), [LOCATION])
+    const [retainedLocation] = visibleLocations
     assert(retainedLocation)
     assert.equal(retainedLocation.title, 'Studio')
     assert.equal(retainedLocation.timezone, 'Asia/Bangkok')
@@ -291,7 +297,7 @@ test('calendar reads preserve cancelled and moved occurrences and assigned sessi
     assert.deepEqual(productAfterRemoval.locations, [])
     assert.equal(productAfterRemoval.booking?.assigned_member_id, member.id)
     assert.deepEqual(await savedOccurrences(), sessionsBeforeRemoval, 'removing the Product location preserves each saved occurrence')
-    assert.deepEqual(await listDashboardLocations(db, ORG, ACTOR, true), [retainedLocation], 'the assigned host retains the exact historical session location')
+    assert.deepEqual(await assignedLocations(db), [retainedLocation], 'the assigned host retains the exact historical session location')
 
     // A bookable offering always has the member who handles it: clearing the host is refused, and nothing changes.
     await assert.rejects(setProductBookingConfig(db, { organizationId: ORG, productId: PRODUCT, actorId: ACTOR, env, patch: { assigned_member_id: null } }),

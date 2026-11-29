@@ -6,7 +6,6 @@ import { queryFirst, type DbClient } from '~/server/db'
 export const DEFAULT_IP_HOURLY_LIMIT = 5
 export const DEFAULT_EMAIL_DAILY_LIMIT = 3
 export const HOUR_MS = 3_600_000
-export const DAY_MS = 86_400_000
 
 export function getClientIp(event: ApiValue): string {
   const cfIp = (event.req.headers.get('CF-Connecting-IP'))

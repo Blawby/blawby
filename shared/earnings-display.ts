@@ -1,41 +1,32 @@
 import { dashboardPresentationSchema, type DashboardPresentation } from './dashboard-presentation'
 import {isCurrencyCode} from './currencies'
-import {paymentMoney} from './payment-display'
 
 /** What `/api/dashboard/payments` answers for a period with no `view`: the summary the Menu's Earnings card shows. */
 export interface EarningsAmount { currency:string; captured_amount:number; refunded_amount:number; disputed_amount:number }
 export interface EarningsSummary { summary:{ amounts:EarningsAmount[]; refreshed_at:string }; currency:string }
-export function isEarningsSummary(value:unknown):value is EarningsSummary {
- if(!value||typeof value!=='object'||!('summary' in value)||!value.summary||typeof value.summary!=='object')return false
- const summary=value.summary as Record<string,unknown>
- return isCurrencyCode((value as Record<string,unknown>).currency)&&typeof summary.refreshed_at==='string'&&Array.isArray(summary.amounts)&&summary.amounts.every((row:unknown)=>!!row&&typeof row==='object'&&isCurrencyCode((row as Record<string,unknown>).currency)&&['captured_amount','refunded_amount','disputed_amount'].every(field=>Number.isSafeInteger((row as Record<string,unknown>)[field])))
-}
 /** Money kept this period — paid less refunded — per currency, as Airbnb's "Total for October". */
 export function earningsPaid(summary:EarningsSummary|null|undefined):Array<{currency:string;amount:number}> {
  return (summary?.summary.amounts??[]).map(row=>({currency:row.currency,amount:row.captured_amount-row.refunded_amount}))
 }
-/** The one figure a card shows: what was earned, or nothing yet in the currency the business sells in. */
-export function earningsFigure(summary:EarningsSummary):string {
- const paid=earningsPaid(summary)
- return paid.length?paid.map(row=>paymentMoney(row.amount,row.currency)).join(' · '):paymentMoney(0,summary.currency)
-}
 
+/** A month’s earnings: payments received (through Blawby or recorded offline) and refunded that month, Airbnb, Booking.com and Vrbo reservations arriving that month, and their total. */
+export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number }
 /** What `view=performance` answers: the year by month and one month by what was sold. */
 export interface EarningsPerformance {
  presentation:DashboardPresentation
  booking_value_title:string
  breakdown:Array<{key:string;label:string;display:string}>
  statistics:Array<{key:string;label:string;display:string}>
- comparison?:{year:number;currency:string;months:Array<{month:string;paid:number;refunded:number}>}
+ comparison?:{year:number;currency:string;months:EarningsMonth[]}
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:Array<{channel:string;currency:string;amount:number;count:number}>
- months:Array<{month:string;paid:number;refunded:number}>
+ months:EarningsMonth[]
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 const earningsDetails=(value:unknown)=>Array.isArray(value)&&value.length>0&&value.every(row=>record(row)&&['key','label','display'].every(key=>typeof row[key]==='string'&&row[key].length>0))
-const earningsMonths=(value:unknown):value is EarningsPerformance['months']=>Array.isArray(value)&&value.length===12&&value.every((row,index)=>record(row)&&typeof row.month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)&&row.month===`${value[0].month.slice(0,4)}-${String(index+1).padStart(2,'0')}`&&Number.isSafeInteger(row.paid)&&Number.isSafeInteger(row.refunded))
+const earningsMonths=(value:unknown):value is EarningsPerformance['months']=>Array.isArray(value)&&value.length===12&&value.every((row,index)=>record(row)&&typeof row.month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)&&row.month===`${value[0].month.slice(0,4)}-${String(index+1).padStart(2,'0')}`&&Number.isSafeInteger(row.paid)&&Number.isSafeInteger(row.refunded)&&Number.isSafeInteger(row.channels)&&row.total===Number(row.paid)-Number(row.refunded)+Number(row.channels))
 export function isEarningsPerformance(value:unknown):value is EarningsPerformance {
  return record(value)&&dashboardPresentationSchema.safeParse(value.presentation).success&&isCurrencyCode(value.currency)
   &&typeof value.booking_value_title==='string'&&earningsDetails(value.breakdown)&&earningsDetails(value.statistics)

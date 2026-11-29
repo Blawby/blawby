@@ -42,9 +42,3 @@ export function reviewSubject(bookingType: 'booking' | 'stay', productKind: stri
   throw new Error(`A ${productKind ?? 'missing'} product has no review questions`)
 }
 
-export const REVIEW_SUBJECT_LABELS: Record<ReviewSubject, string> = {
-  restaurant: 'Restaurant',
-  experience: 'Experience',
-  legal_consultation: 'Legal consultation',
-  lodging: 'Stay',
-}

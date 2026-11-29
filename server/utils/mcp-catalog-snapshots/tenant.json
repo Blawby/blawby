@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:39d685bbf1d598aefdfb1bf0448dd72f3428c7253e627f237c0002e09ff5e85d",
-  "documentationFingerprint": "sha256:240642c4e3998e1a40a17fd0e8c204758e388192e6ca9ecaa323aabb7c20d256",
+  "fingerprint": "sha256:c63a83e4283cda640df2eeab0057670bb604d4b677c2e8ea9cfad486b467cf35",
+  "documentationFingerprint": "sha256:3407fc997cac0bdcc92927309e6a654ae7491f8095b35b1a61445f2e0a93c41c",
   "tools": [
     {
       "name": "add_organization_language",
@@ -52118,7 +52118,7 @@
     {
       "name": "get_organization_analytics",
       "title": "Get organization analytics",
-      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. Pages: rating and reviews, occupancy or bookings, cancellations, length of stay, party size, nightly rate or average value, income by channel, booking conversion (with website clicks to book, call or order), lead time, returning guests, page views, top pages and sources.",
+      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -52127,7 +52127,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What is booked: stay, experience, service (consultations) or table. Default all. Not read by page views, top pages and sources.",
+            "description": "What is booked: stay, experience, service (consultations) or table, one the page reads and the business books. Default all. Not read by page views, top pages and sources.",
             "enum": [
               "all",
               "stay",
@@ -77438,7 +77438,7 @@
     {
       "name": "publish_blog_post",
       "title": "Publish blog post",
-      "description": "Publish the selected draft blog or documentation article when publication is requested. Requires updated_at from the latest read. An already published article is unchanged, including its date and announcement. Returns its publication state, revision and website URL; this does not publish to Facebook or Instagram.",
+      "description": "Publish the selected draft blog or documentation article when publication is requested. Requires updated_at from the latest read. An already published article is unchanged, including its date. Publishing emails no one. Returns its publication state, revision and website URL; this does not publish to Facebook or Instagram.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -104362,6 +104362,101 @@
       ],
       "domain": "guest_messaging",
       "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "send_article_broadcast",
+      "title": "Send article broadcast",
+      "description": "Email one published, listed article of the Blawby platform organization to everyone subscribed to Blawby news (the Resend Product News list), as a Resend Broadcast with Resend's unsubscribe link. Only the platform organization can use it, and each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "post_id": {
+            "description": "The article id from create_blog_post, get_blog_post or list_blog_posts.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "post_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "broadcast": {
+            "additionalProperties": false,
+            "properties": {
+              "broadcast_id": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "provider",
+                  "log_only"
+                ],
+                "type": "string"
+              },
+              "post_id": {
+                "type": "string"
+              },
+              "provider_broadcast_id": {
+                "description": "The Resend Broadcast id; starts with log-only: where the environment does not deliver email.",
+                "type": "string"
+              },
+              "public_url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "broadcast_id",
+              "post_id",
+              "title",
+              "public_url",
+              "provider_broadcast_id",
+              "mode",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "broadcast"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Send article broadcast"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "blog",
+      "minimumRole": "owner",
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null
@@ -135108,7 +135203,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:c48d286a1c8e9c89006c19cfad37dcaa7b11a2f9ea4acb5bdbd35ea9e9255d9d",
+        "get_organization_analytics": "sha256:f1de795453594d5e7a12d2f31be197a5b768ca56f243b60e02d22ea54e63ce86",
         "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

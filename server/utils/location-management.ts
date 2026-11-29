@@ -1,3 +1,4 @@
+import { slugifyTitle } from '~/utils/post-slugs'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { coordinatesFailure, parseMapUrl } from '~/utils/location-map'
 import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
@@ -95,10 +96,7 @@ export interface LocationRecord {
 const RESERVED_LOCATION_SLUG = "new";
 
 function toSlug(value: string) {
-  const normalized = value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
+  const normalized = slugifyTitle(value);
   if (normalized === RESERVED_LOCATION_SLUG) return `${normalized}-location`;
   if (normalized) return normalized;
 

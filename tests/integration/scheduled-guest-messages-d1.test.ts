@@ -6,13 +6,13 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { createStay, type StayAccess } from '../../server/domain/stays.ts'
 import { cancelScheduledGuestMessage, deleteMessageTemplate, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { readToday } from '../../server/domain/today.ts'
+import { prepareToday } from '../../server/domain/today.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { joinedMemberPrincipal } from '../../server/utils/member-access.ts'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '../../shared/messages-contract.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DashboardInvalidation } from '../../shared/dashboard-invalidations.ts'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -117,7 +117,8 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const failed = (await planned(dee.id, welcome.id))!
     assert.deepEqual([failed.status, failed.error_code, failed.error_field, failed.reason, failed.message_id, failed.sent_at],
       ['failed', 'GUEST_UNREACHABLE', 'conversation_id', 'This guest has no email or Blawby account to reply to.', null, null])
-    const today = await readToday(db, { slug: 'org', userId: OWNER, range: 'today', now: new Date(later) })
+    const todayPlan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date(later) })
+    const today = await todayPlan.read(await executeBatch(db, todayPlan.queries))
     const delivery = today.cards.find(card => card.headline === 'Welcome to Dee didn’t send')
     assert.deepEqual(delivery?.action, { title: 'Open conversation', detail: 'This guest has no email or Blawby account to reply to.' })
     assert.equal(delivery?.to, guestConversationPath('org', dee.conversation_id))

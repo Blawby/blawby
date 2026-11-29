@@ -33,12 +33,6 @@ export function flattenLocaleManifest(
   return result
 }
 
-export async function localeManifestHash(messages: LocaleMessages): Promise<string> {
-  const payload = JSON.stringify(messages)
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-}
-
 export function localeMessagePlaceholders(value: string): string[] {
   return [...value.matchAll(/\{([A-Za-z0-9_]+)\}/g)]
     .map(match => match[1])

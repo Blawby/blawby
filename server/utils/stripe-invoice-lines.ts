@@ -39,12 +39,6 @@ export function invoiceLineSubscriptionId(line: StripeInvoiceLine): string | nul
       ?? null
 }
 
-export function invoiceLineSubscriptionItemId(line: StripeInvoiceLine): string | null {
-  return line.subscription_item
-    ?? line.parent?.subscription_item_details?.subscription_item
-    ?? null
-}
-
 export function invoiceLineIsProration(line: StripeInvoiceLine): boolean {
   return Boolean(line.proration)
     || Boolean(line.parent?.subscription_item_details?.proration)

@@ -88,22 +88,6 @@ export interface MediaAssetRefInput {
   asset_id: string
 }
 
-export function parseMediaAssetRefs(value: unknown): MediaAssetRefInput[] {
-  if (!Array.isArray(value)) {
-    throw new HTTPError({ statusCode: 400, statusMessage: 'media must be an array of { asset_id } items' })
-  }
-  return value.map((item) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      throw new HTTPError({ statusCode: 400, statusMessage: 'media must be an array of { asset_id } items' })
-    }
-    const assetId = (item as Record<string, unknown>).asset_id
-    if (typeof assetId !== 'string' || !assetId.trim()) {
-      throw new HTTPError({ statusCode: 400, statusMessage: 'media must be an array of { asset_id } items' })
-    }
-    return { asset_id: assetId.trim() }
-  })
-}
-
 export type CreateInput = Pick<MediaAsset, 'id' | 'organization_id' | 'organization_id' | 'kind' | 'provider' | 'source'> &
   Partial<Omit<MediaAsset, 'id' | 'organization_id' | 'organization_id' | 'kind' | 'provider' | 'source' | 'created_at' | 'updated_at'>>
 
@@ -647,34 +631,6 @@ export function listMediaAssetsQuery(
 export async function listMediaAssets(db: DbClient, organizationId: string, opts: Parameters<typeof listMediaAssetsQuery>[1] = {}): Promise<MediaAsset[]> {
   const query = listMediaAssetsQuery(organizationId, opts)
   return await queryAll<MediaAsset>(db, query.query, query.params)
-}
-
-export async function activateMediaAsset(
-  db: DbClient,
-  id: string,
-  organizationId: string,
-  updates: { public_url?: string | null; thumbnail_url?: string | null; cloudflare_image_id?: string | null }
-): Promise<boolean> {
-  const now = new Date().toISOString()
-  const sets: string[] = [`status = 'active'`, `updated_at = ?`]
-  const params: SqlBindValue[] = [now]
-  if (updates.public_url !== undefined) { sets.push('public_url = ?'); params.push(updates.public_url) }
-  if (updates.thumbnail_url !== undefined) { sets.push('thumbnail_url = ?'); params.push(updates.thumbnail_url) }
-  if (updates.cloudflare_image_id !== undefined) { sets.push('cloudflare_image_id = ?'); params.push(updates.cloudflare_image_id) }
-  params.push(id, organizationId)
-  const [result] = await executeBatch(db, [
-    { query: `UPDATE media_assets SET ${sets.join(', ')} WHERE id = ? AND organization_id = ? AND status = 'pending'`, params },
-    publicResourceCacheInvalidationQuery(organizationId, 'media-activate'),
-  ])
-  return Number(result?.meta?.changes ?? 0) > 0
-}
-
-export async function updateMediaAssetAlt(db: DbClient, id: string, organizationId: string, altText: string): Promise<boolean> {
-  const [result] = await executeBatch(db, [
-    { query: `UPDATE media_assets SET alt_text = ?, updated_at = ? WHERE id = ? AND organization_id = ?`, params: [altText, new Date().toISOString(), id, organizationId] },
-    publicResourceCacheInvalidationQuery(organizationId, 'media-update'),
-  ])
-  return Number(result?.meta?.changes ?? 0) > 0
 }
 
 /**

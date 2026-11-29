@@ -3,7 +3,6 @@ import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { queryFirst } from "~/server/db";
 import { isIP } from "node:net";
-import { getMediaAsset } from "~/server/utils/media-asset-manager";
 import type { getMcpTool } from "~/server/utils/mcp-tools";
 import { requireMcpUser, type McpOrganizationContext, type McpUserContext } from "~/server/utils/mcp-auth";
 import { mcpProtocolError, MCP_ERROR } from "~/server/utils/mcp-protocol";
@@ -17,38 +16,6 @@ import { assertMarkdownSize, decodeMarkdownText, resolveMarkdownMimeType } from 
 import { findOrganizationById } from '~/server/utils/member-access'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-
-export async function requireActiveImageAsset(
-  db: D1Database,
-  organizationId: string,
-  assetId: string,
-  fieldName: string,
-) {
-  const asset = await getMediaAsset(db, assetId, organizationId);
-  if (!asset || asset.status !== "active" || asset.kind !== "image") {
-    throw mcpProtocolError(
-      MCP_ERROR.invalidParams,
-      `${fieldName} must reference an active image asset from this organization.`,
-    );
-  }
-  return asset;
-}
-
-export async function requireActiveVideoAsset(
-  db: D1Database,
-  organizationId: string,
-  assetId: string,
-  fieldName: string,
-) {
-  const asset = await getMediaAsset(db, assetId, organizationId);
-  if (!asset || asset.status !== "active" || asset.kind !== "video") {
-    throw mcpProtocolError(
-      MCP_ERROR.invalidParams,
-      `${fieldName} must reference an active video asset from this organization. Upload the video via the dashboard media library first, then call list_media_assets to find its asset id.`,
-    );
-  }
-  return asset;
-}
 
 export interface ToolFileReference {
   download_url: string;
@@ -658,61 +625,9 @@ export function omit(source: Record<string, unknown>, keys: string[]) {
   );
 }
 
-export function toolString(
-  record: Record<string, unknown>,
-  key: string,
-  maxLength: number,
-): string | undefined {
-  const value = record[key];
-  return typeof value === "string" ? value.slice(0, maxLength) : undefined;
-}
-
 export function isUniqueConstraintError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error || "");
   return /UNIQUE constraint failed/i.test(message);
-}
-
-export function getDateString(date: Date): string {
-  const [day] = date.toISOString().split("T");
-  return day ?? "";
-}
-
-export function detectImageContentType(bytes: Uint8Array): string | null {
-  if (bytes.length >= 8 &&
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47 &&
-      bytes[4] === 0x0d &&
-      bytes[5] === 0x0a &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0x0a) {
-    return "image/png";
-  }
-  if (bytes.length >= 3 &&
-      bytes[0] === 0xff &&
-      bytes[1] === 0xd8 &&
-      bytes[2] === 0xff) {
-    return "image/jpeg";
-  }
-  if (bytes.length >= 12 &&
-      bytes[0] === 0x52 &&
-      bytes[1] === 0x49 &&
-      bytes[2] === 0x46 &&
-      bytes[3] === 0x46 &&
-      bytes[8] === 0x57 &&
-      bytes[9] === 0x45 &&
-      bytes[10] === 0x42 &&
-      bytes[11] === 0x50) {
-    return "image/webp";
-  }
-  if (bytes.length >= 6) {
-    const header = String.fromCharCode(...bytes.slice(0, 6));
-    if (header === "GIF87a" || header === "GIF89a") {
-      return "image/gif";
-    }
-  }
-  return null;
 }
 
 export function assertDomainSuccess(result: {

@@ -7,7 +7,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import type { DashboardOrganizationRow } from '~/server/utils/dashboard-context'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
-import { paymentMonths, paymentMonthsQuery } from '~/server/domain/payments/earnings'
+import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
@@ -23,7 +23,7 @@ export function prepareDashboardMenu(native = false) {
   const scope = { sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }
   const insights = prepareInsightsIndex()
   const billing = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
-  const queries: BatchQuery[] = [paymentMonthsQuery(scope, year), ...insights.queries, {
+  const queries: BatchQuery[] = [...earningsYearQueries(scope, year), ...insights.queries, {
     query: `SELECT COUNT(*) AS count, ROUND(AVG(r.rating), 2) AS rating FROM reviews r WHERE r.organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END AND ${insightsReviewEligibility}`, params: [],
   }, mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT p.id FROM products p WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.status = 'active' AND m.slot IN ('image', 'gallery')) ORDER BY p.created_at, p.id LIMIT 3` },
@@ -32,23 +32,24 @@ export function prepareDashboardMenu(native = false) {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
   const insightsAllowed = await roleAllows({ ...principal, permissions: { analytics: ['read'] } })
-  const index = insightsAllowed ? insights.read(await insightsReader(organization, userId), rows.slice(1, 1 + insights.queries.length)) : null
-  const paymentRows = rows[0]!.results as Array<{ currency: string }>
-  const currencies = [...new Set(paymentRows.map(row => row.currency))]
+  const index = insightsAllowed ? insights.read(await insightsReader(organization, userId), rows.slice(2, 2 + insights.queries.length)) : null
+  const [paymentResult, channelResult] = [rows[0]!, rows[1]!]
+  const inCurrency = (result: D1Result, currency: string) => ({ ...result, results: (result.results as Array<{ currency: string }>).filter(row => row.currency === currency) })
+  const currencies = [...new Set([...paymentResult.results, ...channelResult.results].map(row => (row as { currency: string }).currency))]
   const monthly = earningsAllowed ? (currencies.length ? currencies : [organization.default_currency]).map(currency => ({
-    currency, ...paymentMonths({ ...rows[0]!, results: paymentRows.filter(row => row.currency === currency) }, year),
+    currency, ...earningsYear([inCurrency(paymentResult, currency), inCurrency(channelResult, currency)], year),
   })) : []
-  const reviews = rows[1 + insights.queries.length]!.results[0] as { count: number; rating: number | null }
+  const reviews = rows[2 + insights.queries.length]!.results[0] as { count: number; rating: number | null }
   const totals = monthly.map(({ currency, months }) => {
     const total = months.find(row => row.month === month)!
-    return { currency, amount: total.paid - total.refunded }
+    return { currency, amount: total.total }
   })
-  const media = rows[2 + insights.queries.length]!.results as Array<{ owner_id: string }>
+  const media = rows[3 + insights.queries.length]!.results as Array<{ owner_id: string }>
   const photos = [...ownerPicturesFromRows(organization.id, 'product', [...new Set(media.map(row => row.owner_id))], media, false).values()].flatMap(picture => picture ? [picture.imageUrl] : [])
   const single = totals.length === 1 ? totals[0]! : null
-  const user = rows[3 + insights.queries.length]!.results[0] as { role: string | null } | undefined
+  const user = rows[4 + insights.queries.length]!.results[0] as { role: string | null } | undefined
   if (!user) throw new HTTPError({ statusCode: 409, message: 'The Menu viewer could not be read', data: { code: 'INVALID_MENU_CONTEXT', field: 'user' } })
-  const features = organizationFeaturesFromRow(rows[4 + insights.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
+  const features = organizationFeaturesFromRow(rows[5 + insights.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
   const permissions = {
     payments: earningsAllowed, billing: await roleAllows({ ...principal, permissions: { billing: ['read'] } }),
     team: await roleAllows({ ...principal, permissions: { members: ['read'] } }), invite: await roleAllows({ ...principal, permissions: { members: ['invite'] } }),
@@ -84,7 +85,7 @@ export function prepareDashboardMenu(native = false) {
     title: 'Menu', navigation, permissions, primary_action, promo,
     presentation: dashboardPresentation,
     cards: [
-      ...(totals.length ? [{ id: 'earnings', photos: [], title: 'Earnings', value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency)}`).join(' · '), detail: `Direct payments for ${new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))}`, symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.paid - row.refunded) : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
+      ...(totals.length ? [{ id: 'earnings', photos: [], title: 'Earnings', value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency)}`).join(' · '), detail: `Total for ${new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))}`, symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.total) : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
       ...(index ? [{ id: 'insights', photos, title: 'Insights', value: reviews.rating === null ? 'No ratings yet' : `★ ${reviews.rating.toFixed(2)}`, detail: `${reviews.count} ${reviews.count === 1 ? 'review' : 'reviews'}`, symbol: 'star.bubble.fill', bars: [] }] : []),
     ],
     insights: index,

@@ -9,22 +9,24 @@ export function earningsPaid(summary:EarningsSummary|null|undefined):Array<{curr
  return (summary?.summary.amounts??[]).map(row=>({currency:row.currency,amount:row.captured_amount-row.refunded_amount}))
 }
 
+/** A month's earnings: Blawby payments collected and refunded that month, Airbnb, Booking.com and Vrbo reservations arriving that month, and their total. */
+export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number }
 /** What `view=performance` answers: the year by month and one month by what was sold. */
 export interface EarningsPerformance {
  presentation:DashboardPresentation
  booking_value_title:string
  breakdown:Array<{key:string;label:string;display:string}>
  statistics:Array<{key:string;label:string;display:string}>
- comparison?:{year:number;currency:string;months:Array<{month:string;paid:number;refunded:number}>}
+ comparison?:{year:number;currency:string;months:EarningsMonth[]}
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:Array<{channel:string;currency:string;amount:number;count:number}>
- months:Array<{month:string;paid:number;refunded:number}>
+ months:EarningsMonth[]
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 const earningsDetails=(value:unknown)=>Array.isArray(value)&&value.length>0&&value.every(row=>record(row)&&['key','label','display'].every(key=>typeof row[key]==='string'&&row[key].length>0))
-const earningsMonths=(value:unknown):value is EarningsPerformance['months']=>Array.isArray(value)&&value.length===12&&value.every((row,index)=>record(row)&&typeof row.month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)&&row.month===`${value[0].month.slice(0,4)}-${String(index+1).padStart(2,'0')}`&&Number.isSafeInteger(row.paid)&&Number.isSafeInteger(row.refunded))
+const earningsMonths=(value:unknown):value is EarningsPerformance['months']=>Array.isArray(value)&&value.length===12&&value.every((row,index)=>record(row)&&typeof row.month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)&&row.month===`${value[0].month.slice(0,4)}-${String(index+1).padStart(2,'0')}`&&Number.isSafeInteger(row.paid)&&Number.isSafeInteger(row.refunded)&&Number.isSafeInteger(row.channels)&&row.total===Number(row.paid)-Number(row.refunded)+Number(row.channels))
 export function isEarningsPerformance(value:unknown):value is EarningsPerformance {
  return record(value)&&dashboardPresentationSchema.safeParse(value.presentation).success&&isCurrencyCode(value.currency)
   &&typeof value.booking_value_title==='string'&&earningsDetails(value.breakdown)&&earningsDetails(value.statistics)

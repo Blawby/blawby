@@ -70,6 +70,16 @@ const RESERVED_TEST_TLDS = new Set(['test', 'example', 'invalid', 'localhost'])
 // (wa-verify@example.com, verify-guest@example.com), since their TLD is "com", not "example".
 const RESERVED_TEST_DOMAINS = new Set(['example.com', 'example.net', 'example.org'])
 
+/**
+ * Whether Blawby can write to a guest at this email: not an address at all, or,
+ * where email is real, on a reserved test domain that sendEmail refuses.
+ * Online booking and a host's stay both check a guest's email here.
+ */
+export function guestEmailRefusal(env: EmailDeliveryEnv, email: string): 'invalid' | 'undeliverable' | null {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'invalid'
+  return shouldSendRealEmail(env) && isReservedTestDomain(email) ? 'undeliverable' : null
+}
+
 export function isReservedTestDomain(email: string): boolean {
   const domain = email.trim().toLowerCase().split('@')[1]
   if (!domain) return false

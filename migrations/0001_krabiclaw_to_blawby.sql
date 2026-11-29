@@ -80,35 +80,15 @@ WHERE status = 'retired'
     SELECT 1 FROM organization_domains next
     WHERE next.domain = organization_domains.successor_domain AND next.status = 'retired'
       AND next.successor_domain LIKE '%.blawby.com');--> statement-breakpoint
--- The two custom domains still recorded on customers.krabiclaw.com. The
--- krabiclaw.com zone holds no custom hostnames; the app's zone holds every one.
--- Each row takes what Cloudflare and DNS answered on 2026-11-29, mapped the way
--- syncDomainWithCloudflare maps it.
--- kikuzuki-thailand.com: Cloudflare hostname a8b2ce60 is "moved" (the apex
--- does not resolve to the SaaS zone). Production: 1 row.
+-- The two custom domains still recorded on customers.krabiclaw.com, the CNAME
+-- target shown to their owners. Every custom hostname lives in the zone whose
+-- target is customers.blawby.com; the krabiclaw.com zone holds none. Only the
+-- target changes: the provider state on these rows is syncDomainWithCloudflare's
+-- to write. Production: 2 rows (kikuzuki-thailand.com and
+-- northcarolinalegalservices.org, both secondary to their www canonical).
 UPDATE organization_domains
-SET dns_target = 'customers.blawby.com',
-    cloudflare_hostname_id = 'a8b2ce60-eb96-49f4-9db0-863db89c504f',
-    cloudflare_hostname_status = 'moved',
-    cloudflare_ssl_status = 'active',
-    dns_status = 'pending',
-    status = 'failed',
-    error_message = 'custom hostname does not CNAME to this zone.; The hostname is using Cloudflare and cannot be activated with an TXT or HTTP validation token. To activate the custom hostname, the DNS target needs to point to the SaaS zone',
-    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-WHERE id = 'domain-kikuzuki-thailand-apex' AND dns_target = 'customers.krabiclaw.com';--> statement-breakpoint
--- northcarolinalegalservices.org: Cloudflare holds no hostname for it and its
--- apex resolves to another host. A check from the dashboard creates the
--- hostname again. Production: 1 row.
-UPDATE organization_domains
-SET dns_target = 'customers.blawby.com',
-    cloudflare_hostname_id = NULL,
-    cloudflare_hostname_status = NULL,
-    cloudflare_ssl_status = NULL,
-    dns_status = 'invalid',
-    dns_resolved_target = NULL,
-    status = 'pending',
-    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-WHERE id = '82ef47f8-b234-4a5d-81dd-55d1f6da14eb' AND dns_target = 'customers.krabiclaw.com';--> statement-breakpoint
+SET dns_target = 'customers.blawby.com'
+WHERE type = 'custom' AND dns_target = 'customers.krabiclaw.com';--> statement-breakpoint
 -- Usage the platform recorded under its old name. Production: 90 rows.
 UPDATE usage_events SET provider = 'blawby' WHERE provider = 'krabiclaw';--> statement-breakpoint
 -- Anonymous guests' generated addresses, now generated on customers.blawby.local.

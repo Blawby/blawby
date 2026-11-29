@@ -281,7 +281,11 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
         if (times.length) await storage.setAlarm(Math.min(...times))
       })
     }
-    if (failures.length) throw new AggregateError(failures, 'One or more business deadlines failed')
+    // The logged message is all Workers Logs keeps of an alarm's error, so it names each failed wake and its cause.
+    if (failures.length) throw new AggregateError(failures, `Business deadlines failed: ${failures.map(failure => {
+      const error = failure as Error & { cause?: unknown }
+      return `${error.message}: ${error.cause instanceof Error ? `${error.cause.name}: ${error.cause.message}` : String(error.cause)}`
+    }).join('; ')}`)
   }
 
   override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {

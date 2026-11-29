@@ -9,6 +9,7 @@ import { mcpProtocolError, MCP_ERROR } from '~/server/utils/mcp-protocol'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { absolutizeOrganizationUrl, NOT_HANDLED, omit, optionalString, requiredString } from './execution'
 import { CONTENT_BLOCK_TYPES } from '~/server/utils/content/documents'
+import { sendArticleBroadcast } from '~/server/domain/article-broadcast'
 import { createArticleCategory, deleteArticleCategory, listArticleCategories, reorderArticleCategories, updateArticleCategory, type ArticleCategory } from '~/server/utils/content/article-categories'
 
 // A block's place is its index in the array; there is no position to state.
@@ -133,13 +134,43 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'publish_blog_post',
-      description: "Publish the selected draft blog or documentation article when publication is requested. Requires updated_at from the latest read. An already published article is unchanged, including its date and announcement. Returns its publication state, revision and website URL; this does not publish to Facebook or Instagram.",
+      description: "Publish the selected draft blog or documentation article when publication is requested. Requires updated_at from the latest read. An already published article is unchanged, including its date. Publishing emails no one. Returns its publication state, revision and website URL; this does not publish to Facebook or Instagram.",
       domain: 'blog', minimumRole: 'admin', inputSchema: {
         post_id: { type: 'string', description: 'Post id or slug.' },
         updated_at: { type: 'string', description: 'Exact post.updated_at concurrency token from the latest get_blog_post or successful blog mutation.' },
       },
       required: ['post_id', 'updated_at'],
       outputSchema: articlePublicationResult,
+    }),
+  organizationTool({
+      name: 'send_article_broadcast',
+      description: "Email one published, listed article of the Blawby platform organization to everyone subscribed to Blawby news (the Resend Product News list), as a Resend Broadcast with Resend's unsubscribe link. Only the platform organization can use it, and each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
+      domain: 'blog',
+      minimumRole: 'owner',
+      inputSchema: { post_id: { type: 'string', description: 'The article id from create_blog_post, get_blog_post or list_blog_posts.' } },
+      required: ['post_id'],
+      outputSchema: {
+        type: 'object',
+        properties: {
+          broadcast: {
+            type: 'object',
+            properties: {
+              broadcast_id: { type: 'string' },
+              post_id: { type: 'string' },
+              title: { type: 'string' },
+              public_url: { type: 'string' },
+              provider_broadcast_id: { type: 'string', description: 'The Resend Broadcast id; starts with log-only: where the environment does not deliver email.' },
+              mode: { type: 'string', enum: ['provider', 'log_only'] },
+              reconciled_users: { type: 'number', description: 'Accounts the subscriber list was brought in line with before sending.' },
+              created_at: { type: 'string' },
+            },
+            required: ['broadcast_id', 'post_id', 'title', 'public_url', 'provider_broadcast_id', 'mode', 'reconciled_users', 'created_at'],
+            additionalProperties: false,
+          },
+        },
+        required: ['broadcast'],
+        additionalProperties: false,
+      },
     }),
   organizationTool({
       name: 'reorder_blog_posts',
@@ -460,6 +491,16 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
         { post: Object.fromEntries(publicationFields.map(field => [field, summary[field]])), changed: lifecycle.changed },
         withMcpLink(message, 'View article', summary.public_url),
       )
+    }
+    case "send_article_broadcast": {
+      const broadcast = await sendArticleBroadcast(organization.db, organization.env, {
+        organizationId: organization.organizationId,
+        postId: requiredString(args, 'post_id'),
+      })
+      const message = broadcast.mode === 'provider'
+        ? `Sent "${broadcast.title}" to Blawby news subscribers.`
+        : `"${broadcast.title}" was recorded as sent; this environment does not deliver email, so nothing reached subscribers.`
+      return renderStructuredResponse({ broadcast }, withMcpLink(message, 'View article', broadcast.public_url))
     }
     case "reorder_blog_posts": {
       const collection = requiredArticleCollection(args)

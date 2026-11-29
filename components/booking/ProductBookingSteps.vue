@@ -39,9 +39,7 @@
             @update:guests="partySize = $event"
             @next="reviewSelection"
           />
-          <p v-if="bookingError" role="alert" class="mt-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-error">
-            {{ bookingError }}
-          </p>
+          <UAlert v-if="bookingError" role="alert" class="mt-4" color="error" variant="soft" :description="bookingError" />
         </div>
 
         <div v-else class="flex-1 min-h-0">
@@ -52,9 +50,7 @@
             :edit-label="t('site.experience_detail.change')"
             @edit="bookingStep = 1"
           />
-          <p v-if="bookingError" role="alert" class="mb-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-error">
-            {{ bookingError }}
-          </p>
+          <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
           <BookingContactForm
             v-model="contactForm"
             :questions="formQuestions.questions.value"

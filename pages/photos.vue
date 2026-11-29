@@ -1,7 +1,7 @@
 <template>
   <div class="min-h-screen bg-default text-default">
     <div v-if="pending" class="tenant-container py-20">
-      <div class="h-64 w-full animate-pulse rounded bg-elevated" />
+      <USkeleton class="h-64 w-full rounded" />
     </div>
 
     <template v-else>

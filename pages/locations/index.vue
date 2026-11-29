@@ -13,12 +13,12 @@
     <div v-if="pending" class="tenant-container pb-24">
       <div :class="['grid gap-8', 'md:grid-cols-2']">
         <div v-for="i in 2" :key="i" class="overflow-hidden border border-default">
-          <div class="aspect-16/10 animate-pulse bg-muted" />
+          <USkeleton class="aspect-16/10 bg-muted" />
           <div class="p-8 space-y-3">
-            <div class="h-8 w-48 animate-pulse rounded bg-elevated" />
-            <div class="h-4 w-28 animate-pulse rounded bg-elevated" />
-            <div class="mt-4 h-3 w-full animate-pulse rounded bg-elevated" />
-            <div class="h-3 w-2/3 animate-pulse rounded bg-elevated" />
+            <USkeleton class="h-8 w-48 rounded" />
+            <USkeleton class="h-4 w-28 rounded" />
+            <USkeleton class="mt-4 h-3 w-full rounded" />
+            <USkeleton class="h-3 w-2/3 rounded" />
           </div>
         </div>
       </div>

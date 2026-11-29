@@ -56,7 +56,7 @@
       </div>
 
       <!-- Actions -->
-      <div v-if="error" role="alert" class="mb-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-500">{{ error }}</div>
+      <UAlert v-if="error" role="alert" class="mb-4" color="error" variant="soft" :description="error" />
 
       <PlatformButton id="oauth-consent-agree" size="lg" block :loading="accepting" :disabled="denying || switchingAccount" @click="accept">
         Agree

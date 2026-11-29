@@ -53,7 +53,7 @@
 
     <!-- Loading skeleton -->
     <div v-if="loading" class="flex flex-col gap-2 overflow-y-auto py-4">
-      <div v-for="i in 4" :key="i" class="h-14 w-full shrink-0 animate-pulse rounded-lg bg-muted" />
+      <USkeleton v-for="i in 4" :key="i" class="h-14 w-full shrink-0 rounded-lg bg-muted" />
     </div>
 
     <!-- Calendar view -->

@@ -57,8 +57,6 @@ export const PRECISE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1
 export const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
 export const calendarDateSchema = { type: 'string', format: 'date', pattern: CALENDAR_DATE_PATTERN.source, description: 'Gregorian calendar date, YYYY-MM-DD. No timezone conversion.' } as const
 export const minuteTimeSchema = { type: 'string', pattern: MINUTE_TIME_PATTERN.source, description: 'Local wall-clock time, HH:mm (24-hour), in the explicitly selected location timezone.' } as const
-export const preciseTimeSchema = { type: 'string', pattern: PRECISE_TIME_PATTERN.source, description: 'Local wall-clock time, HH:mm:ss with optional fractional seconds. Not a UTC instant.' } as const
-export const instantSchema = { type: 'string', format: 'date-time', pattern: INSTANT_PATTERN.source, description: 'RFC 3339 instant with an explicit Z or numeric UTC offset. Offsetless timestamps are invalid.' } as const
 export const timezoneSchema = { type: 'string', minLength: 1, description: 'Explicit IANA timezone identifier, such as Asia/Bangkok. Missing timezone is an error, never the browser timezone.' } as const
 
 export function isValidCalendarDate(value: unknown): value is string {
@@ -133,23 +131,6 @@ export function addLocalDays(value: string, days: number): string {
   const date = new Date(`${value}T00:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)
-}
-
-/**
- * Why a local wall time names no single instant on its date: it falls in a
- * spring-forward gap and never happens, or in a fall-back fold and happens
- * twice. Null when it names exactly one.
- */
-export function unresolvableLocalTime(date: string, time: string, timeZone: string): 'nonexistent_local_time' | 'ambiguous_local_time' | null {
-  try {
-    localDateTimeToInstant(date, time, timeZone, 'reject')
-    return null
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error
-    // '@internationalized/date' says "No such absolute time found" for a gap
-    // and "Multiple possible absolute times found" for a fold.
-    return /multiple|ambiguous/i.test(error.message) ? 'ambiguous_local_time' : 'nonexistent_local_time'
-  }
 }
 
 // Bookings must identify exactly one instant. Calendar-day boundaries explicitly

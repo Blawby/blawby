@@ -178,36 +178,6 @@ export function parsePhoneOrThrow(input: string, opts?: { defaultCountry?: Count
 }
 
 /**
- * Masked display format for an already-normalized E.164 number, e.g.
- * "+66 xx-xxx-x123" — used to show "where the reply is going" without
- * fully exposing the recipient's number (see Workstream 5's pre-send
- * disclosure requirement).
- */
-export function formatForDisplay(e164: string): string {
-  const parsed = parsePhoneNumberFromString(e164)
-  if (!parsed) return e164
-
-  const countryCallingCode = `+${parsed.countryCallingCode}`
-  const nationalDigits = parsed.nationalNumber
-  const visibleTailLength = nationalDigits.length > 4 ? 4 : Math.min(3, nationalDigits.length)
-  const maskedLength = Math.max(0, nationalDigits.length - visibleTailLength)
-  const masked = 'x'.repeat(maskedLength)
-  const visibleTail = nationalDigits.slice(nationalDigits.length - visibleTailLength)
-
-  return `${countryCallingCode} ${masked}${visibleTail}`.trim()
-}
-
-/**
- * Identifies the phone metadata implementation that produced a stored E.164
- * value/verification row, so future metadata upgrades can be reasoned about
- * per-row instead of assuming every stored number was normalized the same way.
- * Hardcoded rather than dynamically read from package.json — dynamic reads of
- * package.json aren't reliable in this isomorphic (client + server + Workers)
- * context. Update this string when bumping the libphonenumber-js dependency.
- */
-export const PHONE_METADATA_VERSION = 'libphonenumber-js@1.13.12'
-
-/**
  * Meta's WhatsApp webhook `from`/`recipient_id` fields are always a full
  * international MSISDN with no leading "+" (e.g. "14155552671" for a US
  * number, not "+14155552671" or a Thai-local "0812345678"). Parsing that

@@ -12,7 +12,7 @@
       @edit="controller.openBooking(1)"
     />
     <StayGuestFields :controller="controller" class="mb-4" />
-    <p v-if="bookingError" role="alert" class="mb-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-error">{{ bookingError }}</p>
+    <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
     <p v-if="needsApproval" class="mb-4 text-sm text-muted">{{ t('stay.pay_after_approval') }}</p>
     <BookingContactForm v-model="contactForm" :questions="formQuestions.questions.value" :answer-errors="formQuestions.answerErrors.value" :questions-notice="formQuestions.notice.value" :default-country="defaultPhoneCountry" :loading="submitting || quotePending" :submit-text="needsApproval ? t('stay.request_to_book') : t('payment.continue_to_pay')" @submit="submitBooking" />
   </div>

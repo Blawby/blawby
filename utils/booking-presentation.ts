@@ -100,7 +100,3 @@ export function resolveAggregateBookingPresentation(
 	}
 	return distinct.values().next().value ?? BOOKING
 }
-
-export function bookingCountLabel(presentation: BookingPresentation, count: number): string {
-	return `${count} ${count === 1 ? presentation.noun : presentation.nounPlural}`
-}

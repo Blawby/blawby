@@ -1,4 +1,3 @@
-import { FAQ_BLOCK_SOURCES, FAQ_BLOCK_SOURCE_LABELS } from '~/shared/faq-block'
 import {
   TENANT_PAGE_BLOCK_REGISTRY,
   normalizeTenantPageBlocks,
@@ -7,8 +6,6 @@ import {
 } from './tenant-page-blocks'
 
 type EditorData = Record<string, unknown>
-
-export const FAQ_SOURCE_OPTIONS = FAQ_BLOCK_SOURCES.map(value => ({ label: FAQ_BLOCK_SOURCE_LABELS[value], value }))
 
 /**
  * A new block's starting data, derived from what its fields declare.

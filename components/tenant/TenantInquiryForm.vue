@@ -7,7 +7,7 @@
   -->
   <form class="grid gap-5" novalidate data-testid="inquiry-form" @submit.prevent="submit">
     <p v-if="notice" role="status" class="rounded-lg border border-default bg-muted p-4 text-sm text-highlighted" data-testid="inquiry-form-notice">{{ notice }}</p>
-    <p v-if="submitError" role="alert" class="rounded-lg border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-500">{{ submitError }}</p>
+    <UAlert v-if="submitError" role="alert" color="error" variant="soft" :description="submitError" />
 
     <div class="grid gap-5 sm:grid-cols-2">
       <TenantFormField v-slot="{ id, describedBy, invalid }" :label="t('forms.name')" name="name" required :error="fieldErrors.name">

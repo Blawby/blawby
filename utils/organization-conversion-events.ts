@@ -116,11 +116,6 @@ export type OrganizationConversionEventName = keyof typeof CONVERSION_EVENT_CATA
 
 export const ORGANIZATION_CONVERSION_EVENT_NAMES = Object.keys(CONVERSION_EVENT_CATALOG) as OrganizationConversionEventName[]
 
-/** Events whose row is unique per (organization, event, entity). Mirrors the unique index predicate. */
-export const ENTITY_UNIQUE_CONVERSION_EVENT_NAMES = ORGANIZATION_CONVERSION_EVENT_NAMES.filter(
-  name => CONVERSION_EVENT_CATALOG[name].producer === 'server',
-)
-
 /** Events a browser may report (public interactions and signed-in usage); the server owns every other one. */
 export const BROWSER_INTERACTION_EVENT_NAMES = ORGANIZATION_CONVERSION_EVENT_NAMES.filter(
   name => CONVERSION_EVENT_CATALOG[name].producer === 'browser',

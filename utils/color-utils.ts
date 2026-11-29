@@ -61,29 +61,6 @@ export function getOptimalForeground(backgroundColor: string): '#ffffff' | '#000
 }
 
 /**
- * Lighten a hex color by a percentage
- */
-export function lightenColor(hex: string, percent: number): string {
-  const rgb = hexToRgb(hex)
-  if (!rgb) return hex
-
-  const factor = 1 + percent / 100
-  const r = Math.min(255, Math.round(rgb.r * factor))
-  const g = Math.min(255, Math.round(rgb.g * factor))
-  const b = Math.min(255, Math.round(rgb.b * factor))
-
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
-}
-
-/**
- * Calculate dark mode variant of a color
- * Lightens the color for dark mode to maintain visual hierarchy
- */
-export function getDarkModeVariant(hex: string): string {
-  return lightenColor(hex, 30)
-}
-
-/**
  * Natural language color interpretation
  * Maps descriptive color terms to appropriate hex codes
  */

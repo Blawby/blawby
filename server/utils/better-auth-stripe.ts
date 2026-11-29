@@ -43,7 +43,7 @@ function plansFromCatalog(catalog: StripeCatalog, metered = selectMeteredPrices(
       if (!monthly) throw new Error(`Stripe product ${product.id} has an invalid monthly_price_id contract price`)
     }
     const lineItems = planMeters(planId).map(key => ({ price: metered[key].id }))
-    const plan = { limits: getPlanEntitlements(planId), group: 'krabiclaw', ...(lineItems.length ? { lineItems } : {}) }
+    const plan = { limits: getPlanEntitlements(planId), ...(lineItems.length ? { lineItems } : {}) }
     // Put the current offer first: Better Auth selects upgrades by plan name,
     // but resolves webhook identity by every configured exact price ID.
     plans.push({ name: planId, priceId: monthly.id, ...plan })

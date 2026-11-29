@@ -10,13 +10,13 @@ test('reconciliation removes duplicate GA senders and gates pageviews without a 
   const config: ZarazConfig = { tools: { 'ga-platform': tool, 'ga-tenant-platform': structuredClone(tool), 'unrelated-ga': {
     ...tool,
     actions: {
-      AllPageviews: { ...tool.actions.AllPageviews, firingTriggers: ['krabiclaw-native-pageview'] },
-      AllTracks: { ...tool.actions.AllTracks, blockingTriggers: ['krabiclaw-native-pageview'] },
+      AllPageviews: { ...tool.actions.AllPageviews, firingTriggers: ['blawby-native-pageview'] },
+      AllTracks: { ...tool.actions.AllTracks, blockingTriggers: ['blawby-native-pageview'] },
     },
   } },
     triggers: { AllTracks: { loadRules: [
-      { id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^krabiclaw_native_pageview$' },
-    ] }, 'krabiclaw-native-pageview': { loadRules: [] } }, historyChange: true }
+      { id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^stale$' },
+    ] }, 'blawby-native-pageview': { loadRules: [] } }, historyChange: true }
   const input = { platformOrigin: 'https://example.com', tenants: [{ organizationId: 'platform', measurementId: 'G-TEST', hostnames: ['example.com'] }] }
   assert.equal(reconcileZarazAnalyticsConfig(config, input).removedAnalyticsTools, 1)
   assert.equal(config.historyChange, false)
@@ -27,14 +27,13 @@ test('reconciliation removes duplicate GA senders and gates pageviews without a 
   assert.deepEqual(config.tools['ga-tenant-platform']!.actions.AllPageviews!.blockingTriggers, [])
   assert.deepEqual(config.tools['ga-tenant-platform']!.actions.AllTracks!.blockingTriggers, [])
   assert.deepEqual(config.triggers['ga-tenant-platform']!.loadRules, [
-    { id: 'kc-native-pageview', match: '{{ client.__zarazTrack }}', op: 'MATCH_REGEX', value: '^(?:blawby_native_pageview|krabiclaw_native_pageview)$' },
+    { id: 'kc-native-pageview', match: '{{ client.__zarazTrack }}', op: 'MATCH_REGEX', value: '^blawby_native_pageview$' },
     { id: 'kc-tenant-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: '^(example\\.com)$' },
   ])
   assert.equal(config.triggers['blawby-native-pageview']!.system, undefined)
-  assert.equal(config.triggers['krabiclaw-native-pageview'], undefined)
   assert.deepEqual(config.tools['unrelated-ga']!.actions.AllPageviews!.firingTriggers, ['blawby-native-pageview'])
   assert.deepEqual(config.tools['unrelated-ga']!.actions.AllTracks!.blockingTriggers, ['blawby-native-pageview'])
-  assert.deepEqual(config.triggers.AllTracks!.loadRules, [{ id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^(?:blawby_native_pageview|krabiclaw_native_pageview)$' }])
+  assert.deepEqual(config.triggers.AllTracks!.loadRules, [{ id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^blawby_native_pageview$' }])
   assert.equal(reconcileZarazAnalyticsConfig(config, input).updated, false)
 })
 
@@ -43,7 +42,7 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
     component: 'google-analytics_v4', name: 'Existing platform GA4', enabled: true,
     settings: { tid: 'G-LINKED', ecommerce: true },
     actions: {
-      AllPageviews: { actionType: 'pageview', enabled: true, firingTriggers: ['krabiclaw-native-pageview'] },
+      AllPageviews: { actionType: 'pageview', enabled: true, firingTriggers: ['blawby-native-pageview'] },
       AllTracks: { actionType: 'event', enabled: true, firingTriggers: ['AllTracks'], data: { en: '{{ client.__zarazTrack }}' } },
     },
   }
@@ -63,15 +62,15 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.equal(config.settings?.ecommerce, true)
   assert.deepEqual(config.triggers.AllTracks!.loadRules, [
     ...platformTemplate.allTracks.loadRules,
-    { id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^(?:blawby_native_pageview|krabiclaw_native_pageview)$' },
+    { id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^blawby_native_pageview$' },
   ])
   assert.deepEqual(config.triggers['ga-tenant-platform']!.loadRules, [
-    { id: 'kc-native-pageview', match: '{{ client.__zarazTrack }}', op: 'MATCH_REGEX', value: '^(?:blawby_native_pageview|krabiclaw_native_pageview)$' },
+    { id: 'kc-native-pageview', match: '{{ client.__zarazTrack }}', op: 'MATCH_REGEX', value: '^blawby_native_pageview$' },
     { id: 'kc-tenant-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: '^(blawby\\.com)$' },
   ])
   assert.deepEqual(config.triggers['ga-tenant-platform-tracks']!.loadRules, [
     ...platformTemplate.allTracks.loadRules,
-    { id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^(?:blawby_native_pageview|krabiclaw_native_pageview)$' },
+    { id: 'kc-exclude-native-pageview', match: '{{ client.__zarazTrack }}', op: 'NOT_MATCH_REGEX', value: '^blawby_native_pageview$' },
     { id: 'kc-tenant-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: '^(blawby\\.com)$' },
   ])
   assert.equal(reconcileZarazAnalyticsConfig(config, input).updated, false)

@@ -106,10 +106,9 @@ After the deploy, the `adopt-pending-work` step re-queues every pending
 when qualifying a release that changes Airbnb synchronization.
 
 Zaraz pageview triggers in both platform and SaaS zones accept
-`blawby_native_pageview` and the previous event name. Both are excluded from
-general tracks. The collector dispatches the Blawby event after recording the
-pageview. An open browser tab can keep using the previous event. Verify a
-consented pageview reaches GA once.
+`blawby_native_pageview`, which is excluded from general tracks. The collector
+dispatches it after recording the pageview. Verify a consented pageview reaches
+GA once.
 
 ## Verifying a release
 

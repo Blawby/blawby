@@ -2006,7 +2006,6 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   if (variants.length !== 1) throw new Error(`Home ${home.product_id} has ${variants.length} variants; a home has exactly one`)
   if (!isCurrencyCode(home.currency)) throw new Error(`The organization of home ${home.product_id} has an unsupported default currency`)
   const fields = stayFields(input, home)
-  assertGuestEmail(env, fields.guest_email)
   const window = stayWindow(fields, home)
   // A payment the guest already made is written with the stay, so a stay never exists without it.
   const payment = input.payment === undefined || input.payment === null ? null : stayPaymentFields(input.payment, 'payment.', false)
@@ -2039,6 +2038,8 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     if (earlier) return publish(earlier)
   }
   if (channel === 'direct' && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
+  // After the replay: a stay already saved under this key is returned, not re-judged.
+  assertGuestEmail(env, fields.guest_email)
   if (!imported) assertStayCheckoutHorizon(fields.check_out_date, homeToday(home.timezone))
   // A stay the host takes asks the home's questions as its direct booking does; the host's words are in the site's own language.
   const questions = parseStoredFormQuestions(home.questions)

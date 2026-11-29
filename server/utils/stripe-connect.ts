@@ -512,7 +512,7 @@ export async function ensureStripeConnectedAccount(
       },
       metadata: { blawby_organization_id: input.organizationId },
       include: STRIPE_CONNECT_ACCOUNT_INCLUDE,
-    }, { idempotencyKey: `krabiclaw-connect-account:express-managed-risk:${input.organizationId}` })
+    }, { idempotencyKey: `blawby-connect-account:express-managed-risk:${input.organizationId}` })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Stripe account creation failed'
     await markStripeConnectedAccountCreationFailed(db, reservation.id, message)

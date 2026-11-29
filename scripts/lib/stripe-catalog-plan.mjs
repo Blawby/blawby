@@ -823,7 +823,7 @@ function operationFingerprint(operation) {
 }
 
 function operationIdempotencyKey(planSha256, index, operation) {
-  return `krabiclaw-catalog-${planSha256}-${index}-${operation.type}`
+  return `blawby-catalog-${planSha256}-${index}-${operation.type}`
 }
 
 function sanitizeEvidence(value, depth = 0) {

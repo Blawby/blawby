@@ -129,7 +129,7 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
         if (current?.status === 'converted') hold = current
         else {
           intent = await stripe.paymentIntents.cancel(intent.id, { cancellation_reason: 'abandoned', expand },
-            { ...account, idempotencyKey: `krabiclaw-unavailable:${payment.id}` })
+            { ...account, idempotencyKey: `blawby-unavailable:${payment.id}` })
           if (intent.status !== 'canceled') throw new Error('Stripe did not cancel the unavailable checkout', { cause: error })
         }
       }
@@ -143,22 +143,22 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
     } catch (error) {
       if (!(error instanceof OrderStockUnavailableError)) throw error
       intent = await stripe.paymentIntents.cancel(intent.id, { cancellation_reason: 'abandoned', expand },
-        { ...account, idempotencyKey: `krabiclaw-unavailable:${payment.id}` })
+        { ...account, idempotencyKey: `blawby-unavailable:${payment.id}` })
       if (intent.status !== 'canceled') throw new Error('Stripe did not cancel the unavailable order', { cause: error })
     }
   }
   if (intent.status === 'requires_capture') {
-    intent = await stripe.paymentIntents.capture(intent.id, { expand }, { ...account, idempotencyKey: `krabiclaw-capture:${payment.id}` })
+    intent = await stripe.paymentIntents.capture(intent.id, { expand }, { ...account, idempotencyKey: `blawby-capture:${payment.id}` })
   }
   // A paid order whose bank debit or card then failed is never charged: Stripe closes it, and the cancelled branch undoes the order.
   if (failed && payment.subject_type === 'order' && orderStatus === 'paid') {
     intent = await stripe.paymentIntents.cancel(intent.id, { cancellation_reason: 'abandoned', expand },
-      { ...account, idempotencyKey: `krabiclaw-failed:${payment.id}` })
+      { ...account, idempotencyKey: `blawby-failed:${payment.id}` })
     if (intent.status !== 'canceled') throw new Error('Stripe did not close the failed order payment')
   }
   if (failed && hold?.status === 'converted') {
     intent = await stripe.paymentIntents.cancel(intent.id, { cancellation_reason: 'abandoned', expand },
-      { ...account, idempotencyKey: `krabiclaw-failed:${payment.id}` })
+      { ...account, idempotencyKey: `blawby-failed:${payment.id}` })
     if (intent.status !== 'canceled') throw new Error('Stripe did not close the failed booking payment')
   }
   if (intent.status === 'canceled') {

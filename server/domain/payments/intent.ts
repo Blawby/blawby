@@ -259,7 +259,7 @@ export async function cancelStayPayment(db: DbClient, env: CloudflareEnv, organi
   if (current.status !== 'canceled' && !['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(current.status)) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'This payment has started processing and cannot be changed here', data: { code: 'payment_in_progress' } })
   }
-  const canceled = current.status === 'canceled' ? current : await stripe.paymentIntents.cancel(current.id, { cancellation_reason: 'requested_by_customer' }, { stripeAccount: payment.stripe_account_id, idempotencyKey: `krabiclaw-cancel:${payment.id}` })
+  const canceled = current.status === 'canceled' ? current : await stripe.paymentIntents.cancel(current.id, { cancellation_reason: 'requested_by_customer' }, { stripeAccount: payment.stripe_account_id, idempotencyKey: `blawby-cancel:${payment.id}` })
   if (canceled.status !== 'canceled') throw new Error('Stripe did not cancel the purchase')
   await reconcilePaymentIntent(db, stripe, payment, canceled, env)
   return { status: 'canceled' }
@@ -400,7 +400,7 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
       ...(approval || review.surcharge > 0 ? { amount_to_confirm: review.total } : {}),
       // The surcharged total is what Stripe charges; the surcharge inside it is named so receipts and refunds carry it.
       ...(review.surcharge > 0 ? { amount_details: { surcharge: { amount: review.surcharge, enforce_validation: 'enabled' } } } : {}),
-    } as Stripe.PaymentIntentConfirmParams, { stripeAccount: payment.stripe_account_id, idempotencyKey: `krabiclaw-confirm:${payment.id}:${review.reviewed_at}` })
+    } as Stripe.PaymentIntentConfirmParams, { stripeAccount: payment.stripe_account_id, idempotencyKey: `blawby-confirm:${payment.id}:${review.reviewed_at}` })
   } catch (error) {
     if (approval && error instanceof stripe.errors.StripeCardError && error.payment_intent) {
       await reconcilePaymentIntent(db, stripe, confirmingPayment, error.payment_intent, env, hold)

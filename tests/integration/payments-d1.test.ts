@@ -138,7 +138,7 @@ test('guest table cancellation refunds until 24 hours before the start, through 
       const params = new URLSearchParams(String(init.body))
       assert.equal(params.get('payment_intent'), `pi_${key}`)
       assert.equal(params.has('amount'), false)
-      assert.equal(new Headers(init.headers).get('idempotency-key'), `krabiclaw-refund:${key}:${refundKey}`)
+      assert.equal(new Headers(init.headers).get('idempotency-key'), `blawby-refund:${key}:${refundKey}`)
       const field = params.has('metadata[blawby_refund_id]') ? 'blawby_refund_id' : 'krabiclaw_refund_id'
       const sentId = params.get(`metadata[${field}]`)
       assert.ok(sentId)
@@ -885,7 +885,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
       if (init?.method === 'POST') {
         assert.equal(url.pathname, '/v1/payment_intents/pi_changing/cancel')
         assert.equal(new URLSearchParams(String(init.body)).get('cancellation_reason'), 'requested_by_customer')
-        assert.equal(new Headers(init.headers).get('idempotency-key'), 'krabiclaw-cancel:changing')
+        assert.equal(new Headers(init.headers).get('idempotency-key'), 'blawby-cancel:changing')
         assert.equal(await db.prepare("SELECT status FROM payment_checkout_holds WHERE payment_id='changing'").first('status'), 'active')
         assert.equal(await db.prepare('SELECT count(*) FROM stay_nights').first('count(*)'), 0)
         cancellations++
@@ -1020,7 +1020,7 @@ test('ACH review shows bank details and no surcharge, and payment failure frees 
         })
       }
       if (url.pathname === '/v1/payment_intents/pi_ach-payment/cancel' && init?.method === 'POST') {
-        assert.equal(new Headers(init?.headers).get('idempotency-key'), 'krabiclaw-failed:ach-payment')
+        assert.equal(new Headers(init?.headers).get('idempotency-key'), 'blawby-failed:ach-payment')
         achIntentStatus = 'canceled'
         return Response.json({ id: 'pi_ach-payment', object: 'payment_intent', status: achIntentStatus, amount: 10000, currency: 'usd', livemode: false,
           cancellation_reason: 'abandoned', metadata: { blawby_payment_id: 'ach-payment' } })

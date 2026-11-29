@@ -406,7 +406,7 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
       await reconcilePaymentIntent(db, stripe, confirmingPayment, error.payment_intent, env, hold)
     } else if (approval && (error instanceof stripe.errors.StripeAuthenticationError || error instanceof stripe.errors.StripePermissionError ||
       (error instanceof stripe.errors.StripeInvalidRequestError && error.statusCode === 400 && error.code !== 'payment_intent_unexpected_state'
-        && (error.param || error.code?.startsWith('parameter_')))) && error.headers?.['stripe-should-retry'] !== 'true') {
+        && (error.param || error.code?.startsWith('parameter_'))))) {
       await releaseApprovedStayConfirmation(db, env, confirmingPayment)
     }
     throw error

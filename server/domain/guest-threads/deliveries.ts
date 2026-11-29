@@ -280,13 +280,6 @@ export function compareDeliveryStatus(current: string | null, incoming: GuestThr
   return incomingRank > currentRank
 }
 
-/**
- * Applies a provider-reported status to one delivery, forward only.
- *
- * Compare-and-set on the observed status, so two webhooks racing on one
- * delivery cannot both write and a regression cannot land between the read
- * and the write. Returns whether the stored status changed.
- */
 async function scheduledDeliveryRecovery(deliveryId: string, status: GuestThreadDeliveryStatus): Promise<BatchQuery[]> {
   if (!isDeliverySent({ status })) return []
   const { resolveScheduledDeliveryFailure } = await import('./repository')
@@ -294,27 +287,23 @@ async function scheduledDeliveryRecovery(deliveryId: string, status: GuestThread
     WHERE d.id = ? AND d.purpose = 'member_reply' AND d.provider <> 'log_only'`, params: [deliveryId] }, new Date().toISOString())]
 }
 
+/** compareDeliveryStatus over the stored status, so the write itself decides: two webhooks racing on one delivery cannot regress it. */
+const STORED_STATUS_RANK = `CASE status ${Object.entries(DELIVERY_STATUS_RANK).map(([status, rank]) => `WHEN '${status}' THEN ${rank}`).join(' ')} ELSE 0 END`
+
+/** Applies a provider-reported status to one delivery, forward only. Returns whether the stored status changed. */
 export async function advanceDeliveryStatus(
   db: DbClient,
   delivery: { id: string; status: string },
   incoming: GuestThreadDeliveryStatus,
   error: string | null,
 ): Promise<boolean> {
-  let observed = delivery.status
-  if (!compareDeliveryStatus(observed, incoming)) return false
-  const tasks = await scheduledDeliveryRecovery(delivery.id, incoming)
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (!compareDeliveryStatus(observed, incoming)) return false
-    const [result] = await executeBatch(db, [{
-      query: `UPDATE guest_thread_deliveries SET status = ?, error = ?, updated_at = ? WHERE id = ? AND status = ?`,
-      params: [incoming, error, new Date().toISOString(), delivery.id, observed],
-    }, ...tasks], { operation: 'Advance delivery status' })
-    if ((result?.meta.changes ?? 0) > 0) return true
-    const current = await getDeliveryById(db, delivery.id)
-    if (!current) throw new Error(`Guest thread delivery ${delivery.id} disappeared while its status was advanced`)
-    observed = current.status
-  }
-  throw new Error(`Guest thread delivery ${delivery.id} kept changing while ${incoming} was applied`)
+  if (!compareDeliveryStatus(delivery.status, incoming)) return false
+  const [result] = await executeBatch(db, [{
+    query: `UPDATE guest_thread_deliveries SET status = ?, error = ?, updated_at = ? WHERE id = ? AND (status IS NULL OR (status <> 'failed'
+      AND CASE WHEN ? = 'failed' THEN status NOT IN ('delivered', 'read') ELSE ? > ${STORED_STATUS_RANK} END))`,
+    params: [incoming, error, new Date().toISOString(), delivery.id, incoming, DELIVERY_STATUS_RANK[incoming] ?? 0],
+  }, ...await scheduledDeliveryRecovery(delivery.id, incoming)], { operation: 'Advance delivery status' })
+  return (result?.meta.changes ?? 0) > 0
 }
 
 /**
@@ -454,11 +443,6 @@ export const HISTORY_DELIVERY_FIELDS = ['id', 'message_id', 'channel', 'provider
 export const HISTORY_DELIVERY_COLUMNS = HISTORY_DELIVERY_FIELDS.map(field => `d.${field}`).join(', ')
 export type HistoryDelivery = Pick<GuestThreadDeliveryRow, typeof HISTORY_DELIVERY_FIELDS[number]>
 
-export async function listThreadDeliveries(db: DbClient, threadId: string): Promise<GuestThreadDeliveryRow[]> {
-  const { query, params } = threadDeliveriesQuery(threadId)
-  return queryAll<GuestThreadDeliveryRow>(db, query, params)
-}
-
 /** Enrich a page of messages in one D1 call after the page reveals its IDs. */
 export async function readConversationEnrichment(db: DbClient, env: MediaLinkEnv, messageIds: string[], authorIds: string[], receipts: BatchQuery | null = null) {
   const photoQuery = messageIds.length ? messagePhotosQuery(messageIds) : null
@@ -485,8 +469,3 @@ export function groupMessageDeliveries(deliveries: HistoryDelivery[]) {
   return deliveriesByMessage
 }
 
-/** A failure worth showing in the thread. */
-export function isVisibleDeliveryFailure(delivery: GuestThreadDeliveryRow): boolean {
-  return delivery.status === 'failed'
-    || (delivery.channel === 'email' && delivery.status !== 'skipped' && Boolean(delivery.error))
-}

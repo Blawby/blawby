@@ -11,7 +11,6 @@ import { currencyFractionDigits } from '~/shared/currencies'
 import { paymentMoney } from '~/shared/payment-display'
 import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { roleAllows } from '~/server/utils/member-access'
 import { authorizePayments, preparePaymentList, type PaymentListInput, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
 import { channelReservationAmountQuery, channelReservationAmounts } from '~/server/domain/stays'
 
@@ -89,15 +88,6 @@ async function paymentPictures(db: DbClient, organizationId: string, payments: r
   if (!payments.length) return new Map<string, PaymentPicture>()
   const plan = preparePaymentPictures(organizationId, { sql: 'p.organization_id = ? AND p.id IN (SELECT value FROM json_each(?))', params: [organizationId, JSON.stringify(payments.map(payment => payment.id))] }, includeBuyer)
   return plan.read(payments, await executeBatch(db, plan.queries, { operation: 'read payment pictures' }))
-}
-
-/** Airbnb's Performance: the year by month, and one month by what was sold. */
-export async function paymentPerformance(db: DbClient, principal: FinancialPrincipal, year: number, month: string, comparison = false): Promise<EarningsPerformance> {
-  await authorizePayments(principal, 'read')
-  const plan = preparePaymentPerformance(principal.organizationId, year, month, await roleAllows({
-    ...principal, permissions: { payments: ['payouts'] },
-  }), comparison)
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read the earnings period' }), principal.organizationId)
 }
 
 export function preparePaymentPerformance(

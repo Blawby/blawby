@@ -27,7 +27,7 @@ export default defineHandler((event) => {
  *
  * Which account is the caller's to say (`account_id`, one of their own linked
  * Discord accounts); without one, the account the organization already uses.
- * Only names and ids leave here.
+ * Only names, ids and server icons leave here.
  */
 async function list(event: H3Event) {
   const organizationId = getRouterParam(event, 'organization_id')
@@ -36,8 +36,10 @@ async function list(event: H3Event) {
   const { env, session, organization } = await requireOrganizationAccess(event, organizationId)
   const connection = await readIntegration(env.DB, organization.id, 'discord')
   const summary = integrationSummary(connection)
+  // A connected channel is changed by naming the revision it was read at, as Google Ads does.
+  const revision = connection?.revision ?? null
   const accountId = event.url.searchParams.get('account_id') || connection?.account_id || null
-  if (!accountId) return jsonResponse({ success: true, account_id: null, connection: summary, choices: [], error: null })
+  if (!accountId) return jsonResponse({ success: true, account_id: null, connection: summary, revision, choices: [], error: null })
 
   await requireIntegrationAccount(env, accountId, {
     userId: session.user.id, currentAccountId: connection?.account_id, providerId: 'discord', scopes: GRANTED_SCOPES,
@@ -45,14 +47,14 @@ async function list(event: H3Event) {
   try {
     const guilds = await listConnectableGuilds(env, (await linkedAccountAccessToken(env, accountId)).accessToken)
     const choices = (await Promise.all(guilds.map(async guild => (await listMessageChannels(env, guild.id))
-      .map(channel => ({ id: channel.id, name: channel.name, server: guild.name }))))).flat()
+      .map(channel => ({ id: channel.id, name: channel.name, server: guild.name, image: guild.icon }))))).flat()
     return jsonResponse({
-      success: true, account_id: accountId, connection: summary, choices,
+      success: true, account_id: accountId, connection: summary, revision, choices,
       error: choices.length ? null : 'The Blawby bot is in no server you manage, or sees no text channel there. Connect Discord again and choose the server.',
     })
   } catch (error) {
     if (!(error instanceof DiscordError)) throw error
-    return jsonResponse({ account_id: accountId, connection: summary, choices: [], error: error.message }, { status: 502 })
+    return jsonResponse({ account_id: accountId, connection: summary, revision, choices: [], error: error.message }, { status: 502 })
   }
 }
 

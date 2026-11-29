@@ -12,7 +12,7 @@ import { requireOrganizationAccess } from '~/server/utils/location-access'
  *
  * Which account is the caller's to say (`account_id`, one of their own linked
  * Facebook accounts); without one, the account the organization already uses.
- * Only names and ids leave here — Page tokens are read again whenever one is
+ * Only names, ids and Page pictures leave here — Page tokens are read again whenever one is
  * needed and never stored.
  */
 export default defineHandler(async (event) => {
@@ -22,8 +22,10 @@ export default defineHandler(async (event) => {
   const { env, session, organization } = await requireOrganizationAccess(event, organizationId)
   const connection = await readIntegration(env.DB, organization.id, 'facebook')
   const summary = integrationSummary(connection)
+  // A connected Page is changed by naming the revision it was read at, as Google Ads does.
+  const revision = connection?.revision ?? null
   const accountId = event.url.searchParams.get('account_id') || connection?.account_id || null
-  if (!accountId) return jsonResponse({ success: true, account_id: null, connection: summary, choices: [], error: null })
+  if (!accountId) return jsonResponse({ success: true, account_id: null, connection: summary, revision, choices: [], error: null })
 
   try {
     await requireIntegrationAccount(env, accountId, {
@@ -31,15 +33,16 @@ export default defineHandler(async (event) => {
     })
     const pages = await listLinkedFacebookPages(env, accountId)
     return jsonResponse({
-      success: true, account_id: accountId, connection: summary,
-      choices: pages.map(page => ({ id: page.id, name: page.name })),
+      success: true, account_id: accountId, connection: summary, revision,
+      // The Page's picture comes with the list Facebook already returns.
+      choices: pages.map(page => ({ id: page.id, name: page.name, image: page.picture?.data.url ?? null })),
       error: pages.length ? null : 'That Facebook account manages no Pages. Connect the account that manages the business Page.',
     })
   } catch (error) {
     rethrowHttpError(error)
     console.error('facebook_pages_failed', { organizationId: organization.id, error })
     return jsonResponse({
-      account_id: accountId, connection: summary, choices: [],
+      account_id: accountId, connection: summary, revision, choices: [],
       error: error instanceof Error ? error.message : String(error),
     }, { status: 502 })
   }

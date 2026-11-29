@@ -1,4 +1,5 @@
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
+import { isReservedTestDomain, shouldSendRealEmail } from '~/server/utils/email-delivery'
 import { HTTPError } from 'nitro'
 import { execute, queryAll, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -109,9 +110,9 @@ export async function sendDueReviewInvitations(env: CloudflareEnv, organizationI
   const wantsReview = wantsCategoryEmailSql('r.user_id', 'review_requests')
   const latestDue = new Date(now - REVIEW_REQUEST_DELAY_MS).toISOString()
   const oldest = new Date(now - REVIEW_REQUEST_TTL_DAYS * 86_400_000).toISOString()
-  const rows = await queryAll<{ booking_id: string | null; ends_at: string | null }>(env.DB, `
+  const rows = await queryAll<{ booking_id: string | null; ends_at: string | null; guest_email: string | null }>(env.DB, `
     WITH eligible AS (
-      SELECT b.id AS booking_id, b.ends_at
+      SELECT b.id AS booking_id, b.ends_at, json_extract(r.payload_json, '$.guest.email') AS guest_email
       FROM bookings b JOIN conversations r ON r.booking_id = b.id AND r.organization_id = b.organization_id AND r.kind = 'booking'
       WHERE b.organization_id = ? AND b.channel = 'direct' AND b.status = 'confirmed'
         AND NOT ${historicalNoShowSql('r')} AND length(b.ends_at) > 10 AND b.ends_at > ?
@@ -121,13 +122,15 @@ export async function sendDueReviewInvitations(env: CloudflareEnv, organizationI
         AND json_type(r.payload_json, '$.guest.email') = 'text'
         AND (r.user_id IS NULL OR ${wantsReview.sql})
     )
-    SELECT booking_id, ends_at FROM eligible WHERE ends_at <= ?
-    UNION ALL SELECT NULL, MIN(ends_at) FROM eligible WHERE ends_at > ?
+    SELECT booking_id, ends_at, guest_email FROM eligible WHERE ends_at <= ?
+    UNION ALL SELECT NULL, MIN(ends_at), NULL FROM eligible WHERE ends_at > ?
   `, [organizationId, oldest, ...wantsReview.params, latestDue, latestDue])
   const next = rows.find(row => row.booking_id === null)?.ends_at
   const failures: Error[] = []
   for (const row of rows) {
-    if (row.booking_id === null) continue
+    // Where email is real, sendEmail refuses a reserved test address, so its visit is never due an invitation:
+    // sending would fail the wake on every run.
+    if (row.booking_id === null || (row.guest_email !== null && shouldSendRealEmail(env) && isReservedTestDomain(row.guest_email))) continue
     try {
       const result = await sendReviewRequestForBooking(env, env.DB, row.booking_id)
       if (!result.sent) throw new Error(result.error ?? 'Review invitation delivery failed')

@@ -16,10 +16,10 @@ import { acceptTask, closeTask, createTask, declineTask, getTask, jobEndKeys, jo
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { appendMessage, markConversationRead, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import { messagePhotoPlacements, uploadMessagePhotos } from '../../server/domain/guest-threads/attachments.ts'
-import { readToday } from '../../server/domain/today.ts'
+import { prepareToday } from '../../server/domain/today.ts'
 import { captureEvents } from './support/events.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { localDateTimeToInstant } from '../../utils/timezone.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import completeTaskRoute from '../../server/api/organizations/[organization_id]/tasks/[task_id]/complete.post.ts'
@@ -299,7 +299,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const fixerViewer = await taskViewer(fixer)
     assert.deepEqual([(await getTask(db, fixerViewer, ac.id)).tag, (await getTask(db, fixerViewer, ac.id)).place], ['Maintenance', 'Cabin'])
     // Fran's Today has the card: it opens the job's conversation and closes in one tap.
-    const fixerToday = await readToday(db, { slug: ORG, userId: 'fixer', range: 'today', now: new Date(at(day(5), '09:00')) })
+    const readToday = async (input: Parameters<typeof prepareToday>[0]) => { const plan = prepareToday(input); return plan.read(await executeBatch(db, plan.queries)) }
+    const fixerToday = await readToday({ slug: ORG, userId: 'fixer', range: 'today', now: new Date(at(day(5), '09:00')) })
     const card = fixerToday.cards.find(item => item.id === `task:${ac.id}`)
     assert.deepEqual([card?.when, card?.headline, card?.line, card?.to, card?.done?.path], ['Maintenance · Due today', 'AC not cooling', 'Cabin', `/dashboard/${ORG}/messages/${repairThread!.id}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
 
@@ -385,7 +386,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       return form
     }
     // Cy's card says the home is not cleaned yet, from the stored turnover; once Cy has arrived, the open job is no longer open work.
-    const cyCard = async (when: Date) => (await readToday(db, { slug: ORG, userId: 'owner', range: 'upcoming', now: when })).cards.find(item => item.id === `booking:${cy.id}`)
+    const cyCard = async (when: Date) => (await readToday({ slug: ORG, userId: 'owner', range: 'upcoming', now: when })).cards.find(item => item.id === `booking:${cy.id}`)
     assert.match((await cyCard(at(day(9), '09:00')))!.line ?? '', /Not cleaned yet/)
     const afterArrival = at(day(13), '16:00')
     assert.match((await getTask(db, cookViewer, annTurnover.id, afterArrival)).status_line ?? '', /^Not marked done/)

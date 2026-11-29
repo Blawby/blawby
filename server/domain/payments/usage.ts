@@ -1,9 +1,9 @@
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { getOrganizationBillingStatus, getStripe } from '~/server/utils/billing'
+import { getStripe } from '~/server/utils/billing'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { BUSINESS_PLAN_ID, ratePercent, type BillingMeterKey } from '~/shared/billing-model'
+import { ratePercent, type BillingMeterKey } from '~/shared/billing-model'
 import { planSubscriptionItem } from '~/server/utils/stripe-catalog'
 import { readStripeMeterContract, reportStripeMeterUsage } from '~/server/utils/stripe-meter-usage'
 import { recordPaymentsVolumeBilled } from '~/server/domain/booking-analytics'
@@ -81,33 +81,6 @@ export async function deliverPaymentsUsage(db: DbClient, env: CloudflareEnv, org
   }
   if (refused.length) throw new Error(`Stripe did not take ${refused.length} of ${events.length} usage events for ${organizationId}: ${refused.join('; ')}`)
   return { delivered }
-}
-
-/**
- * What Payments usage costs this business and what is still to be delivered:
- * the rates are its subscription's own metered prices, read from Stripe, and
- * `configured` says the subscription carries them.
- */
-export async function paymentsUsage(db: DbClient, env: CloudflareEnv, organizationId: string) {
-  const undelivered = await queryAll<{ currency: string; kind: string; amount: number; billing_basis_json: string | null; error: string | null }>(db,
-    'SELECT unit AS currency,resource AS kind,quantity AS amount,billing_basis_json,error FROM usage_events WHERE organization_id=? AND provider_occurred_at IS NOT NULL AND delivery_at IS NULL ORDER BY kind,currency', [organizationId])
-  const pending: Array<{ currency: string; kind: string; event_count: number; amount: number; billing_amount: number; action_required: boolean }> = []
-  for (const event of undelivered) {
-    const basis = readPaymentsBillingBasis(event.billing_basis_json, event.amount, event.currency)
-    let row = pending.find(entry => entry.kind === event.kind && entry.currency === event.currency)
-    if (!row) pending.push(row = { currency: event.currency, kind: event.kind, event_count: 0, amount: 0, billing_amount: 0, action_required: false })
-    row.event_count++
-    row.amount += event.amount
-    row.billing_amount += basis.amount
-    row.action_required ||= event.error !== null
-  }
-  const billing = await getOrganizationBillingStatus(env, db, organizationId)
-  const refreshed_at = new Date().toISOString()
-  // Only Business carries the fee prices; any other plan has nothing to read from Stripe.
-  if (billing.plan !== BUSINESS_PLAN_ID) return { configured: false, pricing: null, pending, source: 'Stripe', refreshed_at }
-  if (!billing.stripeSubscriptionId) throw new HTTPError({ statusCode: 409, statusMessage: 'Business subscription is missing', data: { code: 'PAYMENT_PRICING_UNAVAILABLE', field: 'stripeSubscriptionId' } })
-  const subscription = await getStripe(env).subscriptions.retrieve(billing.stripeSubscriptionId, { expand: ['items.data.price.product'] })
-  return { configured: true, pricing: paymentUsagePricing(subscription), pending, source: 'Stripe', refreshed_at }
 }
 
 /** The metered price terms shared by Payments usage and service eligibility. */

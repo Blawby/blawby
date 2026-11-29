@@ -122,7 +122,6 @@ export interface MessageRow {
 }
 
 export class MessageDedupeConflictError extends Error {}
-export class MessageOwnershipError extends Error {}
 export class MessageStateConflictError extends Error {}
 
 /** A message with words, a photo or a file; Airbnb records some host actions as messages with none. */

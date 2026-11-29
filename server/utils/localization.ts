@@ -813,13 +813,6 @@ export async function deleteLocalization(
   return { deleted: true, resource_type: resourceType, resource_id: input.resourceId, locale }
 }
 
-export function projectExactLocalizedValues<T extends Record<string, unknown>>(
-  canonical: T,
-  localization: ResourceLocalizationRecord,
-): T {
-  return { ...canonical, ...localization.values, locale: localization.locale, route_path: localization.route_path }
-}
-
 export async function getProductCatalogLocalization(
   _env: CloudflareEnv,
   db: DbClient,

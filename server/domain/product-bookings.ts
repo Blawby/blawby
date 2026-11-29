@@ -232,13 +232,6 @@ export function preparePublicTimedQuote(organization: BatchQuery, input: TimedQu
   }
 }
 
-export async function quoteTimedBooking(db: DbClient, env: CloudflareEnv, input: TimedQuoteInput & { organizationId: string }) {
-  const plan = preparePublicTimedQuote(bookingParameter(input.organizationId), input)
-  const quote = await plan.read(env, input.organizationId, await executeBatch(db, plan.queries, { operation: 'Read booking quote terms' }))
-  if (quote.unit !== 'slot') throw new HTTPError({ statusCode: 404, message: 'Product not found' })
-  return quote
-}
-
 export type PublicTimedQuoteRead = { slug: string; plan: ReturnType<typeof preparePublicTimedQuote>; rows: D1Result[] }
 
 /** Creation delivery is shared by ordinary claims and authenticated Checkout conversion. */

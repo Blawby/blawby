@@ -6,7 +6,8 @@ import { readDashboardAgenda } from '~/server/utils/dashboard-agenda-reader'
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { readDashboardBookingValue, readDashboardEarnings, readDashboardEarningsOverview, readDashboardPayoutsDocument } from '~/server/utils/dashboard-earnings'
 import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
-import { readCalendarSettingsDocument } from '~/server/utils/google-calendar'
+import { readCalendarSettingsDocument, readGoogleCalendarSettings } from '~/server/utils/google-calendar'
+import { dashboardProductId, rendersCatalogEditor, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersWebsiteDocument, websiteBlogPost, websiteSocialPost } from '~/utils/dashboard-document'
 import { defineHandler, HTTPError } from 'nitro'
 import { setHeader } from 'nitro/h3'
 import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
@@ -16,10 +17,44 @@ import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { oncePerRequest } from '~/server/utils/request-scope'
 
+/**
+ * Which API reads this dashboard page answers from the documents its SSR batch
+ * already read. A read this does not name goes to its route.
+ */
+function readsDocument(page: URL, resource: string, query: Record<string, unknown>, method: string, body: unknown): boolean {
+  const path = page.pathname
+  const panel = path.replace(/^\/dashboard\/[^/]+/, '')
+  const params = Object.fromEntries(page.searchParams)
+  if (method === 'POST') return resource === '/api/dashboard/stay-homes/setup' && body !== null && typeof body === 'object' && Object.keys(body).length === 0 && rendersStayHomeSetup(panel, params)
+  if (method !== 'GET') return false
+  const postDocument = Boolean(websiteSocialPost(panel)) && rendersWebsiteDocument(panel, params)
+  return (/^\/api\/editor\/organizations\/[^/]+\/(?:locations\/[^/]+\/)?products\/[^/]+(?:\/availability)?$/.test(resource) && Boolean(dashboardProductId(panel)))
+    || (/^\/api\/editor\/organizations\/[^/]+\/products$/.test(resource) && query.include === 'collections' && rendersCatalogEditor(panel))
+    || ((/^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(resource) && query.view === 'assignment' || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(resource)) && Boolean(dashboardProductId(panel)))
+    || (resource === '/api/dashboard/locations' && (rendersCatalogEditor(panel) || /^\/dashboard\/[^/]+\/locations(?:\/|$)/.test(path) && query.status !== 'all' || rendersProductCreation(panel, params)))
+    || (/^\/api\/organizations\/[^/]+\/domains$/.test(resource) && /\/website\/preferences\/domains\/?$/.test(path))
+    || (/^\/api\/editor\/organizations\/[^/]+\/locales$/.test(resource) && /\/website\/preferences\/localization\/?$/.test(path))
+    || (/^\/api\/dashboard\/stay-homes\/[^/]+$/.test(resource) && rendersProductArrival(panel, params))
+    || (/^\/api\/organizations\/[^/]+\/billing\/homes$/.test(resource) && /^\/dashboard\/[^/]+\/products\/[^/]+\/publication(?:\/|$)/.test(path))
+    || resource === '/api/dashboard/agenda' || resource === '/api/dashboard/bookings/calendar'
+    || (resource === '/api/dashboard/stay-homes' && query.view === 'calendar')
+    || resource === '/api/dashboard/menu' || resource === '/api/dashboard/insights/overview'
+    || /^\/api\/dashboard\/insights\/(?!marketing\/)[^/]+\/[^/]+$/.test(resource)
+    || (resource === '/api/dashboard/payments' && ['overview', 'performance', 'payouts', 'booking_value'].includes(String(query.view)))
+    || (resource === '/api/dashboard/settings' && (query.connections === '1' || query.view === 'website'))
+    || (/^\/api\/editor\/organizations\/[^/]+\/media$/.test(resource) && /^\/dashboard\/[^/]+\/locations\/[^/]+\/photos\/?$/.test(path))
+    || (/^\/api\/editor\/organizations\/[^/]+\/(?:reviews|blog\/[^/]+|posts|qa|locations\/[^/]+\/qa|pages\/[^/]+)$/.test(resource)
+      && (!resource.endsWith('/blog/categories') || /\/website\/blog\/categories(?:\/|$)/.test(path) || Boolean(websiteBlogPost(panel))))
+    || (postDocument && (resource === '/api/integrations/social-connections' || resource === '/api/dashboard/locations' && query.organization === 'true'
+      || /^\/api\/editor\/organizations\/[^/]+\/posts\/[^/]+$/.test(resource)))
+    || (/^\/api\/organizations\/[^/]+\/integrations\/google-calendar$/.test(resource) && query.coverage === '1')
+}
+
 export default defineHandler(event => {
   if (!event.url.pathname.startsWith('/dashboard/')) return
   event.context.dashboardDocumentProvider = {
-    read: (orgSlug: string, resource: string, query: Record<string, unknown>) => {
+    read: (orgSlug: string, resource: string, query: Record<string, unknown>, request: { method?: string; body?: unknown } = {}) => {
+      if (!readsDocument(event.url, resource, query, request.method ?? 'GET', request.body)) return undefined
       const key = JSON.stringify(Object.entries(query).sort(([left], [right]) => left.localeCompare(right)))
       return oncePerRequest(event, `dashboard-document:${orgSlug}:${resource}:${key}`, async () => {
         const website = event.context.dashboardWebsite as { settings: unknown; content: Map<string, unknown> } | undefined
@@ -72,9 +107,8 @@ export default defineHandler(event => {
           case '/api/integrations/social-connections': {
             const { env, db, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
             const scope = event.context.dashboardPostScope as { organization_id: string; location_id: string | null } | undefined
-            const queryLocation = query.locationId ?? query.location_id
-            if (queryLocation !== undefined && typeof queryLocation !== 'string') throw new HTTPError({ statusCode: 400, message: 'Invalid publishing scope' })
-            const locationId = typeof queryLocation === 'string' && queryLocation ? queryLocation : null
+            if (query.locationId !== undefined && typeof query.locationId !== 'string') throw new HTTPError({ statusCode: 400, message: 'Invalid publishing scope' })
+            const locationId = typeof query.locationId === 'string' && query.locationId ? query.locationId : null
             if (scope?.organization_id !== organization.id || scope.location_id !== locationId || query.organizationId !== undefined && query.organizationId !== organization.id) throw new HTTPError({ statusCode: 404, message: 'Publishing scope was not read for this document' })
             if (locationId === null) await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
             if (!website?.content.has('post-connections')) throw new HTTPError({ statusCode: 404, message: 'Publishing destinations were not read for this document' })
@@ -103,9 +137,12 @@ export default defineHandler(event => {
               return website.settings
             }
             return readDashboardConnectionsDocument(event, orgSlug)
-          case '/api/dashboard/integrations/google-calendar':
-            return readCalendarSettingsDocument(event, orgSlug)
           default:
+            if (/^\/api\/organizations\/[^/]+\/integrations\/google-calendar$/.test(resource)) {
+              const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
+              if (resource !== `/api/organizations/${organization.id}/integrations/google-calendar`) throw new HTTPError({ statusCode: 404, message: 'Google Calendar was not read for this document' })
+              return readCalendarSettingsDocument(event, orgSlug, () => readGoogleCalendarSettings(event, organization.id, true))
+            }
             if (/^\/api\/organizations\/[^/]+\/billing\/homes$/.test(resource)) {
               const { env, db, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
               await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))

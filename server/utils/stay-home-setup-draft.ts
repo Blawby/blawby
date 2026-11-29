@@ -11,6 +11,7 @@ import { STAY_AMENITIES, STAY_AMENITY_GROUPS, STAY_LISTING_TYPES, STAY_PROPERTY_
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
 import { STAY_SAFETY_FIELDS, STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
+import { currencySymbol } from '~/server/utils/offering-setup'
 
 const propertyChoices = Object.entries(STAY_PROPERTY_TYPES).map(([value, { label, icon }]) => ({
   value,
@@ -145,7 +146,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms) {
         draft = { ...saved, photos: resolveMediaAssetRefs(photoRows!.results as MediaAsset[], { refs: photo_ids.map(asset_id => ({ asset_id })), allowedKinds: ['image'], fieldName: 'photos' }).map(({ asset_id, public_url }) => ({ asset_id, public_url })), ...(finishHash ? { finishing: true } : {}) }
       }
       return {
-        steps: stayHomeSetupSteps.map(step => step.id === 'pricing' ? { ...step, currency, currency_symbol: new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find(part => part.type === 'currency')!.value } : step),
+        steps: stayHomeSetupSteps.map(step => step.id === 'pricing' ? { ...step, currency, currency_symbol: currencySymbol(currency) } : step),
         defaults: { ...stayHomeSetupAddressDefaults(main),
           ...(main ? { location_id: main.id } : {}), ...(main?.latitude != null && main.longitude != null ? { latitude: main.latitude, longitude: main.longitude } : {}), stay_map_sharing: main?.stay_map_sharing ?? 'general', timezone: main?.timezone || workspace.timezone || '', min_nights: 1, max_guests: 1, bedrooms: 0, beds: 0, bathrooms: 0 },
         exit_label: 'Save & exit', back_label: 'Back', draft,

@@ -13,7 +13,7 @@ import {
   type ContentBlockType,
   type ContentDocumentKind,
 } from '~/shared/content-registries'
-
+import { badRequest, notFound } from '~/server/utils/api-response'
 
 /**
  * The join condition for a root's own row or one of its representations, as
@@ -119,14 +119,6 @@ interface ContentDocumentWriteOptions {
   expectedDocument?: { id: string; updatedAt: string }
   additionalQueriesBefore?: BatchQuery[]
   additionalQueriesAfter?: BatchQuery[]
-}
-
-function badRequest(message: string): never {
-  throw new HTTPError({ statusCode: 400, statusMessage: message })
-}
-
-function notFound(message: string): never {
-  throw new HTTPError({ statusCode: 404, statusMessage: message })
 }
 
 function assertBlockType(type: string): ContentBlockType {
@@ -778,7 +770,6 @@ export async function getContentBlocksForDocument(db: DbClient, documentId: stri
   const outlined = await attachContentBlockMedia(db, document.id, blocks.map(block => ({ ...formatBlockOutline(block), created_at: block.created_at })))
   return await resolveMcpDocumentationBlocks(db, document.id, outlined)
 }
-
 
 export async function updateContentDocument(
   db: DbClient,

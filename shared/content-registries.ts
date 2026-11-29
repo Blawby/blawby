@@ -1,5 +1,6 @@
 import { CONTENT_BLOCK_TEXT_FIELDS, TENANT_PAGE_BLOCK_REGISTRY, type LocalizedContentFieldSegment, type TenantPageBlockType, type TenantPageField } from '../utils/tenant-page-blocks'
 import { PRICING_CALCULATOR_SCHEMA } from '../utils/pricing-calculator'
+import { isRecord } from '../utils/api-clients'
 
 export { CONTENT_BLOCK_TEXT_FIELDS, expandContentFieldPath, readContentFieldValue, type ContentBlockTextField, type ContentFieldPath, type ContentTextFormat, type LocalizedContentFieldSegment } from '../utils/tenant-page-blocks'
 
@@ -43,10 +44,6 @@ export const LOCALIZED_RESOURCE_TYPES = [
 ] as const
 
 export type LocalizedResourceType = typeof LOCALIZED_RESOURCE_TYPES[number]
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
 
 /** JSON Schema comes from the same field registry the editor and writer use. */
 function fieldSchema(key: string, field: TenantPageField): Record<string, unknown> {
@@ -94,7 +91,6 @@ export function contentBlockSchemaDefinitions(schema: unknown, knownDefinitions:
   visit(schema)
   return definitions
 }
-
 
 /** The localized fields of a catalog resource, stored as a content representation. */
 export const RESOURCE_LOCALIZATIONS_SQL = `(SELECT id, organization_id, resource_type, resource_id, locale,

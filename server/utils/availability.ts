@@ -31,7 +31,8 @@ import type { StayCancellationPolicy, StayLongTermCancellationPolicy } from '~/s
 import { prepareFormQuestionsWrite } from '~/server/domain/form-questions'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
-import { addLocalDays, assertCalendarDate, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
+import { addLocalDays, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
+import { badRequest } from '~/server/utils/api-response'
 
 /**
  * The booking capability.
@@ -47,15 +48,6 @@ import { addLocalDays, assertCalendarDate, isValidTimezone, localDateAt, localDa
 
 /** Why a table takes no weekly times, dated sessions or per-seating edits. */
 const TABLE_HOURS_ONLY = 'A table is seated through its location\'s opening hours. Change those hours, or add special hours or a closure, to change when tables can be booked'
-
-function badRequest(message: string): never {
-  throw new HTTPError({ statusCode: 400, statusMessage: message })
-}
-
-export function assertAvailabilityDate(value: string, field = 'date'): void {
-  try { assertCalendarDate(value) }
-  catch { badRequest(`${field} must be a valid YYYY-MM-DD date`) }
-}
 
 /** What a booking claims: a session's seats, or a home's whole nights. */
 export type BookingUnit = 'slot' | 'nights'
@@ -572,7 +564,6 @@ function prepareWeeklySchedule(input: {
   const slots = parseWeeklySlots(input.slots)
   // Weekly slots carry no duration of their own; they read the product's.
   if (slots.length && config.duration_minutes === null) badRequest('Set the session duration before adding a weekly schedule')
-
 
   const byKey = new Map(existing.map(rule => [weeklySlotKey(rule), rule]))
   const kept = new Set<string>()

@@ -548,20 +548,3 @@ export async function hasBillingUpdatePermission(organizationId: string, role: s
   }, undefined as never)
 }
 
-export async function verifyStripeWebhook(
-  env: BillingEnv,
-  payload: string,
-  signature: string,
-): Promise<{ ok: true; event: Stripe.Event } | { ok: false; error: string }> {
-  if (!env.STRIPE_WEBHOOK_SECRET) throw new Error('Stripe webhook secret not configured')
-  const stripe = getStripe(env)
-  try {
-    const event = await stripe.webhooks.constructEventAsync(payload, signature, env.STRIPE_WEBHOOK_SECRET)
-    return { ok: true, event }
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : 'Unknown Stripe webhook verification error',
-    }
-  }
-}

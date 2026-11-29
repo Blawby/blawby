@@ -4,6 +4,7 @@ import { validateProductDetails, assertProductKind, ProductDetailError, productD
 import { LOCALIZED_RESOURCE_TYPES, type LocalizedResourceType } from '../../shared/content-registries.ts'
 import { formQuestionLocalizationSchema } from '../../shared/form-questions.ts'
 import { hasPublicLocationPages } from '../../utils/site-routing.ts'
+import { isRecord } from '~/server/utils/type-guards'
 export { LOCALIZED_RESOURCE_TYPES, type LocalizedResourceType } from '../../shared/content-registries.ts'
 
 export type LocalizedValues = Record<string, unknown>
@@ -82,10 +83,6 @@ function localizedShapeSchema(shape: ValueShape): Record<string, unknown> {
 
 export function localizedResourceValuesSchema(resourceType: LocalizedResourceType): Record<string, unknown> {
   return localizedShapeSchema(RESOURCE_LOCALIZATION_REGISTRY[resourceType].fields)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function isNonBlankText(value: unknown): value is string {

@@ -446,24 +446,6 @@ async function checkoutReadiness(db: DbClient, env: CloudflareEnv, organizationI
   return { ready: true as const, stripe: createStripeClient(keys.secretKey, 'payments', env.DB), connected: { ...connected, stripe_account_id: connected.stripe_account_id }, parent: keys.methodConfiguration, handoff }
 }
 
-/**
- * The ways a business takes payment on its site, as its Stripe configuration
- * turns them on: what its footer shows, as a shop's footer shows its cards and
- * wallets. A business not ready to take payment online takes none here.
- */
-export async function acceptedPaymentMethods(db: DbClient, env: CloudflareEnv, organizationId: string): Promise<{ types: string[]; country: string | null }> {
-  const readiness = await checkoutReadiness(db, env, organizationId)
-  if (!readiness.ready) return { types: [], country: null }
-  const methods = await connectedMethodConfiguration(readiness.stripe, readiness.connected.stripe_account_id, readiness.parent)
-  // A configuration the business must still fix takes no payment, as checkout refuses it.
-  if ('problem' in methods) return { types: [], country: null }
-  const types = Object.entries(methods.configuration as unknown as Record<string, unknown>)
-    .filter(([, value]) => typeof value === 'object' && value !== null && (value as { available?: unknown }).available === true
-      && (value as { display_preference?: { value?: unknown } }).display_preference?.value === 'on')
-    .map(([type]) => type)
-  return { types, country: readiness.connected.country }
-}
-
 /** The configured native Stripe account and methods must accept a paid booking before it is offered. */
 export async function requireStripeCheckoutAcceptance(db: DbClient, env: CloudflareEnv, organizationId: string, seller?: Awaited<ReturnType<typeof readCheckoutSeller>>) {
   const readiness = await checkoutReadiness(db, env, organizationId, seller)

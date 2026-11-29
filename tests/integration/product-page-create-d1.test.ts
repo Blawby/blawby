@@ -4,7 +4,7 @@ import { Miniflare } from 'miniflare'
 import { executeBatch } from '../../server/db/index.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
-import { getPublishedTenantPage, isProductPageConflict, listPublishedTenantPagePaths, prepareTenantPageCreate } from '../../server/utils/content/pages.ts'
+import { getPublishedTenantPage, isProductPageConflict, prepareTenantPageCreate, publishedTenantPagePathsQuery } from '../../server/utils/content/pages.ts'
 import { createProduct, getProduct, prepareProductLocation, productPublicPresentation, reconcileProducts, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { createLocation } from '../../server/utils/location-management.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
@@ -192,7 +192,7 @@ test('a bound page and its share address follow publication while its booking is
     assert.equal(path, '/services/employment-law')
     const published = async () => ({
       page: (await getPublishedTenantPage(db, ORG, path!))?.id ?? null,
-      listed: (await listPublishedTenantPagePaths(db, ORG)).some(entry => entry.path === path),
+      listed: await (async () => { const { query, params } = publishedTenantPagePathsQuery(ORG, 'en'); return (await db.prepare(query).bind(...params).all<{ path: string }>()).results.some(entry => entry.path === path) })(),
       publicUrl: (await productPublicPresentation(db, env, ORG, await getProduct(db, ORG, product.id))).publicUrl,
     })
     assert.deepEqual(await published(), { page: null, listed: false, publicUrl: null })

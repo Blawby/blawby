@@ -205,17 +205,6 @@ export const SERVICES = Object.freeze({
   }),
 })
 
-/**
- * A serializable view for consumers that need to render or test the policy
- * without duplicating its arrays. The arrays are readonly so callers cannot
- * mutate the process-wide policy.
- */
-export const BILLING_PLAN_POLICY = Object.freeze({
-  starter: STARTER_PLAN_ID,
-  newSalePaid: NEW_SALE_PAID_PLAN_IDS,
-  knownRecurring: KNOWN_RECURRING_PLAN_IDS,
-})
-
 export function normalizeBillingPlanId(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const normalized = value.trim().toLowerCase()
@@ -245,15 +234,6 @@ export function assertNewSalePlan(value: unknown): NewSalePlanId {
   const normalized = normalizeBillingPlanId(value)
   if (isNewSalePlan(normalized)) return normalized
   throw new Error(`Unknown paid plan "${normalized ?? String(value)}"`)
-}
-
-/**
- * Return a normalized new-sale plan, or null for free/unknown input.
- * This is useful for UI filtering where throwing would be unnecessarily noisy.
- */
-export function getNewSalePlan(value: unknown): NewSalePlanId | null {
-  const normalized = normalizeBillingPlanId(value)
-  return isNewSalePlan(normalized) ? normalized : null
 }
 
 /** Surcharge policy shared by web and native clients; fee explanations live on the pricing page. */

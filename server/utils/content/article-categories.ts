@@ -8,6 +8,7 @@ import { loadExactPublicLocalizations, type ExactPublicLocalization } from '~/se
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { documentOfRootSql } from '~/server/utils/content/documents'
 import { isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
+import { badRequest, notFound } from '~/server/utils/api-response'
 
 /**
  * An article's category: a named, ordered grouping the owner manages within
@@ -45,14 +46,6 @@ export interface PublicArticleCategory extends ArticleCategory {
 }
 
 type Row = Record<string, unknown>
-
-function badRequest(message: string): never {
-  throw new HTTPError({ statusCode: 400, statusMessage: message })
-}
-
-function notFound(message: string): never {
-  throw new HTTPError({ statusCode: 404, statusMessage: message })
-}
 
 function isCategoryUniquenessConflict(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)

@@ -50,25 +50,6 @@ function authHeader(env: CloudflareImagesEnv): Record<string, string> {
   return { Authorization: `Bearer ${env.CLOUDFLARE_IMAGES_API_TOKEN}` }
 }
 
-/** Request a one-time Direct Creator Upload URL. Client uploads directly to CF Images — no server buffering. */
-export async function requestImageUpload(env: CloudflareImagesEnv): Promise<{ imageId: string; uploadUrl: string }> {
-  assertCloudflareImagesConfigured(env)
-  const formData = new FormData()
-  const res = await fetch(`${apiBase(env)}/v2/direct_upload`, {
-    method: 'POST',
-    headers: authHeader(env),
-    body: formData,
-  })
-  if (!res.ok) throw new Error(`CF Images direct_upload error ${res.status}: ${await res.text()}`)
-  const data = await res.json() as CloudflareImagesResponse
-  const imageId = typeof data?.result?.id === 'string' ? data.result.id : ''
-  const uploadUrl = typeof data?.result?.uploadURL === 'string' ? data.result.uploadURL : ''
-  if (!imageId || !uploadUrl) {
-    throw new Error(`CF Images direct_upload malformed response ${res.status}: ${JSON.stringify(data)}`)
-  }
-  return { imageId, uploadUrl }
-}
-
 async function sha256Hex(buffer: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }

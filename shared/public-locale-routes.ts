@@ -11,8 +11,6 @@ export const PUBLIC_SOURCE_ROUTE_ROOTS = new Set([
   'qa', 'reservations', 'reviews', 'schedule', 'services', 'terms', 'third-party-notices',
 ])
 
-export const RESERVED_PUBLIC_ROUTE_ROOTS = new Set(['admin', 'api', 'dashboard', 'preview'])
-
 export function isPublicSourceRouteRoot(value: string): boolean {
   return PUBLIC_SOURCE_ROUTE_ROOTS.has(value)
 }

@@ -1,7 +1,7 @@
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { assertRoleAllows, resolveOrganizationMembership, roleAllows, type ResolvedMembership, type ViewerTerms, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
+import { assertRoleAllows, resolveOrganizationMembership, type ViewerTerms, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { addLocalDays, localDateAt, localDateTimeToInstant, isValidTimezone, isValidInstant } from '~/utils/timezone'
 import { MEMBER_BUSY_SCOPES, MEMBER_NAME_SQL, type WorkingHours, type SchedulingInterval } from '~/shared/member-scheduling'
@@ -207,12 +207,6 @@ export async function memberAvailabilityJson(db: DbClient, env: CloudflareEnv, o
  }] as const))
  return JSON.stringify(Object.fromEntries(entries))
 }
-/** The connection summary counts selected calendars without fetching each member's free/busy report. */
-export async function memberCalendarCoverageQuery(membership: ResolvedMembership) {
- const admin = await roleAllows({ ...membership, permissions: { members: ['read'] } })
- return calendarCoverageQuery({ organization: '?', user: '?', admin: '?' }, [membership.organizationId, Number(admin), membership.userId])
-}
-
 export function calendarCoverageQuery(viewer: { organization: string; user: string; admin: string }, params: unknown[] = []) {
  return { query: `
   SELECT count(*) AS members, count(*) FILTER (WHERE json_array_length(s.calendar_ids_json) > 0) AS checking
@@ -220,11 +214,6 @@ export function calendarCoverageQuery(viewer: { organization: string; user: stri
     LEFT JOIN member_scheduling s ON s.member_id = m.id AND s.organization_id = m.organizationId
    WHERE m.organizationId = ${viewer.organization} AND (${viewer.admin} = 1 OR m.userId = ${viewer.user})
     ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 99 END, u.name`, params }
-}
-
-export async function memberCalendarCoverage(db: DbClient, membership: ResolvedMembership) {
- const { query, params } = await memberCalendarCoverageQuery(membership)
- return (await queryFirst<{ members: number; checking: number }>(db, query, params))!
 }
 
 /** Assignment controls read saved settings, without checking every person's live calendar. */

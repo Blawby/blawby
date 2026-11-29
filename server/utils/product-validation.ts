@@ -84,12 +84,6 @@ export function validateProductUnitLabel(value: unknown): string | null {
   return normalized
 }
 
-export function validateProductSlug(value: unknown, field = 'slug'): string {
-  const normalized = requireTrimmedProductString(value, field, PRODUCT_LIMITS.slug).toLowerCase()
-  if (!PRODUCT_SLUG.test(normalized)) invalid(`${field} must be lowercase kebab-case`)
-  return normalized
-}
-
 export interface NormalizedProductVariant extends ProductVariantGoods {
   id?: string
   name: string

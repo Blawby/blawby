@@ -104,11 +104,6 @@ function insightsIndex(reader: InsightsReader, booked: InsightsKind[]): Insights
   })
 }
 
-export async function readInsightsIndex(db: DbClient, reader: InsightsReader): Promise<InsightsIndex> {
-  const plan = prepareInsightsIndex(organizationScope(reader.organizationId))
-  return plan.read(reader, await executeBatch(db, plan.queries, { operation: 'read Insights index' }))
-}
-
 export interface InsightsQuery { kind?: string; location_id?: string; start_date?: string; end_date?: string }
 
 /** Auth, membership, opportunities and every overview card can share the caller's D1 batch. */
@@ -202,17 +197,6 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       })
     }
   }
-}
-
-export async function readInsightsOverview(db: DbClient, reader: InsightsReader, requestedDays: string | undefined, showOpportunities: boolean) {
-  const organization = organizationScope(reader.organizationId)
-  const plan = prepareInsightsOverview(db, requestedDays, {
-    organization,
-    analyticsOrganization: reader.analytics ? organization : { sql: 'NULL', params: [] },
-    opportunitiesOrganization: showOpportunities ? organization : { sql: 'NULL', params: [] },
-    reviewScope: reader.analytics ? null : assignedReviewScope(assignedGuestThreadScope('q', reader.userId))
-  })
-  return plan.read(reader, showOpportunities, await executeBatch(db, plan.queries, { operation: 'read Insights overview' }))
 }
 
 const percent = (part: number, whole: number) => whole ? Math.round(part / whole * 1000) / 10 : null

@@ -352,31 +352,6 @@ export function finalizeRequestMetrics<T>(
   return payload
 }
 
-export function finalizeTrackedRequestMetrics(event: H3Event, responseBody: unknown) {
-  const metrics = metricsByEvent.get(event)
-  if (!metrics || metrics.finalized) return
-
-  if (metrics.resources.size === 0 && responseBody !== undefined) {
-    const serialized = typeof responseBody === 'string'
-      ? responseBody
-      : JSON.stringify(responseBody)
-    metrics.resources.set(event.path, new TextEncoder().encode(serialized).byteLength)
-  }
-
-  metrics.finalized = true
-  const response = (event as H3Event & {
-    node?: { res?: { headersSent?: boolean; writableEnded?: boolean } }
-  }).node?.res
-  if (response?.headersSent || response?.writableEnded) {
-    return
-  }
-  applyMetricHeaders(
-    event,
-    metrics,
-    String(getResponseHeader(event, 'x-bootstrap-cache') ?? 'BYPASS'),
-  )
-}
-
 function applyMetricHeaders(
   event: H3Event,
   metrics: RequestDataMetrics,

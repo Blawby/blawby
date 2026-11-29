@@ -5,6 +5,7 @@ import type { MediaPlacementOwnerType } from '~/shared/media-placement-contract'
 import { publicSocialMediaFromPlacements, type PublicSocialMedia as PublicSocialMediaContract } from '~/utils/social-metadata'
 import { publicLocationIsProtected } from '~/shared/location-sharing'
 import { publicLocationProtectedSql } from '~/server/utils/public-location-privacy'
+import { isRecord } from '~/server/utils/type-guards'
 
 export type PublicSocialMedia = PublicSocialMediaContract<MediaPlacementItem>
 
@@ -29,10 +30,6 @@ export function publicLocationSocialMediaFromPlacements<T extends PublicMediaPla
     ? ownerMedia.filter(item => item.slot !== 'social_card')
     : ownerMedia
   return publicSocialMediaFromPlacements('business_location', media, organizationMedia)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function nullableString(value: unknown): value is string | null {

@@ -215,7 +215,7 @@ const requestUrl = useRequestURL()
 useSocialMetadata(() => ({
   path: '/reservations',
   socialImage: organization.social_image,
-  title: `${brandName.value} | ${resCopy.value.reserveCta}`,
+  title: resCopy.value.reserveCta ? `${brandName.value} | ${resCopy.value.reserveCta}` : brandName.value,
   description: resCopy.value.seoReservationDescription(brandName.value),
   breadcrumbs: [
     { name: 'Home', url: '/' },

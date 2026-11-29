@@ -412,10 +412,10 @@
                 @click="recordExternalOrderClick"
               >{{ externalActionLabel }}</TenantButton>
               <NuxtLink
-                :to="localePath(verticalCopy.viewMenuRoute)"
+                :to="localePath(verticalCopy.reservationExploreRoute)"
                 class="border-b border-default pb-0.5 text-xs font-bold uppercase tracking-widest text-default no-underline transition hover:opacity-60"
               >
-                {{ verticalCopy.viewMenuCta }} →
+                {{ verticalCopy.reservationExploreLabel }} →
               </NuxtLink>
             </div>
             <dl v-if="visibleDetails.length" class="mt-10 divide-y divide-default border-y border-default">

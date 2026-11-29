@@ -1,5 +1,5 @@
 import { renderNotificationEmail, type RenderedNotificationEmail } from '~/server/emails/render'
-import { sendEmail, hashEmail } from '~/server/utils/email-delivery'
+import { sendEmail, hashEmail, isLogOnlyEmailProviderId } from '~/server/utils/email-delivery'
 import { resetPasswordMessage, verifyEmailMessage } from '~/server/notifications/guest-events'
 
 export interface AuthEmailEnv {
@@ -28,7 +28,7 @@ async function sendAuthEmail(
   if (result.status !== 'sent') {
     throw new Error(`Auth email ${result.status}: ${result.error}`)
   }
-  console.info(result.messageId?.startsWith('log-only:') ? 'auth_email_log_only' : 'auth_email_provider_accepted', {
+  console.info(isLogOnlyEmailProviderId(result.messageId) ?'auth_email_log_only' : 'auth_email_provider_accepted', {
     recipientHash: hashEmail(opts.to),
     subject: opts.subject,
     providerMessageId: result.messageId,

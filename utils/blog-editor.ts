@@ -1,7 +1,5 @@
 import { PUBLICATION_CONTENT_BLOCK_LOCALIZED_FIELDS, expandContentFieldPath, readContentFieldValue, type PublicationContentBlockType } from '~/shared/content-registries'
 
-export type BlogVisibility = 'listed' | 'unlisted'
-
 export interface EditorContentBlock {
   id?: string
   type: string
@@ -132,9 +130,4 @@ export function normalizeBlogSlug(value: string, fallback = 'post') {
     .trim()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || fallback
-}
-
-export function firstImageAssetId(blocks: EditorContentBlock[]) {
-  const image = blocks.find(block => block.type === 'image' && block.data.status !== 'inactive')
-  return image?.media?.find(item => item.slot === 'media')?.asset_id ?? null
 }

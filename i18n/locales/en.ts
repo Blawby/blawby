@@ -103,10 +103,8 @@ export default {
     "continue_to_payment": "Continue to payment",
     "your_details": "Your details",
     "note": "Note for the seller",
-    "order_confirmed": "Thank you, your order #{number} is confirmed",
     "order_shipped": "Shipped",
-    "order_collected": "Collected",
-    "receipt": "Receipt"
+    "order_collected": "Collected"
   },
   "reservations": {
     "confirmed": "Reservation confirmed"
@@ -116,7 +114,6 @@ export default {
     "no": "No",
     "optional": "optional",
     "your_answers": "Your answers",
-    "select_one": "Select one",
     "questions_changed": "This form changed while you were filling it in. Check your answers below, then send it again.",
     "answer_required": "This question needs an answer.",
     "name": "Your name",
@@ -505,10 +502,6 @@ export default {
     "create": "Create an account",
     "sign_in": "Already have an account? Sign in"
   },
-  "home": {
-    "highlights": "Latest posts & photos.",
-    "reviews": "Guest reviews & ratings."
-  },
   "legal": {
     "powered_by": "Powered by Blawby",
     "payment_methods": "Payment methods accepted",
@@ -552,7 +545,6 @@ export default {
   },
   "site": {
     "hero": {
-      "established": "EST. {year}",
       "view_menu": "View Menu"
     },
     "common": {
@@ -573,9 +565,7 @@ export default {
       "articles": "Articles"
     },
     "home": {
-      "locations_heading": "Our Locations",
-      "visit_location": "Visit this location →",
-      "import_google_maps": "Import from Google Maps →"
+      "locations_heading": "Our Locations"
     },
     "experience_detail": {
       "available": "Available",
@@ -585,37 +575,26 @@ export default {
       "link_copied": "Link copied",
       "book_now": "Book now",
       "enquire": "Enquire",
-      "booking_failed": "Something went wrong. Please try again.",
-      "nothing_scheduled": "There are no sessions scheduled right now.",
       "capacity": "Up to {count} guests",
-      "capacity_label": "Capacity",
-      "capacity_max": "{count} guests max",
       "change": "Change",
       "choose_time": "Choose a time to continue",
       "close_booking": "Close booking form",
       "confirm_booking": "Confirm booking",
       "continue": "Continue",
-      "duration": "Duration",
       "email_address": "Email address",
-      "experience": "Experience",
       "fewer_guests": "Fewer guests",
       "full_name": "Full name",
       "guest": "guest",
-      "guest_count": "{count} guests",
       "guests": "guests",
-      "highlights": "Highlights",
       "home": "Home",
       "hours": "{count} hr",
       "hours_minutes": "{hours} hr {minutes} min",
       "included": "What's included",
       "left": "{count} left",
       "meeting_point": "Meeting point",
-      "meta_description": "Book the {title} experience.",
       "minutes": "{count} min",
       "more_guests": "More guests",
       "no_availability": "No availability in the next {count} days.",
-      "not_found": "Experience not found",
-      "not_found_description": "This experience may no longer be available.",
       "only_left": "Only {count} left",
       "open_in_maps": "Open in Maps",
       "optional": "Optional",
@@ -639,11 +618,9 @@ export default {
       "book": "Book",
       "review_count": "{count} reviews",
       "review_count_one": "1 review",
-      "where_youll_meet": "Where you'll meet",
-      "your_details": "Your details"
+      "where_youll_meet": "Where you'll meet"
     },
     "header": {
-      "menu": "Menu",
       "locations": "Locations",
       "reservations": "Reservations",
       "experiences": "Experiences",
@@ -665,12 +642,10 @@ export default {
       "experiences": "Experiences",
       "stays": "Places to stay",
       "gallery": "Gallery",
-      "our_story": "Our Story",
       "reviews": "Reviews",
       "latest_updates": "Latest Updates",
       "qa": "Q&A",
       "all_locations": "All Locations",
-      "contact_us": "Contact Us",
       "temporarily_closed": "Temporarily closed",
       "label": "Footer",
       "document": "Document",
@@ -688,16 +663,13 @@ export default {
       "category_meta_description": "{category} articles in the {collection} of {organization}.",
       "read_time": "{count} min read",
       "updated_on": "Updated {date}",
-      "title": "Latest Updates",
       "featured": "Featured",
-      "subtitle": "News & Events",
       "read_full_story": "Read Full Story",
       "view_all": "View All Updates",
       "show_more": "Show more",
       "cta_default": "Learn more",
       "remaining": "remaining",
       "empty_title": "Nothing posted yet.",
-      "empty_desc": "Check back soon for updates, events, and announcements.",
       "meta_description": "Stories, news, and updates from {organization}."
     },
     "products": {
@@ -751,14 +723,11 @@ export default {
       "stars_aria": "{rating} out of 5 stars",
       "rating_summary": "{average} / 5.0 from {count} reviews",
       "empty_title": "No reviews yet.",
-      "empty_desc": "Be the first to share your experience with us.",
-      "view_all": "View All Reviews",
-      "anonymous": "Anonymous"
+      "empty_desc": "Be the first to share your experience with us."
     },
     "subnav": {
       "overview": "Overview",
       "menu": "Menu",
-      "experiences": "Experiences",
       "posts": "Updates",
       "reviews": "Reviews",
       "photos": "Photos",
@@ -766,16 +735,7 @@ export default {
       "visit": "Visit"
     },
     "cta": {
-      "order_now": "Order Now",
-      "reserve": "Reserve"
-    },
-    "about": {
-      "our_story": "Our Story",
-      "placeholder": "Authentic Experience",
-      "default_description": "Discover what makes us unique and come experience it for yourself.",
-      "image_alt": "About our restaurant",
-      "quote": "Happy Guest, Happy Restaurant",
-      "cta": "Our Full Story"
+      "order_now": "Order Now"
     },
     "qa": {
       "title": "Questions & Answers",
@@ -821,7 +781,6 @@ export default {
     },
     "menu_page": {
       "updated": "Menu · Updated {date}",
-      "loading": "Loading menu…",
       "coming_soon_title": "Menu coming soon.",
       "coming_soon_desc": "Our menu for {location} is being prepared.",
       "view_experiences": "View experiences",
@@ -842,25 +801,16 @@ export default {
       "no_match_desc": "Switch filter, or read all reviews.",
       "reset_filter": "Reset filter",
       "owner_response": "Owner response",
-      "eaten_recently": "Eaten with us recently?",
-      "leave_review": "Leave a review on Google.",
-      "leave_review_desc": "It shows up here automatically within 24 hours. Honest words help us, and the next guest deciding where to eat.",
-      "write_review": "Write a review →",
       "most_recent": "Most recent",
       "highest_rated": "Highest rated",
       "lowest_rated": "Lowest rated",
       "with_photos": "With photos",
-      "read_review": "Read review",
       "meta_description": "Guest reviews for {organization}."
     },
     "qa_page": {
       "back_to": "Back to {title}",
       "title": "Frequently asked",
       "subtitle": "Q&A · {location}",
-      "dont_see": "Don't see your question?",
-      "ask_us": "Ask us, it'll show up here.",
-      "ask_question_pro": "Ask a question · Pro",
-      "ask_question": "Ask a question →",
       "no_questions_title": "No questions yet.",
       "no_questions_desc": "Be the first to ask, our team usually responds within a few hours.",
       "helpful": "found this helpful",
@@ -871,17 +821,13 @@ export default {
       "meta_description": "Frequently asked questions about {organization}."
     },
     "contact_page": {
-      "title": "Contact",
       "headline": "Get in touch.",
       "send_message": "Send a message",
-      "anything_not_location_specific": "Anything not location-specific.",
-      "specific_questions": "For specific questions about hours, parking, or a reservation, the individual location pages will get you a faster answer.",
       "got_it": "Got it. Thank you.",
       "reply_within": "We'll reply within a working day.",
       "send_another": "Send another →",
       "back_home": "Back to home",
       "confirmed_title": "Message sent",
-      "email": "Email",
       "what_about": "What's this about?",
       "about_product": "About {product}:",
       "your_message": "Your message",
@@ -890,21 +836,12 @@ export default {
       "press": "Press",
       "partnerships": "Partnerships",
       "careers": "Careers",
-      "by_location": "By location",
-      "address": "Address",
-      "phone": "Phone",
-      "today": "Today",
-      "plan_visit": "Plan a visit →",
-      "directions": "Directions",
       "contact_us": "Contact us",
       "general": "General",
-      "message_sent": "Message sent! We'll be in touch soon.",
-      "message_failed": "Failed to send message. Please try again.",
       "invalid_email": "Please enter a valid email.",
       "enter_name": "Please enter your name.",
       "enter_email": "Please enter your email.",
-      "enter_message": "Please enter a message.",
-      "for_visit": "For a reservation or visit, head to your nearest location, for press, partnerships, catering or anything else, use the form below."
+      "enter_message": "Please enter a message."
     },
     "reservation_cancel": {
       "title": "Cancel reservation",
@@ -923,8 +860,6 @@ export default {
       "invalid_link": "Invalid Link",
       "invalid_link_desc": "We couldn't find a reservation matching this link. It may have already been cancelled or expired.",
       "make_new": "Make a New Reservation",
-      "toast_cancelled": "Reservation cancelled",
-      "toast_error": "Error",
       "toast_cancel_failed": "Failed to cancel reservation",
       "toast_refund_failed": "Could not retry your deposit refund. Please try again."
     },
@@ -944,8 +879,6 @@ export default {
       "invalid_link": "Invalid Link",
       "invalid_link_desc": "We couldn't find a booking matching this link. It may have already been cancelled or expired.",
       "make_new": "Browse Experiences",
-      "toast_cancelled": "Booking cancelled",
-      "toast_error": "Error",
       "toast_cancel_failed": "Failed to cancel booking",
       "retry_refund": "Retry refund",
       "toast_refund_failed": "Could not retry your refund. Please try again."

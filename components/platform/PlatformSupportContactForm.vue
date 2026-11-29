@@ -5,9 +5,7 @@
       <p v-if="description" class="mt-1 text-sm leading-relaxed text-muted">{{ description }}</p>
     </div>
 
-    <div v-if="submitError" role="alert" class="mb-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-500">
-      {{ submitError }}
-    </div>
+    <UAlert v-if="submitError" role="alert" class="mb-4" color="error" variant="soft" :description="submitError" />
     <div v-if="submitted" role="status" class="mb-4 rounded-lg border border-green-500/30 bg-green-500/5 px-4 py-3 text-sm text-green-600">
       Message sent successfully.
     </div>

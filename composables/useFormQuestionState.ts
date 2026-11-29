@@ -54,4 +54,3 @@ export function useFormQuestionState(source: MaybeRefOrGetter<{ questions: FormQ
 
   return { questions, revision, answerErrors, notice, submission, handleRefusal, clear }
 }
-export type FormQuestionState = ReturnType<typeof useFormQuestionState>

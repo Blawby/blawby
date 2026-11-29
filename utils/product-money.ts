@@ -1,7 +1,7 @@
 import type { Price, PriceSelection } from '~/shared/prices'
-import { formatMinorAmount, selectPrice } from '~/shared/prices'
+import { formatMinorAmount } from '~/shared/prices'
 import { formatBillingTerms, offeredPrice } from '~/shared/memberships'
-import type { MenuPrice, ProductVariant } from '~/server/types/products'
+import type { MenuPrice } from '~/server/types/products'
 
 /**
  * Render one resolved offer.
@@ -14,18 +14,6 @@ export function formatProductMoney<T extends Pick<Price, 'unit_amount' | 'curren
   const amount = formatMinorAmount(price.unit_amount, price.currency, locale)
   // A membership's price is charged again each period, and says so wherever it is shown.
   return price.type === 'recurring' ? formatBillingTerms(amount, { recurring_interval: price.recurring_interval ?? null, recurring_interval_count: price.recurring_interval_count ?? null }) : amount
-}
-
-/**
- * The price a surface shows for one variant, in one currency and location.
- *
- * A thin pass-through to the one selection contract, so a component never
- * reaches into `variant.prices` and invents a rule of its own. It throws on an
- * ambiguous set and returns null when nothing applies — both are the surface's
- * problem to state, not to paper over.
- */
-export function formatVariantPrice(variant: ProductVariant, selection: PriceSelection, locale?: string): string | null {
-  return formatProductMoney(selectPrice(variant.prices, selection), locale)
 }
 
 /** Card prices use the same offer selection as the chosen variant at checkout. */

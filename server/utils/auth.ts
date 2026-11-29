@@ -39,6 +39,7 @@ import { anonymousLinkQueries, linkGuestIdentitiesByVerifiedEmail } from '~/serv
 import { isTracingTranscript, recordRequestExternalCall, timeTranscriptPhase, unwrapInstrumentedD1 } from '~/server/utils/request-metrics'
 import { timingSafeEqualText } from '~/server/utils/dev-route-auth'
 import { notifyOrganizationInvited, notifyOrganizationInvitationAccepted } from '~/server/utils/notifications'
+import { PRODUCT_NEWS_ELIGIBILITY_FIELDS, removeProductNewsContact, syncProductNewsContact } from '~/server/domain/product-news-contacts'
 import { cleanupOrganizationBeforeDelete } from '~/server/utils/tenant-deletion'
 import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
@@ -459,6 +460,10 @@ function buildAuth(env: CloudflareEnv) {
   // Deletion removes memberships and clears guest ownership before the after hook runs.
   type AccountDeparture = { kind: 'member' | 'calendar'; id: string; organizationId: string; userId: string }
   const accountDepartures = new Map<string, AccountDeparture[]>()
+  // Better Auth hands update.before the patch and update.after the row, with
+  // the same endpoint context object; a context is marked when its patch
+  // changed what Product News eligibility reads.
+  const productNewsEligibilityChanged = new WeakSet<object>()
   const verifyNewStaffAccess = (roles: (keyof typeof organizationRoles)[], grants?: unknown) => {
     if (!staffAccessWritesEnabled(env) && (roles.some(role => organizationRoleCards[role].vertical) || grants != null)) {
       throw new APIError('SERVICE_UNAVAILABLE', { code: 'STAFF_ACCESS_ROLLOUT', message: 'New staff access is not available yet.' })
@@ -722,6 +727,7 @@ function buildAuth(env: CloudflareEnv) {
       user: {
         delete: {
           before: async (user) => {
+            await removeProductNewsContact(env, user.email)
             // A deleted account's Customer at every business it paid goes with it, and the cards saved there.
             await deleteBuyerCustomers(db, env, user.id)
             accountDepartures.set(user.id, await queryAll<AccountDeparture>(db, `
@@ -748,7 +754,14 @@ function buildAuth(env: CloudflareEnv) {
           },
         },
         update: {
-          after: async (user) => {
+          before: async (data, context) => {
+            if (context && PRODUCT_NEWS_ELIGIBILITY_FIELDS.some(field => field in data)) productNewsEligibilityChanged.add(context)
+          },
+          after: async (user, context) => {
+            // Verification, ban, unban and an email change, whichever route made them.
+            if (context && productNewsEligibilityChanged.has(context) && !(user as { isAnonymous?: boolean }).isAnonymous) {
+              await syncProductNewsContact(db, env, user.id, 'reconcile')
+            }
             // A renamed member reads under the new name wherever they are a member.
             const memberships = await queryAll<{ organizationId: string }>(db, 'SELECT "organizationId" FROM member WHERE "userId" = ?', [user.id])
             for (const membership of memberships ?? []) await recordMemberChange(membership.organizationId)
@@ -757,6 +770,9 @@ function buildAuth(env: CloudflareEnv) {
         create: {
           after: async (user, context) => {
             if ((user as { isAnonymous?: boolean }).isAnonymous) return
+            // A social sign-up arrives already verified, so it joins Product News
+            // here; a password sign-up joins when update.after sees it verified.
+            if (user.emailVerified) await syncProductNewsContact(db, env, user.id, 'reconcile')
             // Organizations are created on demand — either by organization-provisioning.ts
             // (first site) or by an admin/invitation flow the user is joining.
             // Signup itself must not assume why the user is here: they may be

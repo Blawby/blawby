@@ -168,14 +168,14 @@ export function preparePaymentPerformance(
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months.map(({ reservations: _reservations, ...row }) => row) } : null
     return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations,
       breakdown: [
-        { key: 'captured_amount', label: 'Payments collected', display: paymentMoney(selected.paid, currency) },
+        { key: 'captured_amount', label: 'Payments received', display: paymentMoney(selected.paid, currency) },
         { key: 'refunded_amount', label: 'Refunds', display: paymentMoney(-selected.refunded, currency) },
         ...channel_reservations.map(row => ({ key: `channel_${row.channel}`, label: `${STAY_CHANNEL_LABELS[row.channel as StayChannel]} reservations`, display: paymentMoney(row.amount, row.currency) })),
         { key: 'net', label: `Total (${currency})`, display: paymentMoney(selected.total, currency) },
       ],
       statistics: [
         { key: 'payments', label: 'Payments', display: String(payments.length) },
-        { key: 'average_payment', label: 'Average payment', display: payments.length ? paymentMoney(Math.round(selected.paid / payments.length), currency) : '—' },
+        { key: 'average_payment', label: 'Average payment', display: payments.length ? paymentMoney(Math.round(payments.reduce((sum, payment) => sum + payment.captured_amount, 0) / payments.length), currency) : '—' },
       ],
     }
   }
@@ -365,8 +365,18 @@ export function paymentMonths(result: D1Result, periodYear: number) {
   return { currencies, months }
 }
 
+/** Money received by month: Blawby payments by payment month and a host's recorded offline payments (a negative one is a refund) by the day paid. */
 export function paymentMonthsQuery(organization: string | { sql: string }, year: number): BatchQuery {
-  return { query: `SELECT strftime('%Y-%m', created_at) AS month, currency, SUM(captured_amount) AS paid, SUM(refunded_amount) AS refunded FROM payments WHERE organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND created_at >= ? AND created_at < ? GROUP BY 1, 2 ORDER BY 1`, params: [...(typeof organization === 'string' ? [organization] : []), `${year}-01-01T00:00:00.000Z`, `${year + 1}-01-01T00:00:00.000Z`] }
+  const org = typeof organization === 'string' ? '?' : organization.sql
+  const orgParams = typeof organization === 'string' ? [organization] : []
+  return { query: `SELECT month, currency, SUM(paid) AS paid, SUM(refunded) AS refunded FROM (
+      SELECT strftime('%Y-%m', created_at) AS month, currency, captured_amount AS paid, refunded_amount AS refunded
+        FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ?
+      UNION ALL
+      SELECT substr(paid_on, 1, 7), currency, MAX(amount_minor, 0), MAX(-amount_minor, 0)
+        FROM offline_payments WHERE organization_id = ${org} AND paid_on >= ? AND paid_on < ?
+    ) GROUP BY 1, 2 ORDER BY 1`,
+  params: [...orgParams, `${year}-01-01T00:00:00.000Z`, `${year + 1}-01-01T00:00:00.000Z`, ...orgParams, `${year}-01-01`, `${year + 1}-01-01`] }
 }
 
 /** A year's earnings by month: Blawby payments by payment month and Airbnb, Booking.com and Vrbo reservations by arrival month. */

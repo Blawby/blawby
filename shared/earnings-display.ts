@@ -9,7 +9,7 @@ export function earningsPaid(summary:EarningsSummary|null|undefined):Array<{curr
  return (summary?.summary.amounts??[]).map(row=>({currency:row.currency,amount:row.captured_amount-row.refunded_amount}))
 }
 
-/** A month's earnings: Blawby payments collected and refunded that month, Airbnb, Booking.com and Vrbo reservations arriving that month, and their total. */
+/** A month’s earnings: payments received (through Blawby or recorded offline) and refunded that month, Airbnb, Booking.com and Vrbo reservations arriving that month, and their total. */
 export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number }
 /** What `view=performance` answers: the year by month and one month by what was sold. */
 export interface EarningsPerformance {

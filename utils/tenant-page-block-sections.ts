@@ -121,15 +121,6 @@ export function tenantPageBlockSections(block: TenantPageBlock): readonly Tenant
   return sections.filter(section => !section.sources || section.sources.includes(source))
 }
 
-/**
- * A block with two or more sections routes onward; one section renders in place
- * at the block's own level, because a lone row that opens the only thing below
- * it is a level that says nothing.
- */
-export function tenantPageBlockIsHub(block: TenantPageBlock): boolean {
-  return tenantPageBlockSections(block).length > 1
-}
-
 export function tenantPageBlockLabel(type: string): string {
   return TENANT_PAGE_BLOCK_REGISTRY[type as TenantPageBlockType]?.label ?? type
 }

@@ -1,18 +1,5 @@
 import { getDateIntervals, isOpenNow, closureOnDate, toTimeString, type OpeningHours, type SpecialHours, type Closure } from '../shared/reservation-hours.ts'
 import { localNow, formatTime, addLocalDays, formatCalendarDate } from '../utils/timezone.ts'
-/** Derives up to 2 uppercase initials from a display name, for UAvatar's `text` fallback. */
-export function getInitials(name: string | null | undefined): string {
-  const value = name?.trim()
-  if (!value) return ''
-  return value
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(part => part[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
-}
-
 export const getActiveSpecialClosure = (hours: SpecialHours, timezone?: string | null): Closure | undefined => {
   if (!timezone) return undefined
   return closureOnDate(hours, localNow(timezone).date)

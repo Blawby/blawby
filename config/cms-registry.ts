@@ -184,12 +184,3 @@ export function resolveCmsCapabilities(
     features: [...features],
   }
 }
-
-/** All manager keys a site can ever produce across every vertical it supports. */
-export function allGuardableManagerKeys(): readonly string[] {
-  const keys = new Set<string>()
-  for (const catalog of [customerSiteCatalog, platformSiteCatalog]) {
-    for (const manager of catalog.managers) keys.add(manager.key)
-  }
-  return [...keys]
-}

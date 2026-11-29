@@ -162,8 +162,3 @@ export function publicApiMutation<T>(
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-
-export const hasRecordConfig = (
-  value: unknown,
-): value is { config: Record<string, unknown> } =>
-  isRecord(value) && isRecord(value.config)

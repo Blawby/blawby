@@ -93,12 +93,6 @@ export interface TenantPageSnapshotMetadata {
   recipe: string | null
 }
 
-export interface TenantPageSnapshot {
-  schemaVersion: typeof TENANT_PAGE_SCHEMA_VERSION
-  metadata: TenantPageSnapshotMetadata
-  blocks: TenantPageBlock[]
-}
-
 /**
  * One field a block stores, described well enough that every surface can be
  * derived from it rather than repeating it.
@@ -1019,29 +1013,6 @@ export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
   })
 }
 
-export function validateTenantPageSnapshot(value: unknown): TenantPageSnapshot {
-  const snapshot = asRecord(value, 'snapshot')
-  if (snapshot.schemaVersion !== TENANT_PAGE_SCHEMA_VERSION) throw new Error('snapshot.schemaVersion must be ' + TENANT_PAGE_SCHEMA_VERSION + '.')
-  const metadata = asRecord(snapshot.metadata, 'snapshot.metadata')
-  const normalizedMetadata: TenantPageSnapshotMetadata = {
-    locale: asString(metadata.locale, 'snapshot.metadata.locale', true)!,
-    path: normalizeTenantPagePath(asString(metadata.path, 'snapshot.metadata.path', true)!),
-    title: asString(metadata.title, 'snapshot.metadata.title', true)!,
-    summary: asString(metadata.summary, 'snapshot.metadata.summary'),
-    pageType: (() => {
-      const type = asString(metadata.pageType, 'snapshot.metadata.pageType', true)!
-      if (!TENANT_PAGE_TYPES.includes(type as TenantPageType)) throw new Error('snapshot.metadata.pageType is invalid.')
-      return type as TenantPageType
-    })(),
-    recipe: asString(metadata.recipe, 'snapshot.metadata.recipe'),
-  }
-  const blocks = normalizeTenantPageBlocks(snapshot.blocks)
-  if (byteLength({ schemaVersion: TENANT_PAGE_SCHEMA_VERSION, metadata: normalizedMetadata, blocks }) > 256 * 1024) {
-    throw new Error('The page snapshot exceeds the 256KB payload limit.')
-  }
-  return { schemaVersion: TENANT_PAGE_SCHEMA_VERSION, metadata: normalizedMetadata, blocks }
-}
-
 export function normalizeTenantPagePath(value: string): string {
   const path = value.trim().replace(/\\+/g, '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/'
   if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Page paths must be rooted and normalized.')
@@ -1053,13 +1024,3 @@ export function blockDefinition(type: TenantPageBlockType): TenantPageBlockDefin
   return TENANT_PAGE_BLOCK_REGISTRY[type]
 }
 
-
-export function findTenantPageBlock(
-  blocks: TenantPageBlock[],
-  type: TenantPageBlockType,
-): Record<string, unknown> | null {
-  const matches = blocks.filter(candidate => candidate.type === type)
-  if (matches.length > 1) throw new Error(`Multiple ${type} blocks require an explicit selection.`)
-  const block = matches[0]
-  return block ? { ...block.data, media: block.media } : null
-}

@@ -81,7 +81,7 @@
                     cell.open ? 'bg-default text-highlighted' : 'bg-elevated/60 text-muted',
                     inSelection(rowIndex, index) && !chosenWeekday(cell.date) ? 'text-dimmed' : '',
                   ]"
-                  :style="{ gridRow: 1, gridColumn: index + 1 }"
+                  :style="{ gridRow: 1, gridColumn: index + 1, paddingLeft: cell.departure ? 'calc(4rem / 3 + 0.25rem)' : undefined }"
                   :title="cell.title"
                   :data-night="cell.date"
                   @pointerdown="startDrag($event, rowIndex, index)"
@@ -196,7 +196,7 @@ interface HomesPayload { from: string; to: string; homes: { home: Home; nights: 
 interface PlacesPayload { from: string; to: string; places: { place: Place; days: PlaceDay[] }[]; manage: boolean }
 interface GridBar { key: string; date: string; column: number; span: number; arrives?: boolean; departs?: boolean; label: string; title: string; to: RouteLocationRaw; stayId: string | null; channel: StayChannel | null; owed?: boolean }
 /** One day on one row as the grid draws it: its label, whether it reads open, and what holds it. */
-interface GridCell { date: string; open: boolean; held: boolean; label: string; strike: boolean; minimumOverride?: number; mark: 'pending' | 'needs_review' | null; title: string }
+interface GridCell { date: string; open: boolean; held: boolean; departure?: boolean; label: string; strike: boolean; minimumOverride?: number; mark: 'pending' | 'needs_review' | null; title: string }
 interface GridRow { id: string; name: string; to: RouteLocationRaw; cells: GridCell[]; bars: GridBar[]; gaps: Map<number, { text: string; start: number; end: number }>; home?: Home; place?: Place; nights?: StayNight[]; days?: PlaceDay[] }
 
 // The two views: homes (nights at every home) and places (days at every restaurant location, experience and consultation).
@@ -352,6 +352,8 @@ const homeRows = computed<GridRow[]>(() => {
       })
       const cells = nights.map((night, index): GridCell => ({
         date: night.date, open: night.available, held: isBookedNight(night), strike: night.closed, mark: channelState(night),
+        // A checkout day: the leaving stay's bar covers the night's first third, so its price starts after it.
+        departure: staysById.value.get(nights[index - 1]?.booking_id ?? '')?.check_out_date === night.date,
         minimumOverride: night.min_stay_arrival === home.min_nights ? undefined : night.min_stay_arrival,
         label: isBookedNight(night) ? '' : night.price_minor === null ? 'No price' : compactPrice.format(Number(minorAmountToMajor(night.price_minor, home.currency))),
         title: nightTitle(home, night, gaps.get(index)?.text),

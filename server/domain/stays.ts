@@ -36,7 +36,7 @@ import { isStayCheckInMethod, STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LI
 import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, isStayAmenity, parseStayAmenityAnswers, parseStayMapSharing, STAY_ALARM_DETAIL_KEYS, STAY_CANCELLATION_POLICIES, STAY_LONG_TERM_CANCELLATION_POLICIES, type StayAmenityAnswer, type StayMapSharing, STAY_CHECK_IN_METHODS, STAY_CHECKOUT_TASKS, STAY_AMENITIES, STAY_AMENITY_GROUPS, STAY_PROPERTY_TYPE_GROUPS, STAY_PROPERTY_TYPES, type StayAmenity, type StayCancellationPolicy, type StayCheckInMethod, type StayCheckoutTask, type StayListingType, type StayLongTermCancellationPolicy, type StayPropertySizeUnit, type StayPropertyType, type StayPropertyTypeGroup } from '~/shared/stay-listing'
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
-import { formatTime, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, formatTime, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, stayWeekendPriceSql, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
 import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/types/products'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -1487,7 +1487,8 @@ export function stayCalendarOf(results: Array<{ results: unknown[] }>, manage: b
   }))
   const nights = homeNightsFrom(homes, nightResults, window.from, window.to) as StayNight[][]
   const shown = new Set(homes.map(home => home.product_id))
-  const stays = calendarStays(records!.results as BookedRecordInRange[], manage, window, record => record.status !== 'cancelled' && shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
+  // A stay checking out on the first day is kept: its bar ends a third into that morning.
+  const stays = calendarStays(records!.results as BookedRecordInRange[], manage, { from: addLocalDays(window.from, -1), to: window.to }, record => record.status !== 'cancelled' && shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
   return {
     homes: homes.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, nights: nights[index]! })),
     stays,

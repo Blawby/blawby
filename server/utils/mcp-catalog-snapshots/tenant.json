@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:8ae54be1a7ccdc0479372692eb76694aadfa848e89811202656a7263b108dec5",
-  "documentationFingerprint": "sha256:875b00a4da628373406e672dc635e44986bb50e8c66b5f69b9582bb77757e98b",
+  "fingerprint": "sha256:39d685bbf1d598aefdfb1bf0448dd72f3428c7253e627f237c0002e09ff5e85d",
+  "documentationFingerprint": "sha256:240642c4e3998e1a40a17fd0e8c204758e388192e6ca9ecaa323aabb7c20d256",
   "tools": [
     {
       "name": "add_organization_language",
@@ -67746,7 +67746,7 @@
     {
       "name": "get_stay_calendar",
       "title": "Get stay calendar",
-      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions and the stays holding those nights. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups.",
+      "description": "Read every night of a date range at one home: availability, nightly price, booking restrictions, the stays holding those nights and any stay checking out on its first day. Returns scheduling details; each stay is its dates, status, guest and party; members read the guest’s first name and no channel. Owners and admins use get_product_booking for one booking’s contact and payment details, or get_product for the home’s photos and room groups.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

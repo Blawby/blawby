@@ -48,7 +48,11 @@ const isCalendarResponse = (value: unknown): value is {calendar:GoogleCalendarIn
 const { data, error, refresh } = await useAsyncData(`google-calendar:${organizationId}`, () => applicationFetch(api, { query: { coverage: '1' }, validate: isCalendarResponse }))
 const calendar = computed(() => data.value?.calendar ?? null)
 const connected = computed(() => calendar.value && calendar.value.status !== 'disabled')
-const through = computed(() => integrations?.summary.value?.google_calendar?.connected_through ?? null)
+// Who linked the calendar, from the summary only when it names the same linked account as the calendar read here.
+const through = computed(() => {
+  const summary = integrations?.summary.value?.google_calendar
+  return summary && calendar.value && summary.account_id === calendar.value.account_id ? summary.connected_through : null
+})
 watch(error, value => { if(value) failure.value = getErrorMessage(value, 'Could not load Google Calendar.') }, {immediate:true})
 const conflictRows = computed<EditorNavigationItem[]>(() => {
  const coverage = data.value?.coverage

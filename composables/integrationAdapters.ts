@@ -32,8 +32,6 @@ export interface IntegrationChoices {
   choices: IntegrationChoice[]
   /** Why the provider would not list them. */
   error: string | null
-  /** The connection's revision when it was read; naming it lets a connected choice change. */
-  revision: string | null
   /** The account itself, where the provider names it without another call (Instagram). */
   account?: { name: string; image: string | null } | null
 }
@@ -59,8 +57,15 @@ export interface ConnectionAdapter {
   /** The list is read through the auth client, which carries the session cookie only from the browser. */
   browser?: true
   choices: (context: IntegrationContext) => Promise<IntegrationChoices>
+  /** `revision`: the connection the screen shows (null when none), so a change replaces only that one. */
   select: (context: IntegrationContext & { account_id: string }, choice: IntegrationChoice, revision: string | null) => Promise<void>
-  /** Where the server takes a new choice for a connected integration; read-only otherwise. */
+  /** Disconnect names the revision of the connection shown, which this provider's endpoint checks. */
+  revisioned?: true
+  /**
+   * Where the server takes a new choice for a connected integration; read-only otherwise.
+   * The server takes it only through the changer's own linked account, so the page also
+   * requires the connection to be the viewer's.
+   */
   changeable: (context: { managed: boolean }) => boolean
   /** Problems the provider reports about the connected item, said on its row. */
   problems?: (context: IntegrationContext) => Promise<string | null>
@@ -84,7 +89,7 @@ export type IntegrationAdapter = ConnectionAdapter | HomesAdapter
 const isSuccess = (value: unknown): value is { success: true } => isRecord(value) && value.success === true
 const nullableString = (value: unknown): value is string | null => value === null || typeof value === 'string'
 /** Every list endpoint answers with the account it read through and, failing, the provider's reason. */
-const isListing = <K extends string>(key: K) => (value: unknown): value is Record<K, unknown[]> & { account_id: string | null; error: string | null; revision?: string | null } =>
+const isListing = <K extends string>(key: K) => (value: unknown): value is Record<K, unknown[]> & { account_id: string | null; error: string | null } =>
   isRecord(value) && nullableString(value.account_id) && nullableString(value.error) && Array.isArray(value[key])
 /** The connected account, read through; the account just signed in with, named. */
 const accountQuery = ({ account_id }: IntegrationContext) => account_id ? { account_id } : {}
@@ -92,11 +97,12 @@ const accountQuery = ({ account_id }: IntegrationContext) => account_id ? { acco
 const facebook: ConnectionAdapter = {
   kind: 'connection',
   connection: summary => summary.facebook,
+  revisioned: true,
   oauth: { provider: 'facebook', scopes: INTEGRATION_SCOPES.facebook },
   async choices(context) {
     const data = await context.fetch(`${context.api}/pages`, { query: accountQuery(context), validate: isListing('choices') })
     const pages = data.choices as Array<{ id: string; name: string; image: string | null }>
-    return { account_id: data.account_id, error: data.error, revision: data.revision ?? null, choices: pages.map(page => ({ id: page.id, title: page.name, image: page.image })) }
+    return { account_id: data.account_id, error: data.error, choices: pages.map(page => ({ id: page.id, title: page.name, image: page.image })) }
   },
   async select(context, choice, revision) {
     await context.fetch(`${context.api}/select`, { method: 'POST', body: { account_id: context.account_id, page_id: choice.id, revision: revision ?? undefined }, validate: isSuccess })
@@ -107,12 +113,13 @@ const facebook: ConnectionAdapter = {
 const discord: ConnectionAdapter = {
   kind: 'connection',
   connection: summary => summary.discord,
+  revisioned: true,
   target: name => `#${name}`,
   oauth: { provider: 'discord', scopes: INTEGRATION_SCOPES.discord },
   async choices(context) {
     const data = await context.fetch(`${context.api}/channels`, { query: accountQuery(context), validate: isListing('choices') })
     const channels = data.choices as Array<{ id: string; name: string; server: string; image: string | null }>
-    return { account_id: data.account_id, error: data.error, revision: data.revision ?? null, choices: channels.map(channel => ({ id: channel.id, title: `#${channel.name}`, subtitle: channel.server, image: channel.image })) }
+    return { account_id: data.account_id, error: data.error, choices: channels.map(channel => ({ id: channel.id, title: `#${channel.name}`, subtitle: channel.server, image: channel.image })) }
   },
   async select(context, choice, revision) {
     await context.fetch(`${context.api}/channels`, { method: 'POST', body: { account_id: context.account_id, channel_id: choice.id, revision: revision ?? undefined }, validate: isSuccess })
@@ -127,7 +134,7 @@ const googleAnalytics: ConnectionAdapter = {
   async choices(context) {
     const data = await context.fetch(`${context.api}/properties`, { query: accountQuery(context), validate: isListing('properties') })
     const properties = data.properties as Array<{ account_name: string; property_id: string; property_name: string }>
-    return { account_id: data.account_id, error: data.error, revision: null, choices: properties.map(property => ({ id: property.property_id, title: property.property_name, subtitle: property.account_name })) }
+    return { account_id: data.account_id, error: data.error, choices: properties.map(property => ({ id: property.property_id, title: property.property_name, subtitle: property.account_name })) }
   },
   async select(context, choice) {
     await context.fetch(`${context.api}/select`, { method: 'POST', body: { account_id: context.account_id, property_id: choice.id, property_name: choice.title }, validate: isSuccess })
@@ -147,7 +154,7 @@ const googleSearchConsole: ConnectionAdapter = {
     const owned = data.properties.map(property => ({ id: property.site_url, title: property.site_url }))
     const own = data.site_url
     const choices = own && !owned.some(choice => choice.id === own) ? [{ id: own, title: own, subtitle: 'Blawby verifies it for you' }, ...owned] : owned
-    return { account_id: data.account_id, error: data.error, revision: null, choices }
+    return { account_id: data.account_id, error: data.error, choices }
   },
   async select(context, choice) {
     await context.fetch(`${context.api}/select`, { method: 'POST', body: { account_id: context.account_id, site_url: choice.id }, validate: isSuccess })
@@ -163,7 +170,7 @@ const googleAds: ConnectionAdapter = {
     const data = await context.fetch(`${context.api}/accounts`, { query: accountQuery(context), validate: isListing('accounts') })
     const accounts = data.accounts as Array<{ customerId: string; formatted_customer_id: string; descriptiveName: string | null; currencyCode?: string; is_manager?: boolean; not_enabled?: true; error?: string }>
     return {
-      account_id: data.account_id, error: data.error, revision: data.revision ?? null,
+      account_id: data.account_id, error: data.error,
       choices: accounts.map(account => ({
         id: account.customerId,
         title: account.descriptiveName || account.formatted_customer_id,
@@ -195,7 +202,7 @@ const metaAds: ConnectionAdapter = {
     const data = await context.fetch(`${context.api}/accounts`, { query: accountQuery(context), validate: isListing('accounts') })
     const accounts = data.accounts as Array<{ id: string; account_id: string; name: string; currency: string; not_enabled?: boolean; error?: string }>
     return {
-      account_id: data.account_id, error: data.error, revision: null,
+      account_id: data.account_id, error: data.error,
       choices: accounts.map(account => ({
         id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`,
         unavailable: account.error ?? (account.not_enabled ? 'Disabled or not active in Meta Ads.' : null),
@@ -211,17 +218,18 @@ const metaAds: ConnectionAdapter = {
 const instagram: ConnectionAdapter = {
   kind: 'connection',
   connection: summary => summary.instagram,
+  revisioned: true,
   target: name => `@${name}`,
   oauth: { provider: 'instagram', scopes: [] },
   browser: true,
   // The one account Instagram authorised is the one row: read from the account this sign-in linked, never every credential.
   async choices(context) {
-    if (!context.account_id) return { account_id: null, choices: [], error: null, revision: null }
+    if (!context.account_id) return { account_id: null, choices: [], error: null }
     const { data, error } = await authClient.accountInfo({ query: { accountId: context.account_id } })
     if (error) throw new Error(error.message || 'Could not read the Instagram account you authorized.')
     if (!data?.user.name) throw new Error('Instagram did not return the account name.')
     const account = { name: `@${data.user.name}`, image: data.user.image ?? null }
-    return { account_id: context.account_id, error: null, revision: null, account, choices: [{ id: context.account_id, title: account.name, image: account.image }] }
+    return { account_id: context.account_id, error: null, account, choices: [{ id: context.account_id, title: account.name, image: account.image }] }
   },
   async select(context) {
     await context.fetch(`${context.api}/select`, { method: 'POST', body: { account_id: context.account_id }, validate: isSuccess })

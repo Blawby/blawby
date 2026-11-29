@@ -25,6 +25,8 @@ export interface ConnectedIntegration {
   verified: boolean | null
   status: 'active' | 'disabled' | 'error' | null
   last_error: string | null
+  /** The connection's revision: a change or disconnect names it, so it acts on the connection shown. */
+  revision: string
   connected_at: string
   /** Whose linked account the connection acts through. */
   connected_through: { email: string | null; name: string | null; image: string | null } | null

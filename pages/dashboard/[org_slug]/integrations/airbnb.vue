@@ -97,7 +97,7 @@ import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
 import OfferCard from '~/components/dashboard/OfferCard.vue'
-import { integrationDefinition, itemsApplyLabel } from '~/shared/integrations'
+import { integrationDefinition, itemsApplyLabel, itemsCount } from '~/shared/integrations'
 import { IMPORT_STAGES, importStageTitle, isInterruptedStage, type ImportStage } from '~/shared/airbnb-import'
 import { isSuccessfulChannelPush, type SuccessfulChannelPush } from '~/shared/channel-push'
 import { offer } from '~/shared/offers'
@@ -337,7 +337,7 @@ const itemsStatus = computed<IntegrationLeafItemsStatus | null>(() => {
   const firstFailed = retryable[0] ?? failed.value[0]
   if (firstFailed) return { text: `Needs attention: ${firstFailed.error!.message}`, tone: 'warning', retryable: retryable.length > 0 }
   const running = jobs.value.filter(job => job.status === 'queued' || job.status === 'running').length
-  if (running) return { text: `Updating ${running} ${running === 1 ? 'listing' : 'listings'}…`, tone: 'warning' }
+  if (running) return { text: `Updating ${itemsCount(integrationDefinition('airbnb').items!, running)}…`, tone: 'warning' }
   return { text: `${listings.value.filter(syncing).length} of ${listings.value.length} syncing` }
 })
 

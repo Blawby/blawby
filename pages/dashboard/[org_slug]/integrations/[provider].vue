@@ -48,7 +48,7 @@
       :items="rows"
       :items-loading="listPending"
       :items-error="listFailure"
-      :items-empty="`This account has no ${definition.items!.noun}s to choose from.`"
+      :items-empty="`This account has no ${definition.items!.plural} to choose from.`"
       :changeable="state === 'choosing' || changeable"
       :applying="saving"
       @connect="oauth!.connect(connector!.oauth.params)"
@@ -61,7 +61,7 @@
 import IntegrationLeaf, { type IntegrationLeafConnection, type IntegrationLeafItem, type IntegrationLeafItemsStatus, type IntegrationLeafState } from '~/components/dashboard/IntegrationLeaf.vue'
 import { authClient } from '~/lib/auth-client'
 import { INTEGRATION_ADAPTERS, type IntegrationContext, type VrboHome } from '~/composables/integrationAdapters'
-import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
+import { integrationDefinition, itemsCount, type IntegrationKey } from '~/shared/integrations'
 import { integrationsKey } from '../integrations.vue'
 
 /*
@@ -89,7 +89,6 @@ const saving = ref(false)
 // ── A connection through a linked account ───────────────────────────────
 const connector = adapter.kind === 'connection' ? adapter : null
 const oauth = connector ? useIntegrationConnection(connector.oauth.provider, connector.oauth.scopes) : null
-const session = authClient.useSession()
 /** Managed ads chooses its Google Ads account here and returns to billing. */
 const managedAdsPath = computed(() => key === 'google-ads' && route.query.service === 'managed-ads'
   ? `/dashboard/${encodeURIComponent(String(route.params.org_slug))}/billing/managed-ads`
@@ -100,15 +99,19 @@ const signedIn = computed(() => oauth?.accountId.value ?? null)
 const state = computed<IntegrationLeafState>(() => managed.value
   ? signedIn.value ? 'choosing' : 'not_connected'
   : connected.value ? 'connected' : signedIn.value ? 'choosing' : 'not_connected')
-const changeable = computed(() => Boolean(connector?.changeable({ managed: managed.value })))
+// The server takes a new choice only through the changer's own linked account: a connection made through
+// someone else's stays read-only here (managed ads always signs in first, so the account is the viewer's).
+const session = authClient.useSession()
+const viewersConnection = computed(() => Boolean(connected.value?.connected_through?.email) && connected.value?.connected_through?.email === session.value.data?.user.email)
+const changeable = computed(() => Boolean(connector?.changeable({ managed: managed.value })) && (managed.value || viewersConnection.value))
 
 // The list is read when there is something to choose: just signed in, or connected where the choice can change.
-const { data: list, pending: listPending, error: listError, refresh: refreshList } = await useAsyncData(
-  () => `integration-${key}:${integrations.organizationId}:${state.value}:${signedIn.value ?? ''}`,
+const { data: list, pending: listPending, error: listError } = await useAsyncData(
+  () => `integration-${key}:${integrations.organizationId}:${state.value}:${signedIn.value ?? ''}:${managed.value ? 'managed' : ''}:${changeable.value}`,
   async () => connector && (state.value === 'choosing' || (state.value === 'connected' && changeable.value))
     ? await connector.choices({ ...context, account_id: state.value === 'choosing' ? signedIn.value : null, managed: managed.value } satisfies IntegrationContext)
     : null,
-  // The key names the state and account, so a change of either reads again.
+  // The key names the state, account, mode and whether the choice can change, so a change of any reads again.
   { server: !connector?.browser },
 )
 // What the provider reports about the connected item, said on its row.
@@ -132,7 +135,7 @@ const account = computed<IntegrationLeafConnection | null>(() => {
   const connection = connected.value
   if (state.value === 'connected' && connection) {
     const through = connection.connected_through
-    return { name: through?.name || through?.email || connection.target_name, image: through?.image ?? null, connectedAt: connection.connected_at, through, status: connection.status }
+    return { name: through?.name || through?.email || connection.target_name, image: through?.image ?? null, connectedAt: connection.connected_at, through, status: problems.value ? 'error' : connection.status }
   }
   if (state.value !== 'choosing') return null
   // The provider's own account where its list names it (Instagram); otherwise the Blawby user who just signed in.
@@ -146,7 +149,9 @@ const rows = computed<IntegrationLeafItem[] | null>(() => {
   const current: IntegrationLeafItem | null = connection ? {
     id: connection.target_id,
     title: connector?.target ? connector.target(connection.target_name) : connection.target_name,
-    status: connection.status === 'error' || problems.value ? 'attention' : 'syncing',
+    // Failing, or a problem the provider reports, needs attention; one not active yet is not in use. Only Google
+    // Calendar records a status (organization_integrations_calendar_check): every other connection is null once made.
+    status: connection.status === 'error' || problems.value ? 'attention' : connection.status === 'disabled' ? 'not_syncing' : 'syncing',
     note: connection.status === 'error' ? connection.last_error : problems.value,
   } : null
   if (!list.value) return state.value === 'choosing' ? [] : current && [current]
@@ -173,17 +178,17 @@ async function save() {
   saving.value = true
   failure.value = ''
   try {
-    await connector.select({ ...context, account_id: accountId, managed: managed.value }, choice, list.value?.revision ?? null)
+    await connector.select({ ...context, account_id: accountId, managed: managed.value }, choice, connected.value?.revision ?? null)
     await oauth.clear()
     await integrations.refresh()
-    // A changed choice stays on the connected list, read again for its new revision.
-    if (state.value === 'connected') await refreshList()
     if (managedAdsPath.value) {
       clearNuxtData(`dashboard-services-requirements:${String(route.params.org_slug)}`)
       await navigateTo(managedAdsPath.value, { replace: true })
     }
   } catch (cause) {
     failure.value = getErrorMessage(cause, `Could not connect that ${definition.items!.noun}.`)
+    // A refused change may be a stale revision: read the connection shown again.
+    await integrations.refresh()
   } finally {
     saving.value = false
   }
@@ -195,11 +200,15 @@ async function disconnect() {
   disconnecting.value = true
   failure.value = ''
   try {
-    await dashboardApi(`${context.api}/disconnect`, { method: 'POST', validate: (value): value is { success: true } => isRecord(value) && value.success === true })
+    // Where the endpoint checks it, Disconnect names the revision of the connection this screen shows.
+    const revision = connector?.revisioned ? connected.value?.revision : undefined
+    await dashboardApi(`${context.api}/disconnect`, { method: 'POST', body: revision ? { revision } : undefined, validate: (value): value is { success: true } => isRecord(value) && value.success === true })
     await oauth.clear()
     await integrations.refresh()
   } catch (cause) {
     failure.value = getErrorMessage(cause, `Could not disconnect ${definition.name}.`)
+    // A revision conflict means the connection changed: show the one there now.
+    await integrations.refresh()
   } finally {
     disconnecting.value = false
   }
@@ -224,9 +233,9 @@ const homeRows = computed<IntegrationLeafItem[]>(() => (homesData.value?.homes ?
 const homesStatus = computed<IntegrationLeafItemsStatus | null>(() => {
   const list = homesData.value?.homes ?? []
   const review = list.filter(home => home.status === 'needs_review').length
-  if (review) return { text: `${review} ${review === 1 ? 'home needs' : 'homes need'} review`, tone: 'warning' }
+  if (review) return { text: `${itemsCount(definition.items!, review)} ${review === 1 ? 'needs' : 'need'} review`, tone: 'warning' }
   const linked = list.filter(home => home.status === 'connected').length
-  return linked ? { text: `${linked} of ${list.length} ${list.length === 1 ? 'home' : 'homes'} connected` } : null
+  return linked ? { text: `${linked} of ${itemsCount(definition.items!, list.length)} connected` } : null
 })
 
 const opening = ref<string | null>(null)

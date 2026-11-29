@@ -63,7 +63,7 @@
         </div>
       </div>
 
-      <p v-if="itemsLoading" class="text-sm text-muted">Finding your {{ definition.items.noun }}s…</p>
+      <p v-if="itemsLoading" class="text-sm text-muted">Finding your {{ definition.items.plural }}…</p>
       <UAlert v-else-if="itemsError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="itemsError" />
       <p v-else-if="!items.length" class="text-sm text-muted">{{ itemsEmpty }}</p>
 
@@ -84,7 +84,7 @@
           <div v-for="item in items" :key="item.id" class="flex items-center gap-3.5" :data-testid="`integration-item-${item.id}`">
             <UCheckbox
               :model-value="selected.includes(item.id)"
-              :disabled="applying || item.status === 'pending' || item.status === 'unavailable'"
+              :disabled="applying || !choosable(item)"
               color="neutral"
               indicator="end"
               class="min-w-0 flex-1"
@@ -104,7 +104,7 @@
       <URadioGroup
         v-else
         :model-value="selected[0]"
-        :items="items.map(item => ({ value: item.id, label: item.title, disabled: !changeable || item.status === 'pending' || item.status === 'unavailable' }))"
+        :items="items.map(item => ({ value: item.id, label: item.title, disabled: !changeable || !choosable(item) }))"
         color="neutral"
         indicator="end"
         :disabled="applying"
@@ -114,8 +114,8 @@
         <template #label="{ item: choice }"><span class="flex min-w-0 flex-1" :data-testid="`integration-item-${choice.value}`"><ReuseRow :item="itemById(choice.value)!" /></span></template>
       </URadioGroup>
 
-      <!-- Signed in with an account that has nothing to choose: sign in with another. -->
-      <UButton v-if="state === 'choosing' && buttonLabel && !itemsLoading && (itemsError || !items.length)" color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="connecting" @click="emit('connect')">Use another account</UButton>
+      <!-- Signed in with an account that has nothing it can choose (none listed, or every row says why not): sign in with another. -->
+      <UButton v-if="state === 'choosing' && buttonLabel && !itemsLoading && (itemsError || !items.some(choosable))" color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="connecting" @click="emit('connect')">Use another account</UButton>
     </section>
 
     <!-- The one approval line: what the provider asks for, under the one button. -->
@@ -247,9 +247,10 @@ const accountState = computed<{ label: string; tone?: 'warning' }>(() => {
 })
 /** "Which Page is this business?" while choosing; the plural noun once connected. */
 const defaultItemsTitle = computed(() => {
-  const { noun, selection } = definition.value.items!
-  if (props.state === 'choosing') return selection === 'many' ? `Which ${noun}s are this business?` : `Which ${noun} is this business?`
-  return `${noun.charAt(0).toUpperCase()}${noun.slice(1)}${selection === 'many' ? 's' : ''}`
+  const { noun, plural, selection } = definition.value.items!
+  if (props.state === 'choosing') return selection === 'many' ? `Which ${plural} are this business?` : `Which ${noun} is this business?`
+  const heading = selection === 'many' ? plural : noun
+  return `${heading.charAt(0).toUpperCase()}${heading.slice(1)}`
 })
 
 const one = computed(() => definition.value.items?.selection === 'one')
@@ -260,6 +261,8 @@ const statusLabel = (status: IntegrationLeafItemStatus) => ({
 const statusDot = (status: IntegrationLeafItemStatus) => ({ syncing: 'bg-success', attention: 'bg-error', pending: 'bg-warning' } as Partial<Record<IntegrationLeafItemStatus, string>>)[status] ?? 'bg-(--ui-text-dimmed)'
 const [DefineRow, ReuseRow] = createReusableTemplate<{ item: IntegrationLeafItem }>()
 
+/** A row the host can pick now: not mid-change, not one the provider refuses. */
+const choosable = (item: IntegrationLeafItem) => item.status !== 'pending' && item.status !== 'unavailable'
 const itemById = (id: unknown) => props.items?.find(item => item.id === id)
 const allSelected = computed(() => Boolean(props.items?.length) && props.items!.every(item => selected.value.includes(item.id)))
 

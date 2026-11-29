@@ -51,11 +51,6 @@ export function integrationsFromRows(rows: unknown[]): OrganizationIntegration[]
   return (rows as Row[]).map(project)
 }
 
-export async function listIntegrations(db: DbClient, organizationId: string): Promise<OrganizationIntegration[]> {
-  const { query, params } = integrationsQuery(organizationId)
-  return integrationsFromRows(await queryAll(db, query, params))
-}
-
 /** The organizations connected through one linked account. */
 export async function integrationsThroughAccount(db: DbClient, provider: IntegrationProvider, accountId: string): Promise<string[]> {
   return (await queryAll<{ organization_id: string }>(db, 'SELECT organization_id FROM organization_integrations WHERE provider = ? AND account_id = ? ORDER BY organization_id', [provider, accountId]))

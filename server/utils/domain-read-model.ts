@@ -2,7 +2,7 @@ import { GROWTH_PLAN_ID } from '~/shared/billing-model'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { roleAllows } from '~/server/utils/member-access'
-import { queryAll, type BatchQuery } from '~/server/db'
+import type { BatchQuery } from '~/server/db'
 import { rootDomainForPair } from '~/server/utils/domain-shared'
 import type { DomainRecord, DomainRole, DomainStatus } from '~/server/utils/domains'
 
@@ -10,11 +10,6 @@ function organizationDomainsQuery(organizationId: string | { sql: string }): Bat
   return { query: `SELECT * FROM organization_domains
     WHERE organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND status != 'deleted'
     ORDER BY type ASC, role ASC, created_at ASC`, params: typeof organizationId === 'string' ? [organizationId] : [] }
-}
-
-export async function getOrganizationDomains(db: D1Database, organizationId: string): Promise<DomainRecord[]> {
-  const query = organizationDomainsQuery(organizationId)
-  return await queryAll<DomainRecord>(db, query.query, query.params)
 }
 
 export interface DomainDnsRecord {

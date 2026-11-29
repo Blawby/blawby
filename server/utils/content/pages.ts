@@ -40,6 +40,7 @@ import { creationRequestHash, organizationEventQuery } from '~/server/utils/orga
 import { qaListQuery } from '~/server/utils/location-qa'
 import type { QaDocument } from '~/server/utils/location-qa'
 import { platformLocale } from '~/shared/platform-locales'
+import { badRequest, notFound } from '~/server/utils/api-response'
 
 export interface TenantPageEditorInput {
   id?: string
@@ -91,15 +92,6 @@ interface PageRepresentationRow {
   recipe: string | null
   sort_order: number
   updated_at: string
-}
-
-
-function badRequest(message: string): never {
-  throw new HTTPError({ statusCode: 400, statusMessage: message })
-}
-
-function notFound(message: string): never {
-  throw new HTTPError({ statusCode: 404, statusMessage: message })
 }
 
 function conflict(message: string): never {
@@ -1161,17 +1153,6 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
 export function publicTenantPageSql(root: string): string {
   return `(${root}.product_id IS NULL OR EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = ${root}.organization_id AND pub.product_id = ${root}.product_id AND pub.published = 1))`
 }
-
-export async function listPublishedTenantPagePaths(db: DbClient, organizationId: string, locale?: string | null) {
-  return readPublishedTenantPagePaths(db, organizationId, await resolveLocale(db, organizationId, locale))
-}
-
-export function readPublishedTenantPagePaths(db: DbClient, organizationId: string, locale: string) {
-  const { query, params } = publishedTenantPagePathsQuery(organizationId, locale)
-  return queryAll<PublishedTenantPagePath>(db, query, params)
-}
-
-type PublishedTenantPagePath = { id: string; path: string; title: string; summary: string | null; sort_order: number; updated_at: string }
 
 export function publishedTenantPagePathsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }) {
   return { query: `

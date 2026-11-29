@@ -8,7 +8,7 @@ import { publicTenantPageSql } from '~/server/utils/content/pages'
 import type { SitemapUrlInput } from '#sitemap/types'
 
 import { definePlugin, HTTPError } from 'nitro'
-import { queryAll, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { isNonIndexableHost, PLATFORM_SITEMAP_ROUTES } from '~/server/utils/seo-policy'
 import { isDemoOrganization } from '~/shared/demo'
@@ -219,19 +219,16 @@ export default definePlugin((nitroApp) => {
       if (images.length > 0) productImagesById.set(product.id, images)
     }
 
-    for (const candidate of publishedLocales) {
-      const resources = await queryAll<{ route_path: string; updated_at: string }>(db, `
+    // Every published language's localized routes, products and categories: one batch.
+    const localeRows = publishedLocales.length === 0 ? [] : await executeBatch(db, publishedLocales.flatMap(candidate => [
+      { query: `
           SELECT route_path, updated_at FROM ${RESOURCE_LOCALIZATIONS_SQL} localized
            WHERE organization_id = ? AND locale = ? AND route_path IS NOT NULL
              AND (resource_type <> 'product' OR resource_id IN (SELECT value FROM json_each(?)))
              AND (resource_type <> 'business_location' OR resource_id IN (SELECT bl.id FROM business_locations bl WHERE bl.organization_id = localized.organization_id AND ${publicLocationSql('bl')}))
            ORDER BY route_path
-        `, [organizationId, candidate.locale, publicProductIds])
-      for (const resource of resources) entries.push({ loc: resource.route_path, lastmod: resource.updated_at })
-      // A Product's localized route is derived from the location it is offered
-      // at, so a Product offered at two locations lists both.
-      if (productPresentation) {
-        const localizedProducts = await queryAll<{ id: string; location_path: string | null; slug: string; updated_at: string; kind: ProductKind }>(db, `
+        `, params: [organizationId, candidate.locale, publicProductIds] },
+      ...(productPresentation ? [{ query: `
           SELECT p.id, ll.route_path AS location_path, p.slug, rl.updated_at,
                  p.kind
             FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
@@ -244,7 +241,25 @@ export default definePlugin((nitroApp) => {
              AND p.id IN (SELECT value FROM json_each(?))
              AND (bl.id IS NOT NULL OR EXISTS (SELECT 1 FROM product_booking_configs bc WHERE bc.product_id=p.id AND bc.organization_id=p.organization_id AND bc.held_online = 1) OR p.order_url IS NOT NULL)
            ORDER BY bl.slug, p.slug
-        `, [organizationId, candidate.locale, publicProductIds])
+        `, params: [organizationId, candidate.locale, publicProductIds] }] : []),
+      { query: `
+        SELECT c.slug, c.collection, MAX(rep.updated_at) AS lastmod
+          FROM article_categories c
+          JOIN article_category_articles m ON m.category_id = c.id
+          JOIN content_documents root ON root.id = m.article_id AND root.status = 'published' AND root.visibility = 'listed'
+          JOIN content_documents rep ON rep.root_id = root.id AND rep.row_role = 'representation' AND rep.locale = ?
+         WHERE c.organization_id = ?
+         GROUP BY c.id
+      `, params: [candidate.locale, organizationId] },
+    ]), { operation: 'Read localized sitemap entries' })
+    let cursor = 0
+    for (const candidate of publishedLocales) {
+      const resources = localeRows[cursor++]!.results as Array<{ route_path: string; updated_at: string }>
+      for (const resource of resources) entries.push({ loc: resource.route_path, lastmod: resource.updated_at })
+      // A Product's localized route is derived from the location it is offered
+      // at, so a Product offered at two locations lists both.
+      if (productPresentation) {
+        const localizedProducts = localeRows[cursor++]!.results as Array<{ id: string; location_path: string | null; slug: string; updated_at: string; kind: ProductKind }>
         for (const product of localizedProducts) {
           const presentation = presentationForProduct(product)
           const locationSlug = product.location_path?.split('/').filter(Boolean).at(-1)
@@ -259,15 +274,7 @@ export default definePlugin((nitroApp) => {
       }
       // A collection's index and each category page are read in every published
       // language, and listed where that language has an article in them.
-      const localizedCategories = await queryAll<{ slug: string; collection: string; lastmod: string | null }>(db, `
-        SELECT c.slug, c.collection, MAX(rep.updated_at) AS lastmod
-          FROM article_categories c
-          JOIN article_category_articles m ON m.category_id = c.id
-          JOIN content_documents root ON root.id = m.article_id AND root.status = 'published' AND root.visibility = 'listed'
-          JOIN content_documents rep ON rep.root_id = root.id AND rep.row_role = 'representation' AND rep.locale = ?
-         WHERE c.organization_id = ?
-         GROUP BY c.id
-      `, [candidate.locale, organizationId])
+      const localizedCategories = localeRows[cursor++]!.results as Array<{ slug: string; collection: string; lastmod: string | null }>
       for (const category of localizedCategories) {
         if (!isArticleCollection(category.collection)) throw new Error(`Category ${category.slug} has no valid collection`)
         entries.push({ loc: `/${candidate.locale}${ARTICLE_COLLECTIONS[category.collection].pathPrefix}` })

@@ -90,11 +90,6 @@ export async function drainPublicResourceCacheInvalidations(
 const encodeKeyField = (value: string | null | undefined): string =>
   encodeURIComponent(value ?? '').replace(/~/g, '%7E')
 
-/** The site's accepted payment methods, under the site's prefix so its purge clears them. */
-export function buildPublicPaymentMethodsCacheKey(organizationId: string): string {
-  return ['public', encodeKeyField(organizationId), 'v20', 'payment-methods'].join('~')
-}
-
 export function buildPublicShellCacheKey(organizationId: string, locale: string | undefined, revision: string | null): string {
   return ['public', encodeKeyField(organizationId), 'v25', encodeKeyField(revision), 'shell', encodeKeyField(locale)].join('~')
 }

@@ -117,11 +117,6 @@ export function qaPageScopesQuery(organization: string | { sql: string }): Batch
   `, params: typeof organization === 'string' ? [organization] : [] }
 }
 
-export function listQaPageScopes(db: DbClient, organizationId: string) {
-  const { query, params } = qaPageScopesQuery(organizationId)
-  return queryAll<{ page_path: string }>(db, query, params)
-}
-
 /**
  * `qaId` addresses one record whatever its scope. A dashboard record has a URL
  * of its own — `/qa/<id>` — and cannot know the page it was filed under before

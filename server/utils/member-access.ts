@@ -641,14 +641,6 @@ export async function assertResourceAccess(db: DbClient, input: MemberAccessPrin
   return assertLocationAccess(db, { ...input, locationId: input.resourceLocationId })
 }
 
-export async function assertMemberScope(db: DbClient, input: MemberAccessPrincipal & { locationId?: string | null; patch?: Record<string, unknown> }): Promise<void> {
-  if (input.locationId) {
-    await assertLocationAccess(db, { ...input, locationId: input.locationId, patch: input.patch })
-    return
-  }
-  await assertOrganizationWideAccess(db, input)
-}
-
 /**
  * Who, if anyone, may act on this tenant from this WhatsApp number.
  *

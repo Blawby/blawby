@@ -548,12 +548,6 @@ function escapeXml(value: string) {
     .replace(/'/g, '&apos;')
 }
 
-export function buildBlogRss(origin: string, posts: PlatformLlmLinkEntry[]) {
-  const title = 'Blawby Blog'
-  const description = 'Blawby platform blog feed.'
-  return buildNamedBlogRss(origin, posts, { title, description })
-}
-
 interface BlogFeedOptions {
   title?: string
   description?: string
@@ -591,10 +585,6 @@ export function buildNamedBlogRss(origin: string, posts: PlatformLlmLinkEntry[],
     '</channel>',
     '</rss>',
   ].filter(Boolean).join('')
-}
-
-export function buildBlogJsonFeed(origin: string, posts: PlatformLlmLinkEntry[]) {
-  return buildNamedBlogJsonFeed(origin, posts)
 }
 
 export function buildNamedBlogJsonFeed(origin: string, posts: PlatformLlmLinkEntry[], options: BlogFeedOptions = {}) {

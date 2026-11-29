@@ -73,11 +73,6 @@ export function classifyStripePlanChange(
   return nextRank >= currentRank ? 'upgrade' : 'downgrade'
 }
 
-export function isStripeGa4PurchaseType(value: unknown): value is StripeGa4PurchaseType {
-  return typeof value === 'string'
-    && (STRIPE_GA4_PURCHASE_TYPES as readonly string[]).includes(value)
-}
-
 export function isStripeGa4IntentAction(value: unknown): value is StripeGa4IntentAction {
   return value === 'initial_subscription' || value === 'upgrade' || value === 'downgrade'
 }

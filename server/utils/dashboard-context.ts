@@ -361,11 +361,3 @@ export function prepareDashboardLocations(
   }
 }
 
-export async function readDashboardLocations(db: DbClient, organizationId: string, assignedUserId?: string, includeInactive = false, includeLogo = false) {
-  const plan = prepareDashboardLocations(organizationId, assignedUserId, includeInactive, includeLogo)
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read dashboard locations and pictures' }))
-}
-
-export async function listDashboardLocations(db: DbClient, organizationId: string, assignedUserId?: string, includeInactive = false) {
-  return (await readDashboardLocations(db, organizationId, assignedUserId, includeInactive)).locations
-}

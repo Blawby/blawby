@@ -1,5 +1,6 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type DbClient } from '~/server/db'
+import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { MemberAccessPrincipal } from '~/server/utils/member-access'
 import { assertConversationAccess, type ConversationRow } from '~/server/domain/conversations'
 import { organizationEventQuery } from '~/server/utils/organization-events'
@@ -178,13 +179,11 @@ export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublica
     query: 'DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ?', params: [access.organizationId, templateId, current.version],
   }, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'message_template.deleted', entityType: 'message_template', entityId: templateId, onlyIfPreviousChangedOneRow: true })], { operation: 'Delete message template' })
   if (results[1]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
-  const messages = results[0]?.results as Array<Pick<ScheduledGuestMessageRow, 'id'>>
+  const ids = (results[0]?.results as Array<Pick<ScheduledGuestMessageRow, 'id'>>).map(({ id }) => id)
   try {
-    for (const { id } of messages) {
-      const message = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, id])
-      if (!message) messagingError(500, 'SCHEDULED_MESSAGE_NOT_FOUND', 'The saved scheduled message could not be read', 'scheduled_message_id')
-      await publishScheduledGuestMessageChange(db, env, message)
-    }
+    const messages = ids.length ? await queryAll<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id IN (SELECT value FROM json_each(?))`, [access.organizationId, d1JsonStringSet(ids)]) : []
+    if (messages.length !== ids.length) messagingError(500, 'SCHEDULED_MESSAGE_NOT_FOUND', 'The saved scheduled message could not be read', 'scheduled_message_id')
+    for (const message of messages) await publishScheduledGuestMessageChange(db, env, message)
   } catch (cause) {
     throw new HTTPError({ statusCode: 503, message: 'The automatic message was deleted, but open apps could not be updated. Reload to see its saved status.',
       data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', committed: true, template_id: templateId }, cause })

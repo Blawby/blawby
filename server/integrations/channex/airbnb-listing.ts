@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import tzLookup from '@photostructure/tz-lookup'
-import { isValidTimezone } from '~/utils/timezone'
+import { isValidTimezone, addLocalDays } from '~/utils/timezone'
 import { DETAIL_FIELDS, type DetailField } from '~/shared/airbnb-import'
 import { AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from '~/shared/stay-listing'
 import { channexRequest, type ChannexEnv } from './client'
@@ -399,14 +399,10 @@ function localToday(timezone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 }
 
-function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
-}
-
 /** Airbnb resolves date-range rules into each day's arrival minimum. Import all next 500 nights or none. */
 export async function listingCalendar(env: ChannexEnv, channelId: string, listingId: string, timezone: string): Promise<ListingNight[]> {
   const from = localToday(timezone)
-  const to = addDays(from, STAY_CALENDAR_DAYS - 1)
+  const to = addLocalDays(from, STAY_CALENDAR_DAYS - 1)
   const raw = await channexRequest(env, `/channels/${encodeURIComponent(channelId)}/action/get_listing_calendar?${new URLSearchParams({ listing_id: listingId, date_from: from, date_to: to })}`)
   return provided(() => {
     const calendar = object(object(raw.data, 'Calendar response').calendar, 'Listing calendar')
@@ -415,7 +411,7 @@ export async function listingCalendar(env: ChannexEnv, channelId: string, listin
     }
     const days = calendar.days.map(value => object(value, 'Calendar day'))
     return Array.from({ length: STAY_CALENDAR_DAYS }, (_, offset) => {
-      const date = addDays(from, offset)
+      const date = addLocalDays(from, offset)
       const matching = days.filter(day => day.date === date)
       if (matching.length !== 1) throw new ChannexDataError('Airbnb returned missing or duplicate calendar dates')
       const day = matching[0]!

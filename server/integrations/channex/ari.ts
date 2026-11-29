@@ -9,6 +9,7 @@ import { HTTPError } from 'nitro'
 import { STAY_CALENDAR_DAYS } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import { addLocalDays } from '~/utils/timezone'
 
 /** A raw push failure is not a persisted review outcome. Its writer must complete it. */
 export type ChannelPushCompletion = ChannelPush | Error | null
@@ -110,12 +111,6 @@ function today(timezone: string, now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
-function nextDay(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`)
-  day.setUTCDate(day.getUTCDate() + 1)
-  return day.toISOString().slice(0, 10)
-}
-
 function clock(instant: string): string {
   return `${instant.slice(11, 16)} UTC`
 }
@@ -144,7 +139,7 @@ function dateRanges(nights: ReadonlyArray<{ date: string; change: Record<string,
   for (const night of nights) {
     const key = JSON.stringify(night.change)
     const last = ranges.at(-1)
-    if (last && last.key === key && nextDay(last.date_to) === night.date) last.date_to = night.date
+    if (last && last.key === key && addLocalDays(last.date_to, 1) === night.date) last.date_to = night.date
     else ranges.push({ date_from: night.date, date_to: night.date, key, change: night.change })
   }
   return ranges.map(range => ({ date_from: range.date_from, date_to: range.date_to, ...range.change }))
@@ -325,12 +320,8 @@ export async function forgetConfirmedNights(db: DbClient, productId: string): Pr
   await execute(db, "UPDATE channel_night_pushes SET sent_json = NULL WHERE product_id = ? AND provider = 'channex'", [productId])
 }
 
-function addDays(date: string, count: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10)
-}
-
 function calendarDates(from: string): string[] {
-  return Array.from({ length: STAY_CALENDAR_DAYS }, (_, offset) => addDays(from, offset))
+  return Array.from({ length: STAY_CALENDAR_DAYS }, (_, offset) => addLocalDays(from, offset))
 }
 
 export function pendingChannelNightsQuery(
@@ -428,7 +419,7 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
   }
   const outcomes = new Map<string, Outcome>()
   for (const row of due) if (row.date < from) outcomes.set(row.date, { state: 'needs_review', detail: `${row.date} passed before Channex confirmed it; Channex does not take past dates` })
-  const nights = current.length ? new Map((await read(current[0]!.date, nextDay(current.at(-1)!.date))).map(night => [night.date, night])) : new Map<string, StayNight>()
+  const nights = current.length ? new Map((await read(current[0]!.date, addLocalDays(current.at(-1)!.date, 1))).map(night => [night.date, night])) : new Map<string, StayNight>()
 
   const sent = new Map(current.map(row => [row.date, sentValues(row)]))
   const changes = current.map((row) => {

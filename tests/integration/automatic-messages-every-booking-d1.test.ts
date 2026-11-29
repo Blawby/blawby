@@ -9,13 +9,13 @@ import listOfferingsRoute from '../../server/api/dashboard/message-templates/off
 import { guestThreadMessagingContext, listMessageOfferings, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { createProductBooking, quoteTimedBooking } from '../../server/domain/product-bookings.ts'
+import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { moveBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { getGuestRequest } from '../../server/domain/requests.ts'
 import { listBookableSessions } from '../../server/utils/availability.ts'
 import { captureEvents } from './support/events.ts'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { createTables } from './support/table-product.ts'
 import type { GuestThreadRow } from '../../server/domain/guest-threads/types.ts'
 import type { StayAccess } from '../../server/domain/stays.ts'
@@ -163,7 +163,9 @@ test('consultations, classes and table bookings are sent their automatic message
       return seating!.id
     }
     const dinnerSession = await seatingAt(dinner.time)
-    const quote = await quoteTimedBooking(db, env, { organizationId: bistro.organizationId, slug: tables.slug, product_session_id: dinnerSession, party_size: 2 })
+    const quotePlan = preparePublicTimedQuote({ query: '?', params: [bistro.organizationId] }, { slug: tables.slug, product_session_id: dinnerSession, party_size: 2 })
+    const quote = await quotePlan.read(env, bistro.organizationId, await executeBatch(db, quotePlan.queries))
+    assert(quote.unit === 'slot')
     assert.deepEqual({ id: quote.product_session_id, party: quote.party_size, due: quote.total_minor }, { id: dinnerSession, party: 2, due: 0 })
     assert.equal(await db.prepare('SELECT id FROM product_sessions WHERE id=?').bind(dinnerSession).first('id'), null, 'availability and quotes do not save a projected seating')
     const reserved = await createProductBooking(new H3Event(runAs(bistro.organizationId)), { organizationId: bistro.organizationId, slug: tables.slug, financialWritesAllowed: false, operator: operator('dee-key'),

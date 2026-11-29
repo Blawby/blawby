@@ -100,6 +100,14 @@ export const cleanString = (value: ApiValue, maxLength: number) =>
 // from server/utils/member-access.ts) into a wrong, generic 500. Call this
 // first in every such catch block so an intentional statusCode (401/403/404/...)
 // propagates instead of being masked.
+export function badRequest(message: string): never {
+  throw new HTTPError({ statusCode: 400, statusMessage: message })
+}
+
+export function notFound(message: string): never {
+  throw new HTTPError({ statusCode: 404, statusMessage: message })
+}
+
 export function rethrowHttpError(error: unknown): void {
   if (
     error

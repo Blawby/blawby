@@ -97,10 +97,6 @@ export function productEditorPath(orgSlug: string, productId: string, locationId
   return scopedTo(`${organizationBase(orgSlug)}/products/${encodeURIComponent(productId)}`, locationId)
 }
 
-export function productPaymentPath(orgSlug: string, productId: string): string {
-  return `${productEditorPath(orgSlug, productId)}/booking/payment`
-}
-
 export function collectionEditorPath(orgSlug: string, collectionId: string, locationId?: string | null): string {
   return scopedTo(`${organizationBase(orgSlug)}/products/menu/${encodeURIComponent(collectionId)}`, locationId)
 }
@@ -116,13 +112,6 @@ export function blogEditorPath(orgSlug: string, articleId: string): string {
 
 export function blogCreatePath(orgSlug: string): string {
   return blogEditorPath(orgSlug, 'new')
-}
-
-/** Prepare a draft from this article; opening it never publishes anything. */
-export function articleSocialPostPath(orgSlug: string, articleId: string, channel: 'facebook' | 'instagram' | 'discord', locationId?: string | null): string {
-  const query = new URLSearchParams({ article_id: articleId, channel })
-  if (locationId) query.set('location_id', locationId)
-  return `${organizationBase(orgSlug)}/website/posts/new?${query}`
 }
 
 /** An Insights page, with its filters, chosen number or a review to show in the query. */

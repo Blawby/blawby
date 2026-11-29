@@ -4,7 +4,7 @@ import { buildDashboardUrl } from '~/server/utils/dashboard-links'
 import { domainPair, rootDomainForPair } from '~/server/utils/domain-shared'
 import { notifyDomainLifecycle } from '~/server/utils/domain-notifications'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
-import { queryAll, queryFirst } from '~/server/db'
+import { queryAll } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent, type DomainEvent } from '~/server/events'
 
@@ -23,12 +23,12 @@ async function requestDomainCheck(env: CloudflareEnv, organizationId: string, do
 export async function reconcileRequestedDomains(env: CloudflareEnv, event: DomainCheck): Promise<void> {
   const db = env.DB
   const dashboardUrl = event.actor && buildDashboardUrl({ env, organizationId: event.organization_id, organizationSlug: event.actor.organization_slug }, 'organization.domains')
-  for (const check of event.domains) {
-    const domain = await queryFirst<DomainRecord>(db, `
-      SELECT * FROM organization_domains WHERE id = ? AND organization_id = ? AND cloudflare_hostname_id IS ?
-        AND type = 'custom' AND desired_state = 'active' AND status NOT IN ('disabled', 'deleted')
-    `, [check.id, event.organization_id, check.cloudflare_hostname_id])
-    if (!domain) continue
+  const domains = await queryAll<DomainRecord>(db, `
+    SELECT d.* FROM organization_domains d JOIN json_each(?) checked ON d.id = json_extract(checked.value, '$.id')
+      AND d.cloudflare_hostname_id IS json_extract(checked.value, '$.cloudflare_hostname_id')
+    WHERE d.organization_id = ? AND d.type = 'custom' AND d.desired_state = 'active' AND d.status NOT IN ('disabled', 'deleted')
+  `, [JSON.stringify(event.domains), event.organization_id])
+  for (const domain of domains) {
     const synced = await syncDomainWithCloudflare(env, db, domain, event.actor?.type, event.actor?.id)
     if (dashboardUrl) await notifyDomainLifecycle(env, db, { organizationId: event.organization_id, event: 'synced', domain: synced, dashboardUrl })
   }

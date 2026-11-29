@@ -1,4 +1,3 @@
-import { assertCalendarDate, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
 import { execute, queryFirst, type DbClient } from '~/server/db'
 import { isOrganizationFontPreset, resolveOrganizationFontPreset, type OrganizationFontPreset } from '~/shared/organization-fonts'
@@ -68,33 +67,6 @@ export function parseConfig(row: ConfigRow): OrganizationConfig {
   config.font_preset = resolveOrganizationFontPreset(row.font_preset_type === null ? undefined : row.font_preset)
   if (row.palette != null) config.palette = parseSitePalette(JSON.parse(String(row.palette)))
   return config
-}
-
-export const resolveLocationTimezone = async (
-  db: DbClient,
-  organizationId: string,
-  locationId: string | null,
-): Promise<string> => {
-  const location = await queryFirst<{ timezone: string }>(db,
-    'SELECT timezone FROM business_locations WHERE id = ? AND organization_id = ?',
-    [locationId, organizationId])
-  if (!location) throw new HTTPError({ statusCode: 404, statusMessage: 'Location not found' })
-  return location.timezone
-}
-
-/**
- * Returns true if `dateStr` (YYYY-MM-DD) is strictly before "today" as observed in `timezone`.
- * Workers always run on a UTC clock, so the "today" check must use the venue's zone.
- */
-export const isDateBeforeTimezoneToday = (date: string, timezone: string): boolean => {
-  assertCalendarDate(date)
-  return date < localNow(timezone).date
-}
-export const isTimeSlotInPast = (date: string, time: string, timezone: string, now = new Date()): boolean => {
-  assertCalendarDate(date)
-  if (!MINUTE_TIME_PATTERN.test(time)) throw new Error('Invalid booking time')
-  const current = localNow(timezone, now)
-  return date === current.date ? time <= current.time : date < current.date
 }
 
 export const setConfig = async (

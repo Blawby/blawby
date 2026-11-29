@@ -8,7 +8,7 @@ import { claimSessionCapacity, listBookableSessions } from '../../server/utils/a
 import { createTables } from './support/table-product.ts'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
-import { createDeliveryReceipt, getDeliveryById, isVisibleDeliveryFailure, listThreadDeliveries, recordDeliveryOutcome } from '../../server/domain/guest-threads/deliveries.ts'
+import { createDeliveryReceipt, getDeliveryById, recordDeliveryOutcome } from '../../server/domain/guest-threads/deliveries.ts'
 import { appendMessage, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import { executeGuestThreadOperation, sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { listConversations, readGuestInbox } from '../../server/domain/guest-threads/repository.ts'
@@ -249,11 +249,10 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
       idempotencyKey: `guest-thread-email:contact-proof:${failedOperationKey}`,
     })
     await recordDeliveryOutcome(db, { deliveryId: failedReceipt.id, status: 'failed', error: 'provider rejected request' })
-    assert.equal((await listThreadDeliveries(db, 'contact-proof')).filter(isVisibleDeliveryFailure).some(delivery => delivery.id === failedReceipt.id), true)
+    assert.deepEqual(await db.prepare('SELECT status, error FROM guest_thread_deliveries WHERE id = ?').bind(failedReceipt.id).first(), { status: 'failed', error: 'provider rejected request' })
     assert.equal((await reply('A failed reply', failedOperationKey)).ok, true)
     const resent = await getDeliveryById(db, failedReceipt.id)
     assert.deepEqual({ status: resent?.status, error: resent?.error }, { status: 'sent', error: null })
-    assert.equal(isVisibleDeliveryFailure(resent!), false)
 
     assert.equal((await db.prepare('SELECT count(*) count FROM messages WHERE dedupe_key = ?').bind(operationDedupeKey).first<{ count: number }>())?.count, 1)
     assert.equal((await db.prepare('SELECT count(*) count FROM guest_thread_deliveries WHERE id = ?').bind(deliveryId).first<{ count: number }>())?.count, 1)

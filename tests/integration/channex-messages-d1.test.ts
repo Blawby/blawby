@@ -13,7 +13,7 @@ import { conversationPageFor } from './support/conversation-page.ts'
 import { listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { appendMessage, assertConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
-import { createDeliveryReceipt, listThreadDeliveries } from '../../server/domain/guest-threads/deliveries.ts'
+import { createDeliveryReceipt } from '../../server/domain/guest-threads/deliveries.ts'
 import { getGuestRequest } from '../../server/domain/requests.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { joinedMemberPrincipal, memberAccessPrincipal } from '../../server/utils/member-access.ts'
@@ -314,7 +314,7 @@ test('a reply is sent with the message id Channex returns, and any Channex error
     }
     const refusedEntry = await db.prepare('SELECT id FROM messages WHERE dedupe_key = ?').bind(`guest-thread-operation:${result.conversation_id}:refused`).first<{ id: string }>()
     assert.ok(refusedEntry)
-    assert.equal((await listThreadDeliveries(db, result.conversation_id)).filter(delivery => delivery.status === 'failed').length, 3)
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id WHERE m.conversation_id = ? AND d.status = 'failed'").bind(result.conversation_id).first('n'), 3)
 
     // Sending the failed reply again under its key sends it once, even when two retries race.
     const refusedInput = { ...input, body: 'Reply that fails: refused', idempotencyKey: 'refused' }

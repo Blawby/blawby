@@ -1,7 +1,7 @@
 import { staffListingsQuery } from '~/server/domain/listing-access'
 import { organizationRoleCards, rolesAllowing, rolesForVertical, roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { HTTPError, type H3Event } from 'nitro'
-import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
+import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
@@ -54,11 +54,6 @@ interface Card extends TodayItem { noun: Noun; order: [number, string]; bookings
 type TodayReadInput = { slug: string; range: Range; now: Date; staffAccessWrites?: boolean;
   presentation?: { env: CloudflareEnv; event: H3Event };
   native?: { env: CloudflareEnv; event: H3Event; query: TaskListQuery } }
-
-export async function readToday(db: DbClient, input: TodayReadInput & { userId: string }) {
-  const plan = prepareToday(input)
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read Today' }))
-}
 
 export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
   const { range, now, staffAccessWrites = true } = input

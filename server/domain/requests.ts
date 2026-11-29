@@ -440,12 +440,6 @@ export function canCancelBookingRequest(record: ThreadOperationalRecord | null, 
   return Boolean(record && ['pending', 'confirmed'].includes(record.status) && record.ends_at > now && !isBookingComplete(record, now))
 }
 
-/** A stay's nights and party, in the stay's own dates: "Mar 3 – Mar 6 · 2 guests". */
-export function stayPreview(record: { starts_at: string; ends_at: string; timezone: string; party_size: number }): string {
-  const day = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${bookingDay(value, record.timezone)}T00:00:00Z`))
-  return `${day(record.starts_at)} – ${day(record.ends_at)} · ${record.party_size} ${record.party_size === 1 ? 'guest' : 'guests'}`
-}
-
 export type RequestLocation = { title: string; timezone: string }
 
 export function requestLocationQuery(request: Pick<ConversationRow, 'location_id' | 'organization_id'>) {

@@ -217,7 +217,7 @@ export default defineNuxtConfig({
       watch: {
         ignored: ['**/.wrangler/**', '**/.data/**', '**/node_modules/**', '**/.git/**', '**/.nuxt/**', '**/.output/**', '**/dist/**']
       },
-      allowedHosts: ['.blawby.com', '.krabiclaw.com']
+      allowedHosts: ['.blawby.com']
     },
   },
 

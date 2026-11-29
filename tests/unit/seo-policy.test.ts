@@ -8,20 +8,16 @@ test('isNonIndexableHost classifies staging, cloudflare previews, and demo showc
   for (const demo of ['demo.blawby.com', 'saltleaf-stays-demo.blawby.com', 'cedar-legal.blawby.com']) {
     assert.equal(isNonIndexableHost(demo), true, demo)
   }
-  assert.equal(isNonIndexableHost('demo.krabiclaw.com'), true)
   assert.equal(isNonIndexableHost('demo.localhost'), true)
   assert.equal(isNonIndexableHost('demo.localhost:3000'), true)
 
   // Staging and previews
-  assert.equal(isNonIndexableHost('staging.krabiclaw.com'), true)
   assert.equal(isNonIndexableHost('staging.blawby.com'), true)
   assert.equal(isNonIndexableHost('pottery-house-staging.blawby.com'), true)
-  assert.equal(isNonIndexableHost('pottery-house-staging.krabiclaw.com'), true)
   assert.equal(isNonIndexableHost('preview.pages.dev'), true)
   assert.equal(isNonIndexableHost('app.workers.dev'), true)
 
   // Production indexable hosts
-  assert.equal(isNonIndexableHost('krabiclaw.com'), false)
   assert.equal(isNonIndexableHost('blawby.com'), false)
   assert.equal(isNonIndexableHost('pottery-house-krabi.com'), false)
   assert.equal(isNonIndexableHost('kikuzuki.blawby.com'), false)

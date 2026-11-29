@@ -3,14 +3,14 @@ import test from 'node:test'
 import { ensureChannexWebhook } from '../../server/integrations/channex/webhooks'
 
 const env = { CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'test-provider-key' }
-const target = { origin: 'https://staging.krabiclaw.com', secret: 'webhook-secret', propertyId: 'property-1' }
-const callback = 'https://staging.krabiclaw.com/api/integrations/channex/webhook'
+const target = { origin: 'https://staging.blawby.com', secret: 'webhook-secret', propertyId: 'property-1' }
+const callback = 'https://staging.blawby.com/api/integrations/channex/webhook'
 
 // The property webhook Channex staging listed on 2026-10-24, made by hand: it subscribes events the handler
 // ignores and leaves out inquiry. Its secret is replaced; the global webhook beside it goes to production.
 function listed(): Array<Record<string, unknown>> {
   return [
-    { id: 'global-1', type: 'webhook', attributes: { id: 'global-1', callback_url: 'https://krabiclaw.com/api/integrations/channex/webhook', event_mask: 'booking;ari;message;message_thread_booking_assigned;sync_error;sync_warning',
+    { id: 'global-1', type: 'webhook', attributes: { id: 'global-1', callback_url: 'https://blawby.com/api/integrations/channex/webhook', event_mask: 'booking;ari;message;message_thread_booking_assigned;sync_error;sync_warning',
       headers: { 'x-channex-webhook-secret': 'production-secret' }, request_params: {}, is_active: true, send_data: true, is_global: true, protected: false, is_signed: false, signing_key_id: null },
     relationships: { organization: { data: { id: 'org', type: 'organization' } } } },
     { id: 'hook-1', type: 'webhook', attributes: { id: 'hook-1', callback_url: callback, event_mask: 'booking;ari;message;message_thread_booking_assigned;sync_error;sync_warning',
@@ -84,36 +84,5 @@ test('two webhooks for one callback and scope are refused', async () => {
   webhooks.push({ ...webhooks[1]!, id: 'hook-2' })
   await withFetch(fakeChannex(webhooks), async () => {
     await assert.rejects(ensureChannexWebhook(env, target, true), /2 webhooks for .* \(property-1\): hook-1, hook-2/)
-  })
-})
-
-test('a legacy callback moves to the Blawby host without creating a second webhook', async () => {
-  const channex = fakeChannex(listed())
-  const current = { ...target, origin: 'https://staging.blawby.com' }
-  await withFetch(channex, async () => {
-    const plan = await ensureChannexWebhook(env, current, false)
-    assert.equal(plan.action, 'would_update')
-    assert.equal(plan.id, 'hook-1')
-    assert.ok(plan.differences.includes('callback_url uses the legacy Blawby platform host'))
-    assert.deepEqual(channex.writes, [])
-    assert.equal((await ensureChannexWebhook(env, current, true)).id, 'hook-1')
-    assert.partialDeepStrictEqual(channex.writes, [{ method: 'PUT', path: '/webhooks/hook-1', body: { webhook: {
-      callback_url: 'https://staging.blawby.com/api/integrations/channex/webhook', property_id: 'property-1', is_global: false,
-    } } }])
-    assert.equal((await ensureChannexWebhook(env, current, true)).action, 'unchanged')
-  })
-})
-
-test('two webhook aliases in one property scope are refused before any write', async () => {
-  const webhooks = listed()
-  const current = { ...target, origin: 'https://staging.blawby.com' }
-  const legacy = webhooks[1]!
-  webhooks.push({ ...legacy, id: 'hook-current', attributes: {
-    ...legacy.attributes as Record<string, unknown>, callback_url: 'https://staging.blawby.com/api/integrations/channex/webhook',
-  } })
-  const channex = fakeChannex(webhooks)
-  await withFetch(channex, async () => {
-    await assert.rejects(ensureChannexWebhook(env, current, true), /2 webhooks.*hook-1, hook-current/)
-    assert.deepEqual(channex.writes, [])
   })
 })

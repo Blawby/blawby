@@ -202,7 +202,6 @@ export interface CloudflareEnv {
   CF_CUSTOM_HOSTNAMES_API_TOKEN?: string
   CF_CUSTOM_HOSTNAMES_WEBHOOK_SECRET?: string
   CF_SAAS_CNAME_TARGET?: string
-  CF_LEGACY_SAAS_CNAME_TARGET?: string
   NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN?: string
   NUXT_PUBLIC_PLATFORM_DOMAIN?: string
   WHATSAPP_ACCESS_TOKEN?: string
@@ -281,7 +280,7 @@ export function localDevelopmentOrigin(value: string | undefined): string | null
   return origin
 }
 
-/** Hosted connection flows still return to the scheme older iPhone builds register. */
+/** The iPhone app, current builds included, takes connection returns on its krabiclaw:// scheme. */
 export const NATIVE_CONNECTION_RETURN_ORIGIN = 'krabiclaw://connections'
 export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
@@ -292,8 +291,9 @@ function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Requ
   const authOrigin = normalizeOrigin(env.BETTER_AUTH_URL)
   const platformOrigin = normalizeOrigin(env.NUXT_PUBLIC_PLATFORM_DOMAIN)
   const freeOrganizationOrigin = normalizeOrigin(env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN)
+  // Older iPhone builds sign in and hand off on the previous platform host.
   const legacyFreeOrigin = freeOrganizationOrigin === `https://${BLAWBY_FREE_SITE_HOST}` ? `https://${LEGACY_FREE_SITE_HOST}` : null
-  for (const origin of [authOrigin, platformOrigin, freeOrganizationOrigin, wildcardOrigin(freeOrganizationOrigin), legacyFreeOrigin, wildcardOrigin(legacyFreeOrigin)]) {
+  for (const origin of [authOrigin, platformOrigin, freeOrganizationOrigin, wildcardOrigin(freeOrganizationOrigin), legacyFreeOrigin]) {
     if (origin) origins.add(origin)
   }
   // Better Auth matches custom schemes by scheme and authority. Bind the

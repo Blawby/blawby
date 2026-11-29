@@ -81,7 +81,7 @@
                     cell.open ? 'bg-default text-highlighted' : 'bg-elevated/60 text-muted',
                     inSelection(rowIndex, index) && !chosenWeekday(cell.date) ? 'text-dimmed' : '',
                   ]"
-                  :style="{ gridRow: 1, gridColumn: index + 1 }"
+                  :style="{ gridRow: 1, gridColumn: index + 1, paddingLeft: cell.departure ? 'calc(4rem / 3 + 0.25rem)' : undefined }"
                   :title="cell.title"
                   :data-night="cell.date"
                   @pointerdown="startDrag($event, rowIndex, index)"
@@ -115,7 +115,7 @@
                   :prefetch="Boolean(bar.stayId)"
                   prefetch-on="interaction"
                   class="z-10 mx-0.5 flex h-8 min-w-0 items-center gap-1.5 self-center rounded-lg px-2 text-xs font-medium text-white"
-                  :style="{ gridRow: 1, gridColumn: `${bar.column} / span ${bar.span}`, backgroundColor: STAY_CHANNEL_COLORS[bar.channel ?? 'direct'] }"
+                  :style="{ gridRow: 1, gridColumn: `${bar.column} / span ${bar.span}`, backgroundColor: STAY_CHANNEL_COLORS[bar.channel ?? 'direct'], marginLeft: bar.arrives ? 'calc(4rem / 3 + 0.125rem)' : undefined, marginRight: bar.departs ? 'calc(0.125rem - 4rem / 3)' : undefined }"
                   :title="reservationRead.error.value?.bookingId === bar.stayId ? reservationRead.error.value?.message : bar.title"
                   :data-stay="bar.stayId"
                   :data-channel="bar.channel"
@@ -194,9 +194,9 @@ type Home = Pick<StayHome, 'product_id' | 'name' | 'internal_name' | 'timezone' 
 type GridStay = StayCalendarStay
 interface HomesPayload { from: string; to: string; homes: { home: Home; nights: StayNight[] }[]; bookings: GridStay[]; manage: boolean }
 interface PlacesPayload { from: string; to: string; places: { place: Place; days: PlaceDay[] }[]; manage: boolean }
-interface GridBar { key: string; date: string; column: number; span: number; label: string; title: string; to: RouteLocationRaw; stayId: string | null; channel: StayChannel | null; owed?: boolean }
+interface GridBar { key: string; date: string; column: number; span: number; arrives?: boolean; departs?: boolean; label: string; title: string; to: RouteLocationRaw; stayId: string | null; channel: StayChannel | null; owed?: boolean }
 /** One day on one row as the grid draws it: its label, whether it reads open, and what holds it. */
-interface GridCell { date: string; open: boolean; held: boolean; label: string; strike: boolean; minimumOverride?: number; mark: 'pending' | 'needs_review' | null; title: string }
+interface GridCell { date: string; open: boolean; held: boolean; departure?: boolean; label: string; strike: boolean; minimumOverride?: number; mark: 'pending' | 'needs_review' | null; title: string }
 interface GridRow { id: string; name: string; to: RouteLocationRaw; cells: GridCell[]; bars: GridBar[]; gaps: Map<number, { text: string; start: number; end: number }>; home?: Home; place?: Place; nights?: StayNight[]; days?: PlaceDay[] }
 
 // The two views: homes (nights at every home) and places (days at every restaurant location, experience and consultation).
@@ -337,6 +337,14 @@ const homeRows = computed<GridRow[]>(() => {
           to: stayTo(holder),
           title: stay ? `${[label, ...(stay.channel ? [STAY_CHANNEL_LABELS[stay.channel]] : []), ...(owed ? ['Payment overdue'] : [])].join(' · ')} · ${formatCalendarDate(stay.check_in_date, 'en', { month: 'short', day: 'numeric' })} – ${formatCalendarDate(stay.check_out_date, 'en', { month: 'short', day: 'numeric' })}` : label })
       })
+      // A stay arrives a third into its check-in day and leaves a third into its checkout day,
+      // so the checkout morning reads on the calendar and a same-day turnover meets end to end.
+      for (const bar of bars) {
+        const stay = bar.stayId ? staysById.value.get(bar.stayId) : undefined
+        if (!stay) continue
+        bar.arrives = nights[bar.column - 1]?.date === stay.check_in_date
+        bar.departs = nights[bar.column - 1 + bar.span]?.date === stay.check_out_date
+      }
       const gaps = unbookableGaps(nights)
       const compactPrice = new Intl.NumberFormat('en-US', {
         style: 'currency', currency: home.currency, currencyDisplay: 'narrowSymbol',
@@ -344,6 +352,8 @@ const homeRows = computed<GridRow[]>(() => {
       })
       const cells = nights.map((night, index): GridCell => ({
         date: night.date, open: night.available, held: isBookedNight(night), strike: night.closed, mark: channelState(night),
+        // A checkout day: the leaving stay's bar covers the night's first third, so its price starts after it.
+        departure: staysById.value.get(nights[index - 1]?.booking_id ?? '')?.check_out_date === night.date,
         minimumOverride: night.min_stay_arrival === home.min_nights ? undefined : night.min_stay_arrival,
         label: isBookedNight(night) ? '' : night.price_minor === null ? 'No price' : compactPrice.format(Number(minorAmountToMajor(night.price_minor, home.currency))),
         title: nightTitle(home, night, gaps.get(index)?.text),

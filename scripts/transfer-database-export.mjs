@@ -492,36 +492,6 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
         assert(digest(rows, targetColumns) === digest(target.prepare(`SELECT * FROM ${qi(table)}`).all(), targetColumns), `${table}: target copy differs`)
       }
     })()
-    // v31: every class or experience date a booking stands in has its conversation (server/domain/conversation-participants.ts sessionConversationQueries),
-    // its owners and listing grants seated as on a guest thread. The id is derived from the session so the final delta names the same row.
-    const sessionsWithoutConversation = target.prepare(`SELECT DISTINCT s.id, s.organization_id, s.location_id, b.created_at FROM product_sessions s
-      JOIN bookings b ON b.organization_id = s.organization_id AND b.product_session_id = s.id
-      JOIN products p ON p.organization_id = s.organization_id AND p.id = s.product_id AND p.kind = 'experience'
-      WHERE NOT EXISTS (SELECT 1 FROM conversations c WHERE c.organization_id = s.organization_id AND c.kind = 'session' AND c.product_session_id = s.id)
-        AND b.created_at = (SELECT min(first.created_at) FROM bookings first WHERE first.organization_id = s.organization_id AND first.product_session_id = s.id)`).all()
-    if (sessionsWithoutConversation.length) {
-      const conversationId = sessionId => createHash('sha256').update(`session-conversation:${sessionId}`).digest('hex').slice(0, 32).replace(/^(.{8})(.{4})(.)(.{3})(.)(.{3})(.{12})$/, '$1-$2-4$4-8$6-$7')
-      const insert = target.prepare(`INSERT INTO conversations (id, organization_id, kind, location_id, product_session_id, is_group, payload_json, last_message_at, created_at)
-        VALUES (?, ?, 'session', ?, ?, 1, '{}', ?, ?)`)
-      const owners = target.prepare(`INSERT INTO conversation_participants (conversation_id, organization_id, user_id, role, created_at)
-        SELECT c.id, c.organization_id, m.userId, 'member', c.created_at FROM conversations c JOIN member m ON m.organizationId = c.organization_id
-        WHERE c.id = ? AND ((',' || replace(m.role, ' ', '') || ',') LIKE '%,owner,%') ON CONFLICT (conversation_id, user_id) DO NOTHING`)
-      const grants = target.prepare(`INSERT INTO conversation_participants (conversation_id, organization_id, user_id, role, host_listing_id, created_at)
-        SELECT c.id, c.organization_id, m.userId, 'member', grant.listing_id, grant.created_at FROM conversations c
-        JOIN product_sessions s ON s.organization_id = c.organization_id AND s.id = c.product_session_id
-        JOIN listing_message_members grant ON grant.organization_id = c.organization_id AND grant.listing_id = s.product_id AND grant.access IN ('messaging', 'calendar_and_messaging', 'operations')
-        JOIN member m ON m.organizationId = grant.organization_id AND m.id = grant.member_id
-        WHERE c.id = ? ON CONFLICT (conversation_id, user_id) DO NOTHING`)
-      target.transaction(() => {
-        for (const session of sessionsWithoutConversation) {
-          const id = conversationId(session.id)
-          insert.run(id, session.organization_id, session.location_id, session.id, session.created_at, session.created_at)
-          owners.run(id)
-          grants.run(id)
-        }
-      })()
-      manifest.transforms.push({ name: 'session_conversations', changes: sessionsWithoutConversation.length })
-    }
     manifest.tables = names.map(table => ({ table, source_rows: sourceTables.includes(table) ? count(source, table) : 0, target_rows: count(target, table) }))
     const violations = target.pragma('foreign_key_check')
     assert(violations.length === 0, `Foreign key violations after transfer (${violations.length}): ${JSON.stringify(violations.slice(0, 8))}`)

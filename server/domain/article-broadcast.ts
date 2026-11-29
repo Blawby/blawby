@@ -132,7 +132,8 @@ export async function sendArticleBroadcast(
   [broadcastId, article.id, logOnlyId, createdAt])
   if (inserted.meta.changes === 0) {
     const existing = await queryFirst<{ provider_broadcast_id: string | null; created_at: string }>(db, 'SELECT provider_broadcast_id, created_at FROM broadcasts WHERE content_document_id = ?', [article.id])
-    if (!existing) throw new Error(`Broadcast row for ${article.id} conflicted but cannot be read`)
+    // The conflicting request's send was refused by Resend and it deleted its row before this read.
+    if (!existing) throw new HTTPError({ statusCode: 409, message: `Another send of article "${article.title}" was in progress and did not complete; nothing was sent by this request. Send it again.`, data: { code: 'ARTICLE_BROADCAST_IN_PROGRESS', post_id: article.id } })
     const message = existing.provider_broadcast_id
       ? `Article "${article.title}" was already sent to subscribers on ${existing.created_at} (Resend broadcast ${existing.provider_broadcast_id})`
       : `A send of article "${article.title}" started on ${existing.created_at} and has no Resend broadcast id recorded; check the Resend dashboard for a broadcast named "${broadcastName(article.title)}"`

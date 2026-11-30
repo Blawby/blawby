@@ -99,10 +99,10 @@ Retire an old route or field once supported builds no longer use it.
    status) is a breaking change for those builds: an unknown value fails the
    whole response. Before it ships, run the live App Store build's source and
    the build in review in the Simulator against staging with an account that
-   has the new value, and confirm the screen still loads. Until every supported
-   build decodes the value, the server leaves it out of responses to requests
-   carrying `X-Blawby-App-Version` (`server/utils/native-app-verticals.ts` for
-   verticals).
+   has the new value, and confirm the screen still loads. Builds older than the
+   first one that decodes the value are not sent it: the server reads
+   `X-Blawby-App-Version` and leaves the value out for them
+   (`server/utils/native-app-verticals.ts` for verticals).
 
 ## Queue and webhook cutover
 

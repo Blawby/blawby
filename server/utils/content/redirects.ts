@@ -43,7 +43,8 @@ function sitePath(value: unknown, label: string): string {
   const raw = (value as string).trim()
   if (!raw.startsWith('/') || /^\/[/\\]/.test(raw)) badRequest(`${label} must be a path on this site starting with /`)
   if (raw.includes('?') || raw.includes('#')) badRequest(`${label} may not contain a query string or fragment`)
-  return normalizeTenantPagePath(raw)
+  // The form a request's pathname arrives in: percent-encoded, dot segments resolved.
+  return normalizeTenantPagePath(new URL(raw, 'https://site.invalid').pathname)
 }
 
 function planRow(value: unknown, index: number): PlannedRedirect {
@@ -83,6 +84,11 @@ export async function createRedirects(db: DbClient, input: {
   }
   const planned = (input.redirects as unknown[]).map(planRow)
   const locale = await getSourceLocale(db, organizationId)
+  // Rows are the source language's; a path under another language's prefix is looked up in that language and would never match.
+  const otherLocales = new Set((await queryAll<{ locale: string }>(db, 'SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 0', [organizationId])).map(row => row.locale))
+  planned.forEach((row, index) => {
+    if (otherLocales.has(row.from_path.split('/')[1] ?? '')) badRequest(`redirects[${index}].from_path ${row.from_path} is under the /${row.from_path.split('/')[1]} language prefix; redirects are for the source language`)
+  })
   const fromPaths = planned.map(row => row.from_path)
   const [stored, pages, articles] = await Promise.all([
     queryAll<{ from_path: string; to_path: string | null }>(db, 'SELECT from_path, to_path FROM organization_redirects WHERE organization_id = ? AND locale = ?', [organizationId, locale]),

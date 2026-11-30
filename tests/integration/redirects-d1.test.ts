@@ -21,7 +21,7 @@ test('redirects are written all or none, refused where they could not run, and s
     const db = await miniflare.getD1Database('DB')
     await applySchema(db)
     await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('site', 'Site', 'site', 'site', 'USD', 'UTC')").run()
-    await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('site-en', 'site', 'en', 1, 'published')").run()
+    await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('site-en', 'site', 'en', 1, 'published'), ('site-th', 'site', 'th', 0, 'published')").run()
     await createContentDocumentWithBlocks(db, { id: 'about', organizationId: 'site', kind: 'page', rowRole: 'root', locale: 'en', title: 'About', path: '/about', metadata: { page_type: 'custom', recipe: null } },
       [{ id: 'about-body', type: 'markdown', data: { markdown: 'About', editor_mode: 'rich' } }])
     await createContentDocumentWithBlocks(db, { id: 'post', organizationId: 'site', kind: 'article', rowRole: 'root', locale: 'en', title: 'Live post', slug: 'live-post',
@@ -64,6 +64,8 @@ test('redirects are written all or none, refused where they could not run, and s
     await refused([{ from_path: '/a', to_path: '//example.com' }], 400, /to_path must be a path on this site/)
     await refused([{ from_path: '/a' }], 400, /to_path is required/)
     await refused([{ from_path: '/a/', to_path: '/a' }], 400, /to_path must differ from from_path/)
+    await refused([{ from_path: '/legacy', to_path: '/x/../legacy' }], 400, /to_path must differ from from_path/)
+    await refused([{ from_path: '/th/legacy', to_path: '/b' }], 400, /under the \/th language prefix/)
     await refused([{ from_path: '/a', to_path: '/b', status_code: 303 }], 400, /status_code must be 301, 302, 307 or 308/)
     await refused([{ from_path: '/a', to_path: '/b', behavior: 'noindex' }], 400, /behavior must be redirect or gone/)
     await refused([{ from_path: '/a', to_path: '/b', behavior: 'gone' }], 400, /to_path must be omitted when behavior is gone/)
@@ -77,7 +79,12 @@ test('redirects are written all or none, refused where they could not run, and s
     const created = await create(batch)
     assert.equal(created.length, 15)
     assert.equal(await count(), 15)
-    assert.deepEqual(created.find(row => row.from_path === '/thank-you'), { ...created.find(row => row.from_path === '/thank-you')!, to_path: '/contact/confirmed', status_code: 301, behavior: 'redirect', locale: 'en' })
+    const saved = await queryFirst(db, "SELECT from_path, to_path, status_code, behavior, locale, source FROM organization_redirects WHERE organization_id = 'site' AND from_path = '/thank-you'", [])
+    assert.deepEqual({ ...saved }, { from_path: '/thank-you', to_path: '/contact/confirmed', status_code: 301, behavior: 'redirect', locale: 'en', source: 'manual' })
+    const unicode = await create([{ from_path: '/café', to_path: '/blog' }])
+    assert.equal(unicode[0]!.from_path, '/caf%C3%A9', 'stored as a request pathname arrives')
+    assert.deepEqual({ ...await served(new URL('https://site.test/café').pathname) }, { toPath: '/blog', statusCode: 301, behavior: 'redirect' })
+    await deleteRedirect(db, { organizationId: 'site', redirectId: unicode[0]!.id })
 
     // Read back through the query the middleware serves from.
     assert.deepEqual({ ...await served('/portfolio/dentech') }, { toPath: '/blog/dentech', statusCode: 301, behavior: 'redirect' })
@@ -93,8 +100,11 @@ test('redirects are written all or none, refused where they could not run, and s
     const dentech = listed.find(row => row.from_path === '/portfolio/dentech')!
     assert.deepEqual(await deleteRedirect(db, { organizationId: 'site', redirectId: dentech.id }), { id: dentech.id, from_path: '/portfolio/dentech' })
     assert.equal(await served('/portfolio/dentech'), null, 'a deleted redirect stops being served')
+    const remaining = await listRedirects(db, 'site')
     await assert.rejects(deleteRedirect(db, { organizationId: 'site', redirectId: dentech.id }), (error: unknown) => error instanceof HTTPError && error.statusCode === 404)
-    assert.equal((await queryFirst<{ n: number }>(db, "SELECT count(*) AS n FROM public_resource_cache_invalidations WHERE organization_id = 'site' AND reason IN ('redirects_created', 'redirect_deleted')", []))?.n, 2)
+    assert.deepEqual(await listRedirects(db, 'site'), remaining, 'a refused delete changes nothing')
+    assert.equal(remaining.length, 14)
+    assert.equal((await queryFirst<{ n: number }>(db, "SELECT count(*) AS n FROM public_resource_cache_invalidations WHERE organization_id = 'site' AND reason IN ('redirects_created', 'redirect_deleted')", []))?.n, 4)
   } finally {
     await miniflare.dispose()
   }

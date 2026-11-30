@@ -52,7 +52,16 @@
   --site-button-hover-bg:   color-mix(in oklab, var(--site-button-bg) 80%, white);
 }
 
-/* Authored prose takes the site's heading face. */
+/* Authored prose takes the site's heading face. Its headings take the action
+   color with every other tenant heading; its copy is the site's text color. */
+.tenant-theme .prose {
+  --tw-prose-body: var(--ui-text);
+  --tw-prose-bold: var(--ui-text);
+  --tw-prose-quotes: var(--ui-text);
+  --tw-prose-code: var(--ui-text);
+  --tw-prose-pre-code: var(--ui-text);
+}
+
 .tenant-theme .prose :where(h1, h2, h3, h4) {
   font-family: var(--font-heading);
 }

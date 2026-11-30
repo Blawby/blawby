@@ -34,7 +34,11 @@
         <ul v-if="business.cards.length" class="wgrid" role="list" data-testid="today-list">
           <li v-for="item in business.cards" :key="item.id"><TodayItemCard :item="item" :busy="closing === item.id" @done="markDone" /></li>
         </ul>
-        <DashboardSurface v-if="business.website" :presentation="dashboardPresentation" class="mx-auto mt-4 max-w-[380px]" data-testid="today-website">
+        <DashboardSurface v-if="business.website" :presentation="dashboardPresentation" class="mx-auto mt-4 max-w-xl" data-testid="today-website">
+          <!-- The site itself, drawn at half size, as a visitor would see it now. -->
+          <div class="relative mb-4 aspect-video overflow-hidden rounded-xl bg-elevated">
+            <iframe :src="business.website.preview_url" :title="business.website.preview_label" class="absolute left-0 top-0 h-[200%] w-[200%] origin-top-left scale-50 border-0" referrerpolicy="no-referrer" loading="lazy" />
+          </div>
           <p class="mb-3 text-sm text-muted">{{ business.website.status_label }}</p>
           <div class="flex flex-wrap gap-3">
             <UButton :to="business.website.preview_url" target="_blank" icon="i-lucide-external-link" color="neutral" variant="soft">{{ business.website.preview_label }}</UButton>

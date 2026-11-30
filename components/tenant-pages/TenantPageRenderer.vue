@@ -18,7 +18,7 @@
     <HeroSection v-for="group in blockGroups" :key="group.key" :section="group.heroSection">
     <section v-for="block in group.blocks" :key="block.id" :data-block-type="block.type" :data-parity-section="presentationOf(block) ? undefined : sectionKey(block)"
       class="tenant-page-block"
-      :class="!presentationOf(block) ? 'tenant-container' : undefined"
+      :class="[!presentationOf(block) ? 'tenant-container' : undefined, bandOf(block)]"
       :aria-hidden="group.heroSection && block.type === 'divider' ? 'true' : undefined"
     >
       <!--
@@ -43,7 +43,7 @@
       </template>
 
       <figure v-else-if="block.type === 'video'" class="my-12">
-        <ContentVideoEmbed :url="block.data.url" :title="text(block.data.title)" class="rounded-2xl shadow-lg" />
+        <ContentVideoEmbed :url="block.data.url" :title="text(block.data.title)" :playback="block.data.playback" class="rounded-2xl shadow-lg" />
         <figcaption v-if="text(block.data.caption)" class="mt-3 text-center text-sm text-muted">{{ text(block.data.caption) }}</figcaption>
       </figure>
 
@@ -165,6 +165,12 @@ import type { TenantPageBlock, TenantPageHowToStep } from '~/utils/tenant-page-b
 import { h, type Component, type FunctionalComponent } from 'vue'
 import type { SiteSurface } from '~/utils/site-routing'
 import { tenantPageBlockPresentation } from '~/utils/tenant-page-presentation'
+
+/** A section set to the site's light or dark band draws in those colors whatever the visitor's mode. */
+function bandOf(block: TenantPageBlock) {
+  if (block.type === 'callout' || block.type === 'media_text') return undefined
+  return block.data.tone === 'light' ? 'tenant-band-light' : block.data.tone === 'dark' ? 'tenant-band-dark' : undefined
+}
 import { isInternalRoute, overviewProseBlockId } from '~/utils/tenant-page-block-data'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'

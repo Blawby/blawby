@@ -110,6 +110,11 @@ function sectionLinks(entries: Array<{ section: keyof PublicShellPayload['sectio
   return entries.filter(entry => props.sections?.[entry.section] === true).map(entry => ({ path: entry.path, title: t(entry.labelKey) }))
 }
 
+const NAMED_ELSEWHERE = new Set(['/', '/about', '/schedule', '/contact', '/pricing', '/donate', '/blog', '/reviews', '/posts', '/qa', '/photos', '/reservations', '/locations', '/experiences', '/third-party-notices'])
+const ownPages = computed(() => props.pageLinks
+  .filter(item => !NAMED_ELSEWHERE.has(item.path) && !item.path.startsWith('/policies/') && !item.path.startsWith('/services/'))
+  .map(item => ({ path: item.path, title: item.title })))
+
 const footerGroups = computed(() => [
   {
     label: legalPractice.value ? t('site.footer.services') : t('site.footer.heading_experience'),
@@ -123,6 +128,8 @@ const footerGroups = computed(() => [
     label: t('site.footer.heading_discover'),
     items: [
       ...linksFor(['/pricing', '/donate']),
+      // The pages the owner wrote themselves, which no other group names.
+      ...ownPages.value,
       ...sectionLinks([
         { section: 'blog', path: '/blog', labelKey: 'site.footer.blog' },
         { section: 'reviews', path: '/reviews', labelKey: 'site.footer.reviews' },

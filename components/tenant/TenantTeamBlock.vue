@@ -1,5 +1,25 @@
 <template>
-  <section v-if="people.length" class="pb-16" data-parity-section="team">
+  <!-- Compact: the title on one side, small round photos in two columns on the other -->
+  <section v-if="people.length && compact" class="py-16" data-parity-section="team">
+    <div class="tenant-container grid gap-12 lg:grid-cols-3">
+      <div v-if="title || description" class="max-w-xl">
+        <h2 v-if="title" class="tenant-display-md text-highlighted">{{ title }}</h2>
+        <p v-if="description" class="mt-4 text-lg leading-8 text-muted">{{ description }}</p>
+      </div>
+      <ul class="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:col-span-2" role="list">
+        <li v-for="person in people" :key="`${person.first_name}-${person.last_name}`" class="flex items-center gap-x-5">
+          <img v-if="person.media[0]?.public_url" :src="person.media[0].public_url" :alt="`${person.first_name} ${person.last_name}`" width="64" height="64" loading="lazy" class="size-16 flex-none rounded-full object-cover">
+          <div>
+            <h3 class="text-base font-semibold text-highlighted">{{ person.first_name }} {{ person.last_name }}</h3>
+            <p v-if="person.title" class="text-sm font-semibold text-primary">{{ person.title }}</p>
+            <p v-if="person.bio" class="mt-1 text-sm text-muted">{{ person.bio }}</p>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section v-else-if="people.length" class="pb-16" data-parity-section="team">
     <div class="tenant-container">
       <div v-if="title || description" class="max-w-2xl">
         <h2 v-if="title" class="tenant-display-md text-highlighted">{{ title }}</h2>
@@ -28,6 +48,7 @@ import { blockText, blockTextOrNull, blockRecords } from '~/utils/tenant-page-bl
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 
+const compact = computed(() => props.block.data.layout === 'compact')
 const title = computed(() => blockTextOrNull(props.block.data.title))
 const description = computed(() => blockTextOrNull(props.block.data.description))
 

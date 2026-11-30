@@ -52,6 +52,30 @@
   --site-button-hover-bg:   color-mix(in oklab, var(--site-button-bg) 80%, white);
 }
 
+/* A section set to the site's light or dark band recomputes the colors that
+   follow from the palette; fonts and button settings stay the site's. */
+.tenant-theme .tenant-band-light,
+.tenant-theme .tenant-band-dark {
+  --tenant-bg:              var(--site-ground);
+  --tenant-surface:         var(--site-surface);
+  --tenant-ink:             var(--site-text);
+  --tenant-border:          var(--ui-border);
+  --tenant-primary:         var(--site-action);
+  --tenant-primary-100:     color-mix(in oklab, var(--tenant-primary) 6%, var(--site-ground));
+  --tenant-primary-200:     color-mix(in oklab, var(--tenant-primary) 30%, var(--site-ground));
+  --tenant-accent:          var(--site-accent);
+  --tenant-accent-100:      color-mix(in oklab, var(--tenant-accent) 10%, var(--site-ground));
+  --tenant-accent-200:      color-mix(in oklab, var(--tenant-accent) 18%, var(--site-ground));
+  --tenant-band:            var(--tenant-accent-200);
+}
+
+.tenant-theme .tenant-band-dark {
+  --tenant-primary:         var(--site-text);
+  --tenant-primary-100:     color-mix(in oklab, var(--site-surface) 60%, var(--site-ground));
+  --tenant-accent-100:      color-mix(in oklab, var(--site-surface) 45%, var(--site-ground));
+  --tenant-accent-200:      color-mix(in oklab, var(--site-text) 7%, var(--site-surface));
+}
+
 /* Authored prose takes the site's heading face. Its headings take the action
    color with every other tenant heading; its copy is the site's text color. */
 .tenant-theme .prose {

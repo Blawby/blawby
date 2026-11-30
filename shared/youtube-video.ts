@@ -79,8 +79,17 @@ export function videoUploadDate(value: unknown): string | null {
 
 export const VIDEO_UPLOAD_DATE_NOTICE = 'Add the upload date so search engines can show this video.'
 
-const ISO_DURATION = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i
+const ISO_DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i
 const CLOCK_DURATION = /^(?:(\d+):([0-5]\d)|(\d+)):([0-5]\d)$/
+
+/** An ISO 8601 duration, as YouTube reports one (P1DT2H3M4S), in seconds, or null for anything else. */
+export function isoDurationSeconds(value: unknown): number | null {
+  if (typeof value !== 'string') return null
+  const match = ISO_DURATION.exec(value.trim())
+  if (!match || /^P$|T$/i.test(value.trim())) return null
+  const [days, hours, minutes, seconds] = match.slice(1).map(part => Number(part ?? 0))
+  return ((days! * 24 + hours!) * 60 + minutes!) * 60 + seconds!
+}
 
 /**
  * A video's length as ISO 8601 (PT1H2M3S), from what an author types — 12:30,
@@ -88,14 +97,10 @@ const CLOCK_DURATION = /^(?:(\d+):([0-5]\d)|(\d+)):([0-5]\d)$/
  */
 export function videoDuration(value: unknown): string | null {
   if (typeof value !== 'string') return null
-  const trimmed = value.trim()
-  const iso = ISO_DURATION.exec(trimmed)
-  const clock = iso ? null : CLOCK_DURATION.exec(trimmed)
-  if (trimmed === 'PT' || (!iso && !clock)) return null
-  const [hours, minutes, seconds] = iso
-    ? [iso[1], iso[2], iso[3]].map(part => Number(part ?? 0))
-    : clock![1] !== undefined ? [Number(clock![1]), Number(clock![2]), Number(clock![4])] : [0, Number(clock![3]), Number(clock![4])]
-  const total = hours! * 3600 + minutes! * 60 + seconds!
+  const clock = CLOCK_DURATION.exec(value.trim())
+  const total = clock
+    ? (clock[1] !== undefined ? Number(clock[1]) * 3600 + Number(clock[2]) * 60 : Number(clock[3]) * 60) + Number(clock[4])
+    : isoDurationSeconds(value)
   if (!total) return null
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)

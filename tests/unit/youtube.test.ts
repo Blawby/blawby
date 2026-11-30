@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isoDurationSeconds, vttToText, youtubeChapters } from '../../server/utils/youtube.ts'
+import { vttToText, youtubeChapters } from '../../server/utils/youtube.ts'
+import { isoDurationSeconds } from '../../shared/youtube-video.ts'
 
 test('chapters follow YouTube\'s rule: timestamped lines, the first at 0:00, at least three, each at least ten seconds', () => {
   const description = [

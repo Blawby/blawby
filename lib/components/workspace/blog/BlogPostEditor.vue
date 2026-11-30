@@ -117,7 +117,7 @@ export const blogEditorKey = Symbol('blog-editor') as InjectionKey<BlogEditor>
 import BlogArticleRenderer from '~/components/blog/BlogArticleRenderer.vue'
 import DashboardContentPreview from '~/components/dashboard/DashboardContentPreview.vue'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection } from '~/utils/article-collections'
-import { youTubeVideoId } from '~/shared/youtube-video'
+import { videoDuration, youTubeVideoId } from '~/shared/youtube-video'
 import type { BlogPostRepository, BlogPost, BlogEditorBlock, BlogPostUpdateInput } from './types'
 import { cloneEditorBlocks, generatedExcerpt, initialBlogEditorBlocks } from '~/utils/blog-editor'
 import { getErrorMessage } from '~/utils/errors'
@@ -410,7 +410,7 @@ function serializeBody() { return savedBlocks().map(block => block.type === 'hea
 function updateBlock(index: number, block: BlogEditorBlock) { blocks.value[index] = block }
 
 // A video on the connected YouTube channel fills what its block leaves empty; a typed value stays.
-interface ChannelVideo { video_id: string; title: string; published_at: string }
+interface ChannelVideo { video_id: string; title: string; published_at: string; duration: string }
 const youtubeVideos = reactive(new Map<string, ChannelVideo | null>())
 const youtubeFailures = reactive(new Map<string, string>())
 async function readChannelVideo(videoId: string) {
@@ -418,7 +418,7 @@ async function readChannelVideo(videoId: string) {
   youtubeVideos.set(videoId, null)
   try {
     const { video } = await dashboardApi(`/api/organizations/${encodeURIComponent(props.organizationId)}/integrations/youtube/videos/${encodeURIComponent(videoId)}`, {
-      validate: (value): value is { video: ChannelVideo | null } => isRecord(value) && (value.video === null || (isRecord(value.video) && typeof value.video.title === 'string' && typeof value.video.published_at === 'string')),
+      validate: (value): value is { video: ChannelVideo | null } => isRecord(value) && (value.video === null || (isRecord(value.video) && typeof value.video.title === 'string' && typeof value.video.published_at === 'string' && typeof value.video.duration === 'string')),
     })
     youtubeVideos.set(videoId, video)
   } catch (cause) {
@@ -441,6 +441,7 @@ function fillFromYouTube(index: number) {
     ...block.data,
     ...(empty('title') ? { title: video.title } : {}),
     ...(empty('upload_date') ? { upload_date: video.published_at } : {}),
+    ...(empty('duration') && videoDuration(video.duration) ? { duration: videoDuration(video.duration) } : {}),
   } }
 }
 function setBlockData(index: number, key: string, value: unknown) { blocks.value[index] = { ...blocks.value[index]!, data: { ...blocks.value[index]!.data, [key]: value } } }

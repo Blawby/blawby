@@ -25,7 +25,8 @@ test('a duration is stored and emitted as ISO 8601, and anything else is refused
   assert.equal(videoDuration('12:30'), 'PT12M30S')
   assert.equal(videoDuration('1:02:03'), 'PT1H2M3S')
   assert.equal(videoDuration('PT12M30S'), 'PT12M30S')
-  for (const value of ['', 'PT', '12', '12:3', '1:60:00', '12:60', 'twelve minutes', 'P1D', '0:00', 750]) assert.equal(videoDuration(value), null)
+  assert.equal(videoDuration('P1DT2M'), 'PT24H2M')
+  for (const value of ['', 'P', 'PT', 'P1DT', '12', '12:3', '1:60:00', '12:60', 'twelve minutes', '0:00', 'P0D', 750]) assert.equal(videoDuration(value), null)
   assert.equal(videoObjectNodes([video({ upload_date: '2026-11-01', duration: '1:02:03' })], page)[0]?.duration, 'PT1H2M3S')
 })
 

@@ -398,8 +398,8 @@ panel add no padding, scroll container or column. A row whose highlight reaches
 the edge pulls into the gutter (`-mx-4`). Commit footers are framed by the
 panel.
 
-**Cards.** Record sections and payment summaries use `UCard variant="record"`;
-other content cards use `UCard variant="subtle"`. Empty states use `UEmpty`.
+**Cards.** Every card is `DashboardSurface` (see "One card" below). Empty
+states use `UEmpty`.
 Dashboard-wide status (the live connection, a failed background refresh) is the
 shell's one banner; a screen shows only its own failures.
 
@@ -442,6 +442,13 @@ radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px
 `text-muted`. Focus is a 2px `text-highlighted` ring. Buttons are neutral: navy
 in light, white in dark. Coral marks status and selection only (the lit tab,
 today's date, unread dots). Switches are black.
+
+**One card.** A card is `DashboardSurface`: the platform theme from
+`shared/dashboard-presentation.ts` (white on white in light, navy on navy in
+dark), 16px radius, no border, a soft shadow; `:elevated="false"` inside
+another card, `as` for a link. A screen never writes its own rounded, bordered,
+filled box. Charts draw in the accent: Earnings stacks each source as a step of
+coral, and a legend is a dot of the same colour on the row it names.
 
 ## Canvas and composition
 

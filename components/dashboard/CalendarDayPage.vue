@@ -21,7 +21,7 @@
         action that flips it. A closure is the tenant's whole day, written to
         the location's special hours — the same thing its hours leaf edits.
       -->
-      <UCard v-if="!sessionProduct && location" variant="subtle">
+      <DashboardSurface v-if="!sessionProduct && location" :presentation="dashboardPresentation">
         <div class="flex items-center justify-between gap-3">
           <p class="text-sm text-muted">{{ availability.open ? 'Open' : 'Closed' }}</p>
           <span v-if="!availability.open" class="size-2 rounded-full bg-primary" aria-hidden="true" />
@@ -46,7 +46,7 @@
           :loading="saving"
           @click="toggleClosure"
         />
-      </UCard>
+      </DashboardSurface>
 
       <p v-if="status === 'loading'" role="status" class="text-sm text-muted">Loading scheduled times…</p>
 
@@ -69,6 +69,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours, type SpecialHours } from '~/shared/reservation-hours'
 import { addLocalDays, formatCalendarDate } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'

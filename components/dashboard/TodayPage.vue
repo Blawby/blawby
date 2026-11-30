@@ -34,13 +34,13 @@
         <ul v-if="business.cards.length" class="wgrid" role="list" data-testid="today-list">
           <li v-for="item in business.cards" :key="item.id"><TodayItemCard :item="item" :busy="closing === item.id" @done="markDone" /></li>
         </ul>
-        <UCard v-if="business.website" class="mx-auto mt-4 max-w-[380px]" data-testid="today-website">
+        <DashboardSurface v-if="business.website" :presentation="dashboardPresentation" class="mx-auto mt-4 max-w-[380px]" data-testid="today-website">
           <p class="mb-3 text-sm text-muted">{{ business.website.status_label }}</p>
           <div class="flex flex-wrap gap-3">
             <UButton :to="business.website.preview_url" target="_blank" icon="i-lucide-external-link" color="neutral" variant="soft">{{ business.website.preview_label }}</UButton>
             <UButton :to="business.website.action.to" :target="business.website.action.type === 'visit' ? '_blank' : undefined" color="neutral">{{ business.website.action.label }}</UButton>
           </div>
-        </UCard>
+        </DashboardSurface>
       </template>
 
       <div v-if="pending && !loadError" class="flex min-h-24 items-center justify-center" aria-live="polite">
@@ -52,6 +52,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import TodayAgendaCard from './TodayAgendaCard.vue'
 import TodayItemCard from './TodayItemCard.vue'
 import TaskCreate from './TaskCreate.vue'

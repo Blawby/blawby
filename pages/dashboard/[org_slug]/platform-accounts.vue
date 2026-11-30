@@ -13,7 +13,7 @@
              it opens. Showing it never impersonates; the button does. -->
         <template v-if="target">
           <UAlert v-if="targetError" color="error" variant="soft" title="Could not open this customer" :description="getErrorMessage(targetError, 'Failed to load this account.')" />
-          <UCard v-else-if="targetUser && targetUser.id === target.userId" variant="subtle" :ui="{ body: 'flex flex-wrap items-center justify-between gap-3' }" data-testid="focused-account">
+          <DashboardSurface v-else-if="targetUser && targetUser.id === target.userId" :presentation="dashboardPresentation" class="flex flex-wrap items-center justify-between gap-3" data-testid="focused-account">
             <div class="min-w-0">
               <p class="truncate text-base text-highlighted">{{ targetUser.name || targetUser.email }}</p>
               <p class="truncate text-sm text-muted">{{ targetUser.email }}</p>
@@ -27,7 +27,7 @@
             >
               Impersonate and open their business
             </UButton>
-          </UCard>
+          </DashboardSurface>
         </template>
 
         <UAlert v-if="loadError" color="error" variant="soft" title="Could not load accounts" :description="getErrorMessage(loadError, 'Failed to load accounts.')" />
@@ -65,6 +65,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { authClient } from '~/lib/auth-client'
 import { canOpenPlatformAccounts } from '~/utils/platform-admin-access'
 

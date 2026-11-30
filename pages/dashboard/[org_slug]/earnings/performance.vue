@@ -18,13 +18,13 @@
             <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" square aria-label="Next year" :disabled="year >= thisYear" @click="year += 1" />
           </div>
         </div>
-        <EarningsBars v-if="data && !summaryTable" class="mt-6" :months="data.months.map(row=>({month:row.month,amount:row.month > currentMonth ? null : row.total}))" :selected="month" :currency="data.currency" :presentation="data.presentation" @select="month = $event" />
-        <table v-if="data && summaryTable" class="mt-6 w-full text-sm"><thead><tr><th class="py-3 text-left">Month</th><th class="text-right">Total ({{ data.currency }})</th></tr></thead><tbody><tr v-for="row in data.months" :key="row.month" class="border-t border-default"><th class="py-3 text-left font-normal"><button class="underline" @click="month = row.month">{{ formatCalendarDate(`${row.month}-01`, 'en', { month: 'long' }) }}</button></th><td class="text-right">{{ row.month > currentMonth ? 'Not yet reported' : money(row.total) }}</td></tr></tbody></table>
+        <EarningsBars v-if="data && !summaryTable" class="mt-6" :months="data.months.map(row=>({month:row.month,parts:earningsParts(row)}))" :selected="month" :currency="data.currency" :presentation="data.presentation" @select="month = $event" />
+        <table v-if="data && summaryTable" class="mt-6 w-full text-sm"><thead><tr><th class="py-3 text-left">Month</th><th class="text-right">Total ({{ data.currency }})</th></tr></thead><tbody><tr v-for="row in data.months" :key="row.month" class="border-t border-default"><th class="py-3 text-left font-normal"><button class="underline" @click="month = row.month">{{ formatCalendarDate(`${row.month}-01`, 'en', { month: 'long' }) }}</button></th><td class="text-right">{{ money(row.total) }}</td></tr></tbody></table>
       </section>
 
       <DashboardSurface v-if="data && selected && status === 'success'" :presentation="data.presentation" :elevated="false" class="mt-8">
         <h3 class="font-semibold">{{ monthTitle }}</h3>
-        <dl class="mt-4 space-y-3"><div v-for="row in data.breakdown" :key="row.key" class="flex flex-wrap justify-between gap-2 text-sm"><dt class="text-muted">{{ row.label }}</dt><dd class="font-semibold">{{ row.display }}</dd></div></dl>
+        <EarningsBreakdown class="mt-4" :rows="data.breakdown" :presentation="data.presentation" />
         <details class="mt-5 border-t border-default pt-4"><summary class="cursor-pointer text-sm font-semibold">Paid breakdown</summary><NuxtLink :to="{ path: `/dashboard/${route.params.org_slug}/earnings/transactions`, query: { from: `${month}-01`, through: lastDayOf(month) } }" class="mt-3 block text-sm underline">View transactions</NuxtLink></details>
         <details class="mt-4 border-t border-default pt-4"><summary class="cursor-pointer text-sm font-semibold">Performance stats</summary><dl class="mt-4 space-y-3"><div v-for="row in data.statistics" :key="row.key" class="flex flex-wrap justify-between gap-2 text-sm"><dt class="text-muted">{{ row.label }}</dt><dd>{{ row.display }}</dd></div></dl></details>
       </DashboardSurface>
@@ -65,8 +65,9 @@ import ChannelReservationSummary from '~/components/dashboard/ChannelReservation
 import EarningsComparison from '~/components/dashboard/EarningsComparison.vue'
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import EarningsBars from '~/components/dashboard/EarningsBars.vue'
+import EarningsBreakdown from '~/components/dashboard/EarningsBreakdown.vue'
 import { paymentMoney } from '~/shared/payment-display'
-import { isEarningsPerformance, type EarningsPerformance } from '~/shared/earnings-display'
+import { earningsParts, isEarningsPerformance, type EarningsPerformance } from '~/shared/earnings-display'
 import { formatCalendarDate } from '~/utils/timezone'
 
 definePageMeta({ layout: 'dashboard' })
@@ -80,7 +81,6 @@ const thisYear = now.getUTCFullYear()
 const initial = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : `${thisYear}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
 const month = ref(initial)
 const summaryTable = ref(false)
-const currentMonth = now.toISOString().slice(0,7)
 const year = computed({
   get: () => Number(month.value.slice(0, 4)),
   set: (next) => { month.value = `${next}-${month.value.slice(5)}` },

@@ -17,19 +17,21 @@
     <section v-if="entry.whatsapp" class="space-y-2">
       <h2 class="text-sm font-semibold uppercase tracking-wide text-dimmed">WhatsApp</h2>
       <p class="text-sm text-muted">Approved template: <code>{{ entry.whatsapp.template }}</code></p>
-      <UCard variant="subtle" :ui="{ body: 'text-sm whitespace-pre-line' }">{{ entry.whatsapp.text }}</UCard>
+      <DashboardSurface :presentation="dashboardPresentation" as="div" class="text-sm whitespace-pre-line">{{ entry.whatsapp.text }}</DashboardSurface>
       <p class="text-xs text-dimmed">
         These are the template's filled slots, not our own wording — Meta renders its approved copy around them.
       </p>
     </section>
 
-    <UCard v-else as="section" variant="subtle" :ui="{ body: 'text-sm text-muted' }">
+    <DashboardSurface v-else :presentation="dashboardPresentation" class="text-sm text-muted">
       Email only. A guest has no account and no number we may message unprompted.
-    </UCard>
+    </DashboardSurface>
   </div>
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 const props = defineProps<{ id: string }>()
 const { entries } = await useNotificationCatalog()
 const entry = computed(() => entries.value.find(item => item.id === props.id))

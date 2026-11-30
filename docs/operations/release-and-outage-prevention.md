@@ -94,6 +94,16 @@ additively and use this sequence for a release that affects the native app.
 
 Retire an old route or field once supported builds no longer use it.
 
+6. **New values in fields the app decodes.** Adding or changing a value in a
+   field released builds decode as an enum (a workspace `vertical`, a role, a
+   status) is a breaking change for those builds: an unknown value fails the
+   whole response. Before it ships, run the live App Store build's source and
+   the build in review in the Simulator against staging with an account that
+   has the new value, and confirm the screen still loads. Builds older than the
+   first one that decodes the value are not sent it: the server reads
+   `X-Blawby-App-Version` and leaves the value out for them
+   (`server/utils/native-app-verticals.ts` for verticals).
+
 ## Queue and webhook cutover
 
 A release that adds a Cloudflare queue creates it, and its dead-letter queue,

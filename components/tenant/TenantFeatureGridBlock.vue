@@ -71,9 +71,10 @@
     data-parity-section="features"
   >
     <div class="tenant-container">
-      <div v-if="heading || kicker" class="mb-12 max-w-2xl">
+      <div v-if="heading || kicker || description" class="mb-12 max-w-2xl">
         <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
         <h2 v-if="heading" class="tenant-display-md text-highlighted">{{ heading }}</h2>
+        <p v-if="description" class="mt-4 text-lg leading-8 text-muted">{{ description }}</p>
       </div>
       <div class="relative z-20 mt-4 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
         <article
@@ -109,7 +110,8 @@ const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { localePath } = useI18n()
 
 const heading = computed(() => blockText(props.block.data.title))
-const kicker = computed(() => blockText(props.block.data.description))
+const kicker = computed(() => blockText(props.block.data.eyebrow))
+const description = computed(() => blockText(props.block.data.description))
 const ctaLabel = computed(() => blockText(props.block.data.cta_label))
 const ctaUrl = computed(() => {
   const url = blockText(props.block.data.cta_url)

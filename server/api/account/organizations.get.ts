@@ -10,6 +10,7 @@ import {executeBatch, type BatchQuery} from '~/server/db'
 import { mediaPlacementsQuery, groupMediaPlacements } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
+import { readableVerticals } from '~/server/utils/native-app-verticals'
 const productRoles = new Set<string>([...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })])
 const kitchenRoles = new Set<string>(rolesAllowing({ menu: ['read'] }))
 const operationsRoles = new Set<string>(workspaceOperationsRoles)
@@ -34,7 +35,9 @@ export default defineHandler(async event=>{
  const [members, media, draftRows] = document.results ?? await executeBatch(env.DB, queries({query:'?',params:[session.user.id]}), { operation: 'Read account workspaces' })
  const rows = members!.results as Array<{id:string;slug:string;name:string;vertical:string;default_currency:string;role:string;calendar_json:string}>
  const logos = groupMediaPlacements(media!.results)
- const organizations=await Promise.all(rows.map(async ({calendar_json,...row})=>{
+ // A released app that cannot decode a workspace's vertical gets the rest of its workspaces, not a failed list.
+ const readable = readableVerticals(event)
+ const organizations=await Promise.all(rows.filter(row => !readable || readable.has(row.vertical)).map(async ({calendar_json,...row})=>{
    const roles = row.role.split(',').map(value => value.trim())
    const catalog_access = roles.some(role => productRoles.has(role)) ? 'products' : roles.some(role => kitchenRoles.has(role)) ? 'menu' : 'none'
    return { ...row, catalog_access, operations_access: roles.some(role => operationsRoles.has(role)), ...(screen ? { can_delete: await roleAllows({organizationId:row.id,role:row.role,permissions:{organization:['delete']}}) } : {}), calendar: calendar.decode(calendar_json), image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null }

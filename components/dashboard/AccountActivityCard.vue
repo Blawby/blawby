@@ -1,11 +1,10 @@
 <template>
   <!-- Airbnb's trip card: the place's picture, where, when, and who went. -->
-  <UCard
+  <DashboardSurface
     :as="NuxtLink"
+    :presentation="dashboardPresentation"
     :to="`/dashboard/account/activity/${item.kind}/${encodeURIComponent(item.id)}`"
-    variant="subtle"
-    class="block no-underline transition-colors hover:bg-elevated"
-    :ui="{ body: 'flex items-center gap-5' }"
+    class="flex items-center gap-5 no-underline"
     :data-testid="`account-activity-${item.kind}-${item.id}`"
   >
     <span class="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-elevated sm:size-28">
@@ -22,10 +21,12 @@
         <span v-else-if="item.kind === 'payment'" class="text-xs text-dimmed">{{ purchaseLabel(item.status) }}</span>
       </span>
     </span>
-  </UCard>
+  </DashboardSurface>
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { NuxtLink } from '#components'
 import { authClient } from '~/lib/auth-client'
 import type { AccountActivityItem } from '~/shared/account-activity'

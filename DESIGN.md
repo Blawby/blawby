@@ -443,6 +443,13 @@ radius); the commit bar's Save is `xl` (48px). Sub-labels and counters are 14px
 in light, white in dark. Coral marks status and selection only (the lit tab,
 today's date, unread dots). Switches are black.
 
+**One card.** A card is `DashboardSurface`: the platform theme from
+`shared/dashboard-presentation.ts` (white on white in light, navy on navy in
+dark), 16px radius, no border, a soft shadow; `:elevated="false"` inside
+another card, `as` for a link. A screen never writes its own rounded, bordered,
+filled box. Charts draw in the accent: Earnings stacks each source as a step of
+coral, and a legend is a dot of the same colour on the row it names.
+
 ## Canvas and composition
 
 A canvas edits the artifact directly: the writer types into what readers will

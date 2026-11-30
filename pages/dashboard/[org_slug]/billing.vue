@@ -9,7 +9,7 @@
       <UAlert v-if="errorMessage" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="errorMessage" />
       <UAlert v-if="successMessage" class="mb-6" color="success" variant="soft" icon="i-lucide-circle-check" :description="successMessage" />
 
-      <UCard v-if="billing" variant="record" class="mb-6 rounded-3xl" data-testid="billing-plan-card">
+      <DashboardSurface v-if="billing" :presentation="dashboardPresentation" class="mb-6" data-testid="billing-plan-card">
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0">
             <p class="text-sm font-medium text-muted">Current plan</p>
@@ -23,7 +23,7 @@
           <img src="/images/website/storefront.webp" alt="" class="size-20 shrink-0 object-contain sm:size-28" />
         </div>
         <p v-if="planLine" class="mt-4 border-t border-default pt-3 text-sm text-muted">{{ planLine }}</p>
-      </UCard>
+      </DashboardSurface>
 
       <div v-if="serviceCards.length" class="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-4">
         <NuxtLink
@@ -56,6 +56,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import EditorNavigationList, { type EditorNavigationGroup, type EditorNavigationItem } from '~/components/dashboard/EditorNavigationList.vue'
 import { offer } from '~/shared/offers'
 import { authClient } from '~/lib/auth-client'

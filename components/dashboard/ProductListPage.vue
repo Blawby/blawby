@@ -20,18 +20,20 @@
       <section v-if="showFirstHomeSetup && firstHomeSetup" class="mx-auto max-w-2xl space-y-5" data-testid="first-home-setup">
         <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ firstHomeSetup.title }}</h2>
         <div class="grid gap-3 sm:grid-cols-2">
-          <NuxtLink
+          <DashboardSurface
             v-for="choice in firstHomeChoices"
             :key="choice.to"
+            :as="NuxtLink"
+            :presentation="dashboardPresentation"
             :to="choice.to"
-            class="flex flex-col gap-4 rounded-2xl border border-default p-5 hover:border-accented"
+            class="flex flex-col gap-4"
           >
             <UIcon :name="choice.icon" class="size-7" aria-hidden="true" />
             <div>
               <span class="block font-semibold">{{ choice.label }}</span>
               <span class="mt-1 block text-sm text-muted">{{ choice.detail }}</span>
             </div>
-          </NuxtLink>
+          </DashboardSurface>
         </div>
       </section>
       <ul v-if="readonlyRows.length" class="divide-y divide-default">
@@ -55,9 +57,12 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import OrganizationLocationSelector, { type OrganizationLocationSelectorItem } from '~/components/dashboard/OrganizationLocationSelector.vue'
 import type { CatalogScreen } from '~/shared/catalog-screen'
 import { getErrorMessage } from '~/utils/errors'
+const NuxtLink = resolveComponent('NuxtLink')
 
 interface CatalogView {
   screen: CatalogScreen

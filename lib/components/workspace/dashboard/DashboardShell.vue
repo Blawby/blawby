@@ -24,7 +24,7 @@
       class="flex min-h-screen items-center justify-center bg-default px-6"
       data-testid="dashboard-context-error"
     >
-      <UCard class="w-full max-w-xl">
+      <DashboardSurface :presentation="dashboardPresentation" class="w-full max-w-xl">
         <h1 class="text-xl font-semibold text-highlighted">Dashboard context could not be loaded</h1>
         <p class="mt-3 text-sm text-muted">{{ dashboardContextErrorMessage }}</p>
         <p v-if="dashboardContextRequestId" class="mt-2 text-xs text-dimmed">
@@ -33,7 +33,7 @@
         <UButton class="mt-6" @click="retryDashboardContext">
           Try again
         </UButton>
-      </UCard>
+      </DashboardSurface>
     </div>
 
     <div v-else>
@@ -126,6 +126,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { WEBSITE_ONBOARDING_CREATE_ACTION } from '~/shared/onboarding-flow'
 import DashboardTopNav from '~/lib/components/workspace/dashboard/DashboardTopNav.vue'
 import DashboardMenuSlideover from '~/lib/components/workspace/dashboard/DashboardMenuSlideover.vue'

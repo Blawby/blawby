@@ -9,8 +9,22 @@ export function earningsPaid(summary:EarningsSummary|null|undefined):Array<{curr
  return (summary?.summary.amounts??[]).map(row=>({currency:row.currency,amount:row.captured_amount-row.refunded_amount}))
 }
 
+export type ChannelReservation = { channel:string; currency:string; amount:number; count:number }
 /** A month’s earnings: payments received (through Blawby or recorded offline) and refunded that month, Airbnb, Booking.com and Vrbo reservations arriving that month, and their total. */
-export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number }
+export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number; channel_reservations:ChannelReservation[] }
+
+/** Where a month's money came from, in the order its bar stacks them and its rows list them; each is a step of the business's accent. */
+export const earningsSources = [
+ { key:'paid', label:'Payments received', tint:100 },
+ { key:'airbnb', label:'Airbnb reservations', tint:55 },
+ { key:'booking_com', label:'Booking.com reservations', tint:35 },
+ { key:'vrbo', label:'Vrbo reservations', tint:20 },
+] as const
+export const earningsSourceTint = (key:string) => earningsSources.find(source => source.key === key)?.tint ?? null
+/** A month's bar parts: payments kept (received less refunded) and each channel's reservations. */
+export function earningsParts(row:EarningsMonth):Array<{key:string;amount:number}> {
+ return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount }))].filter(part => part.amount !== 0)
+}
 /** What `view=performance` answers: the year by month and one month by what was sold. */
 export interface EarningsPerformance {
  presentation:DashboardPresentation
@@ -20,18 +34,19 @@ export interface EarningsPerformance {
  comparison?:{year:number;currency:string;months:EarningsMonth[]}
  currency:string
  payouts_connected?:boolean|null
- channel_reservations:Array<{channel:string;currency:string;amount:number;count:number}>
+ channel_reservations:ChannelReservation[]
  months:EarningsMonth[]
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 const earningsDetails=(value:unknown)=>Array.isArray(value)&&value.length>0&&value.every(row=>record(row)&&['key','label','display'].every(key=>typeof row[key]==='string'&&row[key].length>0))
-const earningsMonths=(value:unknown):value is EarningsPerformance['months']=>Array.isArray(value)&&value.length===12&&value.every((row,index)=>record(row)&&typeof row.month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)&&row.month===`${value[0].month.slice(0,4)}-${String(index+1).padStart(2,'0')}`&&Number.isSafeInteger(row.paid)&&Number.isSafeInteger(row.refunded)&&Number.isSafeInteger(row.channels)&&row.total===Number(row.paid)-Number(row.refunded)+Number(row.channels))
+const channelReservations=(value:unknown):value is ChannelReservation[]=>Array.isArray(value)&&value.every(row=>record(row)&&['airbnb','booking_com','vrbo'].includes(String(row.channel))&&isCurrencyCode(row.currency)&&Number.isSafeInteger(row.amount)&&Number(row.amount)>=0&&Number.isSafeInteger(row.count)&&Number(row.count)>0)
+const earningsMonths=(value:unknown):value is EarningsPerformance['months']=>Array.isArray(value)&&value.length===12&&value.every((row,index)=>record(row)&&typeof row.month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)&&row.month===`${value[0].month.slice(0,4)}-${String(index+1).padStart(2,'0')}`&&Number.isSafeInteger(row.paid)&&Number.isSafeInteger(row.refunded)&&Number.isSafeInteger(row.channels)&&channelReservations(row.channel_reservations)&&row.channels===(row.channel_reservations as ChannelReservation[]).reduce((sum,reservation)=>sum+reservation.amount,0)&&row.total===Number(row.paid)-Number(row.refunded)+Number(row.channels))
 export function isEarningsPerformance(value:unknown):value is EarningsPerformance {
  return record(value)&&dashboardPresentationSchema.safeParse(value.presentation).success&&isCurrencyCode(value.currency)
   &&typeof value.booking_value_title==='string'&&earningsDetails(value.breakdown)&&earningsDetails(value.statistics)
   &&(value.payouts_connected==null||typeof value.payouts_connected==='boolean')
-  &&Array.isArray(value.channel_reservations)&&value.channel_reservations.every(row=>record(row)&&['airbnb','booking_com','vrbo'].includes(String(row.channel))&&isCurrencyCode(row.currency)&&Number.isSafeInteger(row.amount)&&Number(row.amount)>=0&&Number.isSafeInteger(row.count)&&Number(row.count)>0)
+  &&channelReservations(value.channel_reservations)
   &&earningsMonths(value.months)
   &&(value.comparison===undefined||(record(value.comparison)&&Number.isSafeInteger(value.comparison.year)&&isCurrencyCode(value.comparison.currency)&&earningsMonths(value.comparison.months)))
   &&Array.isArray(value.items)&&value.items.every(row=>record(row)&&typeof row.title==='string'&&(row.image_url===null||typeof row.image_url==='string')&&Number.isSafeInteger(row.paid)&&Number.isSafeInteger(row.count))

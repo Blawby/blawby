@@ -7,11 +7,12 @@ export const dashboardPresentationSchema = z.object({
   title_size: z.number(), body_size: z.number(), value_size: z.number(), shadow_radius: z.number(), shadow_opacity: z.number(), shadow_offset_y: z.number(), card_border_width: z.number(),
   light: palette, dark: palette,
 })
+/** Blawby's platform theme (assets/css/base.css): white and navy cards with no border, coral as the one accent. */
 export const dashboardPresentation = dashboardPresentationSchema.parse({
   gap: 12, minimum_card_width: 160, card_padding: 16, card_height: 184, corner_radius: 16,
-  title_size: 17, body_size: 14, value_size: 16, shadow_radius: 10, shadow_opacity: 0.12, shadow_offset_y: 4, card_border_width: 1,
-  light: { background: '#FAFAFA', card: '#FFFFFF', text: '#222222', secondary: '#6A6A6A', border: '#EBEBEB', card_border: '#E0E0E0', accent: '#D70466', comparison_accent: '#77216F', rating_accent: '#008489' },
-  dark: { background: '#161616', card: '#242424', text: '#F7F7F7', secondary: '#B0B0B0', border: '#404040', card_border: '#505050', accent: '#FF5A96', comparison_accent: '#CA8DC3', rating_accent: '#7CC8C5' },
+  title_size: 17, body_size: 14, value_size: 16, shadow_radius: 16, shadow_opacity: 0.1, shadow_offset_y: 6, card_border_width: 0,
+  light: { background: '#FFFFFF', card: '#FFFFFF', text: '#1F2547', secondary: '#5B5E73', border: '#EBEBEB', card_border: '#EBEBEB', accent: '#EE4237', comparison_accent: '#4A5380', rating_accent: '#239595' },
+  dark: { background: '#0F1225', card: '#1F2547', text: '#EEF0F8', secondary: '#9CA4C6', border: '#2C3360', card_border: '#2C3360', accent: '#FF614F', comparison_accent: '#9CA4C6', rating_accent: '#5DCBCB' },
 })
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 

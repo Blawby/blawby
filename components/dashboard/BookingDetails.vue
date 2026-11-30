@@ -8,7 +8,7 @@
       <UAlert v-if="actionError" class="mb-5" color="error" variant="soft" icon="i-lucide-circle-alert" :description="actionError" />
       <template v-if="booking || stay">
         <UButton v-if="changeRetry" class="mb-5" label="Retry update" color="neutral" variant="outline" :disabled="busy !== null" @click="answerStayChange(changeRetry.messageId, changeRetry.decision)" />
-        <section v-for="change in pendingChanges" :key="change.id" class="mb-5 rounded-2xl border border-default bg-elevated p-5" :aria-labelledby="`change-title-${change.id}`" data-testid="booking-change-request">
+        <DashboardSurface v-for="change in pendingChanges" :key="change.id" :presentation="dashboardPresentation" class="mb-5" :aria-labelledby="`change-title-${change.id}`" data-testid="booking-change-request">
           <h3 :id="`change-title-${change.id}`" class="font-semibold text-highlighted">{{ t('booking.change_review') }}</h3>
           <p v-if="change.requested_by === 'guest'" class="mt-1 text-sm text-muted">{{ t('booking.change_requested_by_guest', { guest: detail?.guest_name, channel: 'Airbnb' }) }}</p>
           <div class="mt-4 grid grid-cols-2 gap-4 text-sm">
@@ -26,7 +26,7 @@
             <UButton :label="t('booking.change_accept')" :loading="busy === `accept-${change.id}`" :disabled="busy !== null" @click="answerStayChange(change.id, 'accept')" />
             <UButton :label="t('booking.change_decline')" color="neutral" variant="outline" :loading="busy === `decline-${change.id}`" :disabled="busy !== null" @click="answerStayChange(change.id, 'decline')" />
           </div>
-        </section>
+        </DashboardSurface>
         <!-- A channel stay overlapping another is the host's to resolve; it never resolves itself. -->
         <UAlert
           v-if="detail?.overbooked"
@@ -531,6 +531,8 @@ export const bookingEditorKey = Symbol('booking-editor') as InjectionKey<Booking
 </script>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { RouteLocationRaw } from 'vue-router'
 import { useResizeObserver } from '@vueuse/core'
 import { manageReservationGuestsKey } from '~/lib/components/workspace/messages/guest-thread-client'

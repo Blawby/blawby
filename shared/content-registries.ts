@@ -38,6 +38,9 @@ export const PUBLICATION_CONTENT_BLOCK_LOCALIZED_FIELDS = Object.fromEntries(
 
 export const CONTENT_BLOCK_TYPES = Object.keys(TENANT_PAGE_BLOCK_REGISTRY) as readonly TenantPageBlockType[]
 
+/** The block types a site page may hold: an article-only block names no page type. */
+export const PAGE_CONTENT_BLOCK_TYPES = CONTENT_BLOCK_TYPES.filter(type => TENANT_PAGE_BLOCK_REGISTRY[type].allowedPageTypes.length > 0)
+
 export type ContentBlockType = TenantPageBlockType
 
 export const LOCALIZED_RESOURCE_TYPES = [

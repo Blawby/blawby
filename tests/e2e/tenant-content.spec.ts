@@ -146,7 +146,7 @@ test('MCP publication makes a listed legal article without a cover public', asyn
     const articleHtml = await publicArticle.text()
     expect(articleHtml).toContain(`<p>${body}</p>`)
     // The transcript is in the server's HTML, inside a closed details element.
-    expect(articleHtml).toMatch(new RegExp(`<details(?![^>]*\\sopen)[^>]*>\\s*<summary[^>]*>\\s*Read the transcript[\\s\\S]*?<p>${transcript}</p>[\\s\\S]*?</details>`))
+    expect(articleHtml).toMatch(new RegExp(`<details(?![^>]*\\sopen)[^>]*>\\s*<summary[^>]*>\\s*Read the transcript(?:(?!</details>)[\\s\\S])*<p>${transcript}</p>`))
     const publicIndex = await guest.get('/blog')
     expect(publicIndex.status()).toBe(200)
     expect(await publicIndex.text()).toContain(`href="${post.public_path}"`)

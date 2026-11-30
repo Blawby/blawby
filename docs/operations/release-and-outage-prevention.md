@@ -17,7 +17,8 @@ release locks or rollback scripts.
 3. Merge to `staging` once those pass, and start read-only MCP and browser
    checks on staging as soon as it deploys.
 4. Open or update the `staging` → `main` pull request. Promote only after the
-   checks on that exact SHA and the customer checks pass.
+   checks on that exact SHA, `yarn ios:contract` on it (see iOS API
+   compatibility) and the customer checks pass.
 5. After production deploys, repeat the affected read-only customer journeys.
    Any production action that writes or sends notifications uses an explicit
    canary identity.
@@ -37,6 +38,40 @@ migration safeguards or production data protections.
 Keep routes and response fields used by supported iOS builds working while
 those builds are installed, including during App Review. Ship server changes
 additively and use this sequence for a release that affects the native app.
+
+**`iOS contract` blocks every production deploy.** `yarn ios:contract` builds
+each supported app build from its own source, signs it in to a local Worker of
+the checked-out commit, and has the app's own loaders read the account, the
+workspace list, a switch to each seeded workspace and its Today, Menu, Earnings,
+Insights, Messages, Catalog and Calendar. A response a build cannot decode
+fails with the build, the workspace, the endpoint and the field. A pass on a
+clean, pushed commit records the `iOS contract` status on that commit, and
+`Deploy production` refuses a commit unless it, or a parent with identical
+files (the branch a merge commit brought in), carries that status.
+
+- **Who runs it.** Whoever promotes, on a Mac with Xcode and read access to
+  `Blawby/blawby-ios-app`, from a checkout beside the main one (not a worktree
+  under `.claude/`): check out the `staging` commit being promoted, run
+  `yarn ios:contract`, then merge the `staging` → `main` pull request with a
+  merge commit. It takes about eight minutes once the app builds are compiled.
+  `main` must already be contained in `staging`; otherwise the merged files
+  differ from the checked ones and the deploy refuses.
+- **Hotfix to `main`.** Bring the branch up to date with `main`, run
+  `yarn ios:contract` on its head commit, then merge with a merge commit. If
+  the deploy still refuses, run it on the `main` commit and re-run the job.
+- **What the status proves.** GitHub lets anyone with push access set a commit
+  status, so this is an honour system among them: the deploy can tell that the
+  status is on exactly this code, not that the run happened. Record it only
+  through `yarn ios:contract`. A waiver under the release owner's rule above is
+  the one exception, set by hand with the reason as its description.
+- **Supported builds** are the `contract/<version>-<build>` tags in
+  `Blawby/blawby-ios-app` at or above production's `IOS_MINIMUM_VERSION`, plus
+  its `main`. Tag the commit of every build uploaded to Apple, push the tag and
+  run the check; raising `IOS_MINIMUM_VERSION` retires the builds below it.
+- **Data** is the E2E seed (`tests/e2e/seed`). It must hold a workspace of
+  every vertical; the check fails first when one is missing. Seed a business
+  with any other new value the app reads before shipping it.
+- `IOS_APP_REPOSITORY=<path>` reads a local clone of the app instead.
 
 1. **Staging.** Run the affected authenticated checks in the existing deployed
    verification suite. Open each affected screen in the staging demo workspace
@@ -97,16 +132,16 @@ Retire an old route or field once supported builds no longer use it.
 6. **New values in fields the app decodes.** Adding or changing a value in a
    field released builds decode as an enum (a role, a status, a calendar mode)
    is a breaking change for those builds: an unknown value fails the whole
-   response. Before it ships, run the live App Store build's source and the
-   build in review in the Simulator against staging with an account that has
-   the new value, and confirm the screen still loads.
+   response. Before it ships, seed a business that carries the new value so
+   `iOS contract` reads it as every supported build.
 
    A new workspace vertical is not such a change. From 1.9.2 the app reads each
    workspace's `workspace` description (its label and sections,
    `utils/workspace-description.ts`) and keeps no list of verticals; builds
    before 1.9.2, which decode `vertical` as an enum, are sent only the four
    verticals they know (`server/utils/native-app-verticals.ts`). Add the
-   vertical on the server and confirm in a current Simulator build that the
+   vertical on the server and seed a business of it (`iOS contract` fails
+   until one exists), then confirm in a current Simulator build that the
    workspace shows its label and sections. Delete `vertical` from
    `GET /api/account/organizations` and that file once `IOS_MINIMUM_VERSION`
    has reached 1.9.2.

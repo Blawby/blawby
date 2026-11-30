@@ -272,6 +272,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: production
+    permissions:
+      contents: read
+      statuses: read
     outputs:
       nuxt_build_id: ${{ steps.nuxt_build.outputs.id }}
     concurrency:
@@ -293,6 +296,25 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # `yarn ios:contract` builds every iOS build people have installed from its
+      # own source and has it read this code's server, then records this status
+      # on the commit it ran against. Production takes only code that carries it:
+      # this commit, or a parent whose files are identical (the merged branch).
+      - name: Require the iOS contract status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          for commit in $(git rev-list --parents -n 1 HEAD); do
+            [ "$(git rev-parse "$commit^{tree}")" = "$tree" ] || continue
+            state="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/statuses" --paginate --jq '.[] | select(.context == "iOS contract") | .state' | head -n 1)"
+            if [ "$state" = success ]; then
+              echo "iOS contract passed on $commit"
+              exit 0
+            fi
+          done
+          echo "::error::No passing iOS contract status for this code. Run yarn ios:contract on $GITHUB_SHA (docs/operations/release-and-outage-prevention.md), then re-run this job."
+          exit 1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24.18.1"

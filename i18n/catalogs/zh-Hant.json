@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "告訴我們您的專案",
   "vertical.agency.person": "人",
   "vertical.agency.people_plural": "人",
-  "vertical.agency.location": "辦公室"
+  "vertical.agency.location": "辦公室",
+  "booking_policy.cancellation_deposit_kept": "訂金不可退還：取消後不予退還。你可以在開始時間前 {window} 線上取消。",
+  "booking_policy.prepayment_per_guest": "預訂時每位客人支付 {amount} 訂金。其餘費用在開始時直接支付給商家。",
+  "booking_policy.prepayment_per_booking": "預訂時支付 {amount} 訂金。其餘費用在開始時直接支付給商家。",
+  "booking_policy.cancel_deposit_kept": "{amount} 的訂金不可退還，因此不會退回。",
+  "payment.booking_total": "預訂總額",
+  "payment.balance_at_start": "開始時支付",
+  "payment.deposit_agreement": "選擇此按鈕即表示我同意{terms}，並支付今天應付的訂金。其餘費用在開始時支付給商家。"
 }

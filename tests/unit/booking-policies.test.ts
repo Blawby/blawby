@@ -50,14 +50,18 @@ test('advance notice longer than a day moves free cancellation for every offerin
 
 test('the terms frozen on a booking are the offering\'s, at the price it was made at; free and unpaid offerings take no payment', () => {
   const config = { advance_notice_minutes: 120, party_size_min: 1, party_size_max: 12, minimum_guest_age: null, accessibility_contact_required: false,
-    online_payment_required: true, payment_basis: 'per_booking' as const, payment_min_party_size: 6 }
+    online_payment_required: true, payment_basis: 'per_booking' as const, payment_min_party_size: 6, prepayment_minor: null, prepayment_basis: null, prepayment_refundable: null }
   assert.deepEqual(bookingPolicy(config, { unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive' }), {
     advance_notice_minutes: 120, party_size_min: 1, party_size_max: 12, minimum_guest_age: null, accessibility_contact_required: false,
-    payment: { basis: 'per_booking', unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive', min_party_size: 6 }, cancellation: null,
+    payment: { basis: 'per_booking', unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive', min_party_size: 6, prepayment: null }, cancellation: null,
   })
+  // A deposit toward the price (#2179) is frozen with the price it is paid toward.
+  assert.deepEqual(bookingPolicy({ ...config, prepayment_minor: 500, prepayment_basis: 'per_guest', prepayment_refundable: false }, { unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive' }).payment?.prepayment,
+    { unit_amount: 500, basis: 'per_guest', refundable: false })
   assert.equal(bookingPolicy(config, { unit_amount: 0, currency: 'USD', tax_behavior: 'inclusive' }).payment, null)
   assert.equal(bookingPolicy({ ...config, online_payment_required: false }, { unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive' }).payment, null)
-  assert.deepEqual(parseBookingPolicy(JSON.stringify(tablePolicy())), tablePolicy())
+  // Terms frozen before deposits took the whole price.
+  assert.deepEqual(parseBookingPolicy(JSON.stringify(tablePolicy())), { ...tablePolicy(), payment: { ...tablePolicy().payment!, prepayment: null } })
   assert.throws(() => parseBookingPolicy(JSON.stringify({ ...tablePolicy(), accessibility_contact_required: 'no' })), /invalid frozen policy/)
   assert.deepEqual(parseBookingPolicy(JSON.stringify(tablePolicy({ payment: null, cancellation: 'moderate' }))).cancellation, 'moderate')
   assert.throws(() => parseBookingPolicy(JSON.stringify({ ...tablePolicy(), cancellation: 'lenient' })), /invalid frozen policy/)

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:bb8646e940a224f11b8ba11a954095d7cee2e1359ecb630d38fc7cdfb5dac721",
-  "documentationFingerprint": "sha256:d56b4a1a3a763afa1f0bae43372bf23953ab6cc7197334f859f2bd2722fc11ec",
+  "fingerprint": "sha256:b5121116c111e71d14d107607b6718c22336d6aa0dbda5950cf002604c8d34a4",
+  "documentationFingerprint": "sha256:4d0e2f4bbd0068d9be2772a196e8efcd2e9324080abe44470f65dd7112b35664",
   "tools": [
     {
       "name": "add_organization_language",
@@ -10055,6 +10055,33 @@
                         "null"
                       ]
                     },
+                    "prepayment_basis": {
+                      "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                      "enum": [
+                        "per_guest",
+                        "per_booking",
+                        null
+                      ],
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "prepayment_minor": {
+                      "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                      "minimum": 1,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "prepayment_refundable": {
+                      "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
                     "product_id": {
                       "type": "string"
                     },
@@ -10169,6 +10196,9 @@
                     "accessibility_contact_required",
                     "payment_basis",
                     "payment_min_party_size",
+                    "prepayment_minor",
+                    "prepayment_basis",
+                    "prepayment_refundable",
                     "questions",
                     "questions_revision"
                   ],
@@ -24132,6 +24162,33 @@
                   "null"
                 ]
               },
+              "prepayment_basis": {
+                "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                "enum": [
+                  "per_guest",
+                  "per_booking",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prepayment_minor": {
+                "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "prepayment_refundable": {
+                "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "scheduling_mode": {
                 "description": "Legal consultations require provider scheduling with an explicitly assigned attorney. business: the business publishes its own sessions; the assigned member hosts them, but their working hours do not set the times. Experiences may use it. provider: times come from the assigned member’s working hours. Physical provider times also respect the selected member’s availability; online times come from their working hours.",
                 "enum": [
@@ -27737,6 +27794,33 @@
                       "null"
                     ]
                   },
+                  "prepayment_basis": {
+                    "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                    "enum": [
+                      "per_guest",
+                      "per_booking",
+                      null
+                    ],
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "prepayment_minor": {
+                    "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "prepayment_refundable": {
+                    "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "product_id": {
                     "type": "string"
                   },
@@ -27851,6 +27935,9 @@
                   "accessibility_contact_required",
                   "payment_basis",
                   "payment_min_party_size",
+                  "prepayment_minor",
+                  "prepayment_basis",
+                  "prepayment_refundable",
                   "questions",
                   "questions_revision"
                 ],
@@ -55034,6 +55121,33 @@
                       "null"
                     ]
                   },
+                  "prepayment_basis": {
+                    "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                    "enum": [
+                      "per_guest",
+                      "per_booking",
+                      null
+                    ],
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "prepayment_minor": {
+                    "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "prepayment_refundable": {
+                    "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "product_id": {
                     "type": "string"
                   },
@@ -55148,6 +55262,9 @@
                   "accessibility_contact_required",
                   "payment_basis",
                   "payment_min_party_size",
+                  "prepayment_minor",
+                  "prepayment_basis",
+                  "prepayment_refundable",
                   "questions",
                   "questions_revision"
                 ],
@@ -57684,6 +57801,72 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "balance": {
+                "description": "Null unless the booking was paid by a deposit and the member can read payments. Record what the guest pays at the session with record_stay_payment.",
+                "properties": {
+                  "currency": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "owed_minor": {
+                    "type": "integer"
+                  },
+                  "paid_minor": {
+                    "type": "integer"
+                  },
+                  "payments": {
+                    "description": "Money recorded outside Stripe toward the balance; ids for delete_stay_payment.",
+                    "items": {
+                      "properties": {
+                        "amount_minor": {
+                          "type": "integer"
+                        },
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "method": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "paid_on": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "reference": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "amount_minor",
+                        "method",
+                        "paid_on",
+                        "reference"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "total_minor": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total_minor",
+                  "currency",
+                  "paid_minor",
+                  "owed_minor",
+                  "payments"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
               },
               "booking_id": {
                 "minLength": 1,
@@ -77390,7 +77573,7 @@
                   "items": {
                     "properties": {
                       "label": {
-                        "description": "What it is for: \"Rent for Dec 1 – Jan 1\", \"Stay balance\", or the deposit’s label (Security deposit, Retainer in trust).",
+                        "description": "What it is for: \"Rent for Dec 1 – Jan 1\", \"Balance\", or the deposit’s label (Security deposit, Retainer in trust).",
                         "minLength": 1,
                         "type": "string"
                       },
@@ -91446,6 +91629,33 @@
                         "null"
                       ]
                     },
+                    "prepayment_basis": {
+                      "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                      "enum": [
+                        "per_guest",
+                        "per_booking",
+                        null
+                      ],
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "prepayment_minor": {
+                      "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                      "minimum": 1,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "prepayment_refundable": {
+                      "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
                     "product_id": {
                       "type": "string"
                     },
@@ -91560,6 +91770,9 @@
                     "accessibility_contact_required",
                     "payment_basis",
                     "payment_min_party_size",
+                    "prepayment_minor",
+                    "prepayment_basis",
+                    "prepayment_refundable",
                     "questions",
                     "questions_revision"
                   ],
@@ -94077,7 +94290,7 @@
     {
       "name": "record_stay_payment",
       "title": "Record stay payment",
-      "description": "Record money received outside Blawby for a host-entered stay, such as cash or a bank transfer. Read get_product_booking for the stay ID and currency. A negative amount records an offline refund. Returns the exact recorded payment and current paid amount/status, without unrelated guest details or payment history. Moves no money.",
+      "description": "Record money received outside Blawby for a host-entered stay, or toward the balance of a session booked with a deposit (the rest of its price, paid at the session), such as cash or a bank transfer. Read get_product_booking for the booking ID and currency. A negative amount records an offline refund. Returns the exact recorded payment and current paid amount/status, without unrelated guest details or payment history. Moves no money.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -103943,7 +104156,7 @@
     {
       "name": "request_product_booking_change",
       "title": "Request product booking change",
-      "description": "Propose a different session or party size to the guest, or apply the move now when allowed. A proposal emails the guest a link to accept or decline and the booking stays as it is until they accept; send no separate message about it. Legal consultation time changes require client acceptance. Give product_id for a table move to a different offering. For a stay, give new dates with apply true.",
+      "description": "Propose a different session or party size to the guest, or apply the move now when allowed. A proposal emails the guest a link to accept or decline and the booking stays as it is until they accept; send no separate message about it. Legal consultation time changes require client acceptance. Give product_id for a table move to a different offering. A booking paid by a deposit takes a new party size at the price it was booked at: its total and balance change, nothing more is charged online, and a smaller party gets no automatic refund. For a stay, give new dates with apply true.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -108800,6 +109013,33 @@
               "null"
             ]
           },
+          "prepayment_basis": {
+            "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+            "enum": [
+              "per_guest",
+              "per_booking",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prepayment_minor": {
+            "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prepayment_refundable": {
+            "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "product_id": {
             "type": "string"
           },
@@ -109005,6 +109245,33 @@
                   "null"
                 ]
               },
+              "prepayment_basis": {
+                "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                "enum": [
+                  "per_guest",
+                  "per_booking",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prepayment_minor": {
+                "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "prepayment_refundable": {
+                "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "product_id": {
                 "type": "string"
               },
@@ -109119,6 +109386,9 @@
               "accessibility_contact_required",
               "payment_basis",
               "payment_min_party_size",
+              "prepayment_minor",
+              "prepayment_basis",
+              "prepayment_refundable",
               "questions",
               "questions_revision"
             ],
@@ -122638,6 +122908,33 @@
                   "null"
                 ]
               },
+              "prepayment_basis": {
+                "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                "enum": [
+                  "per_guest",
+                  "per_booking",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prepayment_minor": {
+                "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "prepayment_refundable": {
+                "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "scheduling_mode": {
                 "description": "Legal consultations require provider scheduling with an explicitly assigned attorney. business: the business publishes its own sessions; the assigned member hosts them, but their working hours do not set the times. Experiences may use it. provider: times come from the assigned member’s working hours. Physical provider times also respect the selected member’s availability; online times come from their working hours.",
                 "enum": [
@@ -124772,6 +125069,33 @@
                       "null"
                     ]
                   },
+                  "prepayment_basis": {
+                    "description": "What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.",
+                    "enum": [
+                      "per_guest",
+                      "per_booking",
+                      null
+                    ],
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "prepayment_minor": {
+                    "description": "A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking's balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.",
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "prepayment_refundable": {
+                    "description": "False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "product_id": {
                     "type": "string"
                   },
@@ -124886,6 +125210,9 @@
                   "accessibility_contact_required",
                   "payment_basis",
                   "payment_min_party_size",
+                  "prepayment_minor",
+                  "prepayment_basis",
+                  "prepayment_refundable",
                   "questions",
                   "questions_revision"
                 ],
@@ -136507,18 +136834,18 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:70a0f1ae64f895a543dc5088b1893fe19bf30e871586510f3736f49ac6d90732",
-        "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
+        "create_product": "sha256:2c0e56abbd90de36f3a4c73d3128d8e37161b040d8d27e8614739ccb26e3bef5",
+        "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
         "list_location_products": "sha256:1daa691e9f5ee49957b2c73141c5fc3bced3d5a4fbba3322d2112befef4ccc53",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
-        "reconcile_products": "sha256:b5908475adec368dc7fe92de30d74b9c8fc8a6c8248dc4fcb300bb4c7eb26274",
+        "reconcile_products": "sha256:84fddd75559da7ebca6e1bcd13065bad2cd9edde333760ecbc8aa325cd146193",
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:f6594777a4dd8f128e1e31385348c6a0db725e1a9517d7ad4a8bfebc674fcfae"
+        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63"
       }
     },
     {
@@ -136562,8 +136889,8 @@
       },
       "toolContracts": {
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "create_product": "sha256:70a0f1ae64f895a543dc5088b1893fe19bf30e871586510f3736f49ac6d90732",
-        "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
+        "create_product": "sha256:2c0e56abbd90de36f3a4c73d3128d8e37161b040d8d27e8614739ccb26e3bef5",
+        "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
@@ -136583,7 +136910,7 @@
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
         "confirm_product_booking": "sha256:4118dab8bbbbab4f28b8fe280cb5bd845a83fbc2fac367597fb9aa6e73ceef3d",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_product_booking": "sha256:081821091eaf5bab3211017493c5223b9577b1bbc01091d96a6bd75054013e94",
+        "get_product_booking": "sha256:1f8d6f835eb7e240bfa781b9d5c48c1cb9f70ab4d3e6a6fb1a55d64af572e5b2",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
@@ -136592,7 +136919,7 @@
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
         "mark_conversation_unread": "sha256:93abd5acbb4e271d1a1bf843bc1c9a3ef04a44e20b3252461c089d612ab69161",
         "reject_product_booking": "sha256:e32106c950ae05df69644bff5533cee3a4bd1fbdf5b6fffdaaebe361c0cad461",
-        "request_product_booking_change": "sha256:ead83389d5ea58e0ad416069344037b793a38c7517aa274e0c2a1895deeb28a2",
+        "request_product_booking_change": "sha256:859d8118e495dbd1f0e323ce041f529dc15c395fddf46a5e94260208af80fe59",
         "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
         "start_conversation": "sha256:a39d46341c069673d967628f78638bb7ddbcf94a8689796860962531e8d2192d",
         "update_conversation_group": "sha256:9e592077c678b7f3e11eb78535391b0d8ae3cff57f58e5ba78923e20710142c5"
@@ -136630,7 +136957,7 @@
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
+        "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:5552901092ddb50f5e4f4f63b498c2b022beb19185315a3d8b0c561851b4f028",
@@ -136646,7 +136973,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:70a0f1ae64f895a543dc5088b1893fe19bf30e871586510f3736f49ac6d90732",
+        "create_product": "sha256:2c0e56abbd90de36f3a4c73d3128d8e37161b040d8d27e8614739ccb26e3bef5",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
         "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
@@ -136672,14 +136999,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
+        "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
-        "set_product_booking_config": "sha256:bfb8fb812d6b13ee6190aae100f6b0ce962a0aaa5225c1f7138309f6ee480515",
-        "update_product": "sha256:f6594777a4dd8f128e1e31385348c6a0db725e1a9517d7ad4a8bfebc674fcfae"
+        "set_product_booking_config": "sha256:4e62e20e1df99062c81b1fee74b2d0c9c8fa6aa9451a48702bf19e059374b5b3",
+        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63"
       }
     },
     {
@@ -136698,7 +137025,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a",
-        "update_product": "sha256:f6594777a4dd8f128e1e31385348c6a0db725e1a9517d7ad4a8bfebc674fcfae",
+        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63",
         "update_site_page": "sha256:6923a946633c555e3ebbb57ededb484a17062e047c8f70abe15661b26e17f187"
       }
     },
@@ -136714,14 +137041,14 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:b3c7230f3cc8f321cf6778748488186b3246ee7dd8b0a4c14faba76aa332f448",
-        "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
+        "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
-        "update_product": "sha256:f6594777a4dd8f128e1e31385348c6a0db725e1a9517d7ad4a8bfebc674fcfae"
+        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63"
       }
     }
   ]

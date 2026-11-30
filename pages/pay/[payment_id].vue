@@ -99,12 +99,17 @@
           </div>
 
           <div class="flex justify-between items-baseline border-t border-default pt-5">
-            <span class="font-semibold text-highlighted">{{ laterPayments.length ? t('payment.due_today') : t('payment.total') }} <span class="underline">{{ handoff.currency }}</span></span>
+            <span class="font-semibold text-highlighted">{{ laterPayments.length || handoff.deposit?.balance_minor ? t('payment.due_today') : t('payment.total') }} <span class="underline">{{ handoff.currency }}</span></span>
             <span class="font-semibold text-highlighted tabular-nums" data-payment-total>
               {{ paymentMoney(review ? review.total : handoff.subtotal, handoff.currency) }}
             </span>
           </div>
           <p v-if="review && review.tax_included > 0" class="text-xs text-muted" data-payment-tax-included>{{ t('payment.tax_included', { amount: paymentMoney(review.tax_included, review.currency) }) }}</p>
+          <!-- A deposit toward the price (#2179): the rest is paid to the business at the start. -->
+          <dl v-if="handoff.deposit && handoff.deposit.balance_minor > 0" class="border-t border-default pt-5 space-y-2 text-sm" data-payment-deposit>
+            <div class="flex justify-between gap-4"><dt class="text-default">{{ t('payment.balance_at_start') }}</dt><dd class="tabular-nums text-default">{{ money(handoff.deposit.balance_minor) }}</dd></div>
+            <div class="flex justify-between gap-4 font-semibold"><dt>{{ t('payment.booking_total') }}</dt><dd class="tabular-nums">{{ money(handoff.deposit.total_minor) }}</dd></div>
+          </dl>
           <!-- A long stay paid monthly: each later month on its date, and what the stay costs in all. -->
           <div v-if="laterPayments.length" class="border-t border-default pt-5 space-y-2" data-payment-schedule>
             <h3 class="text-sm font-semibold text-highlighted">{{ t('payment.later_payments') }}</h3>
@@ -134,7 +139,7 @@
             </div>
           </section>
 
-          <i18n-t :keypath="laterPayments.length ? 'payment.monthly_agreement' : 'payment.agreement'" tag="p" scope="global" class="text-xs text-muted leading-relaxed">
+          <i18n-t :keypath="laterPayments.length ? 'payment.monthly_agreement' : handoff.deposit && handoff.deposit.balance_minor > 0 ? 'payment.deposit_agreement' : 'payment.agreement'" tag="p" scope="global" class="text-xs text-muted leading-relaxed">
             <template #terms>
               <NuxtLink v-if="termsPath" :to="termsPath" class="font-semibold text-default underline">{{ termsLabel }}</NuxtLink>
               <template v-else>{{ termsLabel }}</template>
@@ -343,8 +348,10 @@ const priceLines = computed(() => {
     // Pickup is a line of its own, free, and says where.
     ...(value.order.delivery_method === 'pickup' ? [{ label: [value.order.pickup_location_title ? t('shop.pickup_free', { place: value.order.pickup_location_title }) : t('shop.pickup'), value.order.pickup_location_address].filter(Boolean).join(' · '), amount: t('shop.free') }] : []),
   ]
-  if (value.quantity === 1) return [{ label: value.title, amount: money(value.subtotal) }]
-  return [{ label: t('payment.unit_line', { price: money(value.unit_amount), count: guests.value || value.quantity }), amount: money(value.subtotal) }]
+  // A deposit is paid toward the whole price, which is what the line shows.
+  const price = value.deposit?.total_minor ?? value.subtotal
+  if (value.quantity === 1) return [{ label: value.title, amount: money(price) }]
+  return [{ label: t('payment.unit_line', { price: money(value.unit_amount), count: guests.value || value.quantity }), amount: money(price) }]
 })
 
 // After a provider redirect, settle first. The payment form is only needed if

@@ -7,7 +7,8 @@ import { execute, executeBatch, queryFirst, type DbClient, type BatchQuery } fro
 import { assertPriceShape, PRICE_TAX_BEHAVIORS, type Price } from '~/shared/prices'
 import { isRecord } from '~/server/utils/type-guards'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
-import { paidQuantity, type ResolvedBookingSession } from '~/server/utils/availability'
+import type { ResolvedBookingSession } from '~/server/utils/availability'
+import { bookingCharge, paidQuantity } from '~/shared/booking-payment'
 import { paymentsStripe, requireStripeCheckoutAcceptance, validatedSurchargeBasisPoints, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { tokenHash } from './buyer'
@@ -131,6 +132,8 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   let answers: FormAnswerSnapshot[] = []
   // A seat is paid per guest; a table's deposit once for the booking; a stay once for its nights.
   let purchaseQuantity = 1
+  /** A session's price for the party and what is paid now: the whole price, or a deposit toward it (#2179). */
+  let charge: { total_minor: number; due_now_minor: number } | null = null
   let connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode'> | undefined
   let projectionTitle: string
   let projectionTaxCode: string | null
@@ -156,7 +159,13 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     }
     purchaseQuantity = snapshot.quantity
     const frozenPrice = snapshot.price as Pick<Price, 'unit_amount' | 'currency' | 'tax_behavior'>
-    if (frozenPrice.unit_amount * purchaseQuantity !== frozen.amount || frozenPrice.currency !== frozen.currency) throw new HTTPError({statusCode:409,statusMessage:'Stored checkout snapshot does not match its payment'})
+    // A checkout frozen before deposits (#2179) has no charge: it took the whole price.
+    if (snapshot.charge !== undefined) {
+      const frozenCharge = snapshot.charge
+      if (!isRecord(frozenCharge) || !Number.isSafeInteger(frozenCharge.total_minor) || !Number.isSafeInteger(frozenCharge.due_now_minor)) throw new HTTPError({ statusCode: 409, statusMessage: 'Stored checkout snapshot does not match its payment' })
+      charge = { total_minor: frozenCharge.total_minor as number, due_now_minor: frozenCharge.due_now_minor as number }
+    }
+    if ((charge ? charge.due_now_minor : frozenPrice.unit_amount * purchaseQuantity) !== frozen.amount || frozenPrice.currency !== frozen.currency) throw new HTTPError({statusCode:409,statusMessage:'Stored checkout snapshot does not match its payment'})
     if (input.buyerUserId !== null && frozen.buyer_user_id !== input.buyerUserId) throw new HTTPError({statusCode:403,statusMessage:'Checkout belongs to another buyer'})
     if (input.unit === 'slot') {
       if (snapshot.product_id !== input.productId || snapshot.variant_id !== input.variantId || snapshot.session_id !== input.sessionId
@@ -186,10 +195,12 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   } else if (input.unit === 'slot') {
     if (!input.terms) throw new Error('A new checkout requires the selected offering and its price')
     const { price: timedPrice, resolved: { config }, title, taxCode } = input.terms
-    purchaseQuantity = paidQuantity(config, input.quantity)
+    purchaseQuantity = paidQuantity(config.payment_basis, input.quantity)
     price = timedPrice
     catalogPriceId = timedPrice.id
     policy = bookingPolicy(config, timedPrice)
+    if (!policy.payment) throw new Error('A session checkout takes an online payment')
+    charge = bookingCharge(policy.payment, input.quantity)
     if (input.answers === null) throw new Error('A new checkout carries the answers the guest gave')
     answers = input.answers
     projectionTitle = title
@@ -221,7 +232,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     automaticTax = acceptance.automaticTax
   }
   if(!price || !connected?.stripe_account_id || automaticTax === undefined || !methodConfigurationId)throw new Error('Immutable checkout price or connected account is missing')
-  const amount = price.unit_amount*purchaseQuantity
+  const amount = charge ? charge.due_now_minor : price.unit_amount*purchaseQuantity
   assertMinorAmount(amount)
   const id = previous?.id ?? crypto.randomUUID(), holdId = crypto.randomUUID()
   const returnToken=previous?.return_token ?? crypto.randomUUID()+crypto.randomUUID()
@@ -258,7 +269,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
         params: [holdId,input.organizationId,stay.product_id,stay.location_id,stay.timezone,input.buyerUserId,approval?.conversationId ?? null,id,stay.adults+stay.children,amount,price.currency,stay.check_in_date,stay.check_out_date,expiresAt,now] }
     }
     const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, billing_fx: billingFx,
-      policy, ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
+      policy, ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
     const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
     try { await executeBatch(db,[
       { query: `INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,location_id,currency,amount,price_snapshot_json,idempotency_key,checkout_expires_at,return_token,return_token_hash,return_expires_at,created_at,updated_at)

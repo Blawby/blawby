@@ -26,14 +26,14 @@ import { TURNOVER_HOME_FROM } from '~/server/domain/tasks'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { depositTaskQuery, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
-import { stayRequestConfirmationKey } from '~/server/domain/requests'
+import { bookingDay, stayRequestConfirmationKey } from '~/server/domain/requests'
 import { checkoutStayChangedEvent, isStayNightConflict, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 
 export interface CheckoutHold {
   id:string; organization_id:string; product_id:string|null; variant_id:string|null; session_id:string|null; location_id:string|null
   buyer_user_id:string|null; conversation_id:string|null; quantity:number; status:string; converted_booking_id:string|null
-  starts_at: string; ends_at: string
+  starts_at: string; ends_at: string; timezone: string | null
   booking_ends_at: string | null; booking_version: number | null
   home: (Omit<CheckoutHome, 'name' | 'variant_id'> & { variants: string[] }) | null
   organization_exists: number
@@ -51,7 +51,7 @@ type PaymentReconciliation = { intent: Stripe.PaymentIntent; settlement?: { paym
 export const checkoutHoldSql = `SELECT json_object(
   'id',h.id,'organization_id',h.organization_id,'product_id',h.product_id,'variant_id',h.variant_id,'session_id',h.session_id,
   'location_id',h.location_id,'buyer_user_id',h.buyer_user_id,'conversation_id',h.conversation_id,
-  'starts_at',h.starts_at,'ends_at',h.ends_at,'quantity',h.quantity,'status',h.status,'converted_booking_id',h.converted_booking_id,
+  'starts_at',h.starts_at,'ends_at',h.ends_at,'timezone',h.timezone,'quantity',h.quantity,'status',h.status,'converted_booking_id',h.converted_booking_id,
   'session_allocation',json(CASE WHEN h.session_id IS NOT NULL AND h.status='active' THEN (
     SELECT json_object('starts_at',starts_at,'ends_at',ends_at,'location_id',location_id,'timezone',timezone,
       'status',status,'opening_hours',opening_hours,'special_hours',special_hours,'provider_id',provider_id)
@@ -384,7 +384,18 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
  if(hold.session_id){
   if(!hold.conversation_id)throw new Error('Visit hold has no guest conversation')
   if(!hold.variant_id)throw new Error('Booking hold has no offering or session')
-  claim=[await sessionClaimQuery(db,{env,bookingId,organizationId:hold.organization_id,productId:hold.product_id,sessionId:hold.session_id,saved:hold.session_allocation,productVariantId:hold.variant_id,partySize:hold.quantity,userId:hold.buyer_user_id,now,payment: { id: payment.id, startsAt: hold.starts_at, endsAt: hold.ends_at, locationId: hold.location_id },policyJson:policy,answers:frozenAnswers(snapshot),websiteSource:await checkoutWebsiteSource(db,payment,hold.conversation_id)}),
+  // A session paid by a deposit (#2179) records its whole price; the rest is its balance, due at the session.
+  const charge=isRecord(snapshot.charge)&&isRecord(snapshot.policy.payment)&&isRecord(snapshot.policy.payment.prepayment)?snapshot.charge as {total_minor:number;due_now_minor:number}:null
+  if(charge&&charge.due_now_minor!==payment.amount)throw new Error('Deposit payment does not match its frozen charge')
+  const total=charge&&charge.due_now_minor<charge.total_minor?{minor:charge.total_minor,currency:payment.currency}:null
+  if(total){
+   if(!hold.timezone)throw new Error('Deposit hold has no session timezone')
+   const ledger={owner:'app' as const,channel:'direct' as const,check_in_date:bookingDay(hold.starts_at,hold.timezone),check_out_date:bookingDay(hold.ends_at,hold.timezone),total_minor:total.minor,timezone:hold.timezone}
+   owed.push(...stayPaymentTaskQueries({organizationId:payment.organization_id,now,stay:{...ledger,id:bookingId,product_id:hold.product_id,status:'confirmed'},
+    money:stayMoney(ledger,{offline_payments_json:'[]',online_payments_json:JSON.stringify([{period_start:null,captured_minor:payment.amount,refunded_minor:0}]),installments_json:null}),
+    guard:{query:"EXISTS (SELECT 1 FROM bookings WHERE id=? AND status='confirmed')",params:[bookingId]}}))
+  }
+  claim=[await sessionClaimQuery(db,{env,bookingId,organizationId:hold.organization_id,productId:hold.product_id,sessionId:hold.session_id,saved:hold.session_allocation,productVariantId:hold.variant_id,partySize:hold.quantity,userId:hold.buyer_user_id,now,payment: { id: payment.id, startsAt: hold.starts_at, endsAt: hold.ends_at, locationId: hold.location_id },policyJson:policy,total,answers:frozenAnswers(snapshot),websiteSource:await checkoutWebsiteSource(db,payment,hold.conversation_id)}),
    assertWrite({ query: 'changes() = 1', params: [] }),
    // The conversation the checkout waited in is the booking's; an operator's checkout records the status the booking was created in.
    {query:`UPDATE conversations SET booking_id=v.id,payload_json=CASE WHEN json_type(payload_json,'$.provenance')='object' THEN json_set(payload_json,'$.provenance.creation_status',v.status) ELSE payload_json END FROM bookings v

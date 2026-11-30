@@ -152,7 +152,11 @@ function snapshotOf(payment: Payment) {
   // A booking's purchase of nights carries its stay; one of a session's seats names its session.
   const stay = isStayPurchase(snapshot.stay) ? snapshot.stay : null
   if (snapshot.stay !== undefined && !stay) throw new Error('Stay payment has no valid stay purchase')
+  // A session paid by a deposit (#2179): the price it was paid toward, and whether the guest's cancellation keeps it.
+  const charge = snapshot.charge as { total_minor: number; due_now_minor: number } | undefined
+  const prepayment = (snapshot.policy as { payment?: { prepayment?: { refundable: boolean } | null } | null } | undefined)?.payment?.prepayment ?? null
   return {
+    deposit: charge && prepayment ? { total_minor: charge.total_minor, balance_minor: charge.total_minor - charge.due_now_minor, refundable: prepayment.refundable } : null,
     title: snapshot.title, quantity: snapshot.quantity as number, unit_amount: snapshot.price!.unit_amount as number, product_id: typeof snapshot.product_id === 'string' ? snapshot.product_id : null,
     stay: stay ? { check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, nights: stay.nightly.length, nightly: stay.nightly.map(night => night.price_minor), adults: stay.adults, children: stay.children, infants: stay.infants, cancellation_policy: stay.cancellation_policy, product_id: stay.product_id,
       // A long stay paid monthly: today's first month, then each later one on its date.
@@ -185,7 +189,8 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
   const productId = snapshot.stay?.product_id ?? snapshot.product_id
   // A payment outlives its product: a deleted product leaves its kind unknown, and the summary omits what depends on it.
   // Null once it has passed: paying now buys a booking that is already non-refundable. A stay's terms are its booked policy.
-  const freeUntil = heldSlot && payment.hold_starts_at ? freeCancellationUntil(payment.hold_starts_at, payment.advance_notice_minutes) : null
+  // A deposit the guest's cancellation keeps is never free to cancel.
+  const freeUntil = heldSlot && payment.hold_starts_at && snapshot.deposit?.refundable !== false ? freeCancellationUntil(payment.hold_starts_at, payment.advance_notice_minutes) : null
   const ownerType = productId ? 'product' : 'business_location'
   const placements = payment.picture_placements
     ? JSON.parse(payment.picture_placements) as (PicturePlacement & { owner_type: string })[]
@@ -236,7 +241,7 @@ export async function preparePaymentHandoff(organization: BatchQuery, paymentId:
       customerSession = session.client_secret
     }
     return {
-      payment_id: payment.id, state, title: snapshot.title, quantity: snapshot.quantity, unit_amount: snapshot.unit_amount, stay: snapshot.stay,
+      payment_id: payment.id, state, title: snapshot.title, quantity: snapshot.quantity, unit_amount: snapshot.unit_amount, stay: snapshot.stay, deposit: snapshot.deposit,
       ...handoffSubject(payment, snapshot, state), subtotal: payment.amount, currency: payment.currency, expires_at: payment.checkout_expires_at,
       stripe_account_id: payment.stripe_account_id, publishable_key: keys.publishableKey, payment_method_types: intent.payment_method_types,
       customer_session_client_secret: customerSession,

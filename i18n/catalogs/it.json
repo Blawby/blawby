@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "Raccontaci il tuo progetto",
   "vertical.agency.person": "persona",
   "vertical.agency.people_plural": "persone",
-  "vertical.agency.location": "Ufficio"
+  "vertical.agency.location": "Ufficio",
+  "booking_policy.cancellation_deposit_kept": "L'acconto non è rimborsabile: non viene restituito se annulli. Puoi annullare online fino a {window} prima dell'orario di inizio.",
+  "booking_policy.prepayment_per_guest": "Al momento della prenotazione si paga un acconto di {amount} a persona. Il resto del prezzo si paga all'attività all'inizio.",
+  "booking_policy.prepayment_per_booking": "Al momento della prenotazione si paga un acconto di {amount}. Il resto del prezzo si paga all'attività all'inizio.",
+  "booking_policy.cancel_deposit_kept": "L'acconto di {amount} non è rimborsabile, quindi non verrà restituito.",
+  "payment.booking_total": "Totale prenotazione",
+  "payment.balance_at_start": "Da pagare all'inizio",
+  "payment.deposit_agreement": "Selezionando il pulsante, accetto i {terms} e di pagare l'acconto dovuto oggi. Il resto del prezzo si paga all'attività all'inizio."
 }

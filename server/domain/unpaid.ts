@@ -13,8 +13,9 @@ import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils
 
 /*
   Who owes the business money (#2079), defined on the booking: a month of a
-  stay paid monthly that has started unpaid, a stay that has begun with less
-  paid than its total, and a deposit or retainer asked for and not received.
+  stay paid monthly that has started unpaid, a stay or a session paid by a
+  deposit (#2179) that has begun with less paid than its total, and a deposit
+  or retainer asked for and not received.
   A channel's reservation is paid through its channel and never owes here; a
   cancelled booking owes nothing. Everything is read from stored rows: the
   booking, the plan its checkout froze, Stripe payments, receipts recorded
@@ -94,7 +95,7 @@ export interface Due {
   /** Names it within its booking: `rent:<period_start>`, `balance` or `deposit`. */
   key: string
   reason: UnpaidReason
-  /** What it is for: "Rent for Dec 1 – Jan 1", "Stay balance", the deposit's own label. */
+  /** What it is for: "Rent for Dec 1 – Jan 1", "Balance", the deposit's own label. */
   label: string
   period_start: string | null
   period_end: string | null
@@ -127,11 +128,11 @@ export interface DueBooking {
 const dayStart = (day: string, timezone: string) => localDateTimeToInstant(day, '00:00', timezone, 'compatible').toISOString()
 const shortDay = (day: string) => formatCalendarDate(day, 'en', { month: 'short', day: 'numeric' })
 
-/** What a stay still has to pay: each unpaid month of a stay paid monthly, or the rest of its total. Nothing for a channel's, a request or a cancelled stay. */
+/** What a stay or a session paid by a deposit still has to pay: each unpaid month of a stay paid monthly, or the rest of its total from its first day. Nothing for a channel's, a request or a cancelled booking. */
 export function stayDues(stay: LedgerStay & { status: DueBooking['status'] }, money: Pick<StayMoney, 'installments' | 'paid_minor'>, now = new Date()): Due[] {
   if (stay.status !== 'confirmed' || isChannelManagedStay(stay)) return []
   const today = localDateAt(now, stay.timezone)
-  const balance = (owed: number): Due[] => owed > 0 ? [{ key: 'balance', reason: 'balance', label: 'Stay balance', period_start: null, period_end: null, owed_minor: owed,
+  const balance = (owed: number): Due[] => owed > 0 ? [{ key: 'balance', reason: 'balance', label: 'Balance', period_start: null, period_end: null, owed_minor: owed,
     due_at: dayStart(stay.check_in_date, stay.timezone), due_on: stay.check_in_date, owed: stay.check_in_date <= today }] : []
   if (money.installments) {
     const months: Due[] = money.installments.filter(period => period.paid_minor < period.amount_minor).map(period => ({
@@ -163,12 +164,12 @@ export function depositDue(booking: DueBooking): Due | null {
 /** Every unpaid thing of one booking, oldest first. */
 export function bookingDues(booking: DueBooking, money: StayMoneyRow | null, now = new Date()): Due[] {
   const deposit = depositDue(booking)
-  const stay = booking.unit === 'nights' && booking.total_minor !== null && money ? stayDues(ledgerStay(booking), stayMoney(ledgerStay(booking), money, now), now) : []
+  const stay = booking.total_minor !== null && money ? stayDues(ledgerStay(booking), stayMoney(ledgerStay(booking), money, now), now) : []
   return [...stay, ...(deposit ? [deposit] : [])].sort((left, right) => left.due_at.localeCompare(right.due_at) || left.key.localeCompare(right.key))
 }
 
 function ledgerStay(booking: DueBooking): LedgerStay & { status: DueBooking['status'] } {
-  if (booking.total_minor === null) throw new Error(`Stay ${booking.id} has no total`)
+  if (booking.total_minor === null) throw new Error(`Booking ${booking.id} has no total`)
   return { owner: booking.owner, channel: booking.channel, status: booking.status, total_minor: booking.total_minor, timezone: booking.timezone,
     check_in_date: bookingDay(booking.starts_at, booking.timezone), check_out_date: bookingDay(booking.ends_at, booking.timezone) }
 }
@@ -234,19 +235,32 @@ const RECEIPTS_CHANGED = 'RECEIPTS_CHANGED'
 export const receiptsChanged = (error: unknown) => error instanceof Error && error.message.includes(RECEIPTS_CHANGED)
 
 /** A stay's money as a write that changes it reads it first. */
-export type StayMoneyFacts = LedgerStay & StayMoneyRow & { id: string; product_id: string; status: DueBooking['status'] }
+export type StayMoneyFacts = LedgerStay & StayMoneyRow & { id: string; product_id: string; status: DueBooking['status']; currency: string }
 
-/** One stay's money by its id; null for a booking that is not a stay or has no total. */
+/** One booking's money by its id: a stay, or a session paid by a deposit; null for a booking with no total. */
 export async function readStayMoney(db: DbClient, organizationId: string, bookingId: string): Promise<StayMoneyFacts | null> {
   const [rows] = await executeBatch(db, [{
-    query: `SELECT b.id, b.product_id, b.status, b.owner, b.channel, b.timezone, b.starts_at, b.ends_at, b.total_minor, ${stayMoneyColumns('b')}
-      FROM bookings b WHERE b.organization_id = ? AND b.id = ? AND b.product_session_id IS NULL AND b.total_minor IS NOT NULL`,
+    query: `SELECT b.id, b.product_id, b.status, b.owner, b.channel, b.timezone, b.starts_at, b.ends_at, b.total_minor, b.currency, ${stayMoneyColumns('b')}
+      FROM bookings b WHERE b.organization_id = ? AND b.id = ? AND b.total_minor IS NOT NULL`,
     params: [organizationId, bookingId],
   }], { operation: 'Read stay money' })
   const row = rows!.results[0] as (Omit<StayMoneyFacts, 'check_in_date' | 'check_out_date'> & { starts_at: string; ends_at: string }) | undefined
   if (!row) return null
   const { starts_at: startsAt, ends_at: endsAt, ...facts } = row
   return { ...facts, check_in_date: bookingDay(startsAt, row.timezone), check_out_date: bookingDay(endsAt, row.timezone) }
+}
+
+/**
+ * A session paid by a deposit (#2179) as the team reads it: its whole price,
+ * what was paid online and recorded at the session, what is left, and each
+ * receipt recorded outside Stripe.
+ */
+export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
+  const money = stayMoney(booking, booking)
+  return {
+    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, owed_minor: Math.max(booking.total_minor - money.paid_minor, 0),
+    payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
+  }
 }
 
 /** `stayPaymentTaskQueries` for a stay as `readStayMoney` read it, changed by the caller to what its write leaves. */
@@ -319,7 +333,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
      WHERE b.organization_id = ${organization.sql} AND b.status = 'confirmed' AND b.owner = 'app' AND b.channel = 'direct'
-       AND (COALESCE(b.deposit_minor, 0) > 0 OR (b.product_session_id IS NULL AND b.total_minor > 0))
+       AND (COALESCE(b.deposit_minor, 0) > 0 OR b.total_minor > 0)
        ${bookings ? `AND b.id IN (${bookings.sql})` : ''}
      ORDER BY b.starts_at, b.id`,
     params: [...organization.params ?? [], ...bookings?.params ?? []],
@@ -361,7 +375,7 @@ export async function writeExistingPaymentTasks(db: DbClient, organizationId: st
   const [read] = await executeBatch(db, [unpaidQuery({ sql: '?', params: [organizationId] })], { operation: 'Read existing debts' })
   const rows = read!.results as UnpaidRow[]
   const queries = rows.flatMap(row => [
-    ...(row.unit === 'nights' && row.total_minor !== null ? stayPaymentTaskQueries({ organizationId, now: stamp, stay: { ...ledgerStay(row), id: row.id, product_id: row.product_id }, money: stayMoney(ledgerStay(row), row, now) }) : []),
+    ...(row.total_minor !== null ? stayPaymentTaskQueries({ organizationId, now: stamp, stay: { ...ledgerStay(row), id: row.id, product_id: row.product_id }, money: stayMoney(ledgerStay(row), row, now) }) : []),
     depositTaskQuery(organizationId, { sql: '?', params: [row.id] }, stamp),
   ])
   if (options.write) for (let start = 0; start < queries.length; start += MAX_D1_BATCH_STATEMENTS) {

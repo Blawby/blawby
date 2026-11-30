@@ -18,7 +18,7 @@ import { H3Event } from 'h3'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
 import { buyerActivities, buyerPaymentActivityPath, claimCheckoutReturn, tokenHash } from '../../server/domain/payments/buyer.ts'
 import { loadBuyerBookingDetails } from '../../server/utils/dashboard-booking-details.ts'
-import { cancelBookingRequest, requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
+import { cancelBookingRequest, getGuestRequest, requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { appendMessage, markConversationRead, readGuestConversation, resolveConversationAccess } from '../../server/domain/conversations.ts'
 import { transferBookingGuestSeat } from '../../server/domain/conversation-participants.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
@@ -34,15 +34,16 @@ import { createAuth } from '../../server/utils/auth.ts'
 import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/cancel.post.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
-import { readHomeCalendar } from '../../server/domain/stays.ts'
+import { deleteSessionPayment, readHomeCalendar, recordSessionPayment } from '../../server/domain/stays.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
 import { getStripe } from '../../server/utils/billing.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
+import { moveBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { approveRefundAuthorization, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
-import { readUnpaid, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
+import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, quoteOrder, readOrder, saveShippingZone } from '../../server/domain/goods.ts'
 import { mcpFinancialApprovalErrorResult } from '../../server/utils/mcp-financial-handoff.ts'
 import { handlePaymentsTools } from '../../server/utils/mcp-tools/payments.ts'
@@ -103,27 +104,30 @@ async function diningTables(db: D1Database) {
 const seatingRemaining = async (db: D1Database) => db.prepare("SELECT s.capacity - COALESCE((SELECT SUM(b.party_size) FROM bookings b WHERE b.product_session_id = s.id AND b.status IN ('pending','confirmed')), 0) AS remaining FROM product_sessions s WHERE s.id = 'seating'").first<number>('remaining')
 
 /** A table booked with its deposit captured: the guest's request, the deposit Stripe charged, and the booking it made. */
-async function paidTable(db: D1Database, env: CloudflareEnv, key: string) {
+async function paidTable(db: D1Database, env: CloudflareEnv, key: string, terms: object = TABLE_TERMS) {
  const opening = { id: `${key}-request`, kind: 'booking' as const, organization_id: ORG, location_id: 'dining', user_id: 'verified', booking_id: null, payload: { ...threadPayloadForGuest({ name: 'Verified', email: 'verified@example.com', phone: '+12025550123' }), cancellation: { token_hash: `${key}-token-hash`, expires_at: '2100-01-01T00:00:00.000Z', used_at: null } }, created_at: NOW }
  await db.batch(requestInsertQueries(opening).map(write => db.prepare(write.query).bind(...write.params)))
- const booking = await claimSessionCapacity(db, { websiteSource: null, policyJson: JSON.stringify(TABLE_TERMS), env, organizationId: ORG, productId: 'tables', sessionId: 'seating', productVariantId: 'table-variant', partySize: 1, userId: 'verified' })
+ const booking = await claimSessionCapacity(db, { websiteSource: null, policyJson: JSON.stringify(terms), env, organizationId: ORG, productId: 'tables', sessionId: 'seating', productVariantId: 'table-variant', partySize: 1, userId: 'verified' })
  await nameConversationBooking(db, opening.id, booking.bookingId)
  await db.prepare("INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,location_id,currency,amount,tax_amount,captured_amount,stripe_payment_intent_id,stripe_charge_id,price_snapshot_json,created_at,updated_at) VALUES(?,?,'verified','acct_seller',0,'booking',?,'dining','USD',10000,500,10500,?,?,?,?,?)")
-  .bind(key, ORG, booking.bookingId, `pi_${key}`, `ch_${key}`, JSON.stringify({ title: 'Dining tables', tax_code: null, price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: false, method_configuration_id: 'pmc_seller', policy: TABLE_TERMS }), NOW, NOW).run()
+  .bind(key, ORG, booking.bookingId, `pi_${key}`, `ch_${key}`, JSON.stringify({ title: 'Dining tables', tax_code: null, price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: false, method_configuration_id: 'pmc_seller', policy: terms }), NOW, NOW).run()
  await db.prepare("INSERT INTO payment_checkout_holds(id,organization_id,product_id,variant_id,price_id,session_id,location_id,timezone,buyer_user_id,conversation_id,payment_id,quantity,amount,currency,starts_at,ends_at,status,expires_at,created_at,converted_booking_id) VALUES(?,?,'tables','table-variant','table-price','seating','dining','UTC','verified',?,?,1,10000,'USD','2099-10-01T13:00:00.000Z','2099-10-01T15:00:00.000Z','converted','2100-01-01T00:00:00.000Z',?,?)").bind(`${key}-hold`, ORG, opening.id, key, NOW, booking.bookingId).run()
  return { id: opening.id, organizationId: ORG, kind: 'booking' as const, env, bookingId: booking.bookingId }
 }
 
-test('guest table cancellation refunds until 24 hours before the start, through Stripe full remaining refund for both buyer and token credentials', { timeout: 120_000 }, async t => {
+test('guest table cancellation refunds until 24 hours before the start, through Stripe full remaining refund for both buyer and token credentials, and never returns a non-refundable deposit', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()
  try {
   const env = { ...bootEnv, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_SECRET: 'local-proof-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', STRIPE_SECRET_KEY: 'sk_test_local_boundary' }
   await diningTables(db)
   // Each cancellation frees the one seating for the next.
   for (const credential of ['buyer', 'token'] as const) {
-   for (const policy of [{ now: '2099-09-30T13:00:00.000Z', refundable: true }, { now: '2099-09-30T13:00:00.001Z', refundable: false }]) {
-    const key = `${credential}-${policy.refundable ? 'early' : 'late'}`
-    const paid = await paidTable(db, env, key)
+   // A deposit the guest agreed is non-refundable (#2179) is kept even when they cancel in time.
+   const kept = { ...TABLE_TERMS, payment: { ...TABLE_TERMS.payment!, prepayment: { unit_amount: 10000, basis: 'per_booking' as const, refundable: false } } }
+   for (const policy of [{ name: 'early', now: '2099-09-30T13:00:00.000Z', refundable: true, terms: TABLE_TERMS }, { name: 'late', now: '2099-09-30T13:00:00.001Z', refundable: false, terms: TABLE_TERMS },
+    { name: 'kept', now: '2099-09-30T13:00:00.000Z', refundable: false, terms: kept }]) {
+    const key = `${credential}-${policy.name}`
+    const paid = await paidTable(db, env, key, policy.terms)
     const input = { ...paid, ...(credential === 'buyer' ? { buyerUserId: 'verified' } : { tokenHash: `${key}-token-hash` }), now: policy.now }
     const originalFetch = globalThis.fetch
     const refundKey = `guest-cancelled-booking:${paid.bookingId}`
@@ -913,7 +917,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     assert.equal(openHandoff.headers.get('cache-control'), 'private, no-store')
     const open = await openHandoff.json()
     assert.deepEqual(open, {
-      payment_id: 'changing', state: 'open', title: 'Cabin', quantity: 1, unit_amount: 20000,
+      payment_id: 'changing', state: 'open', title: 'Cabin', quantity: 1, unit_amount: 20000, deposit: null,
       stay: { product_id: 'cabin', check_in_date: '2099-10-01', check_out_date: '2099-10-03', nights: 2, nightly: [10000, 10000], adults: 1, children: 0, infants: 0, cancellation_policy: 'flexible', installments: null, later_payments_add_tax: false },
       approved_stay_path: null,
       billing_details: { name: 'Guest', email: 'guest@example.com' },
@@ -1315,7 +1319,7 @@ test('a card is authorized, booked, then captured, and an expired payment window
  } finally { await runtime.dispose() }
 })
 
-test('a month Stripe collects closes its Today task and a refund of it reopens it, through the payment webhooks (#2079)', { timeout: 120_000 }, async t => {
+test('a month Stripe collects closes its Today task and a refund of it reopens it, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it and follows its party size (#2179)', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()
  try {
   const env = stripeEnv(bootEnv)
@@ -1358,6 +1362,60 @@ test('a month Stripe collects closes its Today task and a refund of it reopens i
   await deliver('evt_re_february', 'refund.updated', { id: 're_february', metadata: {} })
   assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE stripe_payment_intent_id = 'pi_february'").first('refunded_amount'), 100000)
   assert.deepEqual([await february(), await owes()], ['open', [['lease', 'Rent for Feb 1 – Mar 1', 100000]]])
+
+  // A table for two at $100 a guest, booked with a $50 deposit (#2179): the rest is one balance due on its day.
+  await diningTables(db)
+  // A seating three days out, within the booking horizon, with room for five.
+  const soon = new Date(Date.now() + 3 * 86_400_000)
+  soon.setUTCHours(13, 0, 0, 0)
+  const sessionDay = soon.toISOString().slice(0, 10)
+  await db.batch([
+   db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES('soon-seating',?,'tables','dining','UTC',?,?,5,'scheduled','host','host')").bind(ORG, soon.toISOString(), new Date(soon.getTime() + 7_200_000).toISOString()),
+   db.prepare("INSERT INTO member(id,organizationId,userId,role,createdAt) VALUES('owner-member',?,'other','owner',1)").bind(ORG),
+   db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,'tables',1,'host','host')").bind(ORG),
+  ])
+  const terms = { ...TABLE_TERMS, payment: { ...TABLE_TERMS.payment, basis: 'per_guest', prepayment: { unit_amount: 5000, basis: 'per_booking', refundable: true } } }
+  const opening = { id: 'deposit-request', kind: 'booking' as const, organization_id: ORG, location_id: 'dining', user_id: 'verified', booking_id: null, payload: threadPayloadForGuest({ name: 'Verified', email: 'verified@example.com', phone: '+12025550123' }), created_at: NOW }
+  await db.batch(requestInsertQueries(opening).map(write => db.prepare(write.query).bind(...write.params)))
+  const { bookingId: table } = await claimSessionCapacity(db, { websiteSource: null, policyJson: JSON.stringify(terms), env, organizationId: ORG, productId: 'tables', sessionId: 'soon-seating', productVariantId: 'table-variant', partySize: 2, userId: 'verified' })
+  await nameConversationBooking(db, opening.id, table)
+  await db.batch([
+   db.prepare("UPDATE bookings SET total_minor = 20000, currency = 'USD' WHERE id = ?").bind(table),
+   db.prepare(`INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,currency,amount,captured_amount,stripe_payment_intent_id,price_snapshot_json,created_at,updated_at)
+     VALUES('table-deposit',?,'verified','acct_seller',0,'booking',?,'USD',5000,5000,'pi_table_deposit','{}',?,?)`).bind(ORG, table, NOW, NOW),
+  ])
+  await writeExistingPaymentTasks(db, ORG, { write: true })
+  // Each fact read back by another path than the write: the stored total, the balance reader, Today's task and Unpaid on the day.
+  const state = async () => {
+   const facts = await readStayMoney(db, ORG, table)
+   const unpaid = (await readUnpaid(db, { organizationId: ORG, role: 'owner' }, new Date(soon.getTime() + 86_400_000))).bookings.find(booking => booking.booking_id === table)
+   return { total: await db.prepare('SELECT total_minor FROM bookings WHERE id = ?').bind(table).first('total_minor'), owed: facts && sessionBalance(facts).owed_minor,
+    task: await db.prepare('SELECT status, due_at FROM tasks WHERE dedupe_key = ?').bind(`payment:${table}:balance`).first(), unpaid: unpaid?.owed_minor ?? 0 }
+  }
+  const due = `${sessionDay}T00:00:00.000Z`
+  assert.deepEqual(await state(), { total: 20000, owed: 15000, task: { status: 'open', due_at: due }, unpaid: 15000 })
+  // The host records the rest received at the table: the balance closes on Today; deleting the receipt owes it again.
+  const manager = { organizationId: ORG, actorId: 'host', manage: true } as const
+  const recorded = await recordSessionPayment(db, env, manager, table, { amount_minor: 15000, method: 'cash', paid_on: sessionDay, idempotency_key: 'table-cash' })
+  assert.deepEqual([recorded.paid_minor, recorded.total_minor, recorded.payment_status], [20000, 20000, 'paid'])
+  assert.deepEqual(await state(), { total: 20000, owed: 0, task: { status: 'done', due_at: due }, unpaid: 0 })
+  await deleteSessionPayment(db, env, manager, table, recorded.payment.id)
+  assert.deepEqual(await state(), { total: 20000, owed: 15000, task: { status: 'open', due_at: due }, unpaid: 15000 })
+
+  // A third guest joins: the price is the frozen $100 a guest for three, nothing more is charged online, and the balance grows.
+  const move = async (party: number, key: string) => moveBooking(db, env, (await getGuestRequest(db, opening.id))!, { userId: 'other' },
+   { kind: 'booking', product_session_id: 'soon-seating', party_size: party, version: await db.prepare('SELECT version FROM bookings WHERE id = ?').bind(table).first<number>('version') }, key)
+  assert.deepEqual(await move(3, 'party-three'), { changeStatus: 'moved' })
+  assert.deepEqual(await state(), { total: 30000, owed: 25000, task: { status: 'open', due_at: due }, unpaid: 25000 })
+  assert.equal(await db.prepare('SELECT COUNT(*) n FROM payments WHERE subject_id = ?').bind(table).first('n'), 1)
+  // Six do not fit the five seats: the move is refused and the total and the balance stay as they were.
+  await assert.rejects(move(6, 'party-six'), (error: HTTPError) => error.statusCode === 409)
+  assert.deepEqual(await state(), { total: 30000, owed: 25000, task: { status: 'open', due_at: due }, unpaid: 25000 })
+  // Paid in full at the table, then down to one guest: the price is $100, what was paid stays paid, and nothing is owed or refunded.
+  await recordSessionPayment(db, env, manager, table, { amount_minor: 25000, method: 'cash', paid_on: sessionDay, idempotency_key: 'table-cash-rest' })
+  assert.deepEqual(await move(1, 'party-one'), { changeStatus: 'moved' })
+  assert.deepEqual(await state(), { total: 10000, owed: 0, task: { status: 'done', due_at: due }, unpaid: 0 })
+  assert.deepEqual(await db.prepare("SELECT party_size, (SELECT refunded_amount FROM payments WHERE id = 'table-deposit') refunded FROM bookings WHERE id = ?").bind(table).first(), { party_size: 1, refunded: 0 })
  } finally { await runtime.dispose() }
 })
 

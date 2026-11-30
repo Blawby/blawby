@@ -3,7 +3,8 @@ import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAns
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { assertResponsibleMember, ASSIGNED_SERVICE_SQL, assignedOfferingCondition, memberAccessPrincipal, resolveMembership, type OfferingReadScope } from '~/server/utils/member-access'
 import { assertPublishedHost } from '~/server/utils/public-provider'
-import type { PaymentBasis, ProductBookingSetupInput } from '~/server/utils/availability'
+import type { ProductBookingSetupInput } from '~/server/utils/availability'
+import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
 import { d1JsonArray, d1JsonValue, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -295,7 +296,8 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY collection_id`, params },
     // A session offering's booking; a home's is presented with its stay settings below.
     { query: `SELECT product_id, duration_minutes, seating_interval_minutes, default_capacity, confirmation_mode, online_payment_required, held_online, scheduling_mode, assigned_member_id, advance_notice_minutes, questions,
-        party_size_min, party_size_max, minimum_guest_age, accessibility_contact_required, payment_basis, payment_min_party_size, deposit_minor FROM product_booking_configs
+        party_size_min, party_size_max, minimum_guest_age, accessibility_contact_required, payment_basis, payment_min_party_size, deposit_minor,
+        prepayment_minor, prepayment_basis, prepayment_refundable FROM product_booking_configs
       WHERE organization_id = ${org} AND unit = 'slot' AND product_id IN (${selection.query})`, params },
     // The page each product owns: the source row that carries its product_id.
     { query: `SELECT product_id, id, path, title FROM content_documents
@@ -401,6 +403,9 @@ function hydrateProductRows(
       payment_basis: paymentBasis(row.payment_basis, String(row.product_id)),
       payment_min_party_size: row.payment_min_party_size === null ? null : Number(row.payment_min_party_size),
       deposit_minor: row.deposit_minor === null ? null : Number(row.deposit_minor),
+      prepayment_minor: row.prepayment_minor === null ? null : Number(row.prepayment_minor),
+      prepayment_basis: row.prepayment_basis === null ? null : paymentBasis(row.prepayment_basis, String(row.product_id)),
+      prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
       ...storedQuestions(row.questions),
     }
   }

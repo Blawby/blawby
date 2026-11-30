@@ -1,3 +1,4 @@
+import { queryFirst, type DbClient } from '~/server/db'
 import { STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT } from '~/shared/stay-arrival'
 import { formAnswerSnapshotsJsonSchema } from '~/shared/form-questions'
 import { organizationTool, PHONE_FORMAT, type McpToolDefinition } from './shared'
@@ -10,7 +11,7 @@ import { STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES } fr
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
-import { createStayPhotoRoom, deleteStayPayment, moveStayPhotos, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail } from '~/server/domain/stays'
+import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail } from '~/server/domain/stays'
 import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
@@ -26,6 +27,10 @@ export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], descriptio
 }, additionalProperties: false }
 const productId = { type: 'string', minLength: 1, description: 'The place to stay: a product of kind stay, from list_products.' }
 const stayId = { type: 'string', minLength: 1, description: 'Stay ID: booking_id from list_product_bookings.' }
+/** A session's booking takes outside receipts toward the balance its deposit left (#2179); any other is a stay's. */
+async function isSessionBooking(db: DbClient, organizationId: string, bookingId: string): Promise<boolean> {
+  return Boolean((await queryFirst<{ product_session_id: string | null }>(db, 'SELECT product_session_id FROM bookings WHERE organization_id = ? AND id = ?', [organizationId, bookingId]))?.product_session_id)
+}
 const key = { type: 'string', minLength: 1, maxLength: 200, description: 'Caller-supplied durable idempotency key. Reuse only for identical operation arguments.' }
 
 const payment = { type: 'object', properties: { id: text, booking_id: text, amount_minor: { type: 'integer' }, currency: text, method: { type: 'string', enum: [...STAY_PAYMENT_METHODS] }, paid_on: day, reference: nullableText, note: nullableText, period_start: { ...nullableText, description: 'For a stay paid monthly, the first night of the month this receipt pays; null for the stay as a whole.' }, created_at: text, created_by: text },
@@ -200,7 +205,7 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'assign_home_photos_to_room', domain: 'stays', minimumRole: 'admin', description: 'Assign existing home photos to one room group, to Additional photos, or to a newly created room. First call get_product: photo IDs are product.image.asset_id and product.gallery[].asset_id; current room membership is product.stay.photo_rooms. Supply exactly one destination: room_id with an existing ID, explicit room_id:null for Additional photos, or new_room_type. Omitting room_id does not mean null. Each selected photo needs its current expected_room_id; changed membership or a removed photo refuses the whole assignment, including new room creation. Returns the destination ID, new room ID if created and moved photo IDs. Changes only Blawby; it does not update Airbnb. Edit Airbnb’s photo tour separately in Airbnb.',
     inputSchema: { product_id: productId, room_id: { ...nullableText, minLength: 1, description: 'Existing room ID from get_product → product.stay.photo_rooms, or explicit null for Additional photos. Omit only when supplying new_room_type.' }, new_room_type: { ...roomType, description: 'Create this room type and assign the photos to it. Omit room_id when using this destination.' }, photos: movePhotos,
       oneOf: [{ required: ['room_id'], not: { required: ['new_room_type'] } }, { required: ['new_room_type'], not: { required: ['room_id'] } }] }, required: ['product_id', 'photos'], outputSchema: photoAssignmentResult }),
-  organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby for a host-entered stay, such as cash or a bank transfer. Read get_product_booking for the stay ID and currency. A negative amount records an offline refund. Returns the exact recorded payment and current paid amount/status, without unrelated guest details or payment history. Moves no money.',
+  organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby for a host-entered stay, or toward the balance of a session booked with a deposit (the rest of its price, paid at the session), such as cash or a bank transfer. Read get_product_booking for the booking ID and currency. A negative amount records an offline refund. Returns the exact recorded payment and current paid amount/status, without unrelated guest details or payment history. Moves no money.',
     inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', not: { const: 0 }, description: 'Whole minor units of the stay’s currency from get_product_booking; negative records an offline refund, never zero.' }, method: { type: 'string', enum: [...STAY_PAYMENT_METHODS] }, paid_on: day, reference: { type: 'string', maxLength: 200 }, note: { type: 'string', maxLength: 1000 }, period_start: { ...day, description: 'For a stay paid monthly, the month this receipt pays: a period_start from get_product_booking → record.installments. Omit for the stay as a whole.' }, idempotency_key: { ...key, description: 'Reuse only for the identical amount, method, date, reference and note on this stay. Returns the exact recorded payment without a second entry.' } },
     required: ['booking_id', 'amount_minor', 'method', 'paid_on', 'idempotency_key'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, payment: { type: 'object', properties: paymentReceiptProperties, required: Object.keys(paymentReceiptProperties), additionalProperties: false } }, required: [...Object.keys(paymentBalanceProperties), 'payment'], additionalProperties: false } }),
   organizationTool({ name: 'delete_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Remove one offline payment record entered by mistake. First call get_product_booking for its payment ID. Returns the removed payment ID and current paid amount/status. Does not refund or move money, and cannot remove the guest’s Stripe payment.',
@@ -253,12 +258,22 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
       return { product_id: home.product_id, ...assignment }
     }
     case 'record_stay_payment': {
-      const { stay, payment: { created_by: _createdBy, ...payment } } = await recordStayPayment(db, env, access, requiredString(args, 'booking_id'), args)
+      const bookingId = requiredString(args, 'booking_id')
+      if (await isSessionBooking(db, access.organizationId, bookingId)) {
+        const { payment: { created_by: _by, ...payment }, currency, paid_minor, payment_status } = await recordSessionPayment(db, env, access, bookingId, args)
+        return { booking_id: bookingId, payment, currency, paid_minor, payment_status }
+      }
+      const { stay, payment: { created_by: _createdBy, ...payment } } = await recordStayPayment(db, env, access, bookingId, args)
       return { booking_id: stay.id, payment, currency: stay.currency, paid_minor: stay.paid_minor, payment_status: stay.payment_status }
     }
     case 'delete_stay_payment': {
       const paymentId = requiredString(args, 'payment_id')
-      const stay = await deleteStayPayment(db, env, access, requiredString(args, 'booking_id'), paymentId)
+      const bookingId = requiredString(args, 'booking_id')
+      if (await isSessionBooking(db, access.organizationId, bookingId)) {
+        const { currency, paid_minor, payment_status } = await deleteSessionPayment(db, env, access, bookingId, paymentId)
+        return { booking_id: bookingId, deleted_payment_id: paymentId, currency, paid_minor, payment_status }
+      }
+      const stay = await deleteStayPayment(db, env, access, bookingId, paymentId)
       return { booking_id: stay.id, deleted_payment_id: paymentId, currency: stay.currency, paid_minor: stay.paid_minor, payment_status: stay.payment_status }
     }
     case 'set_stay_nights': return setStayNights(db, env, access, { ...args, product_id: requiredString(args, 'product_id'), from: args.from, to: args.to })

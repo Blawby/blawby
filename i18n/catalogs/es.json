@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "Cuéntanos sobre tu proyecto",
   "vertical.agency.person": "persona",
   "vertical.agency.people_plural": "personas",
-  "vertical.agency.location": "Oficina"
+  "vertical.agency.location": "Oficina",
+  "booking_policy.cancellation_deposit_kept": "El depósito no es reembolsable: no se devuelve si cancela. Puede cancelar en línea hasta {window} antes de la hora de inicio.",
+  "booking_policy.prepayment_per_guest": "Se paga un depósito de {amount} por persona al reservar. El resto del precio se paga al negocio al inicio.",
+  "booking_policy.prepayment_per_booking": "Se paga un depósito de {amount} al reservar. El resto del precio se paga al negocio al inicio.",
+  "booking_policy.cancel_deposit_kept": "El depósito de {amount} no es reembolsable, por lo que no se devolverá.",
+  "payment.booking_total": "Total de la reserva",
+  "payment.balance_at_start": "A pagar al inicio",
+  "payment.deposit_agreement": "Al seleccionar el botón, acepto los {terms} y pagar el depósito que vence hoy. El resto del precio se paga al negocio al inicio."
 }

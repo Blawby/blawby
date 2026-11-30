@@ -28,7 +28,7 @@ import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import { cancelStayInstallments, settleInstallmentOutside } from '~/server/domain/payments/installments'
 import { enteredStayInstallments } from '~/shared/stay-installments'
-import { bookingDues, closedBookingPaymentTasksQuery, receiptsAre, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
+import { bookingDues, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, LONG_TERM_STAY_NIGHTS, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
 import { paymentsStripe } from '~/server/utils/stripe-connect'
@@ -2842,7 +2842,7 @@ function stayPaymentFields(input: unknown, prefix: string, allowRefund: boolean)
   }
 }
 
-function stayPaymentInsert(access: StayAccess, stay: { id: string; currency: string; location_id: string }, payment: StayPaymentFields, key: string, now: string): BatchQuery[] {
+function stayPaymentInsert(access: StayAccess, stay: { id: string; currency: string; location_id: string | null }, payment: StayPaymentFields, key: string, now: string, entity: 'stay' | 'booking' = 'stay'): BatchQuery[] {
   const id = crypto.randomUUID()
   return [
     {
@@ -2850,7 +2850,7 @@ function stayPaymentInsert(access: StayAccess, stay: { id: string; currency: str
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [id, access.organizationId, stay.id, payment.amount_minor, stay.currency, payment.method, payment.paid_on, payment.reference, payment.note, payment.period_start, key, now, access.actorId],
     },
-    organizationEventQuery({ organizationId: access.organizationId, locationId: stay.location_id, actorId: access.actorId, eventType: 'stay.payment_recorded', entityType: 'stay', entityId: stay.id, metadata: { payment_id: id, amount_minor: payment.amount_minor } }),
+    organizationEventQuery({ organizationId: access.organizationId, locationId: stay.location_id, actorId: access.actorId, eventType: `${entity}.payment_recorded`, entityType: entity, entityId: stay.id, metadata: { payment_id: id, amount_minor: payment.amount_minor } }),
   ]
 }
 
@@ -2905,6 +2905,86 @@ export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access
   const recorded = await replay()
   if (!recorded) fail(409, 'PAYMENT_CHANGED', 'The payment was recorded but removed before readback. Reload the stay before another change.', 'payment_id', { committed: true, booking_id: stayId })
   return settle(recorded)
+}
+
+/**
+ * The balance of a session paid by a deposit (#2179), received by the host at
+ * the session: recorded as a stay's outside receipt is, with the same fields,
+ * row and Today task, against the booking's whole price.
+ */
+async function sessionMoney(db: DbClient, access: StayAccess, bookingId: string) {
+  requireManager(access)
+  const facts = await readStayMoney(db, access.organizationId, bookingId)
+  const booking = await queryFirst<{ product_session_id: string | null; location_id: string | null; currency: string | null }>(db,
+    'SELECT product_session_id, location_id, currency FROM bookings WHERE organization_id = ? AND id = ?', [access.organizationId, bookingId])
+  if (!facts || !booking?.product_session_id || !booking.currency) fail(404, 'BOOKING_NOT_FOUND', 'That booking has no balance to record a payment against', 'booking_id')
+  if (facts.status !== 'confirmed') fail(409, 'BOOKING_NOT_CONFIRMED', 'Only a confirmed booking takes payments', 'booking_id')
+  return { facts, location_id: booking.location_id, currency: booking.currency }
+}
+
+export async function recordSessionPayment(db: DbClient, env: CloudflareEnv, access: StayAccess, bookingId: string, input: Record<string, unknown>): Promise<{ payment: StayPayment; currency: string; paid_minor: number; total_minor: number; payment_status: StayMoney['payment_status'] }> {
+  const { facts, location_id: locationId, currency } = await sessionMoney(db, access, bookingId)
+  const payment = stayPaymentFields(input, '', true)
+  if (payment.period_start !== null) fail(422, 'INVALID_STAY_FIELD', 'A session’s balance is paid as a whole; leave period_start empty', 'period_start')
+  const key = typeof input.idempotency_key === 'string' ? input.idempotency_key.trim() : ''
+  if (!key || key.length > 200) fail(422, 'INVALID_STAY_FIELD', 'idempotency_key must be 1 to 200 characters', 'idempotency_key')
+  const result = async (id: string) => {
+    const after = await readStayMoney(db, access.organizationId, bookingId)
+    const recorded = after && (JSON.parse(after.offline_payments_json) as StayPayment[]).find(entry => entry.id === id)
+    if (!after || !recorded) fail(409, 'PAYMENT_CHANGED', 'The payment was recorded but removed before readback. Reload the booking before another change.', 'payment_id', { committed: true, booking_id: bookingId })
+    await publishBusinessInvalidation(env, access.organizationId)
+    const money = stayMoney(after, after)
+    return { payment: recorded, currency, paid_minor: money.paid_minor, total_minor: after.total_minor, payment_status: money.payment_status }
+  }
+  const replay = async () => {
+    const existing = await queryFirst<StayPaymentFields & { id: string; booking_id: string }>(db,
+      'SELECT id, booking_id, amount_minor, method, paid_on, reference, note, period_start FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?', [access.organizationId, key])
+    if (!existing) return null
+    if (existing.booking_id !== bookingId || Object.entries(payment).some(([field, value]) => existing[field as keyof StayPaymentFields] !== value)) fail(409, 'IDEMPOTENCY_CONFLICT', 'This idempotency_key was already used for a different payment', 'idempotency_key')
+    return result(existing.id)
+  }
+  const earlier = await replay()
+  if (earlier) return earlier
+  const now = new Date().toISOString()
+  const receipts = JSON.parse(facts.offline_payments_json) as StayPayment[]
+  const inserted = stayPaymentInsert(access, { id: bookingId, currency, location_id: locationId }, payment, key, now, 'booking')
+  try {
+    await executeBatch(db, [...inserted, receiptsAre(access.organizationId, bookingId, receipts),
+      // The balance this receipt pays closes on Today.
+      ...stayMoneyTaskQueries(access.organizationId, { ...facts, offline_payments_json: JSON.stringify([...receipts, { amount_minor: payment.amount_minor, period_start: null }]) }, now)], { operation: 'Record session payment' })
+  } catch (error) {
+    if (receiptsChanged(error)) fail(409, 'PAYMENT_CHANGED', 'Another payment was recorded on this booking at the same time. Reload the booking and record this payment again.', 'payment_id')
+    if (/UNIQUE constraint failed: offline_payments\.organization_id, offline_payments\.idempotency_key/.test(error instanceof Error ? error.message : String(error))) {
+      const concurrent = await replay()
+      if (concurrent) return concurrent
+    }
+    throw error
+  }
+  return result(String(inserted[0]!.params![0]))
+}
+
+export async function deleteSessionPayment(db: DbClient, env: CloudflareEnv, access: StayAccess, bookingId: string, paymentId: string): Promise<{ currency: string; paid_minor: number; total_minor: number; payment_status: StayMoney['payment_status'] }> {
+  const { facts, location_id: locationId, currency } = await sessionMoney(db, access, bookingId)
+  const receipts = JSON.parse(facts.offline_payments_json) as StayPayment[]
+  if (!receipts.some(payment => payment.id === paymentId)) fail(404, 'PAYMENT_NOT_FOUND', 'That payment is not on this booking')
+  const without = { ...facts, offline_payments_json: JSON.stringify(receipts.filter(payment => payment.id !== paymentId)) }
+  try {
+    await executeBatch(db, [
+      { query: 'DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ?', params: [access.organizationId, bookingId, paymentId] },
+      organizationEventQuery({ organizationId: access.organizationId, locationId, actorId: access.actorId, eventType: 'booking.payment_deleted', entityType: 'booking', entityId: bookingId, metadata: { payment_id: paymentId }, onlyIfPreviousChangedOneRow: true }),
+      receiptsAre(access.organizationId, bookingId, JSON.parse(without.offline_payments_json)),
+      // What the receipt paid is owed again.
+      ...stayMoneyTaskQueries(access.organizationId, without, new Date().toISOString()),
+    ], { operation: 'Delete session payment' })
+  } catch (error) {
+    if (receiptsChanged(error)) fail(409, 'PAYMENT_CHANGED', 'The payments on this booking changed at the same time. Reload the booking and try again.', 'payment_id')
+    throw error
+  }
+  await publishBusinessInvalidation(env, access.organizationId)
+  const after = await readStayMoney(db, access.organizationId, bookingId)
+  if (!after) fail(409, 'PAYMENT_CHANGED', 'The booking changed before it could be read back. Reload it.', 'booking_id')
+  const money = stayMoney(after, after)
+  return { currency, paid_minor: money.paid_minor, total_minor: after.total_minor, payment_status: money.payment_status }
 }
 
 export async function deleteStayPayment(db: DbClient, env: CloudflareEnv, access: StayAccess, stayId: string, paymentId: string): Promise<StayDetail> {
@@ -3724,7 +3804,7 @@ export type CheckoutHome = Pick<StayHome, 'name' | 'location_id' | 'timezone' | 
 
 /** The terms a guest paying for nights on the site agreed to: the home's guest terms, the whole amount paid online, and the cancellation policy they booked under. */
 export function stayCheckoutPolicy(guestTerms: BookingPolicy, quote: CheckoutStay['quote'] & { tax_behavior: PriceTaxBehavior }): BookingPolicy {
-  return { ...guestTerms, payment: { basis: 'per_booking', unit_amount: quote.total_minor, currency: quote.currency, tax_behavior: quote.tax_behavior, min_party_size: null }, cancellation: quote.cancellation_policy }
+  return { ...guestTerms, payment: { basis: 'per_booking', unit_amount: quote.total_minor, currency: quote.currency, tax_behavior: quote.tax_behavior, min_party_size: null, prepayment: null }, cancellation: quote.cancellation_policy }
 }
 
 /** Both parties have up to one day, ending before the stay's check-in. */

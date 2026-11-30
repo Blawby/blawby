@@ -4,7 +4,7 @@ import { publishEvent } from '~/server/events'
 import { bookingReviewDueAt } from '~/server/utils/review-requests'
 import { publishConversationEvent, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { planSourceMessages } from '~/server/domain/scheduled-guest-messages'
-import { bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, paidQuantity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
+import { bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
 import { cloudflareEnv, cleanString } from '~/server/utils/api-response'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { notifyBookingCreated, raiseSettledFailures } from '~/server/utils/notifications'
@@ -14,6 +14,7 @@ import { toE164 } from '~/utils/phone'
 import { addLocalDays } from '~/utils/timezone'
 import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/booking-policy-summary'
+import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
 import { stayMoneyColumns } from '~/server/domain/unpaid'
@@ -225,10 +226,10 @@ export function preparePublicTimedQuote(organization: BatchQuery, input: TimedQu
       throw new HTTPError({ statusCode: 409, message: 'Payments entitlement is required to collect online payment', data: { code: 'payment_required' } })
     }
     const { id, location_id, starts_at, ends_at, timezone } = opening
-    const { config, variant, price, requiresPayment, policy } = terms
+    const { variant, price, requiresPayment, policy } = terms
     return { unit: 'slot' as const, product_id: offering.id, product_variant_id: variant.id, product_session_id: id, party_size: selection.partySize,
       location_id, starts_at, ends_at, timezone, currency: price.currency, tax_behavior: price.tax_behavior,
-      total_minor: requiresPayment ? price.unit_amount * paidQuantity(config, selection.partySize) : 0, payment_required: requiresPayment, policy }
+      ...(requiresPayment && policy.payment ? bookingCharge(policy.payment, selection.partySize) : { total_minor: 0, due_now_minor: 0 }), payment_required: requiresPayment, policy }
   }
 }
 

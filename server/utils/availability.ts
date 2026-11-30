@@ -33,6 +33,7 @@ import { depositTaskQuery } from '~/server/domain/unpaid'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 import { addLocalDays, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 import { badRequest } from '~/server/utils/api-response'
+import { PAYMENT_BASES, type PaymentBasis } from '~/shared/booking-payment'
 
 /**
  * The booking capability.
@@ -96,19 +97,16 @@ export interface ProductBookingConfigRecord extends NightsBookingSettings {
   payment_basis: PaymentBasis
   /** The smallest party that pays online; null is every party. */
   payment_min_party_size: number | null
+  /** A deposit taken online instead of the whole price (#2179), per guest or per booking; all three null for the whole price. */
+  prepayment_minor: number | null
+  prepayment_basis: PaymentBasis | null
+  /** False keeps the deposit when the guest cancels. */
+  prepayment_refundable: boolean | null
 }
-
-export const PAYMENT_BASES = ['per_guest', 'per_booking'] as const
-export type PaymentBasis = typeof PAYMENT_BASES[number]
 
 /** Whether a party of this size pays online for this offering. */
 export function partyPaysOnline(config: Pick<ProductBookingConfigRecord, 'online_payment_required' | 'payment_min_party_size'>, partySize: number): boolean {
   return config.online_payment_required && (config.payment_min_party_size === null || partySize >= config.payment_min_party_size)
-}
-
-/** How many units of the price a party pays for. */
-export function paidQuantity(config: Pick<ProductBookingConfigRecord, 'payment_basis'>, partySize: number): number {
-  return config.payment_basis === 'per_booking' ? 1 : partySize
 }
 
 /** The party limits as a refusal the guest can act on, or null when the party fits. */
@@ -192,18 +190,22 @@ export async function requireBookingConfig(
 }
 
 /** The booking terms any offering may set, beside its schedule. */
-const GUEST_TERMS_FIELDS = ['party_size_min', 'party_size_max', 'minimum_guest_age', 'accessibility_contact_required', 'payment_basis', 'payment_min_party_size', 'deposit_minor'] as const
+const GUEST_TERMS_FIELDS = ['party_size_min', 'party_size_max', 'minimum_guest_age', 'accessibility_contact_required', 'payment_basis', 'payment_min_party_size', 'deposit_minor', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
 const BOOKING_CONFIG_COLUMNS = ['product_id', 'organization_id', 'unit', 'duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', 'questions', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS] as const
-type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'questions' | 'questions_revision' | 'calendar_rules'> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; questions: string; calendar_rules: string | null }
+type StoredBookingConfig = Omit<ProductBookingConfigRecord, 'online_payment_required' | 'held_online' | 'accessibility_contact_required' | 'prepayment_refundable' | 'questions' | 'questions_revision' | 'calendar_rules'> & { online_payment_required: number; held_online: number; accessibility_contact_required: number; prepayment_refundable: number | null; questions: string; calendar_rules: string | null }
 
 /** A stored configuration row as its record; a unit outside the known set is a corrupt row, not a default. */
 export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingConfigRecord {
   if (row.unit !== 'slot' && row.unit !== 'nights') throw new Error(`Product ${row.product_id} has an unknown booking unit`)
   if (!(PAYMENT_BASES as readonly string[]).includes(row.payment_basis)) throw new Error(`Product ${row.product_id} has an unknown payment basis`)
+  const deposit = [row.prepayment_minor, row.prepayment_basis, row.prepayment_refundable]
+  if (deposit.some(value => value === null) !== deposit.every(value => value === null)
+    || (row.prepayment_basis !== null && !(PAYMENT_BASES as readonly string[]).includes(row.prepayment_basis))) throw new Error(`Product ${row.product_id} has an incomplete deposit setting`)
   const questions = parseStoredFormQuestions(row.questions)
   return {
     ...row, online_payment_required: Number(row.online_payment_required) === 1, held_online: Number(row.held_online) === 1,
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
+    prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
     min_nights: row.min_nights === null ? null : Number(row.min_nights),
     calendar_rules: parseStayCalendarRules(row.calendar_rules === null ? null : JSON.parse(row.calendar_rules)),
     questions, questions_revision: formQuestionsRevision(questions),
@@ -231,7 +233,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   const unit = Object.hasOwn(BOOKING_UNITS, kind) ? BOOKING_UNITS[kind]! : badRequest(input.productInSameBatch ? 'The bookable product kind is required before preparing booking setup' : 'Only experiences, services, tables and places to stay take bookings')
   const patch = input.patch
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) badRequest('Invalid request body')
-  const slotFields = ['duration_minutes', 'seating_interval_minutes', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'advance_notice_minutes', 'party_size_min', 'party_size_max', 'payment_basis', 'payment_min_party_size'] as const
+  const slotFields = ['duration_minutes', 'seating_interval_minutes', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'advance_notice_minutes', 'party_size_min', 'party_size_max', 'payment_basis', 'payment_min_party_size', 'prepayment_minor', 'prepayment_basis', 'prepayment_refundable'] as const
   const fields = ['duration_minutes', 'seating_interval_minutes', 'default_capacity', 'confirmation_mode', 'online_payment_required', 'held_online', 'scheduling_mode', 'assigned_member_id', 'advance_notice_minutes', ...GUEST_TERMS_FIELDS, ...NIGHTS_BOOKING_FIELDS] as const
   if (Object.keys(patch).some(key => !fields.includes(key as typeof fields[number]) && key !== 'questions' && key !== 'expected_questions_revision')) badRequest('Unknown booking configuration field')
   // The organization owns direct-stay confirmation and payment settings for all its homes.
@@ -250,6 +252,14 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   if (patch.accessibility_contact_required !== undefined && typeof patch.accessibility_contact_required !== 'boolean') badRequest('accessibility_contact_required must be boolean')
   if (patch.deposit_minor !== undefined && patch.deposit_minor !== null && (!Number.isSafeInteger(patch.deposit_minor) || (patch.deposit_minor as number) <= 0)) badRequest('deposit_minor must be a positive whole amount in the smallest currency unit, or null')
   if (patch.payment_basis !== undefined && !(PAYMENT_BASES as readonly unknown[]).includes(patch.payment_basis)) badRequest('payment_basis must be per_guest or per_booking')
+  // A deposit is set or cleared as one: its amount, what it is charged for and whether a guest's cancellation returns it.
+  const deposit = [patch.prepayment_minor, patch.prepayment_basis, patch.prepayment_refundable]
+  if (deposit.some(value => value !== undefined)) {
+    if (deposit.some(value => value === undefined) || deposit.some(value => value === null) !== deposit.every(value => value === null)) badRequest('Send prepayment_minor, prepayment_basis and prepayment_refundable together: all set for a deposit, or all null for the whole price')
+    if (patch.prepayment_minor !== null && (!Number.isSafeInteger(patch.prepayment_minor) || (patch.prepayment_minor as number) <= 0)) badRequest('prepayment_minor must be a positive whole amount in the smallest currency unit, or null')
+    if (patch.prepayment_basis !== null && !(PAYMENT_BASES as readonly unknown[]).includes(patch.prepayment_basis)) badRequest('prepayment_basis must be per_guest or per_booking, or null')
+    if (patch.prepayment_refundable !== null && typeof patch.prepayment_refundable !== 'boolean') badRequest('prepayment_refundable must be boolean, or null')
+  }
   if (patch.duration_minutes === 0) badRequest('duration_minutes must be positive')
   if (patch.seating_interval_minutes !== undefined && patch.seating_interval_minutes !== null && kind !== 'table') badRequest('Only a table takes seating_interval_minutes; other offerings start at their weekly times')
   if (patch.seating_interval_minutes !== undefined && patch.seating_interval_minutes !== null && (!Number.isSafeInteger(patch.seating_interval_minutes) || (patch.seating_interval_minutes as number) < 5 || (patch.seating_interval_minutes as number) > 1440)) badRequest('seating_interval_minutes must be a whole number of minutes from 5 to 1440')
@@ -295,8 +305,9 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   const guestTerms = {
     minimum_guest_age: term('minimum_guest_age', null), accessibility_contact_required: term('accessibility_contact_required', false), deposit_minor: term('deposit_minor', null),
     ...(unit === 'nights'
-      ? { party_size_min: null, party_size_max: null, payment_basis: 'per_guest' as const, payment_min_party_size: null }
-      : { party_size_min: term('party_size_min', null), party_size_max: term('party_size_max', null), payment_basis: term('payment_basis', 'per_guest'), payment_min_party_size: term('payment_min_party_size', null) }),
+      ? { party_size_min: null, party_size_max: null, payment_basis: 'per_guest' as const, payment_min_party_size: null, prepayment_minor: null, prepayment_basis: null, prepayment_refundable: null }
+      : { party_size_min: term('party_size_min', null), party_size_max: term('party_size_max', null), payment_basis: term('payment_basis', 'per_guest'), payment_min_party_size: term('payment_min_party_size', null),
+          prepayment_minor: term('prepayment_minor', null), prepayment_basis: term('prepayment_basis', null), prepayment_refundable: term('prepayment_refundable', null) }),
   }
   if (guestTerms.party_size_min !== null && guestTerms.party_size_max !== null && guestTerms.party_size_max < guestTerms.party_size_min) badRequest('party_size_max must be at least party_size_min')
   const night = <K extends typeof NIGHTS_BOOKING_FIELDS[number]>(field: K): ProductBookingConfigRecord[K] => (patch[field] === undefined ? (saved ? saved[field] : null) : patch[field]) as ProductBookingConfigRecord[K]
@@ -675,6 +686,9 @@ export interface ProductBookingSetupInput {
   accessibility_contact_required?: boolean
   payment_basis?: PaymentBasis
   payment_min_party_size?: number | null
+  prepayment_minor?: number | null
+  prepayment_basis?: PaymentBasis | null
+  prepayment_refundable?: boolean | null
   weekly_slots?: WeeklySlotInput[]
   sessions?: Array<{ starts_at: string; ends_at: string; capacity?: number | null }>
 }
@@ -1636,6 +1650,8 @@ export async function sessionClaimQuery(db: DbClient, input: {
   payment?: { id: string; startsAt: string; endsAt: string; locationId: string | null }
   /** The terms the guest agreed to (BookingPolicy), frozen on the booking. */
   policyJson: string
+  /** A session paid by a deposit (#2179): its whole price, which the balance is measured against. */
+  total?: { minor: number; currency: string } | null
   /** The guest's answers to the product's questions, as accepted when they booked. */
   answers?: FormAnswerSnapshot[]
   /** The guest said "this many or more". */
@@ -1646,12 +1662,12 @@ export async function sessionClaimQuery(db: DbClient, input: {
 }): Promise<BatchQuery> {
   const allocation = await sessionAllocationPredicate(db, input)
   const payment = input.payment
-  // A new booking asks for the offering's deposit; one moved to another time keeps the deposit it had.
+  // A new booking asks for the offering's deposit; one moved to another time keeps the deposit and the total it had.
   return {
     query: `
       INSERT INTO bookings (
         id, organization_id, product_id, product_session_id, product_variant_id, location_id, starts_at, ends_at, timezone,
-        user_id, party_size, party_size_is_minimum, answers, policy_json, status, website_source, received_at, created_at, updated_at, deposit_minor
+        user_id, party_size, party_size_is_minimum, answers, policy_json, status, website_source, received_at, created_at, updated_at, deposit_minor, total_minor, currency
       )
       SELECT ?, session.organization_id, session.product_id, session.id, ?, session.location_id, session.starts_at, session.ends_at, session.timezone,
         ?, ?, ?, ?, ?,
@@ -1659,7 +1675,9 @@ export async function sessionClaimQuery(db: DbClient, input: {
           (SELECT CASE WHEN ? IS NULL AND confirmation_mode = 'review' THEN 'pending' ELSE 'confirmed' END
            FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id)), ?, ?, ?, ?,
         CASE WHEN ? IS NULL THEN (SELECT deposit_minor FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id)
-          ELSE (SELECT deposit_minor FROM bookings WHERE id = ?) END
+          ELSE (SELECT deposit_minor FROM bookings WHERE id = ?) END,
+        CASE WHEN ? IS NULL THEN ? ELSE (SELECT total_minor FROM bookings WHERE id = ?) END,
+        CASE WHEN ? IS NULL THEN ? ELSE (SELECT currency FROM bookings WHERE id = ?) END
       FROM product_sessions session
       WHERE session.id=? AND session.organization_id=? AND session.product_id=? AND ${allocation.query}
         AND EXISTS (SELECT 1 FROM product_variants v WHERE v.id=? AND v.product_id=session.product_id AND v.organization_id=session.organization_id AND v.active=1)
@@ -1673,7 +1691,9 @@ export async function sessionClaimQuery(db: DbClient, input: {
     params: [
       input.bookingId, input.productVariantId, input.userId ?? null, input.partySize, input.partySizeIsMinimum ?? false,
       JSON.stringify(input.answers ?? []), input.policyJson, input.replacingBookingId ?? null, payment?.id ?? null,
-      input.websiteSource, input.now, input.now, input.now, input.replacingBookingId ?? null, input.replacingBookingId ?? null, input.sessionId, input.organizationId, input.productId,
+      input.websiteSource, input.now, input.now, input.now, input.replacingBookingId ?? null, input.replacingBookingId ?? null,
+      input.replacingBookingId ?? null, input.total?.minor ?? null, input.replacingBookingId ?? null,
+      input.replacingBookingId ?? null, input.total?.currency ?? null, input.replacingBookingId ?? null, input.sessionId, input.organizationId, input.productId,
       ...allocation.params!, input.productVariantId,
       ...(payment ? [payment.startsAt, payment.endsAt, payment.locationId, payment.id, input.now, input.productVariantId] : []),
     ],

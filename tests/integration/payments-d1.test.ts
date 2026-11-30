@@ -103,27 +103,30 @@ async function diningTables(db: D1Database) {
 const seatingRemaining = async (db: D1Database) => db.prepare("SELECT s.capacity - COALESCE((SELECT SUM(b.party_size) FROM bookings b WHERE b.product_session_id = s.id AND b.status IN ('pending','confirmed')), 0) AS remaining FROM product_sessions s WHERE s.id = 'seating'").first<number>('remaining')
 
 /** A table booked with its deposit captured: the guest's request, the deposit Stripe charged, and the booking it made. */
-async function paidTable(db: D1Database, env: CloudflareEnv, key: string) {
+async function paidTable(db: D1Database, env: CloudflareEnv, key: string, terms: object = TABLE_TERMS) {
  const opening = { id: `${key}-request`, kind: 'booking' as const, organization_id: ORG, location_id: 'dining', user_id: 'verified', booking_id: null, payload: { ...threadPayloadForGuest({ name: 'Verified', email: 'verified@example.com', phone: '+12025550123' }), cancellation: { token_hash: `${key}-token-hash`, expires_at: '2100-01-01T00:00:00.000Z', used_at: null } }, created_at: NOW }
  await db.batch(requestInsertQueries(opening).map(write => db.prepare(write.query).bind(...write.params)))
- const booking = await claimSessionCapacity(db, { websiteSource: null, policyJson: JSON.stringify(TABLE_TERMS), env, organizationId: ORG, productId: 'tables', sessionId: 'seating', productVariantId: 'table-variant', partySize: 1, userId: 'verified' })
+ const booking = await claimSessionCapacity(db, { websiteSource: null, policyJson: JSON.stringify(terms), env, organizationId: ORG, productId: 'tables', sessionId: 'seating', productVariantId: 'table-variant', partySize: 1, userId: 'verified' })
  await nameConversationBooking(db, opening.id, booking.bookingId)
  await db.prepare("INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,location_id,currency,amount,tax_amount,captured_amount,stripe_payment_intent_id,stripe_charge_id,price_snapshot_json,created_at,updated_at) VALUES(?,?,'verified','acct_seller',0,'booking',?,'dining','USD',10000,500,10500,?,?,?,?,?)")
-  .bind(key, ORG, booking.bookingId, `pi_${key}`, `ch_${key}`, JSON.stringify({ title: 'Dining tables', tax_code: null, price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: false, method_configuration_id: 'pmc_seller', policy: TABLE_TERMS }), NOW, NOW).run()
+  .bind(key, ORG, booking.bookingId, `pi_${key}`, `ch_${key}`, JSON.stringify({ title: 'Dining tables', tax_code: null, price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: false, method_configuration_id: 'pmc_seller', policy: terms }), NOW, NOW).run()
  await db.prepare("INSERT INTO payment_checkout_holds(id,organization_id,product_id,variant_id,price_id,session_id,location_id,timezone,buyer_user_id,conversation_id,payment_id,quantity,amount,currency,starts_at,ends_at,status,expires_at,created_at,converted_booking_id) VALUES(?,?,'tables','table-variant','table-price','seating','dining','UTC','verified',?,?,1,10000,'USD','2099-10-01T13:00:00.000Z','2099-10-01T15:00:00.000Z','converted','2100-01-01T00:00:00.000Z',?,?)").bind(`${key}-hold`, ORG, opening.id, key, NOW, booking.bookingId).run()
  return { id: opening.id, organizationId: ORG, kind: 'booking' as const, env, bookingId: booking.bookingId }
 }
 
-test('guest table cancellation refunds until 24 hours before the start, through Stripe full remaining refund for both buyer and token credentials', { timeout: 120_000 }, async t => {
+test('guest table cancellation refunds until 24 hours before the start, through Stripe full remaining refund for both buyer and token credentials, and never returns a non-refundable deposit', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()
  try {
   const env = { ...bootEnv, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_SECRET: 'local-proof-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', STRIPE_SECRET_KEY: 'sk_test_local_boundary' }
   await diningTables(db)
   // Each cancellation frees the one seating for the next.
   for (const credential of ['buyer', 'token'] as const) {
-   for (const policy of [{ now: '2099-09-30T13:00:00.000Z', refundable: true }, { now: '2099-09-30T13:00:00.001Z', refundable: false }]) {
-    const key = `${credential}-${policy.refundable ? 'early' : 'late'}`
-    const paid = await paidTable(db, env, key)
+   // A deposit the guest agreed is non-refundable (#2179) is kept even when they cancel in time.
+   const kept = { ...TABLE_TERMS, payment: { ...TABLE_TERMS.payment!, prepayment: { unit_amount: 10000, basis: 'per_booking' as const, refundable: false } } }
+   for (const policy of [{ name: 'early', now: '2099-09-30T13:00:00.000Z', refundable: true, terms: TABLE_TERMS }, { name: 'late', now: '2099-09-30T13:00:00.001Z', refundable: false, terms: TABLE_TERMS },
+    { name: 'kept', now: '2099-09-30T13:00:00.000Z', refundable: false, terms: kept }]) {
+    const key = `${credential}-${policy.name}`
+    const paid = await paidTable(db, env, key, policy.terms)
     const input = { ...paid, ...(credential === 'buyer' ? { buyerUserId: 'verified' } : { tokenHash: `${key}-token-hash` }), now: policy.now }
     const originalFetch = globalThis.fetch
     const refundKey = `guest-cancelled-booking:${paid.bookingId}`

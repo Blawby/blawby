@@ -11,6 +11,7 @@ import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectExactL
 import { hashReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { withViewer } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy } from '~/server/utils/booking-policy-summary'
+import { bookingCharge } from '~/shared/booking-payment'
 import { freeCancellationUntil } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
 
@@ -76,6 +77,10 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       ? ['business_location', record.location_id] as const : ['product', record.product_id] as const
     const picture = ownerPicturesFromRows(organizationId, ownerType, [ownerId], media!.results).get(ownerId)
     const paid = paidOnlineFromRows(payments!.results)
+    const policy = parseBookingPolicy(row.policy_json)
+    // A deposit the guest's cancellation keeps (#2179), and the price it was paid toward.
+    const prepayment = policy.payment?.prepayment ?? null
+    const charge = policy.payment && prepayment ? { ...bookingCharge(policy.payment, record.party_size), currency: policy.payment.currency } : null
     return {
       kind: 'booking' as const,
       name: request.payload.guest.name,
@@ -85,7 +90,9 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       guests: `${record.party_size}${record.party_size_is_minimum ? '+' : ''}`,
       status: record.status,
       can_retry_cancellation: Boolean(refunds!.results.length),
-      refund_on_cancel: paid !== null && now <= freeCancellationUntil(record.starts_at, record.advance_notice_minutes),
+      refund_on_cancel: paid !== null && prepayment?.refundable !== false && now <= freeCancellationUntil(record.starts_at, record.advance_notice_minutes),
+      deposit_kept: paid !== null && prepayment?.refundable === false,
+      charge,
       advance_notice_minutes: record.advance_notice_minutes,
       locale,
       product_id: record.product_id,
@@ -94,7 +101,7 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       location_id: record.location_id,
       location_name: displayedLocation?.title ?? null,
       location_slug: displayedLocation?.slug ?? null,
-      policy_summary: formatBookingPolicySummary(parseBookingPolicy(row.policy_json), locale, product.kind),
+      policy_summary: formatBookingPolicySummary(policy, locale, product.kind),
       paid,
       image_url: picture?.imageUrl ?? null,
       manage_url: buyerRequestActivityUrl(env, buyerRequestActivityFromRows(activity!.results), requestId),

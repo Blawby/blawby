@@ -47,8 +47,23 @@
         <template v-if="p.form.online_payment_required">
           <!-- A seat's price is paid by each guest; a table's deposit once for the whole party. -->
           <UFormField name="payment_basis" label="The price is paid">
-            <URadioGroup v-model="p.form.payment_basis" :items="[{ value: 'per_guest', label: `Per ${p.bookingCopy.value.guestLabel}` }, { value: 'per_booking', label: 'Once per booking', description: 'A deposit for the whole party' }]" variant="card" />
+            <URadioGroup v-model="p.form.payment_basis" :items="[{ value: 'per_guest', label: `Per ${p.bookingCopy.value.guestLabel}` }, { value: 'per_booking', label: 'Once per booking', description: table ? 'A deposit for the whole party' : 'One price for the whole party' }]" variant="card" />
           </UFormField>
+          <!-- A deposit toward the price instead of the whole price (#2179); the rest is paid to the business at the session. -->
+          <UFormField name="upfront" :label="`What ${peopleLabel.toLowerCase()} pay when they book`">
+            <URadioGroup v-model="upfront" :items="[{ value: 'full', label: 'The full price' }, { value: 'deposit', label: 'A deposit', description: `The rest is paid to you at the ${occurrence}` }]" variant="card" data-testid="booking-upfront" />
+          </UFormField>
+          <template v-if="upfront === 'deposit'">
+            <UFormField name="prepayment_minor" :label="`Deposit (${p.currency})`" required>
+              <UInput v-model="p.form.prepayment_major" inputmode="decimal" class="w-full" data-testid="booking-prepayment" />
+            </UFormField>
+            <UFormField name="prepayment_basis" label="The deposit is paid">
+              <URadioGroup v-model="p.form.prepayment_basis" :items="[{ value: 'per_guest', label: `Per ${p.bookingCopy.value.guestLabel}` }, { value: 'per_booking', label: 'Once per booking' }]" variant="card" />
+            </UFormField>
+            <UFormField name="prepayment_refundable">
+              <SettingRow v-model="nonRefundable" label="Non-refundable deposit" :description="`${peopleLabel} who cancel don’t get the deposit back. If you cancel or decline, they’re refunded in full.`" />
+            </UFormField>
+          </template>
           <UFormField name="payment_min_party_size" label="Only for parties of at least" description="Leave empty to take payment from every party.">
             <UInput v-model="p.form.payment_min_party_size" inputmode="numeric" pattern="[0-9]*" class="w-full" />
           </UFormField>
@@ -151,9 +166,13 @@ watchEffect(() => {
 const capacityOptions = computed(() => [{ value: 'one', label: `One ${p.bookingCopy.value.guestLabel}` }, { value: 'group', label: `A group of ${p.bookingCopy.value.guestsLabelPlural}` }, { value: 'unlimited', label: `No ${p.bookingCopy.value.guestLabel} limit` }, { value: 'closed', label: `Closed to new ${p.bookingCopy.value.guestsLabelPlural}` }])
 const capacityChoice = ref('unlimited')
 const formKey = ref(0)
+const upfront = ref<'full' | 'deposit'>('full')
+watch(upfront, mode => { if (mode === 'full') p.form.prepayment_major = '' })
+const nonRefundable = computed({ get: () => !p.form.prepayment_refundable, set: (value: boolean) => { p.form.prepayment_refundable = !value } })
 function reset() {
   p.revert()
   formKey.value++
+  upfront.value = p.form.prepayment_major.trim() ? 'deposit' : 'full'
   capacityChoice.value = p.form.booking_capacity === '' ? 'unlimited' : p.form.booking_capacity === '1' ? 'one' : p.form.booking_capacity === '0' ? 'closed' : 'group'
 }
 watch([concern, p.product], ([nextConcern], [previousConcern]) => {
@@ -173,6 +192,7 @@ const valid = computed(() => {
   if (concern.value === 'capacity') return capacityChoice.value !== 'group' || (Number.isSafeInteger(Number(p.form.booking_capacity)) && Number(p.form.booking_capacity) >= 2)
   if (concern.value === 'location') return !p.form.held_online || p.form.scheduling_mode === 'provider'
   if (concern.value === 'payment') return (!p.form.online_payment_required || paymentEntitled.value) && optionalCountValid(p.form.payment_min_party_size, 1)
+    && (upfront.value === 'full' || (Boolean(p.form.prepayment_major.trim()) && depositValid(p.form.prepayment_major)))
   if (concern.value === 'party') return optionalCountValid(p.form.party_size_min, 1) && optionalCountValid(p.form.party_size_max, 1)
     && (!p.form.party_size_min.trim() || !p.form.party_size_max.trim() || Number(p.form.party_size_max) >= Number(p.form.party_size_min))
   if (concern.value === 'guest-terms') return optionalCountValid(p.form.minimum_guest_age, 0) && depositValid(p.form.deposit_major)

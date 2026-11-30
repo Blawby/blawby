@@ -6,6 +6,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { movedBalanceTaskQuery } from '~/server/domain/unpaid'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, partyPaysOnline, partySizeRefusal, requireBookingConfig, resolveBookingSession, sessionMoveQuery, sessionAllocationPredicate } from '~/server/utils/availability'
 import { readTimedBookingPrice } from '~/server/domain/bookings'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -223,7 +224,8 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
         sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, writeGuard: guarded, resolved,
         requireUndecided: { requestId: thread.id, organizationId: thread.organization_id, decisionDedupeKey: decisionDedupeKey ?? '' }, now,
       })
-      return [...resolved.preceding, move]
+      // A balance still owed on a deposit booking falls due on its new day.
+      return [...resolved.preceding, move, movedBalanceTaskQuery(thread.organization_id, bookingId, target, now)]
     },
   }
 }

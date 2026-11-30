@@ -40,7 +40,7 @@ const groups = computed<EditorNavigationGroup[]>(() => {
     row('capacity', legal.value ? 'Client limit' : 'Guest limit', config.default_capacity === null ? `No ${copy.guestLabel} limit` : config.default_capacity === 1 ? `One ${copy.guestLabel} per ${occurrence}` : config.default_capacity === 0 ? `Closed to new ${copy.guestsLabelPlural}` : `Up to ${config.default_capacity} ${copy.guestsLabelPlural} per ${occurrence}`),
     row('party', 'Party size', config.party_size_min === null && config.party_size_max === null ? 'Any party the times have room for'
       : config.party_size_max === null ? `${config.party_size_min} or more` : `${config.party_size_min ?? 1} to ${config.party_size_max}`, 'i-lucide-users'),
-    row('guest-terms', legal.value ? 'Client requirements' : 'Guest requirements', [config.minimum_guest_age ? `Ages ${config.minimum_guest_age}+` : null, config.accessibility_contact_required ? 'Access support by contact' : null, config.deposit_minor ? `${legal.value ? 'Retainer' : 'Deposit'} ${formatMinorAmount(config.deposit_minor, p.currency as CurrencyCode)}` : null].filter(Boolean).join(' · ') || 'None', 'i-lucide-shield-check'),
+    row('guest-terms', legal.value ? 'Client requirements' : 'Guest requirements', [config.minimum_guest_age ? `Ages ${config.minimum_guest_age}+` : null, config.accessibility_contact_required ? 'Access support by contact' : null, config.deposit_minor ? `${legal.value ? 'Retainer' : 'Refundable deposit'} ${formatMinorAmount(config.deposit_minor, p.currency as CurrencyCode)}` : null].filter(Boolean).join(' · ') || 'None', 'i-lucide-shield-check'),
     ...(p.managesCatalog.value ? [row('assignment', copy.assigneeLabel, p.assignmentSummary.value, 'i-lucide-user-round')] : []),
     row('confirmation', 'Confirmation', config.confirmation_mode === 'instant' ? 'Confirm automatically' : 'Review each request'),
     row('notice', 'Advance notice', noticeSummary(config.advance_notice_minutes), 'i-lucide-alarm-clock'),
@@ -64,7 +64,9 @@ const groups = computed<EditorNavigationGroup[]>(() => {
   if (config) items.push(
     ...(p.managesCatalog.value ? [row('enabled', legal.value ? 'Consultation calendar' : 'Booking calendar', 'Set up', 'i-lucide-calendar-check')] : []),
     row('payment', 'Payment', !config.online_payment_required ? 'No payment collected at booking'
-      : `${config.payment_basis === 'per_booking' ? 'Paid once per booking' : `Online payment required for paid ${occurrence}s`}${config.payment_min_party_size ? ` · parties of ${config.payment_min_party_size}+` : ''}`, 'i-lucide-credit-card'),
+      : config.prepayment_minor !== null
+        ? `${formatMinorAmount(config.prepayment_minor, p.currency as CurrencyCode)} ${config.prepayment_refundable ? '' : 'non-refundable '}deposit ${config.prepayment_basis === 'per_guest' ? 'per guest' : 'per booking'}${config.payment_min_party_size ? ` · parties of ${config.payment_min_party_size}+` : ''}`
+        : `${config.payment_basis === 'per_booking' ? 'Paid once per booking' : `Online payment required for paid ${occurrence}s`}${config.payment_min_party_size ? ` · parties of ${config.payment_min_party_size}+` : ''}`, 'i-lucide-credit-card'),
   )
   return [{ id: 'booking', items }]
 })

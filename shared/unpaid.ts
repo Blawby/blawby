@@ -6,7 +6,7 @@ export type UnpaidReason = 'rent' | 'balance' | 'deposit'
 
 export interface UnpaidItem {
   reason: UnpaidReason
-  /** What it is for: "Rent for Dec 1 – Jan 1", "Stay balance", the deposit's label. */
+  /** What it is for: "Rent for Dec 1 – Jan 1", "Balance", the deposit's label. */
   label: string
   period_start: string | null
   period_end: string | null

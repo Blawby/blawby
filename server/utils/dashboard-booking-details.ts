@@ -38,7 +38,14 @@ interface BookingChangeTerms {
   assigned_member_name: string | null
 }
 
+/** Money the business recorded receiving outside Stripe toward a booking's balance. */
+export interface BookingReceipt { id: string; amount_minor: number; method: import('~/shared/bookings').StayPaymentMethod; paid_on: string; reference: string | null }
+
 interface BookingRow {
+  /** A session paid by a deposit (#2179): its whole price, and what the business recorded receiving toward the rest. */
+  total_minor: number | null
+  total_currency: string | null
+  receipts_json: string | null
   assigned_member_id: string | null
   assigned_member_name: string | null
   host_json: string | null
@@ -152,6 +159,8 @@ export interface DashboardBookingDetails {
   /** An interrupted deposit refund can resume the already-recorded guest cancellation. */
   guest_can_retry_cancellation: boolean
   guest_cancel_refunds: boolean
+  /** A session paid by a deposit (#2179): its whole price, what was paid and what is left to pay at the session; null for any other booking. */
+  balance: { total_minor: number; currency: string; paid_minor: number; owed_minor: number; receipts: BookingReceipt[] } | null
   /** The business's phone for this booking, as the guest reaches it. */
   contact_phone: string | null
   /** The membership (Stripe subscription) a purchase paid; absent on every other record. */
@@ -214,11 +223,14 @@ function bookingRowQuery(
     (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url, record.party_size, record.starts_at, record.ends_at, record.timezone, record.status,
     (SELECT m.body FROM messages m WHERE m.conversation_id = r.id AND m.event_name = '${GUEST_NOTE_EVENT}' ORDER BY m.sequence LIMIT 1) AS notes,
     record.product_id, record.name, record.product_session_id,
-    r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes
+    r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes,
+    record.total_minor, record.currency AS total_currency,
+    CASE WHEN record.total_minor IS NOT NULL THEN (SELECT json_group_array(json_object('id', o.id, 'amount_minor', o.amount_minor, 'method', o.method, 'paid_on', o.paid_on, 'reference', o.reference))
+      FROM (SELECT * FROM offline_payments WHERE organization_id = record.organization_id AND booking_id = record.id AND purpose = 'payment' ORDER BY paid_on, created_at) o) END AS receipts_json
     FROM conversations r
     JOIN organization s ON s.id = r.organization_id
     JOIN (
-      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes
+      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency
         FROM bookings b JOIN products p ON p.id = b.product_id
         LEFT JOIN product_booking_configs cfg ON cfg.product_id = b.product_id AND cfg.organization_id = b.organization_id
     ) record ON record.id = r.booking_id AND record.organization_id = r.organization_id
@@ -368,7 +380,7 @@ async function composeBookingDetails(
 ): Promise<DashboardBookingDetails> {
   if (row.location_id !== null && !row.location_title) throw new HTTPError({ statusCode: 500, message: 'The booking location is missing its title' })
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
-    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, ...booking } = row
+    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: totalCurrency, receipts_json: receiptsJson, ...booking } = row
   const address = parsePostalAddress(location_address)
   const pinFailure = coordinatesFailure({ latitude, longitude })
   if (pinFailure) throw new HTTPError({ statusCode: 500, message: pinFailure.error, data: { code: 'INVALID_STORED_LOCATION', field: pinFailure.field } })
@@ -429,10 +441,24 @@ async function composeBookingDetails(
     // does not offer a cancellation the write would refuse.
     guest_can_cancel: ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now))),
     guest_can_retry_cancellation: guestCanRetryCancellation,
-    guest_cancel_refunds: now <= freeCancellationUntil(row.starts_at, policy.advance_notice_minutes),
+    guest_cancel_refunds: policy.payment?.prepayment?.refundable !== false && now <= freeCancellationUntil(row.starts_at, policy.advance_notice_minutes),
+    balance: totalMinor === null ? null : bookingBalance(totalMinor, totalCurrency, receiptsJson, payments, Boolean(reader.buyerUserId)),
     review_invitation: reviewInvitationState(review!.results[0] as ReviewInvitationRow | undefined, now),
     ...(agreementRows && reader.buyerUserId ? await bookingAgreementFromRows(reader.env, agreementRows, { userId: reader.buyerUserId, verifiedEmail: reader.verifiedEmail, canManage: false, guest: true }, null) : {}),
   }
+}
+
+/**
+ * A session paid by a deposit (#2179): its whole price, what was paid online
+ * and recorded at the session, and what is left. The guest reads the amounts;
+ * the team also reads each receipt it recorded.
+ */
+function bookingBalance(totalMinor: number, currency: string | null, receiptsJson: string | null, payments: DashboardBookingDetails['payments'], guest: boolean): NonNullable<DashboardBookingDetails['balance']> {
+  if (!currency || receiptsJson === null) throw new Error('A booking with a total has no currency')
+  const receipts = JSON.parse(receiptsJson) as BookingReceipt[]
+  const online = (payments ?? []).reduce((sum, entry) => sum + entry.payment.captured_amount - entry.payment.refunded_amount, 0)
+  const paid = online + receipts.reduce((sum, receipt) => sum + receipt.amount_minor, 0)
+  return { total_minor: totalMinor, currency, paid_minor: paid, owed_minor: Math.max(totalMinor - paid, 0), receipts: guest ? [] : receipts }
 }
 
 /** The latest invitation minted for the visit, as the team reads it. */
@@ -572,6 +598,7 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
     guest_can_cancel: false,
     guest_can_retry_cancellation: false,
     guest_cancel_refunds: false,
+    balance: null,
     review_invitation: null,
     contact_phone: payment.contact_phone,
     ...(payment.subject_type === 'membership' && payment.subject_id ? { membership_id: payment.subject_id } : {}),

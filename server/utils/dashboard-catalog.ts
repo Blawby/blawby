@@ -46,7 +46,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (query.location_id !== undefined && !data.kitchenLocations.some(row => row.location_id === query.location_id)) throw new HTTPError({ statusCode: 404, message: 'Location not found', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
     const screen: CatalogScreen = { title: 'Menu', fields: [], empty_title: 'No dishes',
       rows: data.kitchenDishes.map(dish => ({ id: dish.id, label: dish.name, summary: dish.description || undefined })) }
-    return { ...screen, screen, filters: [], kind: 'menu', can_create: false, has_stays: false, layout: 'catalog', listing_context: null }
+    return { ...screen, screen, filters: [], kind: 'menu', can_create: false, has_stays: false, settings: null, layout: 'catalog', listing_context: null }
   }
   const manages = await roleAllows({ ...organization, permissions: { products: ['read'] } })
   if (!manages) await assertRoleAllows({ ...organization, permissions: { products: ['assigned'] } })
@@ -165,7 +165,10 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   }
   const layout = !isMenu && organization.vertical === 'lodging' && (kind === 'stay' || kind === 'all' && products.every(product => product.kind === 'stay')) ? 'listings' : 'catalog'
   const listing_context = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
-  return { screen, filters, kind, can_create, has_stays: offers('stay'), layout, listing_context }
+  // How what it sells reaches buyers, Shopify's Shipping and delivery: the Catalog's own settings, for a business that sells physical items.
+  const settings = products.some(product => product.kind === 'item') && await roleAllows({ ...organization, permissions: { products: ['update'] } })
+    ? { label: 'Shipping and pickup', to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping` } : null
+  return { screen, filters, kind, can_create, has_stays: offers('stay'), settings, layout, listing_context }
 }
 
 export function prepareDashboardCatalog(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, query: Record<string, unknown>) {

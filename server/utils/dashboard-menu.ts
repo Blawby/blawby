@@ -64,7 +64,6 @@ export function prepareDashboardMenu(native = false) {
     ...(await roleAllows({ ...principal, permissions: { content: ['read'] } }) ? [destination('website', 'Website', 'i-lucide-panels-top-left', 'website')] : []),
     ...(await roleAllows({ ...principal, permissions: { locations: ['read'] } }) || await roleAllows({ ...principal, permissions: { locations: ['assigned'] } })
       ? [destination('locations', organization.vertical === 'service' ? 'Offices' : 'Locations', 'i-lucide-map-pin', 'business-locations')] : []),
-    ...(await roleAllows({ ...principal, permissions: { products: ['update'] } }) ? [destination('shipping', 'Shipping and pickup', 'i-lucide-truck', 'shipping')] : []),
     ...(permissions.team ? [destination('team', 'Team', 'i-lucide-users', 'team')] : []),
     ...(await roleAllows({ ...principal, permissions: { integrations: ['read'] } }) ? [destination('integrations', 'Connections', 'i-lucide-plug', 'connections')] : []),
     ...(permissions.billing ? [destination('billing', 'Plan and billing', 'i-lucide-receipt', 'billing')] : []),

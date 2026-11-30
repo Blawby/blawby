@@ -48,7 +48,6 @@ import { integrationsThroughAccount } from '~/server/utils/organization-integrat
 import { publishAccessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { reconcileResponsibilities } from '~/server/utils/member-access'
 import { publishEvent } from '~/server/events'
-import { BLAWBY_FREE_SITE_HOST, LEGACY_FREE_SITE_HOST } from '~/server/utils/tenant-hosts'
 
 type IntegrationCallbackContext = GenericEndpointContext['context'] & { integrationAccountId?: string }
 
@@ -291,9 +290,7 @@ function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Requ
   const authOrigin = normalizeOrigin(env.BETTER_AUTH_URL)
   const platformOrigin = normalizeOrigin(env.NUXT_PUBLIC_PLATFORM_DOMAIN)
   const freeOrganizationOrigin = normalizeOrigin(env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN)
-  // Older iPhone builds sign in and hand off on the previous platform host.
-  const legacyFreeOrigin = freeOrganizationOrigin === `https://${BLAWBY_FREE_SITE_HOST}` ? `https://${LEGACY_FREE_SITE_HOST}` : null
-  for (const origin of [authOrigin, platformOrigin, freeOrganizationOrigin, wildcardOrigin(freeOrganizationOrigin), legacyFreeOrigin]) {
+  for (const origin of [authOrigin, platformOrigin, freeOrganizationOrigin, wildcardOrigin(freeOrganizationOrigin)]) {
     if (origin) origins.add(origin)
   }
   // Better Auth matches custom schemes by scheme and authority. Bind the

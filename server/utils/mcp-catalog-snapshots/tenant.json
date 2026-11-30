@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:c63a83e4283cda640df2eeab0057670bb604d4b677c2e8ea9cfad486b467cf35",
-  "documentationFingerprint": "sha256:3407fc997cac0bdcc92927309e6a654ae7491f8095b35b1a61445f2e0a93c41c",
+  "fingerprint": "sha256:e37e6843525727935c0e470d8783bf92b01f6d792c53806bdef0d5309933aa1f",
+  "documentationFingerprint": "sha256:868cea5bde2bacf2a562c28ebab1f1343d94ea1d03c77e339178dfef426d8f42",
   "tools": [
     {
       "name": "add_organization_language",
@@ -68901,7 +68901,8 @@
               "restaurant",
               "experience",
               "service",
-              "lodging"
+              "lodging",
+              "agency"
             ],
             "type": "string"
           }
@@ -103970,7 +103971,8 @@
               "restaurant",
               "experience",
               "service",
-              "lodging"
+              "lodging",
+              "agency"
             ],
             "type": "string"
           }
@@ -104106,7 +104108,8 @@
               "restaurant",
               "experience",
               "service",
-              "lodging"
+              "lodging",
+              "agency"
             ],
             "type": "string"
           }
@@ -135139,14 +135142,14 @@
         "create_product": "sha256:cfbc5125c6cbfa8e9fff28b4174427e8c3fff2c94f5729382188ae78800e59c5",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
         "get_site_page": "sha256:78687eb713625ca0df8bd1c7a0f99b93e9aad860c41779e3704cd6eaeb0cc5a2",
-        "get_website_draft": "sha256:c1444d21ed13337ab56e9d48764d8befe1e0016ba625bc70c8b7d6f29d179d24",
+        "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
-        "save_website_draft": "sha256:cc23867aade1082cec3c33941dfe9bef31d4cfc6b7e1077bce1ec94f471f6439",
+        "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
         "update_organization_settings": "sha256:4f1a62735af2470e974d07b775594aa2a76f8526128c444ee7ad240783d50f13",
         "update_site_page": "sha256:ad3bed9848189c97eb291b07c38a707d5ed06f2eaa7e6e97ce7635b0af30b8f2"

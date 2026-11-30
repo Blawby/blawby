@@ -956,6 +956,32 @@ export default {
       "clients": "clients",
       "location": "Office",
       "call": "Call: {phone}"
+    },
+    "agency": {
+      "assignee": "Team member",
+      "assignee_noun": "team member",
+      "contact_subtitle": "Tell us about your project and we'll get back to you.",
+      "contact_subject": "New project",
+      "reserve": "Get in touch",
+      "page_kicker": "Contact",
+      "request": "Send message",
+      "word": "inquiry",
+      "explore": "Read the blog",
+      "offerings": "Services",
+      "location_group": "Our offices",
+      "other_locations": "Other offices",
+      "seo_description": "Get in touch with {name}.",
+      "visit_location": "View office details",
+      "client_reviews": "Client reviews and ratings.",
+      "what_clients_say": "What clients say.",
+      "connect_google_locations": "Add office details from Google Maps",
+      "view_offering": "Learn more",
+      "people_max": "people max",
+      "people": "People",
+      "project_details": "Tell us about your project",
+      "person": "person",
+      "people_plural": "people",
+      "location": "Office"
     }
   }
 } as const

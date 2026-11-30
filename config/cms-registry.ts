@@ -111,6 +111,7 @@ const supportedCombinations: Record<OrganizationVertical, readonly SiteSurface[]
   experience: ['tenant'],
   service: ['tenant', 'platform'],
   lodging: ['tenant'],
+  agency: ['tenant'],
 }
 
 // Always-on features: 'contact'/'locations'/'settings' are infra; 'blog'/'qa'/
@@ -136,6 +137,9 @@ const verticalDefaultFeatures: Record<OrganizationVertical, readonly ProductFeat
   // Stays are the places to stay module, not a CMS module; what a rental sells
   // here are its extras and experiences, so it has products and no table reservations.
   lodging: ['products'],
+  // An agency publishes pages, articles, case studies and video; its content
+  // managers are always on, and it sells nothing through a business module.
+  agency: [],
 }
 
 // Vocabulary/label differences that are purely cosmetic (same underlying feature, different

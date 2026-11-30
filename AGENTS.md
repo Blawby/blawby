@@ -329,6 +329,12 @@ Do not invent or abstract generic service models (e.g. spas, salons, cleaners, t
 
 Any agent or LLM working on the `service` vertical or Blawby must use authentic legal practice domain concepts rather than abstracting to generic service entities.
 
+The `agency` vertical is for agencies, studios, consultants and creators: a
+website of pages, a blog of articles, case studies and video, and a contact
+form. It has no bookings, products or stays by default, and its address
+records are not public location pages. It never uses legal concepts, and it is
+not a route for adding generic service models to the `service` vertical.
+
 ## Dashboard CMS
 
 CMS work starts from `DESIGN.md`: its workspace map, its ownership table and

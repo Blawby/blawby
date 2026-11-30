@@ -168,7 +168,8 @@ import { tenantPageBlockPresentation } from '~/utils/tenant-page-presentation'
 
 /** A section set to the site's light or dark band draws in those colors whatever the visitor's mode. */
 function bandOf(block: TenantPageBlock) {
-  if (block.type === 'callout' || block.type === 'media_text') return undefined
+  // A callout's tone is its message's severity, not a band.
+  if (block.type === 'callout') return undefined
   return block.data.tone === 'light' ? 'tenant-band-light' : block.data.tone === 'dark' ? 'tenant-band-dark' : undefined
 }
 import { isInternalRoute, overviewProseBlockId } from '~/utils/tenant-page-block-data'

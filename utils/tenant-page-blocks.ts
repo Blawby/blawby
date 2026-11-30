@@ -405,7 +405,7 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
       availableWhen: { field: 'source', equals: ['manual'] },
       options: [
         { value: 'cards', label: 'Cards' },
-        { value: 'pictures', label: 'Pictures', platformOnly: true },
+        { value: 'pictures', label: 'Pictures' },
         { value: 'columns', label: 'Open columns', platformOnly: true },
         { value: 'strip', label: 'Compact strip', platformOnly: true },
       ],

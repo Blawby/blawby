@@ -245,6 +245,23 @@ const instagram: ConnectionAdapter = {
   },
 }
 
+const youtube: ConnectionAdapter = {
+  kind: 'connection',
+  connection: summary => summary.youtube,
+  revisioned: true,
+  oauth: { provider: 'google', scopes: INTEGRATION_SCOPES.youtube, params: { access_type: 'offline', prompt: 'consent select_account' } },
+  async choices(context) {
+    const data = await context.fetch(`${context.api}/channels`, { query: accountQuery(context), validate: isListing('choices') })
+    const channels = data.choices as Array<{ id: string; name: string; handle: string | null; image: string | null }>
+    return { account_id: data.account_id, error: data.error, choices: channels.map(channel => ({ id: channel.id, title: channel.name, subtitle: channel.handle, image: channel.image })) }
+  },
+  async select(context, choice, revision) {
+    await context.fetch(`${context.api}/select`, { method: 'POST', body: { account_id: context.account_id, channel_id: choice.id, revision: revision ?? undefined }, validate: isSuccess })
+  },
+  // Read again when connected, so the row shows the channel's handle and picture.
+  changeable: () => true,
+}
+
 const vrboStatuses: readonly VrboStatus[] = ['not_connected', 'connected', 'needs_review']
 const vrbo: HomesAdapter = {
   kind: 'homes',
@@ -278,4 +295,5 @@ export const INTEGRATION_ADAPTERS: Partial<Record<IntegrationKey, IntegrationAda
   'google-ads': googleAds,
   'meta-ads': metaAds,
   'vrbo': vrbo,
+  'youtube': youtube,
 }

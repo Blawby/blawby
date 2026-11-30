@@ -7,7 +7,10 @@
   -->
   <DashboardIndexPanel id="catalog" title="Catalog">
     <template #right>
+      <div class="flex items-center gap-2">
       <UButton v-if="canCreate" :to="newProductTo" icon="i-lucide-plus" color="neutral" variant="soft" square aria-label="Add" data-testid="catalog-add" />
+      <UButton v-if="catalog?.settings" :to="catalog.settings.to" icon="i-lucide-settings" color="neutral" variant="soft" square :aria-label="catalog.settings.label" data-testid="catalog-settings" />
+      </div>
     </template>
 
     <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Catalog could not be loaded" :description="loadError" />
@@ -62,11 +65,14 @@ interface CatalogView {
   filters: Array<{ value: string; label: string }>
   can_create: boolean
   has_stays: boolean
+  /** The Catalog's settings (Shipping and pickup) for a business that sells physical items; null otherwise. */
+  settings: { label: string; to: string } | null
   listing_context: { first_home_setup: FirstHomeSetup | null; resume_home_setup: HomeSetupAction | null } | null
 }
 function isCatalogView(value: unknown): value is CatalogView {
   return isRecord(value) && isRecord(value.screen) && Array.isArray(value.screen.rows) && Array.isArray(value.filters)
     && typeof value.kind === 'string' && typeof value.can_create === 'boolean' && typeof value.has_stays === 'boolean'
+    && (value.settings === null || isRecord(value.settings) && typeof value.settings.label === 'string' && typeof value.settings.to === 'string')
     && (value.listing_context === null || isRecord(value.listing_context)
       && (value.listing_context.resume_home_setup === null || isHomeSetupAction(value.listing_context.resume_home_setup))
       && (value.listing_context.first_home_setup === null || isRecord(value.listing_context.first_home_setup) && typeof value.listing_context.first_home_setup.title === 'string'

@@ -111,12 +111,16 @@ async function postMediaQueries(db: DbClient, input: PlacementAuthInput): Promis
 async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput): Promise<string | null> {
   const locationId = await requirePlacementOwner(db, input)
   if (input.placement.owner_type === 'content_document' || input.placement.owner_type === 'content_block') {
-    const document = await queryFirst<{ kind: string }>(db,
+    const document = await queryFirst<{ kind: string; product_id: string | null }>(db,
       input.placement.owner_type === 'content_document'
-        ? 'SELECT kind FROM content_documents WHERE id = ?'
-        : 'SELECT d.kind FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
+        ? 'SELECT d.kind, root.product_id FROM content_documents d JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) WHERE d.id = ?'
+        : 'SELECT d.kind, NULL AS product_id FROM content_blocks b JOIN content_documents d ON d.id = b.document_id WHERE b.id = ?',
       [input.placement.owner_id])
     if (document?.kind === 'qa') throw new HTTPError({ statusCode: 403, statusMessage: 'Q&A is read-only' })
+    // An offering's page shows the offering's own photos: one owner, the product's image and gallery.
+    if (document?.product_id && (input.placement.slot === 'cover' || input.placement.slot === 'gallery')) {
+      throw new HTTPError({ statusCode: 409, statusMessage: 'This page shows its offering’s photos. Set them on the offering as its image and gallery.', data: { code: 'OFFERING_PAGE_PHOTOS', field: 'slot', product_id: document.product_id } })
+    }
   }
   if (input.principal) {
     // The principal carries its own organization and site, and the write targets

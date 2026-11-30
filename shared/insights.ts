@@ -63,12 +63,13 @@ export const INSIGHTS_PAGES = [
   { id: 'conversion/sources', section: 'conversion', kinds: null, filters: 'range' },
   { id: 'marketing/instagram', section: 'marketing', kinds: null, filters: 'range' },
   { id: 'marketing/google-ads', section: 'marketing', kinds: null, filters: 'range' },
+  { id: 'marketing/youtube', section: 'marketing', kinds: null, filters: 'range' },
 ] as const satisfies readonly PageDefinition[]
 
 export type InsightsPageId = typeof INSIGHTS_PAGES[number]['id']
 export type InsightsPageDefinition = typeof INSIGHTS_PAGES[number]
-/** The pages read from Blawby's own records; the Marketing pages are read from Instagram and Google Ads. */
-export type InsightsStoredPageId = Exclude<InsightsPageId, 'marketing/instagram' | 'marketing/google-ads'>
+/** The pages read from Blawby's own records; the Marketing pages are read from Instagram, Google Ads and YouTube. */
+export type InsightsStoredPageId = Exclude<InsightsPageId, 'marketing/instagram' | 'marketing/google-ads' | 'marketing/youtube'>
 export const INSIGHTS_STORED_PAGE_IDS = INSIGHTS_PAGES.filter(page => page.section !== 'marketing').map(page => page.id) as InsightsStoredPageId[]
 
 export function insightsPage(id: string): InsightsPageDefinition | null {
@@ -137,6 +138,7 @@ export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], k
     case 'conversion/sources': return 'Sources'
     case 'marketing/instagram': return 'Instagram'
     case 'marketing/google-ads': return 'Google Ads'
+    case 'marketing/youtube': return 'YouTube'
   }
 }
 

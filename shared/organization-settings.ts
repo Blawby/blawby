@@ -29,10 +29,17 @@ export const INTEGRATION_SCOPES = {
   // `bot` adds the Blawby bot to the server the owner picks on Discord's
   // consent screen; `guilds` lets the linked account say which servers it manages.
   'discord': ['guilds', 'bot'],
+  // Channels, videos and caption tracks; channel reports; and captions.download,
+  // which YouTube grants only under force-ssl.
+  'youtube': [
+    'https://www.googleapis.com/auth/youtube.readonly',
+    'https://www.googleapis.com/auth/yt-analytics.readonly',
+    'https://www.googleapis.com/auth/youtube.force-ssl',
+  ],
 } as const satisfies Record<string, readonly string[]>
 
 /** The providers an organization connects, one of each. */
-export const INTEGRATION_PROVIDERS = ['facebook', 'instagram', 'discord', 'google_analytics', 'google_ads', 'meta_ads', 'google_search_console', 'google_calendar'] as const
+export const INTEGRATION_PROVIDERS = ['facebook', 'instagram', 'discord', 'google_analytics', 'google_ads', 'meta_ads', 'google_search_console', 'google_calendar', 'youtube'] as const
 export type IntegrationProvider = typeof INTEGRATION_PROVIDERS[number]
 
 /** One row of `organization_integrations`. */
@@ -41,9 +48,9 @@ export interface OrganizationIntegration {
   provider: IntegrationProvider
   /** The Better Auth linked account the organization acts through. */
   account_id: string
-  /** Page id, Instagram professional account id, Discord channel id, GA4 property id or Search Console site URL. */
+  /** Page id, Instagram professional account id, Discord channel id, GA4 property id, Search Console site URL or YouTube channel id. */
   target_id: string
-  /** Page name, Instagram username, Discord channel name, GA4 property name or Search Console site URL. */
+  /** Page name, Instagram username, Discord channel name, GA4 property name, Search Console site URL or YouTube channel title. */
   target_name: string
   /** Google Analytics only. */
   measurement_id: string | null

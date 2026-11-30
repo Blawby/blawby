@@ -18,6 +18,7 @@ const NAMES: Record<IntegrationProvider, string> = {
   google_ads: 'Google Ads connection',
   meta_ads: 'Meta Ads connection',
   google_search_console: 'Search Console connection',
+  youtube: 'YouTube connection',
 }
 
 const TARGETS: Record<IntegrationProvider, string> = {
@@ -29,6 +30,7 @@ const TARGETS: Record<IntegrationProvider, string> = {
   google_ads: 'That Google Ads account',
   meta_ads: 'That Meta Ad Account',
   google_search_console: 'That Search Console site',
+  youtube: 'That YouTube channel',
 }
 
 const COLUMNS = 'organization_id, provider, account_id, target_id, target_name, measurement_id, verified, verification_token, status, last_error, revision, created_at, updated_at'

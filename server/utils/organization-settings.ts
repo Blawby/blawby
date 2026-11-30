@@ -302,6 +302,7 @@ function integrationsSummary(
     facebook: connected('facebook'),
     instagram: connected('instagram'),
     discord: connected('discord'),
+    youtube: connected('youtube'),
     airbnb: channex ? {
       status: channex.status,
       connected_at: channex.connected_at,

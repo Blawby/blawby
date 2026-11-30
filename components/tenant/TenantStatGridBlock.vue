@@ -35,6 +35,7 @@
 </template>
 
 <script setup lang="ts">
+import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockTextOrNull, blockRecords } from '~/utils/tenant-page-block-data'

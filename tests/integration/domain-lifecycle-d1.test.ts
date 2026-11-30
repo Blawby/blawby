@@ -65,7 +65,8 @@ test('a stale domain result changes nothing and permanent subdomain reservations
         assert.equal(id, 'provider-id')
         assert.equal(init?.method ?? 'GET', 'GET')
         if (!providerAvailable) return Response.json({ success: false, errors: [{ message: 'provider unavailable' }] }, { status: 503 })
-        return Response.json({ success: true, result: { id, hostname: 'custom.example.net', status: providerStatus, ssl: { status: 'active' } } })
+        // Until DNS is cut over, Cloudflare notes the hostname is not pointed yet: not news to an owner already given the records.
+        return Response.json({ success: true, result: { id, hostname: 'custom.example.net', status: providerStatus, ssl: { status: 'active' }, ...(dnsCutover ? {} : { verification_errors: ['custom hostname does not CNAME to this zone.'] }) } })
       }
       assert.ok(String(url).startsWith('https://api.cloudflare.com/'))
       requestsMade += 1
@@ -139,6 +140,8 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.deepEqual([beforeCutover?.status, beforeCutover?.dns_status, beforeCutover?.cloudflare_ssl_status], ['verifying', 'pending', 'active'])
     assert.equal(await auditCount('domain.verified'), 0)
     assert.equal(events.take('domain.check_requested'), undefined)
+    assert.equal(beforeCutover?.error_message, 'custom hostname does not CNAME to this zone.')
+    assert.equal(await auditCount('owner.alerted'), 1)
     providerAvailable = false
     dnsCutover = true
     assert.ok(beforeCutover)

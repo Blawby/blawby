@@ -32,19 +32,26 @@ export function platformOperatorEmails(env: { PLATFORM_OWNER_EMAILS?: string }):
 
 function describe(domains: DomainRecord[]) {
   const waiting = domains.filter(domain => domain.status !== 'active')
-  const errors = domains.flatMap((domain) => {
+  const failures = domains.flatMap((domain) => {
     const error = domain.error_message?.trim()
-    return error && !error.startsWith(ZARAZ_SYNC_STATUS) ? [domains.length > 1 ? `${domain.domain}: ${error}` : error] : []
+    return error && !error.startsWith(ZARAZ_SYNC_STATUS) ? [{ hostname: domain.domain, error }] : []
   })
   const instructions = waiting.map(domainInstructions)
   const records = instructions.flatMap(item => item.records)
+  const status = groupedStatus(domains)
   return {
-    errors, records,
+    errors: failures.map(failure => domains.length > 1 ? `${failure.hostname}: ${failure.error}` : failure.error),
+    records,
     apexNote: instructions.find(item => item.apex_note)?.apex_note ?? null,
     told: {
       hostnames: domains.map(domain => domain.domain),
-      status: groupedStatus(domains),
-      needs: [...errors, ...records.map(record => `${record.type} ${record.name} ${record.value}`)],
+      status,
+      // While a domain is pending or verifying, Cloudflare's note that it is not pointed yet
+      // repeats the records already asked for; a reason is something to act on once setup has failed.
+      needs: [
+        ...(status === 'failed' || status === 'blocked' ? failures.map(failure => `${failure.hostname}: ${failure.error}`) : []),
+        ...records.map(record => `${record.type} ${record.name} ${record.value}`),
+      ],
     } satisfies DomainTold,
   }
 }

@@ -38,17 +38,17 @@
     </div>
     <div data-tenant-critical-hero-overlay class="absolute inset-0" style="background: linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.2) 50%, rgba(0,0,0,0.3) 100%)" />
 
-    <div data-tenant-critical-hero-content class="tenant-container relative z-10 w-full py-36 text-left">
+    <div data-tenant-critical-hero-content class="tenant-container relative z-10 w-full py-36" :class="centered ? 'text-center' : 'text-left'">
       <p v-if="eyebrow" data-field="hero.eyebrow" class="tenant-eyebrow mb-6 text-white/70">
         {{ eyebrow }}
       </p>
-      <h1 data-field="hero.title" :class="longTitle ? 'tenant-display-md' : 'tenant-display-lg'" class="max-w-4xl whitespace-pre-line text-white">
+      <h1 data-field="hero.title" :class="[longTitle ? 'tenant-display-md' : 'tenant-display-lg', { 'mx-auto': centered }]" class="max-w-4xl whitespace-pre-line text-white">
         {{ splitTitle.before }}<span v-if="splitTitle.accent" class="text-[var(--tenant-accent)]">{{ splitTitle.accent }}</span>{{ splitTitle.after }}
       </h1>
-      <p v-if="description" class="mt-6 max-w-2xl text-lg text-white">
+      <p v-if="description" class="mt-6 max-w-2xl text-lg text-white" :class="{ 'mx-auto': centered }">
         {{ description }}
       </p>
-      <div v-if="actions.length" class="mt-10 flex flex-wrap gap-4">
+      <div v-if="actions.length" class="mt-10 flex flex-wrap gap-4" :class="{ 'justify-center': centered }">
         <TenantButton v-if="actions[0]" :to="actions[0].url" size="lg" @click="trackAction(actions[0].url)">
           {{ actions[0].label }}
         </TenantButton>
@@ -155,6 +155,7 @@ function trackAction(url: string) {
   trackConsultationClick(isSchedule.value ? 'schedule_hero' : 'hero', props.page.path, url, props.page.page_id)
 }
 
+const centered = computed(() => props.block?.data.align === 'center')
 const mediaList = computed(() => props.block ? blockMedia(props.block, 'media') : (props.page.media || []))
 const background = computed(() => mediaList.value[0] ?? null)
 const backgroundSrc = computed(() => background.value?.public_url || null)

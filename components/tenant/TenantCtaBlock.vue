@@ -22,6 +22,11 @@
         </div>
       </div>
       <img v-if="featuredMedia?.public_url" :src="featuredMedia.public_url" :alt="featuredMedia.alt_text ?? ''" width="300" height="370" loading="lazy" class="max-h-[160px] object-contain lg:max-h-[370px]">
+      <!-- A collage: the first picture large beside the words, the rest in a row beneath it. -->
+      <div v-else-if="collage.length" class="grid w-full max-w-xl grid-cols-3 gap-4 lg:max-w-none lg:basis-1/2">
+        <img :src="collage[0]!.public_url!" :alt="collage[0]!.alt_text ?? ''" width="800" height="600" loading="lazy" class="col-span-3 aspect-[4/3] w-full rounded-2xl object-cover">
+        <img v-for="picture in collage.slice(1, 4)" :key="picture.asset_id" :src="picture.public_url!" :alt="picture.alt_text ?? ''" width="400" height="300" loading="lazy" class="aspect-[4/3] w-full rounded-2xl object-cover">
+      </div>
     </div>
   </section>
 </template>
@@ -67,6 +72,7 @@ const priceLine = computed(() => blockTextOrNull(props.block.data.price_line))
 const notice = computed(() => blockTextOrNull(props.block.data.notice))
 const backgroundUrl = computed(() => blockMedia(props.block, 'media')[0]?.public_url ?? null)
 const featuredMedia = computed(() => blockMedia(props.block, 'featured')[0] ?? null)
+const collage = computed(() => blockMedia(props.block, 'gallery').filter(picture => picture.public_url))
 
 const emit = defineEmits<{ click: [] }>()
 const { trackConsultationClick } = useOrganizationConversionTracking()

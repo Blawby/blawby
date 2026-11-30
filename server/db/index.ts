@@ -1,3 +1,4 @@
+import { getTableColumns, type Table } from 'drizzle-orm'
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1'
 import * as schema from './schema'
 import { MAX_D1_BATCH_STATEMENTS } from './d1-limits'
@@ -127,6 +128,72 @@ export async function executeBatch(
 }
 
 export { rawClient, schema }
+
+/** Every column of a table under an alias, named so a merged statement can read them back. */
+export function tableColumnsSql(table: Table, alias: string): string {
+  return Object.values(getTableColumns(table)).map(column => `${alias}.${column.name}`).join(', ')
+}
+
+/** The names a SELECT returns, read from its outermost select list. */
+function selectedColumnNames(query: string): string[] {
+  const items: string[] = []
+  let depth = 0
+  let start = -1
+  let item = -1
+  const word = (at: number, name: string) => query.slice(at, at + name.length).toUpperCase() === name
+    && !/\w/.test(query[at - 1] ?? ' ') && !/\w/.test(query[at + name.length] ?? ' ')
+  for (let at = 0; at < query.length; at++) {
+    const char = query[at]!
+    if (char === "'" || char === '"') {
+      at = query.indexOf(char, at + 1)
+      if (at < 0) throw new Error('Merged statement has an unterminated string')
+    } else if (char === '-' && query[at + 1] === '-') {
+      at = query.indexOf('\n', at)
+      if (at < 0) break
+    } else if (char === '(') depth++
+    else if (char === ')') depth--
+    else if (depth === 0 && start < 0 && word(at, 'SELECT')) {
+      start = at + 6
+      const first = start + query.slice(start).search(/\S/)
+      item = word(first, 'DISTINCT') ? first + 8 : start
+    } else if (depth === 0 && start >= 0 && (char === ',' || word(at, 'FROM'))) {
+      items.push(query.slice(item, at).trim())
+      item = at + 1
+      if (char !== ',') break
+    }
+  }
+  return items.map(expression => {
+    const name = /\bAS\s+(\w+)$/i.exec(expression)?.[1] ?? /^(?:\w+\.)?(\w+)$/.exec(expression)?.[1]
+    if (!name) throw new Error(`Merged statement column needs a name: ${expression}`)
+    return name
+  })
+}
+
+/**
+ * Statements that read one set of rows, as one statement that selects the set
+ * once. Each part's rows come back as JSON and read back as that part's result.
+ */
+export function mergeStatements(set: { name: string } & BatchQuery, parts: BatchQuery[]) {
+  const arms = parts.map((part, index) => `SELECT ${index} AS part, json_object(${selectedColumnNames(part.query)
+    .map(name => `'${name}', "${name}"`).join(', ')}) AS row FROM (${part.query})`)
+  // D1 allows five terms in one compound SELECT, so the arms nest in fives.
+  let union = arms
+  while (union.length > 5) {
+    union = Array.from({ length: Math.ceil(union.length / 5) },
+      (_, group) => `SELECT part, row FROM (${union.slice(group * 5, group * 5 + 5).join(' UNION ALL ')})`)
+  }
+  return {
+    query: {
+      query: `WITH ${set.name} AS MATERIALIZED (${set.query}) ${union.join(' UNION ALL ')}`,
+      params: [...set.params ?? [], ...parts.flatMap(part => part.params ?? [])],
+    },
+    read(result: D1Result): D1Result[] {
+      const rows = parts.map((): unknown[] => [])
+      for (const row of result.results as Array<{ part: number; row: string }>) rows[row.part]!.push(JSON.parse(row.row))
+      return rows.map(results => ({ ...result, results }))
+    },
+  }
+}
 
 /**
  * Every row of a scan that has no natural bound, read a page at a time so a

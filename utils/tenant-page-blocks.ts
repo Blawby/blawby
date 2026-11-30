@@ -197,6 +197,22 @@ const PRODUCT_IMAGE_FIELDS = {
   ] },
 } as const
 
+// A section's band: the site's palette as the visitor's color mode picks it, or
+// always its light or always its dark colors, so a page can alternate bands.
+const TONE_FIELD = {
+  tone: { kind: 'enum', label: 'Band', translatable: false, section: 'settings', default: 'site', options: [
+    { value: 'site', label: 'Follow the site' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' },
+  ] },
+} as const
+
+// How a YouTube video plays: the standard player, or muted, looping and
+// without controls, the way a background clip plays.
+const videoPlaybackField = (section: string): TenantPageField => ({
+  kind: 'enum', label: 'Playback', translatable: false, section, default: 'player', options: [
+    { value: 'player', label: 'Player' }, { value: 'background', label: 'Muted loop' },
+  ],
+})
+
 /** A call to action is one prompt and one button, and the button needs both halves. */
 const CTA_FIELDS = {
   layout: { kind: 'enum', label: 'Layout', translatable: false, section: 'settings', options: [
@@ -214,6 +230,9 @@ const CTA_FIELDS = {
   // The prompt's picture behind its words, and an optional cut-out beside them.
   media: { kind: 'media', label: 'Background image', translatable: false, section: 'image', slot: 'media' },
   featured: { kind: 'media', label: 'Featured image', translatable: false, section: 'image', slot: 'featured' },
+  // Pictures set beside and below the words, as a collage.
+  gallery: { kind: 'media', label: 'Pictures beside the words', translatable: false, section: 'image', slot: 'gallery' },
+  ...TONE_FIELD,
 } as const
 
 // What lets a page describe its video to search engines.
@@ -281,6 +300,8 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     url: link('YouTube URL', { required: true, section: 'content' }),
     title: text('Video title', { required: true, section: 'content' }),
     caption: text('Caption', { section: 'content' }),
+    playback: videoPlaybackField('content'),
+    ...TONE_FIELD,
     upload_date: videoUploadDateField('search'),
     duration: videoDurationField('search'),
   }, { accessibility: 'required', seo: 'structured' }),
@@ -362,6 +383,9 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     rotating_accents: { kind: 'list', label: 'Rotating closing phrases', section: 'headline' },
     eyebrow: text('Eyebrow'),
     subtitle: prose('Subheading'),
+    align: { kind: 'enum', label: 'Text alignment', translatable: false, section: 'settings', default: 'left', options: [
+      { value: 'left', label: 'Left' }, { value: 'center', label: 'Centred' },
+    ] },
     media: { kind: 'media', label: 'Image or video', translatable: false, section: 'image', slot: 'media', accept: 'any' },
     featured: { kind: 'media', label: 'Product image', translatable: false, section: 'featured', slot: 'featured' },
     caption: text('Product image caption', { section: 'featured' }),
@@ -406,10 +430,12 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
       options: [
         { value: 'cards', label: 'Cards' },
         { value: 'pictures', label: 'Pictures' },
-        { value: 'columns', label: 'Open columns', platformOnly: true },
-        { value: 'strip', label: 'Compact strip', platformOnly: true },
+        { value: 'columns', label: 'Open columns' },
+        { value: 'strip', label: 'Logos' },
+        { value: 'list', label: 'List' },
       ],
     },
+    ...TONE_FIELD,
     calculator: { kind: 'calculator', label: 'Calculator', translatable: false, section: 'calculator', availableWhen: { field: 'source', equals: ['calculator'] } },
     // The one button a practice area's feature list carries over its picture.
     // Declared here so the firm writes its words and its destination, the way
@@ -446,6 +472,11 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     title: text('Section title', { section: 'settings' }),
     description: prose('Description', { section: 'settings' }),
     label: text('Label', { section: 'settings' }),
+    // A video beside the figures: the figures then sit two by two on its right.
+    video_url: link('YouTube URL beside the figures', { section: 'media' }),
+    video_title: text('Video title', { section: 'media' }),
+    video_playback: videoPlaybackField('media'),
+    ...TONE_FIELD,
     items: {
       kind: 'list', label: 'Stats', section: 'items',
       of: { value: text('Figure', { required: true }), title: text('What it measures', { required: true }) },
@@ -583,6 +614,11 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
   team_grid: blockDefinitionWithMetadata('team_grid', 'Team', 'i-lucide-users', 'The people behind the business.', ALL_RECIPES, {
     title: text('Section title', { section: 'settings' }),
     description: prose('Description', { section: 'settings' }),
+    // Large photos one person per row, or small round photos in two columns beside the title.
+    layout: { kind: 'enum', label: 'Layout', translatable: false, section: 'settings', default: 'rows', options: [
+      { value: 'rows', label: 'Large photos' }, { value: 'compact', label: 'Compact' },
+    ] },
+    ...TONE_FIELD,
     items: {
       kind: 'list', label: 'People', section: 'items',
       of: {
@@ -600,6 +636,7 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
   testimonial_grid: blockDefinitionWithMetadata('testimonial_grid', 'Reviews', 'i-lucide-quote', "The site's published reviews.", ALL_RECIPES, {
     title: text('Section title', { section: 'settings' }),
     description: prose('Description', { section: 'settings' }),
+    ...TONE_FIELD,
   }),
 
   donation_choices: blockDefinitionWithMetadata('donation_choices', 'Donation amounts', 'i-lucide-hand-heart', 'The amounts a donor may choose.', ['donate'], {
@@ -628,6 +665,7 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     accent: text('Emphasised phrase', { section: 'settings' }),
     description: prose('Description', { section: 'settings' }),
     page_ids: { kind: 'reference', label: 'Pages', required: true, min: 1, translatable: false, section: 'pages', reference: 'page' },
+    ...TONE_FIELD,
   }, { allowedPageTypes: ['custom', 'recipe', 'system'] }),
 
   product_grid: blockDefinitionWithMetadata('product_grid', 'Products', 'i-lucide-package', 'Cards linking to products or the visitor’s recently viewed products.', ALL_RECIPES, {

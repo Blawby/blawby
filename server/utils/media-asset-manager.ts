@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro';
 import { deleteImage } from './cloudflare-images'
 import { deleteFromR2 } from './cloudflare-r2'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { organizationEventQuery } from '~/server/utils/organization-events'
@@ -414,7 +414,7 @@ export function mediaPlacementsQuery(input: {
   return {
     query: `
     SELECT mp.id AS placement_id, mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.presentation_json,
-           ma.*
+           ${tableColumnsSql(schema.media_assets, 'ma')}
       FROM media_placements mp
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
      WHERE mp.organization_id = ${typeof input.organizationId === 'string' ? '?' : input.organizationId.sql}

@@ -14,6 +14,9 @@ import { testBaseUrl } from '../e2e/test-env'
 
 const repository = process.env.IOS_APP_REPOSITORY ?? 'https://github.com/Blawby/blawby-ios-app.git'
 const admin = findE2eAuthFixture(E2E_ADMIN_ID)
+// The app repository is read with the developer's own GitHub login. The project's .env, which
+// Playwright loads, carries a token for other work that has no access to it.
+const { GITHUB_TOKEN: _projectToken, GH_TOKEN: _projectCliToken, ...developer } = process.env
 
 interface Build { label: string; sha: string }
 
@@ -21,7 +24,7 @@ interface Build { label: string; sha: string }
 function supportedBuilds(): Build[] {
   const minimum = /^IOS_MINIMUM_VERSION = "(.*)"$/m.exec(readFileSync('wrangler.toml', 'utf8'))?.[1]
   if (minimum === undefined) throw new Error('wrangler.toml has no production IOS_MINIMUM_VERSION')
-  const refs = execFileSync('git', ['ls-remote', repository, 'refs/tags/contract/*', 'refs/heads/main'], { encoding: 'utf8' })
+  const refs = execFileSync('git', ['ls-remote', repository, 'refs/tags/contract/*', 'refs/heads/main'], { encoding: 'utf8', env: developer })
   const builds: Build[] = []
   for (const line of refs.trim().split('\n')) {
     const [sha, ref] = line.split('\t') as [string, string]
@@ -42,7 +45,7 @@ async function source(sha: string) {
   if (!existsSync(`${directory}/ios/project.yml`)) {
     mkdirSync(directory, { recursive: true })
     await run('git', ['init', '--quiet'], { cwd: directory })
-    await run('git', ['fetch', '--quiet', '--depth', '1', repository, sha], { cwd: directory })
+    await run('git', ['fetch', '--quiet', '--depth', '1', repository, sha], { cwd: directory, env: developer })
     await run('git', ['checkout', '--quiet', 'FETCH_HEAD'], { cwd: directory })
   }
   return directory

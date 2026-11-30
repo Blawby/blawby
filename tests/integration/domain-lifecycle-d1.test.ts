@@ -78,7 +78,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
       CF_ACCOUNT_ID: 'account', CF_CUSTOM_HOSTNAMES_WEBHOOK_SECRET: 'domain-certificate-fixture',
       BETTER_AUTH_URL: 'https://provider.example.test', BETTER_AUTH_SECRET: 'fixture-domain-auth-secret-long-enough', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests',
     } as CloudflareEnv
-    const actor = { organizationId: 'audit', organizationSlug: 'audit', actorId: 'operator', actorType: 'owner' } as const
+    const actor = { organizationId: 'audit', actorId: 'operator', actorType: 'owner' } as const
     await assert.rejects(connectDashboardDomain(dashboardEnv, db,
       actor, 'live.example.org', true, false), {
       status: 409, data: {
@@ -106,6 +106,8 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal(otherDomain?.status, 'pending')
     const auditCount = async (eventName: string) => (await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id='audit' AND event_name=?").bind(eventName).first())?.n
     assert.equal(await auditCount('domain_state_changed'), 1)
+    // Connecting told the owner once; the check that followed found nothing new to tell.
+    assert.equal(await auditCount('owner.alerted'), 1)
 
     const app = new H3()
     const webhookPath = '/api/integrations/cloudflare/custom-hostnames/webhook'
@@ -154,6 +156,11 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.ok(zarazReads > readsBeforeActivationRetry)
     assert.equal(await auditCount('domain.verified'), 1)
     assert.equal(events.take('domain.check_requested'), undefined)
+    // Going live is told once, however often the unchanged domain is checked again.
+    assert.equal(await auditCount('owner.alerted'), 2)
+    await checkDashboardDomainGroup(dashboardEnv, db, actor, active!)
+    await events.runNext(dashboardEnv, 'domain.check_requested')
+    assert.equal(await auditCount('owner.alerted'), 2)
 
     providerStatus = 'blocked'
     zarazAvailable = false
@@ -167,6 +174,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await events.runNext(dashboardEnv, 'domain.check_requested')
     assert.ok(zarazReads > readsBeforeDeactivationRetry)
     assert.equal(await auditCount('domain.failed'), 1)
+    assert.equal(await auditCount('owner.alerted'), 3)
 
     const domainChanges = await auditCount('domain_state_changed')
     providerMode = 'stale'

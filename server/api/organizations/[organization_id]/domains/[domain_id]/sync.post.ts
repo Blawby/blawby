@@ -26,7 +26,7 @@ export default defineHandler(async (event) => {
 
   try {
     await checkDashboardDomainGroup(env, db, {
-      organizationId, organizationSlug: organization.slug, actorId: session.user.id, actorType: organization.member_role as 'owner' | 'admin',
+      organizationId, actorId: session.user.id, actorType: organization.member_role as 'owner' | 'admin',
     }, domainRecord)
     return jsonResponse({ success: true }, { status: 202 })
   } catch (error) {

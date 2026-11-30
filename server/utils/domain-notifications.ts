@@ -1,20 +1,26 @@
 import { domainUpdateMessage } from '~/server/notifications/events'
-import type { DbClient } from '~/server/db'
+import { queryAll, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { notifyOwner } from '~/server/utils/notifications'
-import { domainInstructions } from '~/server/utils/domain-read-model'
-import type { DomainRecord } from '~/server/utils/domains'
+import { buildDashboardUrl } from '~/server/utils/dashboard-links'
+import { domainInstructions, groupedStatus } from '~/server/utils/domain-read-model'
+import { rootDomainForPair } from '~/server/utils/domain-shared'
+import { ZARAZ_SYNC_STATUS, type DomainRecord } from '~/server/utils/domains'
 
 interface DomainNotificationEnv extends CloudflareEnv {
   PLATFORM_OWNER_EMAILS?: string
 }
 
-interface DomainNotificationInput {
-  organizationId: string
-  event: 'added' | 'synced' | 'deleted'
-  domain: DomainRecord
-  dashboardUrl: string
+/** What an alert told the owner about a site's hostnames, kept on its audit row. */
+interface DomainTold {
+  hostnames: string[]
+  status: string
+  /** Each error and DNS record the message asked the owner to act on. */
+  needs: string[]
 }
+
+/** A removal told this recently is looked through, so removing a domain and connecting it again repeats nothing. */
+const RECONNECT_WINDOW_MS = 60 * 60 * 1000
 
 /** The Blawby operator addresses operational mail is copied to. */
 export function platformOperatorEmails(env: { PLATFORM_OWNER_EMAILS?: string }): string[] {
@@ -24,31 +30,80 @@ export function platformOperatorEmails(env: { PLATFORM_OWNER_EMAILS?: string }):
     .filter(Boolean)
 }
 
-function safeDashboardUrl(raw: string): string {
-  const parsed = new URL(raw)
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Unsupported dashboard URL protocol')
+function describe(domains: DomainRecord[]) {
+  const waiting = domains.filter(domain => domain.status !== 'active')
+  const errors = domains.flatMap((domain) => {
+    const error = domain.error_message?.trim()
+    return error && !error.startsWith(ZARAZ_SYNC_STATUS) ? [domains.length > 1 ? `${domain.domain}: ${error}` : error] : []
+  })
+  const instructions = waiting.map(domainInstructions)
+  const records = instructions.flatMap(item => item.records)
+  return {
+    errors, records,
+    apexNote: instructions.find(item => item.apex_note)?.apex_note ?? null,
+    told: {
+      hostnames: domains.map(domain => domain.domain),
+      status: groupedStatus(domains),
+      needs: [...errors, ...records.map(record => `${record.type} ${record.name} ${record.value}`)],
+    } satisfies DomainTold,
   }
-  return parsed.toString()
 }
 
 /**
- * A domain lifecycle change, told as an owner alert: every member who wants
- * organization-and-billing messages hears on each channel they chose, and the
- * platform operator addresses are copied by email. Every send is a recorded
- * delivery on the audit row that says the owner was told.
+ * Tells the owner where a site's custom domain stands, as one alert for the
+ * hostname and its www twin: every member who wants organization-and-billing
+ * messages hears on each channel they chose. It sends only news: a status the
+ * owner was not last told, or an error or DNS record they have not been asked
+ * to act on. Verification starting is not news by itself. Operators are copied
+ * when the domain goes live or cannot be set up.
  */
 export async function notifyDomainLifecycle(
   env: DomainNotificationEnv,
   db: DbClient,
-  opts: DomainNotificationInput,
+  opts: {
+    organizationId: string
+    /** Either hostname of the pair. */
+    domain: string
+    added?: boolean
+    /** The pair as it stood before the check that led here: what the owner knows when no alert has told them anything. */
+    before?: DomainRecord[]
+  },
 ) {
-  const dashboardUrl = safeDashboardUrl(opts.dashboardUrl)
-  const status = opts.event === 'deleted' ? 'deleted' : opts.domain.status
-  const instructions = domainInstructions(opts.domain)
+  const root = rootDomainForPair(opts.domain)
+  const rows = await queryAll<Partial<DomainRecord> & { organization_slug: string }>(db, `
+    SELECT d.*, o.slug AS organization_slug FROM organization o
+    LEFT JOIN organization_domains d ON d.organization_id = o.id AND d.domain IN (?, ?)
+      AND d.type = 'custom' AND d.desired_state = 'active' AND d.status <> 'disabled'
+    WHERE o.id = ? ORDER BY length(d.domain)
+  `, [root, `www.${root}`, opts.organizationId])
+  const organizationSlug = rows[0]?.organization_slug
+  if (!organizationSlug) throw new Error(`Organization ${opts.organizationId} not found`)
+  const domains = rows.filter((row): row is DomainRecord & { organization_slug: string } => Boolean(row.id))
+
+  const alertKey = `domain:${opts.organizationId}:${root}:`
+  const alerts = (await queryAll<{ id: string; created_at: string; told: string | null }>(db, `
+    SELECT id, created_at, json_extract(payload_json, '$.metadata.told') AS told FROM activity_entries
+    WHERE organization_id = ? AND event_name = 'owner.alerted' AND dedupe_key >= ? AND dedupe_key < ?
+    ORDER BY created_at DESC, rowid DESC LIMIT 2
+  `, [opts.organizationId, `alert:${alertKey}`, `alert:${alertKey.slice(0, -1)};`]))
+    .map(alert => ({ ...alert, told: JSON.parse(alert.told ?? 'null') as DomainTold | null }))
+  const [latest, earlier] = alerts
+  const reconnected = domains.length && latest?.told?.status === 'deleted' && earlier?.told && Date.now() - Date.parse(latest.created_at) < RECONNECT_WINDOW_MS
+  const lastTold = (reconnected ? earlier.told : latest?.told) ?? (opts.before?.length ? describe(opts.before).told : null)
+
+  const current = domains.length
+    ? describe(domains)
+    : { errors: [], records: [], apexNote: null, told: { hostnames: latest?.told?.hostnames ?? [opts.domain], status: 'deleted', needs: [] } satisfies DomainTold }
+  const { told } = current
+  const news = !lastTold
+    || told.needs.some(need => !lastTold.needs.includes(need))
+    || (told.status !== lastTold.status && (told.status !== 'verifying' || opts.added))
+  if (!news) return
+
+  const dashboardUrl = buildDashboardUrl({ env, organizationId: opts.organizationId, organizationSlug }, 'organization.domains')
   const message = domainUpdateMessage({
-    event: opts.event, domain: opts.domain.domain, status, error: opts.domain.error_message?.trim() || null,
-    records: instructions.records, apexNote: instructions.apex_note, dashboardUrl,
+    added: opts.added, domain: told.hostnames.length > 1 ? root : told.hostnames[0]!, hostnames: told.hostnames, status: told.status,
+    error: current.errors.join('; ') || null, records: current.records, apexNote: current.apexNote, dashboardUrl,
   })
   await notifyOwner(env, db, {
     organizationId: opts.organizationId,
@@ -57,9 +112,10 @@ export async function notifyDomainLifecycle(
     payload: { deep_link: dashboardUrl },
     message,
     whatsappTemplate: 'domain_update',
-    // One alert per domain, change and state: the same state told again sends nothing.
-    idempotencyKey: `domain:${opts.domain.id}:${opts.event}:${status}:${opts.domain.updated_at}`,
-    entity: { type: 'domain', id: opts.domain.id },
-    operatorEmails: platformOperatorEmails(env),
+    // Keyed by what is told and the alert it follows, so two checks that reach the same news send it once.
+    idempotencyKey: `${alertKey}${told.status}:${latest?.id ?? 'first'}`,
+    auditMetadata: { told },
+    entity: { type: 'domain', id: domains[0]?.id ?? root },
+    operatorEmails: ['active', 'failed', 'blocked'].includes(told.status) ? platformOperatorEmails(env) : [],
   })
 }

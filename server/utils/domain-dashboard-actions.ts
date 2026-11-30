@@ -1,6 +1,5 @@
 import { HTTPError } from 'nitro'
 import { createCustomDomainPair, deleteCustomDomain, inspectDomainResolution, syncDomainWithCloudflare, validateCustomDomain, type DomainRecord } from '~/server/utils/domains'
-import { buildDashboardUrl } from '~/server/utils/dashboard-links'
 import { domainPair, rootDomainForPair } from '~/server/utils/domain-shared'
 import { notifyDomainLifecycle } from '~/server/utils/domain-notifications'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
@@ -8,7 +7,7 @@ import { queryAll, queryFirst } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent, type DomainEvent } from '~/server/events'
 
-type DomainActor = { organizationId: string; organizationSlug: string; actorId: string; actorType: 'owner' | 'admin' }
+type DomainActor = { organizationId: string; actorId: string; actorType: 'owner' | 'admin' }
 
 type DomainCheck = Extract<DomainEvent, { type: 'domain.check_requested' }>
 
@@ -16,21 +15,26 @@ async function requestDomainCheck(env: CloudflareEnv, organizationId: string, do
   await publishEvent(env, {
     type: 'domain.check_requested', organization_id: organizationId,
     domains: domains.map(domain => ({ id: domain.id, cloudflare_hostname_id: domain.cloudflare_hostname_id ?? null })),
-    ...(actor && { actor: { id: actor.actorId, type: actor.actorType, organization_slug: actor.organizationSlug } }),
+    ...(actor && { actor: { id: actor.actorId, type: actor.actorType } }),
   })
 }
 
 export async function reconcileRequestedDomains(env: CloudflareEnv, event: DomainCheck): Promise<void> {
   const db = env.DB
-  const dashboardUrl = event.actor && buildDashboardUrl({ env, organizationId: event.organization_id, organizationSlug: event.actor.organization_slug }, 'organization.domains')
+  const checked = new Map<string, DomainRecord[]>()
   for (const check of event.domains) {
     const domain = await queryFirst<DomainRecord>(db, `
       SELECT * FROM organization_domains WHERE id = ? AND organization_id = ? AND cloudflare_hostname_id IS ?
         AND type = 'custom' AND desired_state = 'active' AND status <> 'disabled'
     `, [check.id, event.organization_id, check.cloudflare_hostname_id])
     if (!domain) continue
-    const synced = await syncDomainWithCloudflare(env, db, domain, event.actor?.type, event.actor?.id)
-    if (dashboardUrl) await notifyDomainLifecycle(env, db, { organizationId: event.organization_id, event: 'synced', domain: synced, dashboardUrl })
+    await syncDomainWithCloudflare(env, db, domain, event.actor?.type, event.actor?.id)
+    const root = rootDomainForPair(domain.domain)
+    checked.set(root, [...checked.get(root) ?? [], domain])
+  }
+  // One alert for a hostname and its www twin, however many of them this check covered.
+  for (const [root, before] of checked) {
+    await notifyDomainLifecycle(env, db, { organizationId: event.organization_id, domain: root, before })
   }
 }
 
@@ -38,7 +42,7 @@ export async function connectDashboardDomain(
   env: CloudflareEnv, db: D1Database, actor: DomainActor,
   requestedDomain: string, includeWww: boolean, acknowledgeCutover: boolean,
 ) {
-  const { organizationId, organizationSlug, actorId, actorType } = actor
+  const { organizationId, actorId, actorType } = actor
   if (!(await hasOrganizationEntitlement(env, organizationId, 'custom_domains'))) {
     throw new HTTPError({ statusCode: 403, message: 'Custom domains require a paid plan.' })
   }
@@ -67,19 +71,15 @@ export async function connectDashboardDomain(
     organizationId, domain: requestedDomain, includeWww, actorId, actorType, resolutions,
   })
   await requestDomainCheck(env, organizationId, domains)
-  const dashboardUrl = buildDashboardUrl({ env, organizationId, organizationSlug }, 'organization.domains')
-  for (const domain of domains) {
-    await notifyDomainLifecycle(env, db, { organizationId, event: 'added', domain, dashboardUrl })
-  }
+  await notifyDomainLifecycle(env, db, { organizationId, domain: requestedDomain, added: true })
   return domains
 }
 
-export async function changeDashboardDomain(env: CloudflareEnv, db: D1Database, actor: DomainActor, domain: DomainRecord, action: 'deleted') {
-  const { organizationId, organizationSlug, actorId, actorType } = actor
+export async function changeDashboardDomain(env: CloudflareEnv, db: D1Database, actor: DomainActor, domain: DomainRecord) {
+  const { organizationId, actorId, actorType } = actor
   if (domain.organization_id !== organizationId || domain.type !== 'custom') throw new HTTPError({ statusCode: 404, message: 'Custom domain not found' })
-  const dashboardUrl = buildDashboardUrl({ env, organizationId, organizationSlug }, 'organization.domains')
   await deleteCustomDomain(env, db, domain.id, actorType, actorId)
-  await notifyDomainLifecycle(env, db, { organizationId, event: action, domain, dashboardUrl })
+  await notifyDomainLifecycle(env, db, { organizationId, domain: domain.domain })
   return domain
 }
 

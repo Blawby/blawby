@@ -83,13 +83,17 @@ test('organization messaging entitlement fences Meta calls while preserving noti
       for (const category of ['organization_and_billing', 'messages', 'reservations_bookings']) {
         await db.prepare('INSERT INTO user_notification_preferences (user_id,category,email_enabled,whatsapp_enabled,push_enabled) VALUES (?,?,1,1,0)').bind('owner', category).run()
       }
-      const domain = (organizationId: string, status: DomainRecord['status']) => notifyDomainLifecycle(providerEnv, db, { organizationId, event: 'synced', domain: { domain: 'proof.example', type: 'custom', status } as DomainRecord, dashboardUrl: `https://proof.example/dashboard/${organizationId}/settings` })
+      await db.prepare("INSERT INTO organization_domains (id,organization_id,domain,type,status) VALUES ('free-domain','free','free.proof.example','custom','pending'),('paid-domain','paid','paid.proof.example','custom','pending')").run()
+      const domain = async (organizationId: string, status: DomainRecord['status']) => {
+        await db.prepare('UPDATE organization_domains SET status=? WHERE organization_id=?').bind(status, organizationId).run()
+        await notifyDomainLifecycle(providerEnv, db, { organizationId, domain: `${organizationId}.proof.example` })
+      }
       await domain('free', 'pending')
       assert.equal(metaCalls, 2)
       await domain('paid', 'active')
       assert.equal(metaCalls, 3)
       await db.prepare("UPDATE user_notification_preferences SET whatsapp_enabled=0 WHERE category='organization_and_billing'").run()
-      await domain('paid', 'verifying')
+      await domain('paid', 'failed')
       assert.equal(metaCalls, 3)
 
       for (const organizationId of ['free', 'paid']) {

@@ -98,7 +98,7 @@ export function domainInstructions(domain: DomainRecord) {
   } satisfies DomainInstructions
 }
 
-function groupedStatus(records: DomainRecord[]): DomainStatus {
+export function groupedStatus(records: DomainRecord[]): DomainStatus {
   const statuses = records.map((record) => record.status)
   for (const status of ['failed', 'blocked', 'verifying', 'pending'] as const) {
     if (statuses.includes(status)) return status

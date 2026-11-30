@@ -26,7 +26,7 @@ export default defineHandler(async (event) => {
 
   try {
     const domains = await connectDashboardDomain(env, db, {
-      organizationId, organizationSlug: organization.slug, actorId: session.user.id, actorType,
+      organizationId, actorId: session.user.id, actorType,
     }, requestedDomain, includeWww, body.acknowledge_live_cutover === true)
 
     return jsonResponse({

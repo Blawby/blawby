@@ -444,7 +444,7 @@ export async function inspectDomainResolution(env: DomainEnv, hostname: string, 
   }
 }
 
-const ZARAZ_SYNC_STATUS = 'Website analytics sync'
+export const ZARAZ_SYNC_STATUS = 'Website analytics sync'
 
 async function persistCloudflareState(
   env: DomainEnv,

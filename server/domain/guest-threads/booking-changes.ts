@@ -6,6 +6,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
+import { bookingCharge } from '~/shared/booking-payment'
+import { parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, partyPaysOnline, partySizeRefusal, requireBookingConfig, resolveBookingSession, sessionMoveQuery, sessionAllocationPredicate } from '~/server/utils/availability'
 import { readTimedBookingPrice } from '~/server/domain/bookings'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -29,7 +32,7 @@ import { getPlatformDomain, buildBuyerRequestActivityUrl } from '~/server/utils/
 import { bookingChangeStates, type BookingChangeStatus } from './booking-change-state'
 import { isStayChangeRequest } from './stay-change-requests'
 import { conversationTaskQueries, reconcileConversationTasks } from './repository'
-import { getGuestRequest, getThreadOperationalRecord, readBookedRecord, requestSummary } from '~/server/domain/requests'
+import { bookingDay, getGuestRequest, getThreadOperationalRecord, readBookedRecord, requestSummary } from '~/server/domain/requests'
 import type { StayAccess } from '~/server/domain/stays'
 import type { GuestThreadRow } from './types'
 import type { ProductKind } from '~/shared/product-details'
@@ -185,10 +188,17 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
   if (service && !await queryFirst(db, `SELECT 1 WHERE ${eligibility.query}`, eligibility.params)) throw new HTTPError({ statusCode: 409, message: 'The attorney needs a verified account and an approved public profile' })
   const allocation = await sessionAllocationPredicate(db, { env, organizationId: thread.organization_id, productId, sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, now, resolved, preview: true })
   if (!await queryFirst(db, `SELECT 1 WHERE ${allocation.query}`, allocation.params)) throw new HTTPError({ statusCode: 409, message: service ? 'The proposed consultation time or attorney is no longer available' : 'That session filled up or is no longer available' })
-  const booking = await queryFirst<{ product_variant_id: string }>(db, 'SELECT product_variant_id FROM bookings WHERE id = ? AND organization_id = ?', [before.recordId, thread.organization_id])
+  const booking = await queryFirst<{ product_variant_id: string; policy_json: string }>(db, 'SELECT product_variant_id, policy_json FROM bookings WHERE id = ? AND organization_id = ?', [before.recordId, thread.organization_id])
   if (!booking) throw new HTTPError({ statusCode: 409, message: 'The original booking is missing' })
+  // A booking paid by a deposit (#2179) records its whole price; any other paid booking keeps its party.
+  const money = await readStayMoney(db, thread.organization_id, before.recordId)
   const paid = await queryFirst(db, "SELECT id FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND captured_amount>refunded_amount LIMIT 1", [thread.organization_id, before.recordId])
-  if (paid && (after.party_size !== before.partySize || target.location_id !== before.locationId)) throw new HTTPError({ statusCode: 409, message: 'Refund the paid booking before changing its quantity or location' })
+  if (paid && ((!money && after.party_size !== before.partySize) || target.location_id !== before.locationId)) throw new HTTPError({ statusCode: 409, message: 'Refund the paid booking before changing its quantity or location' })
+  // Its price for the new party under the terms it froze. What was paid stays paid: the rest is its balance,
+  // and a party that shrank below what was paid owes nothing more (a refund is the host's to give).
+  const frozen = money ? parseBookingPolicy(booking.policy_json).payment : null
+  if (money && !frozen) throw new Error(`Booking ${before.recordId} has a total but no frozen payment terms`)
+  const total = money && frozen ? bookingCharge(frozen, after.party_size).total_minor : null
   // The booking keeps its option; at another location's tables it takes that product's one option.
   let variantId = booking.product_variant_id
   if (productId !== before.productId) {
@@ -196,7 +206,8 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
     if (variants.length !== 1) throw new HTTPError({ statusCode: 409, message: 'Those tables have no single bookable option' })
     variantId = variants[0]!.id
   }
-  if (!paid && partyPaysOnline(config, after.party_size)) {
+  // A deposit booking pays the rest at the session, so a change never asks for more online.
+  if (!paid && !money && partyPaysOnline(config, after.party_size)) {
     const organization = await queryFirst<{ slug: string; default_currency: string }>(db, 'SELECT slug, default_currency FROM organization WHERE id = ?', [thread.organization_id])
     if (!organization || !isCurrencyCode(organization.default_currency)) throw new Error('The booking organization or its currency is missing')
     const price = await readTimedBookingPrice(db, { organizationId: thread.organization_id, variantId, currency: organization.default_currency, locationId: target.location_id, now })
@@ -220,10 +231,15 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
         params: [before.sessionId, before.partySize, before.status, before.version, before.startsAt, before.endsAt, before.timezone, before.locationId, target.id, thread.organization_id, target.starts_at, target.ends_at, target.timezone, target.location_id, productId, config.assigned_member_id, config.scheduling_mode, ...(service ? eligibility.params! : []), ...(writeGuard?.params ?? [])] }
       const move = await sessionMoveQuery(db, {
         env, bookingId, organizationId: thread.organization_id, fromProductId: before.productId!, productId, productVariantId: variantId,
-        sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, writeGuard: guarded, resolved,
+        sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, writeGuard: guarded, resolved, totalMinor: total,
         requireUndecided: { requestId: thread.id, organizationId: thread.organization_id, decisionDedupeKey: decisionDedupeKey ?? '' }, now,
       })
-      return [...resolved.preceding, move]
+      // A deposit booking's balance as the move leaves it: its new total, due on its new day, open while any is owed.
+      // These run before the move, whose write the caller checks last; a move refused rolls them back with the batch.
+      const balance = money && total !== null ? [receiptsAre(thread.organization_id, bookingId, JSON.parse(money.offline_payments_json)),
+        ...stayMoneyTaskQueries(thread.organization_id, { ...money, product_id: productId, total_minor: total, timezone: target.timezone,
+          check_in_date: bookingDay(target.starts_at, target.timezone), check_out_date: bookingDay(target.ends_at, target.timezone) }, now)] : []
+      return [...resolved.preceding, ...balance, move]
     },
   }
 }

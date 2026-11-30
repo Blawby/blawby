@@ -4,7 +4,8 @@ import { formatMinorAmount, type Price } from '~/shared/prices'
 import { freeCancellationNoticeMinutes, noticeDuration } from '~/shared/availability-settings'
 import { isRecord } from '~/server/utils/type-guards'
 import { STAY_BOOKED_POLICIES, type StayBookedPolicy } from '~/shared/stay-cancellation'
-import type { PaymentBasis, ProductBookingConfigRecord } from '~/server/utils/availability'
+import type { ProductBookingConfigRecord } from '~/server/utils/availability'
+import { isBookingPrepayment, type BookingPrepayment, type PaymentBasis } from '~/shared/booking-payment'
 
 /**
  * The terms a guest agreed to when booking: frozen on `bookings.policy_json`
@@ -25,6 +26,8 @@ export interface BookingPolicy {
     tax_behavior: Price['tax_behavior']
     /** The smallest party that pays; null is every party. */
     min_party_size: number | null
+    /** The deposit taken online instead of the whole price (#2179); null takes the whole price. */
+    prepayment: BookingPrepayment | null
   } | null
   /** The cancellation policy a guest paying for nights on the site booked under (shared/stay-cancellation.ts); null for any other booking. */
   cancellation: StayBookedPolicy | null
@@ -32,7 +35,7 @@ export interface BookingPolicy {
 
 /** The offering's terms as they stand now, at the price this booking is made at. */
 type BookingGuestTerms = Pick<ProductBookingConfigRecord, 'advance_notice_minutes' | 'party_size_min' | 'party_size_max' | 'minimum_guest_age' | 'accessibility_contact_required'>
-type BookingPaymentTerms = Pick<ProductBookingConfigRecord, 'online_payment_required' | 'payment_basis' | 'payment_min_party_size'>
+type BookingPaymentTerms = Pick<ProductBookingConfigRecord, 'online_payment_required' | 'payment_basis' | 'payment_min_party_size' | 'prepayment_minor' | 'prepayment_basis' | 'prepayment_refundable'>
 
 export function bookingPolicy(config: BookingGuestTerms, price: null): BookingPolicy
 export function bookingPolicy(config: BookingGuestTerms & BookingPaymentTerms, price: Pick<Price, 'unit_amount' | 'currency' | 'tax_behavior'> | null): BookingPolicy
@@ -44,7 +47,9 @@ export function bookingPolicy(config: BookingGuestTerms | (BookingGuestTerms & B
     minimum_guest_age: config.minimum_guest_age,
     accessibility_contact_required: config.accessibility_contact_required,
     payment: price && price.unit_amount > 0 && 'online_payment_required' in config && config.online_payment_required
-      ? { basis: config.payment_basis, unit_amount: price.unit_amount, currency: price.currency, tax_behavior: price.tax_behavior, min_party_size: config.payment_min_party_size }
+      ? { basis: config.payment_basis, unit_amount: price.unit_amount, currency: price.currency, tax_behavior: price.tax_behavior, min_party_size: config.payment_min_party_size,
+          prepayment: config.prepayment_minor != null && config.prepayment_basis != null && config.prepayment_refundable != null
+            ? { unit_amount: config.prepayment_minor, basis: config.prepayment_basis, refundable: config.prepayment_refundable } : null }
       : null,
     cancellation: null,
   }
@@ -59,11 +64,14 @@ export function parseBookingPolicy(json: string): BookingPolicy {
   if (!isRecord(value) || !nullableCount(value.advance_notice_minutes) || !nullableCount(value.party_size_min) || !nullableCount(value.party_size_max)
     || !nullableCount(value.minimum_guest_age) || typeof value.accessibility_contact_required !== 'boolean'
     || !(payment === null || (isRecord(payment) && (payment.basis === 'per_guest' || payment.basis === 'per_booking') && Number.isSafeInteger(payment.unit_amount)
-      && isCurrencyCode(payment.currency) && (payment.tax_behavior === 'inclusive' || payment.tax_behavior === 'exclusive' || payment.tax_behavior === 'unspecified') && nullableCount(payment.min_party_size)))
+      && isCurrencyCode(payment.currency) && (payment.tax_behavior === 'inclusive' || payment.tax_behavior === 'exclusive' || payment.tax_behavior === 'unspecified') && nullableCount(payment.min_party_size)
+      // Terms frozen before deposits (#2179) carry no prepayment key: they took the whole price.
+      && (payment.prepayment === undefined || payment.prepayment === null || isBookingPrepayment(payment.prepayment))))
     || !(value.cancellation === null || STAY_BOOKED_POLICIES.includes(value.cancellation as StayBookedPolicy))) {
     throw new Error('A booking has an invalid frozen policy')
   }
-  return value as unknown as BookingPolicy
+  const policy = value as unknown as BookingPolicy
+  return policy.payment ? { ...policy, payment: { ...policy.payment, prepayment: policy.payment.prepayment ?? null } } : policy
 }
 
 export interface FormattedBookingPolicySummaryItem {
@@ -93,11 +101,18 @@ function policyMessages(locale: string) {
 export function formatBookingPolicySummary(policy: BookingPolicy, locale: string, productKind: string): FormattedBookingPolicySummary {
   const t = policyMessages(locale)
   const window = noticeDuration(freeCancellationNoticeMinutes(policy.advance_notice_minutes), locale)
+  const prepayment = policy.payment?.prepayment ?? null
+  // A deposit the guest's cancellation keeps is never described as free to cancel.
   const items: FormattedBookingPolicySummaryItem[] = [
-    { id: 'cancellation', text: t('cancellation', { window }) },
+    { id: 'cancellation', text: t(prepayment && !prepayment.refundable ? 'cancellation_deposit_kept' : 'cancellation', { window }) },
   ]
-  // A payment taken for the booking as a whole is a deposit; a seat's price is the price shown beside it.
-  if (policy.payment?.basis === 'per_booking') {
+  if (policy.payment && prepayment) {
+    // A deposit toward the price: what is paid when booking, and that the rest is paid at the start.
+    if (policy.payment.min_party_size) items.push({ id: 'deposit', text: t('deposit_party', { count: policy.payment.min_party_size }) })
+    const amount = formatMinorAmount(prepayment.unit_amount, policy.payment.currency, locale)
+    items.push({ id: 'deposit_amount', text: t(prepayment.basis === 'per_guest' ? 'prepayment_per_guest' : 'prepayment_per_booking', { amount }) })
+  } else if (policy.payment?.basis === 'per_booking') {
+    // A payment taken for the booking as a whole is a deposit; a seat's price is the price shown beside it.
     items.push({
       id: 'deposit',
       text: policy.payment.min_party_size ? t('deposit_party', { count: policy.payment.min_party_size }) : t('deposit', {}),

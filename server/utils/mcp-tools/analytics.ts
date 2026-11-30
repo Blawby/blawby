@@ -11,9 +11,19 @@ import { readIntegration } from '~/server/utils/organization-integrations'
 import { linkedAccountAccessToken } from '~/server/utils/auth'
 import { runGa4Report, type Ga4ReportInput } from '~/server/utils/google-analytics'
 import { querySearchAnalytics, type SearchAnalyticsInput } from '~/server/utils/google-search-console'
+import { getTranscript, getVideo, listUploads, youtubeAccess } from '~/server/utils/youtube'
 
 const string = { type: 'string' } as const
 const nullableString = { type: ['string', 'null'] } as const
+const youtubeVideo = {
+  type: 'object',
+  properties: {
+    video_id: string, title: string, published_at: { type: 'string', description: 'ISO 8601 date-time.' },
+    duration: { type: 'string', description: 'ISO 8601 duration, such as PT12M30S.' },
+    privacy_status: { type: 'string', description: 'public, unlisted or private.' }, thumbnail_url: nullableString, url: string,
+  },
+  required: ['video_id', 'title', 'published_at', 'duration', 'privacy_status', 'thumbnail_url', 'url'],
+} as const
 
 export const ANALYTICS_TOOLS: McpToolDefinition[] = [
   organizationTool({
@@ -103,6 +113,60 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
       required: ['site_url', 'start_date', 'end_date', 'data_state', 'aggregation', 'time_zone', 'next_start_row', 'rows'],
     },
   }),
+  organizationTool({
+    name: 'list_youtube_videos',
+    requiredEntitlement: 'managed_service',
+    description: 'List the connected YouTube channel\'s uploads, newest first, including private and unlisted ones. Use get_youtube_video for a video\'s description, chapters and captions, and get_youtube_transcript for its words.',
+    domain: 'analytics',
+    minimumRole: 'admin',
+    inputSchema: {
+      limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Videos per page (default 25).' },
+      page_token: { type: 'string', description: 'next_page_token from the previous page.' },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        channel_id: string,
+        videos: { type: 'array', items: youtubeVideo },
+        next_page_token: { ...nullableString, description: 'Pass as page_token for the next page; null on the last page.' },
+      },
+      required: ['channel_id', 'videos', 'next_page_token'],
+    },
+  }),
+  organizationTool({
+    name: 'get_youtube_video',
+    requiredEntitlement: 'managed_service',
+    description: 'Read one video on the connected YouTube channel: title, description, tags, publish date, duration, chapters (parsed from the description by YouTube\'s rule: lines starting with a timestamp, the first at 0:00, at least three) and its caption tracks. To fill an article\'s video block, write title, upload_date (published_at) and duration from here.',
+    domain: 'analytics',
+    minimumRole: 'admin',
+    required: ['video_id'],
+    inputSchema: { video_id: { type: 'string', pattern: '^[\\w-]{11}$', description: 'The YouTube video id.' } },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ...youtubeVideo.properties,
+        description: string,
+        tags: { type: 'array', items: string },
+        chapters: { type: 'array', items: { type: 'object', properties: { time: { type: 'string', description: 'mm:ss, or h:mm:ss past an hour.' }, title: string }, required: ['time', 'title'] } },
+        captions: { type: 'array', items: { type: 'object', properties: { caption_id: string, language: string, kind: { type: 'string', enum: ['standard', 'asr', 'forced'], description: 'forced: only the subtitles shown over foreign speech or on-screen text, never a transcript.' }, name: string }, required: ['caption_id', 'language', 'kind', 'name'] } },
+      },
+      required: [...youtubeVideo.required, 'description', 'tags', 'chapters', 'captions'],
+    },
+  }),
+  organizationTool({
+    name: 'get_youtube_transcript',
+    requiredEntitlement: 'managed_service',
+    description: 'Read a video\'s transcript as plain paragraphs, without timestamps: the owner\'s captions in the site\'s source language, else any of their captions, else YouTube\'s automatic (asr) captions.',
+    domain: 'analytics',
+    minimumRole: 'admin',
+    required: ['video_id'],
+    inputSchema: { video_id: { type: 'string', pattern: '^[\\w-]{11}$', description: 'The YouTube video id.' } },
+    outputSchema: {
+      type: 'object',
+      properties: { video_id: string, language: string, kind: { type: 'string', enum: ['standard', 'asr'] }, text: string },
+      required: ['video_id', 'language', 'kind', 'text'],
+    },
+  }),
 ]
 
 /** The organization's connected Google property and a token Better Auth keeps for it. */
@@ -117,6 +181,15 @@ async function googleReportAccess(ctx: McpExecutorContext, provider: 'google_ana
 }
 
 export async function handleAnalyticsTools(ctx: McpExecutorContext): Promise<unknown> {
+  if (ctx.toolName === 'list_youtube_videos' || ctx.toolName === 'get_youtube_video' || ctx.toolName === 'get_youtube_transcript') {
+    const { accessToken, channel_id } = await youtubeAccess(ctx.organization.env, ctx.organization.organizationId)
+    const args = ctx.args as { video_id?: string; limit?: number; page_token?: string }
+    if (ctx.toolName === 'list_youtube_videos') return { channel_id, ...await listUploads(accessToken, channel_id, { limit: args.limit ?? 25, pageToken: args.page_token }) }
+    if (ctx.toolName === 'get_youtube_video') return await getVideo(accessToken, channel_id, args.video_id!)
+    const source = await queryFirst<{ locale: string }>(ctx.organization.db, 'SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 1', [ctx.organization.organizationId])
+    if (!source) throw new HTTPError({ statusCode: 409, message: 'This site has no source language.', data: { code: 'SOURCE_LOCALE_MISSING' } })
+    return await getTranscript(accessToken, channel_id, args.video_id!, source.locale)
+  }
   if (ctx.toolName === 'query_google_analytics') {
     const { accessToken, target } = await googleReportAccess(ctx, 'google_analytics')
     const args = ctx.args as { date_ranges: Array<{ start_date: string; end_date: string; name?: string }>; dimensions?: string[]; metrics: string[]; filters?: Ga4ReportInput['filters']; order_by?: { field: string; kind: 'metric' | 'dimension'; desc?: boolean }; limit?: number; offset?: number }

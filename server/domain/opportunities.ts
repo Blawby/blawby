@@ -97,6 +97,8 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
             AND m.owner_type = 'product' AND m.owner_id = p.id AND m.slot IN ('image', 'gallery') AND m.status = 'active'))
         UNION ALL SELECT l.id, l.title, NULL AS kind, l.slug, 'business_location', 'photo', 0 AS completed, 1 AS total FROM business_locations l
         WHERE l.organization_id = ${organization.sql} AND l.status = 'active' ${locationId ? 'AND l.id = ?' : ''}
+          -- An agency's address records have no public page or gallery to fill.
+          AND NOT EXISTS (SELECT 1 FROM organization lo WHERE lo.id = l.organization_id AND lo.vertical = 'agency')
           AND NOT EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = l.organization_id
             AND m.owner_type = 'business_location' AND m.owner_id = l.id AND m.slot IN ('image', 'gallery') AND m.status = 'active')
       ) ORDER BY owner_type, name, id`, params: [...organization.params ?? [], ...(locationId ? [locationId] : []), ...organization.params ?? [], ...(locationId ? [locationId] : [])] },

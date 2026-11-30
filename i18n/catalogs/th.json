@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "เล่าให้เราฟังเกี่ยวกับโปรเจกต์ของคุณ",
   "vertical.agency.person": "คน",
   "vertical.agency.people_plural": "คน",
-  "vertical.agency.location": "สำนักงาน"
+  "vertical.agency.location": "สำนักงาน",
+  "booking_policy.cancellation_deposit_kept": "มัดจำนี้ไม่สามารถขอคืนได้ หากคุณยกเลิกจะไม่ได้รับเงินคืน คุณสามารถยกเลิกออนไลน์ได้จนถึง {window} ก่อนเวลาเริ่ม",
+  "booking_policy.prepayment_per_guest": "ชำระมัดจำ {amount} ต่อท่านเมื่อจอง ส่วนที่เหลือชำระให้กับผู้ให้บริการเมื่อเริ่ม",
+  "booking_policy.prepayment_per_booking": "ชำระมัดจำ {amount} เมื่อจอง ส่วนที่เหลือชำระให้กับผู้ให้บริการเมื่อเริ่ม",
+  "booking_policy.cancel_deposit_kept": "มัดจำ {amount} ไม่สามารถขอคืนได้ จึงจะไม่ได้รับเงินคืน",
+  "payment.booking_total": "ยอดรวมการจอง",
+  "payment.balance_at_start": "ชำระเมื่อเริ่ม",
+  "payment.deposit_agreement": "เมื่อเลือกปุ่มนี้ ฉันยอมรับ{terms}และชำระมัดจำที่ครบกำหนดวันนี้ ส่วนที่เหลือชำระให้กับผู้ให้บริการเมื่อเริ่ม"
 }

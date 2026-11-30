@@ -25,6 +25,7 @@ export const PUBLICATION_CONTENT_BLOCK_TYPES = [
   'ai_assistance',
   'cta',
   'callout',
+  'transcript',
 ] as const
 
 export type PublicationContentBlockType = typeof PUBLICATION_CONTENT_BLOCK_TYPES[number]
@@ -36,6 +37,9 @@ export const PUBLICATION_CONTENT_BLOCK_LOCALIZED_FIELDS = Object.fromEntries(
 ) as unknown as Record<PublicationContentBlockType, ReadonlyArray<readonly LocalizedContentFieldSegment[]>>
 
 export const CONTENT_BLOCK_TYPES = Object.keys(TENANT_PAGE_BLOCK_REGISTRY) as readonly TenantPageBlockType[]
+
+/** The block types a site page may hold: an article-only block names no page type. */
+export const PAGE_CONTENT_BLOCK_TYPES = CONTENT_BLOCK_TYPES.filter(type => TENANT_PAGE_BLOCK_REGISTRY[type].allowedPageTypes.length > 0)
 
 export type ContentBlockType = TenantPageBlockType
 

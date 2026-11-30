@@ -66,6 +66,15 @@
               -->
               <UInput class="mt-2 w-full" :model-value="String(block.data.caption || '')" placeholder="Caption" @update:model-value="value => setBlockData(index, 'caption', value)" />
             </template>
+            <template #video-editor="{ block, index }">
+              <template v-if="youTubeVideoId(block.data.url)">
+                <UButton v-if="youtubeVideos.get(youTubeVideoId(block.data.url)!)" icon="i-lucide-youtube" color="neutral" variant="soft" size="sm" @click="fillFromYouTube(index)">Fill from YouTube</UButton>
+                <div v-else-if="youtubeFailures.has(youTubeVideoId(block.data.url)!)" class="flex flex-wrap items-center gap-2">
+                  <p role="alert" class="text-sm text-error">{{ youtubeFailures.get(youTubeVideoId(block.data.url)!) }}</p>
+                  <UButton color="neutral" variant="ghost" size="xs" @click="retryChannelVideo(youTubeVideoId(block.data.url)!)">Try again</UButton>
+                </div>
+              </template>
+            </template>
           </BlogArticleRenderer>
         </div>
       </div>
@@ -118,6 +127,7 @@ import { useEventListener } from '@vueuse/core'
 const props = withDefaults(defineProps<{ repository: BlogPostRepository; initialPost: BlogPost | null; organizationId: string; panelId?: string; mediaPickerComponent: Component }>(), {
   panelId: 'blog-post-editor',
 })
+const dashboardApi = useDashboardApi()
 const emit = defineEmits<{ saved: [post: BlogPost] }>()
 const route = useRoute()
 const postId = computed(() => String(route.params.post_id || ''))
@@ -229,7 +239,7 @@ const saveLabel = computed(() => {
   // Pending media remains on the canvas, outside the saved document.
   return contentDirty.value || blocks.value.some(block => !isSavable(block)) ? 'Unsaved changes' : 'Saved'
 })
-type InserterBlockType = 'image' | 'video' | 'faq' | 'how_to' | 'cta' | 'divider'
+type InserterBlockType = 'image' | 'video' | 'faq' | 'how_to' | 'cta' | 'divider' | 'transcript'
 
 /**
  * Writes the article as the canvas holds it and takes back what the canvas
@@ -325,9 +335,12 @@ function applyLoadedPost(loaded: BlogPost) {
 function addCover() {
   blocks.value.unshift({ type: 'image', data: { caption: '' }, media: [] })
 }
-/** What is written: an image block waiting for its picture, or a video block for its link, stays on the canvas and out of the document. */
+/** What is written: an image block waiting for its picture, a video block for its link, or a transcript for its text, stays on the canvas and out of the document. */
 function isSavable(block: BlogEditorBlock) {
-  return block.type === 'image' ? Boolean(block.media?.length) : block.type === 'video' ? Boolean(block.data.url) : true
+  if (block.type === 'image') return Boolean(block.media?.length)
+  if (block.type === 'video') return Boolean(block.data.url)
+  if (block.type === 'transcript') return Boolean(String(block.data.markdown ?? '').trim())
+  return true
 }
 const INCOMPLETE_VIDEO = 'Finish the video block: it needs a YouTube link and a title.'
 function assertVideosComplete() {
@@ -395,6 +408,41 @@ async function publish() {
 function isArticleValid() { return Boolean(form.title.trim() && serializeBody().trim()) }
 function serializeBody() { return savedBlocks().map(block => block.type === 'heading' ? `${'#'.repeat(Math.max(2, Math.min(6, block.level || 2)))} ${String(block.data.text || '')}` : block.type === 'markdown' ? String(block.data.markdown || '') : block.type === 'divider' ? '---' : `{{component type="${block.type}"}}`).filter(Boolean).join('\n\n') }
 function updateBlock(index: number, block: BlogEditorBlock) { blocks.value[index] = block }
+
+// A video on the connected YouTube channel fills what its block leaves empty; a typed value stays.
+interface ChannelVideo { video_id: string; title: string; published_at: string }
+const youtubeVideos = reactive(new Map<string, ChannelVideo | null>())
+const youtubeFailures = reactive(new Map<string, string>())
+async function readChannelVideo(videoId: string) {
+  if (youtubeVideos.has(videoId) || youtubeFailures.has(videoId)) return
+  youtubeVideos.set(videoId, null)
+  try {
+    const { video } = await dashboardApi(`/api/organizations/${encodeURIComponent(props.organizationId)}/integrations/youtube/videos/${encodeURIComponent(videoId)}`, {
+      validate: (value): value is { video: ChannelVideo | null } => isRecord(value) && (value.video === null || (isRecord(value.video) && typeof value.video.title === 'string' && typeof value.video.published_at === 'string')),
+    })
+    youtubeVideos.set(videoId, video)
+  } catch (cause) {
+    youtubeFailures.set(videoId, getErrorMessage(cause, 'Could not read this video from YouTube.'))
+  }
+}
+function retryChannelVideo(videoId: string) {
+  youtubeVideos.delete(videoId)
+  youtubeFailures.delete(videoId)
+  void readChannelVideo(videoId)
+}
+onMounted(() => watch(() => blocks.value.flatMap(block => block.type === 'video' ? [youTubeVideoId(block.data.url)].filter((id): id is string => Boolean(id)) : []),
+  ids => { for (const id of ids) void readChannelVideo(id) }, { immediate: true }))
+function fillFromYouTube(index: number) {
+  const block = blocks.value[index]
+  const video = block && youtubeVideos.get(youTubeVideoId(block.data.url) ?? '')
+  if (!block || !video) return
+  const empty = (key: string) => !String(block.data[key] ?? '').trim()
+  blocks.value[index] = { ...block, data: {
+    ...block.data,
+    ...(empty('title') ? { title: video.title } : {}),
+    ...(empty('upload_date') ? { upload_date: video.published_at } : {}),
+  } }
+}
 function setBlockData(index: number, key: string, value: unknown) { blocks.value[index] = { ...blocks.value[index]!, data: { ...blocks.value[index]!.data, [key]: value } } }
 function handleInsertBlock(index: number, _cursorPosition: number) {
   const block = blocks.value[index]
@@ -407,7 +455,7 @@ function handleInsertBlock(index: number, _cursorPosition: number) {
 // every freshly inserted image block unsavable. `changeImage` writes the chosen
 // asset to `media`; only alt and caption belong here.
 function structuralBlockData(type: string) {
-  return type === 'faq' ? { source: 'page_qa' } : type === 'how_to' ? { steps: [{ name: '', text: '' }] } : type === 'image' ? { caption: '' } : type === 'video' ? { url: '', title: '', caption: '' } : type === 'cta' ? { title: '', description: null, label: null, url: null } : {}
+  return type === 'faq' ? { source: 'page_qa' } : type === 'how_to' ? { steps: [{ name: '', text: '' }] } : type === 'image' ? { caption: '' } : type === 'video' ? { url: '', title: '', caption: '' } : type === 'cta' ? { title: '', description: null, label: null, url: null } : type === 'transcript' ? { label: null, markdown: '' } : {}
 }
 // A non-text block (image/FAQ/how-to/divider/etc.) left as the last block in
 // the post is a dead end — there's no textarea or rich editor to click into

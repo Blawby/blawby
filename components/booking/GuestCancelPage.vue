@@ -26,6 +26,7 @@
             <p><strong>{{ copy('guests') }}</strong> {{ booking.guests }}</p>
           </div>
           <p v-if="cancellationClosed" class="mt-6 text-sm text-default">{{ t('booking_policy.cancel_closed', { window: noticeDuration(booking.advance_notice_minutes!, locale) }) }}</p>
+          <p v-else-if="booking.paid && booking.deposit_kept" class="mt-6 text-sm text-default">{{ t('booking_policy.cancel_deposit_kept', { amount: formatMinorAmount(booking.paid.amount, booking.paid.currency, locale) }) }}</p>
           <p v-else-if="booking.paid" class="mt-6 text-sm text-default">{{ t(booking.refund_on_cancel ? 'booking_policy.cancel_refund' : 'booking_policy.cancel_no_refund', { window: noticeDuration(freeCancellationNoticeMinutes(booking.advance_notice_minutes), locale) }) }}</p>
           <p v-if="cancelError" class="mt-4 text-sm text-error">{{ cancelError }}</p>
           <div class="mt-10 flex flex-col gap-3">
@@ -69,6 +70,7 @@ import { presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { freeCancellationNoticeMinutes, noticeDuration, outsideNotice } from '~/shared/availability-settings'
 import { ApiClientError } from '~/utils/api-clients'
+import { formatMinorAmount } from '~/shared/prices'
 
 /**
  * The page a guest's cancellation link opens. Every booking is cancelled by
@@ -89,6 +91,8 @@ interface GuestBookingView {
   status: string
   can_retry_cancellation: boolean
   refund_on_cancel: boolean
+  /** A non-refundable deposit (#2179) the guest's cancellation keeps. */
+  deposit_kept: boolean
   advance_notice_minutes: number | null
   paid: { amount: number; currency: string } | null
   product_name: string | null

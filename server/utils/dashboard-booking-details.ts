@@ -1,6 +1,6 @@
 import { MEMBER_NAME_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { getGuestRequest, timedBookingActions } from '~/server/domain/requests'
+import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domain/requests'
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT, type MessageRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
@@ -20,12 +20,13 @@ import { listBookableSessions } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeView } from '~/server/domain/guest-threads/booking-changes'
-import { isBookingComplete, type BookingStatus } from '~/shared/bookings'
+import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
 import { paymentReceiptsFromRows, paymentReceiptsQuery, readPaymentReceipts } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { paymentStateLabel, type PaymentDisplay, type PaymentRefundDisplay } from '~/shared/payment-display'
+import { sessionBalance, stayMoneyColumns } from '~/server/domain/unpaid'
 
 export type DashboardBookingType = 'booking'
 /** What the record screen can show: a visit, or a payment whose visit is gone. */
@@ -39,6 +40,14 @@ interface BookingChangeTerms {
 }
 
 interface BookingRow {
+  /** A session paid by a deposit (#2179): its whole price and the money paid toward it, read as a stay's is. */
+  total_minor: number | null
+  total_currency: string | null
+  owner: 'app' | 'channel'
+  channel: StayChannel
+  offline_payments_json: string | null
+  online_payments_json: string | null
+  installments_json: string | null
   assigned_member_id: string | null
   assigned_member_name: string | null
   host_json: string | null
@@ -152,6 +161,8 @@ export interface DashboardBookingDetails {
   /** An interrupted deposit refund can resume the already-recorded guest cancellation. */
   guest_can_retry_cancellation: boolean
   guest_cancel_refunds: boolean
+  /** A session paid by a deposit (#2179): its whole price, what was paid and what is left to pay at the session, for a reader of payments; null for any other booking. */
+  balance: ReturnType<typeof sessionBalance> | null
   /** The business's phone for this booking, as the guest reaches it. */
   contact_phone: string | null
   /** The membership (Stripe subscription) a purchase paid; absent on every other record. */
@@ -214,11 +225,12 @@ function bookingRowQuery(
     (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url, record.party_size, record.starts_at, record.ends_at, record.timezone, record.status,
     (SELECT m.body FROM messages m WHERE m.conversation_id = r.id AND m.event_name = '${GUEST_NOTE_EVENT}' ORDER BY m.sequence LIMIT 1) AS notes,
     record.product_id, record.name, record.product_session_id,
-    r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes
+    r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes,
+    record.total_minor, record.currency AS total_currency, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}
     FROM conversations r
     JOIN organization s ON s.id = r.organization_id
     JOIN (
-      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes
+      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel
         FROM bookings b JOIN products p ON p.id = b.product_id
         LEFT JOIN product_booking_configs cfg ON cfg.product_id = b.product_id AND cfg.organization_id = b.organization_id
     ) record ON record.id = r.booking_id AND record.organization_id = r.organization_id
@@ -368,7 +380,7 @@ async function composeBookingDetails(
 ): Promise<DashboardBookingDetails> {
   if (row.location_id !== null && !row.location_title) throw new HTTPError({ statusCode: 500, message: 'The booking location is missing its title' })
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
-    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, ...booking } = row
+    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
   const address = parsePostalAddress(location_address)
   const pinFailure = coordinatesFailure({ latitude, longitude })
   if (pinFailure) throw new HTTPError({ statusCode: 500, message: pinFailure.error, data: { code: 'INVALID_STORED_LOCATION', field: pinFailure.field } })
@@ -429,10 +441,21 @@ async function composeBookingDetails(
     // does not offer a cancellation the write would refuse.
     guest_can_cancel: ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now))),
     guest_can_retry_cancellation: guestCanRetryCancellation,
-    guest_cancel_refunds: now <= freeCancellationUntil(row.starts_at, policy.advance_notice_minutes),
+    guest_cancel_refunds: policy.payment?.prepayment?.refundable !== false && now <= freeCancellationUntil(row.starts_at, policy.advance_notice_minutes),
+    // The team reads the balance with payment access; the guest reads their own amounts, never the team's receipts.
+    balance: totalMinor === null || (!reader.buyerUserId && !reader.canReadPayments) ? null
+      : depositBalance({ ...row, total_minor: totalMinor }, Boolean(reader.buyerUserId)),
     review_invitation: reviewInvitationState(review!.results[0] as ReviewInvitationRow | undefined, now),
     ...(agreementRows && reader.buyerUserId ? await bookingAgreementFromRows(reader.env, agreementRows, { userId: reader.buyerUserId, verifiedEmail: reader.verifiedEmail, canManage: false, guest: true }, null) : {}),
   }
+}
+
+/** A session paid by a deposit (#2179), read as a stay's money is; the guest reads the amounts, never the team's receipts. */
+function depositBalance(row: BookingRow & { total_minor: number }, guest: boolean): ReturnType<typeof sessionBalance> {
+  if (row.total_currency === null || row.offline_payments_json === null || row.online_payments_json === null) throw new Error(`Booking ${row.booking_id} has a total without its currency or payments`)
+  const balance = sessionBalance({ ...row, currency: row.total_currency, offline_payments_json: row.offline_payments_json, online_payments_json: row.online_payments_json,
+    check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: bookingDay(row.ends_at, row.timezone) })
+  return guest ? { ...balance, payments: [] } : balance
 }
 
 /** The latest invitation minted for the visit, as the team reads it. */
@@ -572,6 +595,7 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
     guest_can_cancel: false,
     guest_can_retry_cancellation: false,
     guest_cancel_refunds: false,
+    balance: null,
     review_invitation: null,
     contact_phone: payment.contact_phone,
     ...(payment.subject_type === 'membership' && payment.subject_id ? { membership_id: payment.subject_id } : {}),

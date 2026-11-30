@@ -30,6 +30,7 @@ export type TenantPageBlockType =
   | 'product_grid'
   | 'location_grid'
   | 'ai_assistance'
+  | 'transcript'
   | 'comparison'
   | 'stat_grid'
   | 'workflow_grid'
@@ -156,6 +157,18 @@ export interface TenantPageBlockDefinition {
 }
 
 export const SOCIAL_POSTS_BLOCK_MAX = 12
+export const TRANSCRIPT_DEFAULT_LABEL = 'Read the transcript'
+
+/** A transcript's control label: the author's, or the default. */
+export function transcriptLabel(data: Record<string, unknown>): string {
+  return typeof data.label === 'string' && data.label.trim() ? data.label.trim() : TRANSCRIPT_DEFAULT_LABEL
+}
+
+/** A transcript as search and LLM text: its label as a heading, then the transcript. */
+export function transcriptMarkdown(data: Record<string, unknown>): string {
+  const markdown = typeof data.markdown === 'string' ? data.markdown.trim() : ''
+  return markdown ? `## ${transcriptLabel(data)}\n\n${markdown}` : ''
+}
 export const SOCIAL_POSTS_BLOCK_DEFAULT = 6
 
 const ALL_RECIPES = [
@@ -650,6 +663,13 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
       },
     },
   }, { allowedPageTypes: [] }),
+
+  // The full transcript of the article's video, collapsed behind its label.
+  // An article block like ai_assistance: no recipe and no page type.
+  transcript: blockDefinitionWithMetadata('transcript', 'Transcript', 'i-lucide-captions', "The full transcript of the article's video, collapsed until opened.", [], {
+    label: text('Label', { section: 'settings' }),
+    markdown: { kind: 'markdown', label: 'Transcript', required: true, section: 'content' },
+  }, { allowedPageTypes: [] }),
 }
 
 const BLOCK_TYPES = new Set(Object.keys(TENANT_PAGE_BLOCK_REGISTRY))
@@ -797,6 +817,9 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
         throw new Error('social_posts.call_to_action must carry a label and a url.')
       }
     }
+  }
+  if (type === 'transcript' && (typeof data.markdown !== 'string' || !data.markdown.trim())) {
+    throw new Error('transcript.markdown is required: paste the transcript text.')
   }
   if (type === 'video') {
     if (!youTubeVideoId(data.url)) throw new Error('video.url must be a YouTube video URL.')

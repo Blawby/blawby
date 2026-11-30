@@ -959,6 +959,16 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	// online; smaller parties book without paying. Null is every party.
 	payment_basis: text().default("per_guest").notNull(),
 	payment_min_party_size: integer(),
+	// A deposit toward the price, taken online instead of the whole price when
+	// the guest books (#2179), the rest paid to the business at the session:
+	// its amount in the business's currency, charged per guest or once per
+	// booking, and whether the guest's own cancellation returns it. All three
+	// are set together or all null for the whole price; each booking freezes
+	// them in policy_json. Not deposit_minor, the security deposit held apart
+	// from the price. server/utils/availability.ts writes them.
+	prepayment_minor: integer(),
+	prepayment_basis: text(),
+	prepayment_refundable: integer({ mode: "boolean" }),
 	// Nights only. Local wall-clock HH:MM in the home's location timezone.
 	check_in_time: text(),
 	// The end of the check-in window, local HH:MM; null is a flexible end. Earlier than check_in_time means after midnight.
@@ -1154,9 +1164,10 @@ export const product_sessions = sqliteTable("product_sessions", {
 // booked_product_id: the listing a channel reservation was booked on when the
 //   host moved the guest to another home; NULL when they use what they booked.
 // Money: total_minor in `currency` is what a nights booking costs (its quoted
-//   nights or the channel's amount). A slot booking's price is its frozen
-//   policy and its payments row; it records no total. A confirmed booking is
-//   NOT a successful payment.
+//   nights or the channel's amount), and what a slot booking paid by a deposit
+//   costs (#2179), its balance paid at the session. Any other slot booking's
+//   price is its frozen policy and its payments row; it records no total. A
+//   confirmed booking is NOT a successful payment.
 // private_notes: the host's note, never shown to the guest.
 // received_at: when Blawby received the booking; NULL for one imported or
 //   known before it arrived here.

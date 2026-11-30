@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "Erzählen Sie uns von Ihrem Projekt",
   "vertical.agency.person": "Person",
   "vertical.agency.people_plural": "Personen",
-  "vertical.agency.location": "Büro"
+  "vertical.agency.location": "Büro",
+  "booking_policy.cancellation_deposit_kept": "Die Anzahlung ist nicht erstattungsfähig: Sie wird bei einer Stornierung nicht zurückgezahlt. Sie können bis zu {window} vor dem Starttermin online stornieren.",
+  "booking_policy.prepayment_per_guest": "Bei der Buchung wird eine Anzahlung von {amount} pro Gast fällig. Der Rest des Preises wird beim Start direkt an das Unternehmen gezahlt.",
+  "booking_policy.prepayment_per_booking": "Bei der Buchung wird eine Anzahlung von {amount} fällig. Der Rest des Preises wird beim Start direkt an das Unternehmen gezahlt.",
+  "booking_policy.cancel_deposit_kept": "Die Anzahlung von {amount} ist nicht erstattungsfähig und wird daher nicht zurückgezahlt.",
+  "payment.booking_total": "Buchungssumme",
+  "payment.balance_at_start": "Zahlbar beim Start",
+  "payment.deposit_agreement": "Mit Auswahl der Schaltfläche stimme ich den {terms} zu und zahle die heute fällige Anzahlung. Der Rest des Preises wird beim Start an das Unternehmen gezahlt."
 }

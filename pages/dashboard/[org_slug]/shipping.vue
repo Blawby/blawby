@@ -16,7 +16,8 @@ import EditorNavigationList, { type EditorNavigationGroup } from '~/components/d
 import { formatMinorAmount } from '~/shared/prices'
 import { getErrorMessage } from '~/utils/errors'
 
-definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })
+// The Catalog's settings: its tab stays lit, and Back returns to it.
+definePageMeta({ layout: 'dashboard', tab: 'catalog', back: 'dashboard-org_slug-products' })
 useSeoMeta({ title: 'Shipping and pickup | Blawby', robots: 'noindex, nofollow' })
 
 const level = useRouteLevel()

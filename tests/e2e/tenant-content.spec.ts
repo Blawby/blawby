@@ -111,9 +111,13 @@ test('MCP publication makes a listed legal article without a cover public', asyn
   const key = crypto.randomUUID()
   const title = `Documents for a legal consultation ${key}`
   const body = 'Bring copies of the letters you received from your school.'
+  const transcript = 'Start with the letter the school sent you.'
   const draftArgs = {
     category_id: category!.id, title, idempotency_key: key, visibility: 'listed',
-    content_blocks: [{ type: 'markdown', data: { markdown: body, editor_mode: 'rich' } }],
+    content_blocks: [
+      { type: 'markdown', data: { markdown: body, editor_mode: 'rich' } },
+      { type: 'transcript', data: { markdown: transcript } },
+    ],
   }
   const draft = await call('create_blog_post', draftArgs)
   const { post } = mcpData<{ post: { id: string; updated_at: string; public_path: string; preview_url: string; public_url: null; cover: null } }>(draft)
@@ -139,7 +143,10 @@ test('MCP publication makes a listed legal article without a cover public', asyn
     expect(receipt.result.content[0].text).toContain(`[View article](<${published.post.public_url}>)`)
     const publicArticle = await guest.get(post.public_path)
     expect(publicArticle.status()).toBe(200)
-    expect(await publicArticle.text()).toContain(`<p>${body}</p>`)
+    const articleHtml = await publicArticle.text()
+    expect(articleHtml).toContain(`<p>${body}</p>`)
+    // The transcript is in the server's HTML, inside a closed details element.
+    expect(articleHtml).toMatch(new RegExp(`<details(?![^>]*\\sopen)[^>]*>\\s*<summary[^>]*>\\s*Read the transcript(?:(?!</details>)[\\s\\S])*<p>${transcript}</p>`))
     const publicIndex = await guest.get('/blog')
     expect(publicIndex.status()).toBe(200)
     expect(await publicIndex.text()).toContain(`href="${post.public_path}"`)

@@ -72,6 +72,7 @@ one model in `useOrganizationSettingsNavigation`.
 | Plan and billing | `O/billing`: the plan and its one change, services sold beside it, and Stripe's portal |
 | Insights | `O/insights`: performance and reviews |
 | Platform accounts | `O/platform-accounts` |
+| Shipping and pickup | `O/shipping`: opened from the settings cog beside Catalog's +, for a business that sells physical items; Catalog stays lit |
 
 Notification settings live in Account settings at
 `/dashboard/account/profile/notifications`, one row per category; they are not

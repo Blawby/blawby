@@ -55,7 +55,8 @@ const localWorkerEnvironment = [
   `NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN=http://localhost:${port}`,
   'NUXT_PUBLIC_APP_NAME=Blawby',
   `NUXT_PUBLIC_SITE_URL=http://localhost:${port}`,
-  `NUXT_PUBLIC_HELP_URL=http://localhost:${port}/help`,
+  // The iOS app accepts only an HTTPS help link, so its contract check names the real one.
+  `NUXT_PUBLIC_HELP_URL=${process.env.PLAYWRIGHT_HELP_URL ?? `http://localhost:${port}/help`}`,
 ].join(' ')
 
 const localWorkerCommand = [

@@ -163,14 +163,25 @@ jobs:
           restore-keys: yarn-${{ runner.os }}-
       - run: corepack yarn install --immutable
       # The app's source is private: a read-only deploy key on Blawby/blawby-ios-app.
-      - name: Read the released app builds and run them against this commit
+      - name: Authorize reading the app repository
         env:
           IOS_APP_DEPLOY_KEY: ${{ secrets.IOS_APP_DEPLOY_KEY }}
         run: |
           install -m 600 /dev/null "$RUNNER_TEMP/ios-app-key"
           printf '%s\n' "$IOS_APP_DEPLOY_KEY" > "$RUNNER_TEMP/ios-app-key"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/ios-app-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          yarn ios:contract
+          echo "GIT_SSH_COMMAND=ssh -i $RUNNER_TEMP/ios-app-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" >> "$GITHUB_ENV"
+      - name: List the supported app builds
+        run: |
+          mkdir -p .wrangler
+          git ls-remote git@github.com:Blawby/blawby-ios-app.git 'refs/tags/contract/*' refs/heads/main > .wrangler/ios-contract-builds
+      # A build's source never changes, so its compiled app is reused until the builds do.
+      - name: Restore the compiled app builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .wrangler/ios-contract
+          key: ios-contract-${{ runner.os }}-${{ hashFiles('.wrangler/ios-contract-builds') }}
+          restore-keys: ios-contract-${{ runner.os }}-
+      - run: yarn ios:contract
       - name: Upload the contract report
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

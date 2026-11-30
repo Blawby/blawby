@@ -96,6 +96,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
       inputSchema: {
         idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'A value you make up once for this article, such as a UUID, and reuse only to retry this same request.' },
         title: { type: 'string' },
+        slug: { type: 'string', minLength: 1, maxLength: 200, description: "The article's URL slug (lowercase letters, digits and hyphens). Set it when moving an existing article so its address stays the same; omit it to derive one from the title. It cannot be changed later." },
         excerpt: { type: 'string' },
         collection: { type: 'string', enum: ['blog', 'docs'], description: "Which of the site's collections the article belongs to: its blog, or its documentation. Defaults to the blog." },
         category_id: { type: 'string', description: "The article's category: the id of one of its collection's categories (list_article_categories). Required before publish_blog_post. To use a category that does not exist yet, create it with create_article_category first." },

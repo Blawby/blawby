@@ -786,7 +786,7 @@ export async function createBlogPost(
         const concurrent = await replay()
         if (concurrent) return concurrent
       }
-      if (customSlug && isUniqueConstraintError(err)) badRequest('slug is already in use')
+      if (customSlug && isUniqueConstraintError(err)) throw new HTTPError({ statusCode: 409, statusMessage: 'slug is already in use', data: { code: 'SLUG_IN_USE', field: 'slug', mutation_applied: false } })
       if (isUniqueConstraintError(err) && attempt < slugAttempts - 1) continue
       throw err
     }

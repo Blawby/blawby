@@ -7,9 +7,6 @@ export interface TenantHostEnv {
   NUXT_PUBLIC_PLATFORM_DOMAIN?: string
 }
 
-// iPhone builds before 1.8.8 (53) call this host for the API and web handoff,
-// so production serves it as the platform until IOS_MINIMUM_VERSION retires them.
-export const LEGACY_FREE_SITE_HOST = 'krabiclaw.com'
 export const BLAWBY_FREE_SITE_HOST = 'blawby.com'
 export const STAGING_PLATFORM_HOST = 'staging.blawby.com'
 
@@ -39,7 +36,6 @@ export function getPlatformHosts(env: TenantHostEnv): string[] {
     'localhost',
     '127.0.0.1',
     freeSiteHost,
-    freeSiteHost === BLAWBY_FREE_SITE_HOST ? LEGACY_FREE_SITE_HOST : '',
     platformHost,
   ].filter((value): value is string => Boolean(value))))
 }

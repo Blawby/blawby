@@ -94,7 +94,7 @@ const candidate = feed.extend({
 
 test('native Today and Upcoming support the shipped and candidate iOS builds', async ({ baseURL }) => {
   if (!baseURL) throw new Error('Set PLAYWRIGHT_PREVIEW_URL for the deployed environment')
-  const origin = new URL(baseURL).hostname === 'blawby.com' ? 'https://krabiclaw.com' : new URL(baseURL).origin
+  const origin = new URL(baseURL).origin
   const email = process.env.CANARY_LOGIN_EMAIL
   const password = process.env.CANARY_LOGIN_PASSWORD
   if (!email || !password) throw new Error('Configure the deployed canary login')

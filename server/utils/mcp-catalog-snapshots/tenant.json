@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:e86db7dff0e7de7f4dceb7deebd517fff163e555246872becd5d639d8f1fb082",
-  "documentationFingerprint": "sha256:c940ec9926202e8b334c0d2a88637e9eeff91f081f9f8e15306480569f4d0bf5",
+  "fingerprint": "sha256:fb1ebd62d7fd636e70498e155dbf17d6ee38f5ef05921cdb29141125e34f0205",
+  "documentationFingerprint": "sha256:43ae5d67acb714edaa90198d6f8aa2c92c09cff1e275448dadd4e544e4c2070a",
   "tools": [
     {
       "name": "add_organization_language",
@@ -16121,6 +16121,12 @@
             "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
             "minLength": 1,
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "slug": {
+            "description": "The article's URL slug (lowercase letters, digits and hyphens). Set it when moving an existing article so its address stays the same; omit it to derive one from the title. It cannot be changed later.",
+            "maxLength": 200,
+            "minLength": 1,
             "type": "string"
           },
           "title": {

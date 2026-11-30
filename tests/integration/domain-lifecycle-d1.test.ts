@@ -10,7 +10,7 @@ import type { DomainRecord } from '../../server/utils/domains.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
-const storedDomains = async (db: D1Database, organizationId: string) => (await db.prepare("SELECT * FROM organization_domains WHERE organization_id = ? AND status != 'deleted' ORDER BY type, role, created_at").bind(organizationId).all<DomainRecord>()).results
+const storedDomains = async (db: D1Database, organizationId: string) => (await db.prepare("SELECT * FROM organization_domains WHERE organization_id = ? ORDER BY type, role, created_at").bind(organizationId).all<DomainRecord>()).results
 
 test('a stale domain result changes nothing and permanent subdomain reservations survive organization deletion', async (t) => {
   const miniflare = new Miniflare({ workers: [{ config: { name: 'owner-domain-test', compatibilityDate: '2024-11-01', manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } }, env: { DB: { type: 'd1' } } } }] })
@@ -190,7 +190,10 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal(events.take('domain.check_requested'), undefined)
     providerMode = 'delete-success'
     await deleteCustomDomain(dashboardEnv, db, customId, 'system')
-    assert.equal((await db.prepare("SELECT status FROM organization_domains WHERE id=?").bind(customId).first())?.status, 'deleted')
+    const deletedDomain = failedDelete!.domain
+    assert.equal(await db.prepare("SELECT id FROM organization_domains WHERE id=?").bind(customId).first(), null)
+    // A deleted domain can be connected again.
+    await ensureDomainAvailable(db, [deletedDomain], 'audit')
     // The deletion and its audit row commit together.
     assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'audit' AND event_name = 'domain_deleted'").first('n'), 1)
     assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'other'").first('n'), 0)

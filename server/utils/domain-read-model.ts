@@ -8,7 +8,7 @@ import type { DomainRecord, DomainRole, DomainStatus } from '~/server/utils/doma
 
 function organizationDomainsQuery(organizationId: string | { sql: string }): BatchQuery {
   return { query: `SELECT * FROM organization_domains
-    WHERE organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND status != 'deleted'
+    WHERE organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} 
     ORDER BY type ASC, role ASC, created_at ASC`, params: typeof organizationId === 'string' ? [organizationId] : [] }
 }
 

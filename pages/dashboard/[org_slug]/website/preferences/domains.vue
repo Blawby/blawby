@@ -287,7 +287,7 @@ const dashboard = useDashboardOrganization()
 const route = useRoute()
 const { trackDomainConnected } = useAnalytics()
 
-type DomainStatus = 'pending' | 'verifying' | 'active' | 'blocked' | 'failed' | 'disabled' | 'deleted'
+type DomainStatus = 'pending' | 'verifying' | 'active' | 'blocked' | 'failed' | 'disabled'
 
 interface DnsRecord {
   type: string

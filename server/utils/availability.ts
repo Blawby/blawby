@@ -1628,24 +1628,6 @@ export async function sessionClaimQuery(db: DbClient, input: {
   partySize: number
   /** The Better Auth user the booking belongs to. */
   userId?: string | null
-  /**
-   * A booking this claim replaces. Its seats are not counted against the
-   * destination's capacity: a guest moving within a full session is not
-   * blocked by the seat they are giving up, and one moving into a session
-   * that is full without them still is.
-   */
-  replacingBookingId?: string | null
-  /**
-   * The request this claim is part of answering, the version it was read at,
-   * and the decision key that records the answer.
-   *
-   * The claim lands only while that request is still exactly what the caller
-   * saw *and* nobody has answered the proposal yet. A competing decline
-   * records its decision without touching the request, so the version alone
-   * would let a losing acceptance take seats it then cannot attach to
-   * anything.
-   */
-  requireUndecided?: { requestId: string; organizationId: string; updatedAt: string; decisionDedupeKey: string } | null
   /** Payment being settled and the session facts quoted at checkout. */
   payment?: { id: string; startsAt: string; endsAt: string; locationId: string | null }
   /** The terms the guest agreed to (BookingPolicy), frozen on the booking. */
@@ -1662,7 +1644,7 @@ export async function sessionClaimQuery(db: DbClient, input: {
 }): Promise<BatchQuery> {
   const allocation = await sessionAllocationPredicate(db, input)
   const payment = input.payment
-  // A new booking asks for the offering's deposit; one moved to another time keeps the deposit and the total it had.
+  // A new booking asks for the offering's deposit; a move keeps the booking row (sessionMoveQuery) and with it its deposit and total.
   return {
     query: `
       INSERT INTO bookings (
@@ -1671,13 +1653,9 @@ export async function sessionClaimQuery(db: DbClient, input: {
       )
       SELECT ?, session.organization_id, session.product_id, session.id, ?, session.location_id, session.starts_at, session.ends_at, session.timezone,
         ?, ?, ?, ?, ?,
-        COALESCE((SELECT status FROM bookings WHERE id = ?),
-          (SELECT CASE WHEN ? IS NULL AND confirmation_mode = 'review' THEN 'pending' ELSE 'confirmed' END
-           FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id)), ?, ?, ?, ?,
-        CASE WHEN ? IS NULL THEN (SELECT deposit_minor FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id)
-          ELSE (SELECT deposit_minor FROM bookings WHERE id = ?) END,
-        CASE WHEN ? IS NULL THEN ? ELSE (SELECT total_minor FROM bookings WHERE id = ?) END,
-        CASE WHEN ? IS NULL THEN ? ELSE (SELECT currency FROM bookings WHERE id = ?) END
+        (SELECT CASE WHEN ? IS NULL AND confirmation_mode = 'review' THEN 'pending' ELSE 'confirmed' END
+          FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id), ?, ?, ?, ?,
+        (SELECT deposit_minor FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id), ?, ?
       FROM product_sessions session
       WHERE session.id=? AND session.organization_id=? AND session.product_id=? AND ${allocation.query}
         AND EXISTS (SELECT 1 FROM product_variants v WHERE v.id=? AND v.product_id=session.product_id AND v.organization_id=session.organization_id AND v.active=1)
@@ -1690,10 +1668,8 @@ export async function sessionClaimQuery(db: DbClient, input: {
     `,
     params: [
       input.bookingId, input.productVariantId, input.userId ?? null, input.partySize, input.partySizeIsMinimum ?? false,
-      JSON.stringify(input.answers ?? []), input.policyJson, input.replacingBookingId ?? null, payment?.id ?? null,
-      input.websiteSource, input.now, input.now, input.now, input.replacingBookingId ?? null, input.replacingBookingId ?? null,
-      input.replacingBookingId ?? null, input.total?.minor ?? null, input.replacingBookingId ?? null,
-      input.replacingBookingId ?? null, input.total?.currency ?? null, input.replacingBookingId ?? null, input.sessionId, input.organizationId, input.productId,
+      JSON.stringify(input.answers ?? []), input.policyJson, payment?.id ?? null,
+      input.websiteSource, input.now, input.now, input.now, input.total?.minor ?? null, input.total?.currency ?? null, input.sessionId, input.organizationId, input.productId,
       ...allocation.params!, input.productVariantId,
       ...(payment ? [payment.startsAt, payment.endsAt, payment.locationId, payment.id, input.now, input.productVariantId] : []),
     ],

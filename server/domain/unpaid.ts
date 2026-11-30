@@ -250,6 +250,19 @@ export async function readStayMoney(db: DbClient, organizationId: string, bookin
   return { ...facts, check_in_date: bookingDay(startsAt, row.timezone), check_out_date: bookingDay(endsAt, row.timezone) }
 }
 
+/**
+ * A session paid by a deposit (#2179) as the team reads it: its whole price,
+ * what was paid online and recorded at the session, what is left, and each
+ * receipt recorded outside Stripe.
+ */
+export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
+  const money = stayMoney(booking, booking)
+  return {
+    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, owed_minor: Math.max(booking.total_minor - money.paid_minor, 0),
+    payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
+  }
+}
+
 /** `stayPaymentTaskQueries` for a stay as `readStayMoney` read it, changed by the caller to what its write leaves. */
 export function stayMoneyTaskQueries(organizationId: string, stay: StayMoneyFacts, now: string, guard?: BatchQuery): BatchQuery[] {
   return stayPaymentTaskQueries({ organizationId, stay, money: stayMoney(stay, stay, new Date(now)), now, guard })

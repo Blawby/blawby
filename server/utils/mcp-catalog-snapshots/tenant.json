@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:18646e3ca94617f4c77753f84b6c6e97a62fc510b3e456680c3934d4a889529f",
-  "documentationFingerprint": "sha256:702849b504c45b7e522d929209f54309a5c737a3a0be4dd61d1b0b8be6793726",
+  "fingerprint": "sha256:96fca27bedfa481dfc218866c35896d253fedc4df8208745d3986f8b11288bca",
+  "documentationFingerprint": "sha256:a81f73e3d7b5e3a99065d022dd9d0eebcfef1bd0ca20908b10880fb248425dfe",
   "tools": [
     {
       "name": "add_organization_language",
@@ -57493,7 +57493,7 @@
                 "type": "array"
               },
               "balance": {
-                "description": "Null unless the booking was paid by a deposit. Record what the guest pays at the session with record_stay_payment.",
+                "description": "Null unless the booking was paid by a deposit and the member can read payments. Record what the guest pays at the session with record_stay_payment.",
                 "properties": {
                   "currency": {
                     "minLength": 1,
@@ -135731,7 +135731,7 @@
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
         "confirm_product_booking": "sha256:4118dab8bbbbab4f28b8fe280cb5bd845a83fbc2fac367597fb9aa6e73ceef3d",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_product_booking": "sha256:df0abc88759d557f3a2b6a2fd9b9cff497978f8c65a96a8ad10309d1f4acec0d",
+        "get_product_booking": "sha256:1f8d6f835eb7e240bfa781b9d5c48c1cb9f70ab4d3e6a6fb1a55d64af572e5b2",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

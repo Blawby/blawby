@@ -34,7 +34,7 @@ import { createAuth } from '../../server/utils/auth.ts'
 import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/cancel.post.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
-import { readHomeCalendar } from '../../server/domain/stays.ts'
+import { deleteSessionPayment, readHomeCalendar, recordSessionPayment } from '../../server/domain/stays.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
 import { getStripe } from '../../server/utils/billing.ts'
@@ -42,7 +42,7 @@ import { executeGuestThreadOperation } from '../../server/domain/guest-threads/o
 import { approveRefundAuthorization, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
-import { readUnpaid, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
+import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, quoteOrder, readOrder, saveShippingZone } from '../../server/domain/goods.ts'
 import { mcpFinancialApprovalErrorResult } from '../../server/utils/mcp-financial-handoff.ts'
 import { handlePaymentsTools } from '../../server/utils/mcp-tools/payments.ts'
@@ -1318,7 +1318,7 @@ test('a card is authorized, booked, then captured, and an expired payment window
  } finally { await runtime.dispose() }
 })
 
-test('a month Stripe collects closes its Today task and a refund of it reopens it, through the payment webhooks (#2079)', { timeout: 120_000 }, async t => {
+test('a month Stripe collects closes its Today task and a refund of it reopens it, through the payment webhooks (#2079), and a session\'s balance after its deposit closes when the host records it (#2179)', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()
  try {
   const env = stripeEnv(bootEnv)
@@ -1361,6 +1361,25 @@ test('a month Stripe collects closes its Today task and a refund of it reopens i
   await deliver('evt_re_february', 'refund.updated', { id: 're_february', metadata: {} })
   assert.equal(await db.prepare("SELECT refunded_amount FROM payments WHERE stripe_payment_intent_id = 'pi_february'").first('refunded_amount'), 100000)
   assert.deepEqual([await february(), await owes()], ['open', [['lease', 'Rent for Feb 1 – Mar 1', 100000]]])
+
+  // A one-hour consultation paid by a $50 deposit toward its $250 price (#2179): the rest is one balance due on its day.
+  await db.batch([
+   db.prepare(`INSERT INTO bookings(id,organization_id,user_id,product_id,product_variant_id,product_session_id,starts_at,ends_at,timezone,party_size,status,policy_json,total_minor,currency,channel,owner)
+     VALUES('consult',?,'guest','product','variant','session','2099-10-01T13:00:00.000Z','2099-10-01T14:00:00.000Z','America/New_York',1,'confirmed','{}',25000,'USD','direct','app')`).bind(ORG),
+   db.prepare(`INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,currency,amount,captured_amount,stripe_payment_intent_id,price_snapshot_json,created_at,updated_at)
+     VALUES('consult-deposit',?,'guest','acct_seller',0,'booking','consult','USD',5000,5000,'pi_consult','{}',?,?)`).bind(ORG, NOW, NOW),
+  ])
+  await writeExistingPaymentTasks(db, ORG, { write: true })
+  const balanceTask = () => db.prepare("SELECT status, due_at FROM tasks WHERE dedupe_key = 'payment:consult:balance'").first()
+  const owed = async () => { const facts = await readStayMoney(db, ORG, 'consult'); return facts && sessionBalance(facts).owed_minor }
+  assert.deepEqual([await balanceTask(), await owed()], [{ status: 'open', due_at: '2099-10-01T04:00:00.000Z' }, 20000])
+  // The host records the rest received at the session: the balance closes on Today; deleting the receipt owes it again.
+  const manager = { organizationId: ORG, actorId: 'host', manage: true } as const
+  const recorded = await recordSessionPayment(db, env, manager, 'consult', { amount_minor: 20000, method: 'cash', paid_on: '2099-10-01', idempotency_key: 'consult-cash' })
+  assert.deepEqual([recorded.paid_minor, recorded.total_minor, recorded.payment_status], [25000, 25000, 'paid'])
+  assert.deepEqual([await balanceTask(), await owed()], [{ status: 'done', due_at: '2099-10-01T04:00:00.000Z' }, 0])
+  await deleteSessionPayment(db, env, manager, 'consult', recorded.payment.id)
+  assert.deepEqual([await balanceTask(), await owed()], [{ status: 'open', due_at: '2099-10-01T04:00:00.000Z' }, 20000])
  } finally { await runtime.dispose() }
 })
 

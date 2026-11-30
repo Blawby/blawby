@@ -186,10 +186,12 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
   if (service && !await queryFirst(db, `SELECT 1 WHERE ${eligibility.query}`, eligibility.params)) throw new HTTPError({ statusCode: 409, message: 'The attorney needs a verified account and an approved public profile' })
   const allocation = await sessionAllocationPredicate(db, { env, organizationId: thread.organization_id, productId, sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, now, resolved, preview: true })
   if (!await queryFirst(db, `SELECT 1 WHERE ${allocation.query}`, allocation.params)) throw new HTTPError({ statusCode: 409, message: service ? 'The proposed consultation time or attorney is no longer available' : 'That session filled up or is no longer available' })
-  const booking = await queryFirst<{ product_variant_id: string }>(db, 'SELECT product_variant_id FROM bookings WHERE id = ? AND organization_id = ?', [before.recordId, thread.organization_id])
+  const booking = await queryFirst<{ product_variant_id: string; total_minor: number | null }>(db, 'SELECT product_variant_id, total_minor FROM bookings WHERE id = ? AND organization_id = ?', [before.recordId, thread.organization_id])
   if (!booking) throw new HTTPError({ statusCode: 409, message: 'The original booking is missing' })
   const paid = await queryFirst(db, "SELECT id FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND captured_amount>refunded_amount LIMIT 1", [thread.organization_id, before.recordId])
   if (paid && (after.party_size !== before.partySize || target.location_id !== before.locationId)) throw new HTTPError({ statusCode: 409, message: 'Refund the paid booking before changing its quantity or location' })
+  // A booking paid by a deposit (#2179) owes the price agreed for its party; a move keeps that total, so it keeps the party.
+  if (booking.total_minor !== null && after.party_size !== before.partySize) throw new HTTPError({ statusCode: 409, message: 'This booking’s price was agreed for its party. Cancel it and book again for a different party size.', data: { code: 'party_size_unavailable', field: 'party_size' } })
   // The booking keeps its option; at another location's tables it takes that product's one option.
   let variantId = booking.product_variant_id
   if (productId !== before.productId) {

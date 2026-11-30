@@ -192,7 +192,7 @@ const valid = computed(() => {
   if (concern.value === 'capacity') return capacityChoice.value !== 'group' || (Number.isSafeInteger(Number(p.form.booking_capacity)) && Number(p.form.booking_capacity) >= 2)
   if (concern.value === 'location') return !p.form.held_online || p.form.scheduling_mode === 'provider'
   if (concern.value === 'payment') return (!p.form.online_payment_required || paymentEntitled.value) && optionalCountValid(p.form.payment_min_party_size, 1)
-    && (upfront.value === 'full' || (Boolean(p.form.prepayment_major.trim()) && depositValid(p.form.prepayment_major)))
+    && (!p.form.online_payment_required || upfront.value === 'full' || (Boolean(p.form.prepayment_major.trim()) && depositValid(p.form.prepayment_major)))
   if (concern.value === 'party') return optionalCountValid(p.form.party_size_min, 1) && optionalCountValid(p.form.party_size_max, 1)
     && (!p.form.party_size_min.trim() || !p.form.party_size_max.trim() || Number(p.form.party_size_max) >= Number(p.form.party_size_min))
   if (concern.value === 'guest-terms') return optionalCountValid(p.form.minimum_guest_age, 0) && depositValid(p.form.deposit_major)

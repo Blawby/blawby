@@ -404,8 +404,8 @@
               <p class="mt-2 flex items-baseline justify-between gap-4 text-base font-semibold text-highlighted">
                 <span>{{ personalScope ? 'Due at the start' : 'Balance' }}</span><span data-testid="booking-balance">{{ balanceMoney(booking.balance.owed_minor) }}</span>
               </p>
-              <ul v-if="booking.balance.receipts.length" class="mt-4 space-y-3">
-                <li v-for="receipt in booking.balance.receipts" :key="receipt.id" class="flex items-center gap-4">
+              <ul v-if="booking.balance.payments.length" class="mt-4 space-y-3">
+                <li v-for="receipt in booking.balance.payments" :key="receipt.id" class="flex items-center gap-4">
                   <span class="min-w-0 flex-1">
                     <span class="block text-sm text-highlighted">{{ balanceMoney(receipt.amount_minor) }} · {{ methodLabel(receipt.method) }}</span>
                     <span class="block text-xs text-muted">{{ formatCalendarDate(receipt.paid_on, 'en') }}{{ receipt.reference ? ` · ${receipt.reference}` : '' }}</span>

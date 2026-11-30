@@ -1006,7 +1006,6 @@ function depositMinor(): number | null | undefined {
     return minor > 0 ? minor : undefined
   } catch { return undefined }
 }
-/** The deposit a save sends; an amount that is not one never reaches it as "none". */
 /** The deposit toward the price as the three settings the server takes together: all null for the whole price. */
 function prepayment(): { prepayment_minor: number | null; prepayment_basis: 'per_guest' | 'per_booking' | null; prepayment_refundable: boolean | null } {
   const typed = form.prepayment_major.trim()
@@ -1016,6 +1015,7 @@ function prepayment(): { prepayment_minor: number | null; prepayment_basis: 'per
   if (minor <= 0) throw new Error('Enter the deposit as an amount, or choose the full price.')
   return { prepayment_minor: minor, prepayment_basis: form.prepayment_basis, prepayment_refundable: form.prepayment_refundable }
 }
+/** The deposit a save sends; an amount that is not one never reaches it as "none". */
 function requiredDeposit(): number | null {
   const minor = depositMinor()
   if (minor === undefined) throw new Error('Enter the deposit as an amount, or leave it empty for none.')
@@ -1931,7 +1931,7 @@ async function saveBooking(concern: BookingConcern) {
     : concern === 'confirmation' ? { confirmation_mode: form.confirmation_mode }
     : concern === 'notice' ? { advance_notice_minutes: form.advance_notice_minutes }
     : concern === 'assignment' ? { scheduling_mode: form.scheduling_mode, assigned_member_id: form.assigned_member_id }
-    : concern === 'payment' ? { online_payment_required: form.online_payment_required, payment_basis: form.payment_basis, payment_min_party_size: optionalCount(form.payment_min_party_size), ...prepayment() }
+    : concern === 'payment' ? { online_payment_required: form.online_payment_required, payment_basis: form.payment_basis, payment_min_party_size: optionalCount(form.payment_min_party_size), ...(form.online_payment_required ? prepayment() : {}) }
     : concern === 'party' ? { party_size_min: optionalCount(form.party_size_min), party_size_max: optionalCount(form.party_size_max) }
     : concern === 'guest-terms' ? { minimum_guest_age: optionalCount(form.minimum_guest_age), accessibility_contact_required: form.accessibility_contact_required, deposit_minor: requiredDeposit() }
     : concern === 'location' ? { held_online: form.held_online }

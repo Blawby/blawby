@@ -4,7 +4,7 @@ import { PRODUCT_KINDS } from '~/shared/product-details'
 import { HTTPError } from 'nitro'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { assertResourceAccess, assertProductAccess, assertAssignedBookingAccess, assertRoleAllows, assignedMemberSql, roleAllows, memberAccessPrincipal } from '~/server/utils/member-access'
-import { queryAll, queryFirst, type DbClient } from '~/server/db'
+import { queryAll, queryFirst } from '~/server/db'
 import { createSession, findBookableSession, listScheduleSessions, updateSession } from '~/server/utils/availability'
 import { mcpPageInfo, mcpPageWindow, paginateMcpCollection } from '~/server/utils/mcp-pagination'
 import { bookingSearchSql, createMemberBooking } from '~/server/domain/product-bookings'
@@ -20,7 +20,7 @@ import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events
 import { NOT_HANDLED, requiredString, optionalString, resolveUserUploadedMediaFile, toolFileReference, type McpExecutorContext } from './execution'
 import { MAX_AGREEMENT_BYTES, readBookingAgreement, sendAgreement } from '~/server/domain/agreements'
 import { deleteDepositEntry, recordDepositEntry, setBookingDeposit } from '~/server/domain/deposits'
-import { readStayMoney, readUnpaid, stayMoney } from '~/server/domain/unpaid'
+import { readStayMoney, readUnpaid, sessionBalance } from '~/server/domain/unpaid'
 import { generateAgreementFromTemplate } from '~/server/domain/agreement-templates'
 import type { ConversationRow } from '~/server/domain/conversations'
 import { BOOKING_STATUSES, isBookingComplete, type BookingStatus } from '~/shared/bookings'
@@ -36,17 +36,10 @@ const answersInput = formAnswerInputJsonSchema()
 const questionsRevision = { type: 'string', description: 'The questions_revision the answers were collected against. Required with answers; a changed revision returns questions_changed with the current questions.' }
 const productKind = { type: 'string', enum: [...PRODUCT_KINDS], description: 'What was booked: an experience, legal consultation, restaurant table or place to stay.' }
 /** A session booked with a deposit (#2179): its whole price, what was paid online and recorded, and the rest owed at the session. */
-const sessionBalanceOutput = { type: ['object', 'null'], description: 'Null unless the booking was paid by a deposit. Record what the guest pays at the session with record_stay_payment.', properties: {
+const sessionBalanceOutput = { type: ['object', 'null'], description: 'Null unless the booking was paid by a deposit and the member can read payments. Record what the guest pays at the session with record_stay_payment.', properties: {
   total_minor: { type: 'integer' }, currency: text, paid_minor: { type: 'integer' }, owed_minor: { type: 'integer' },
   payments: { type: 'array', description: 'Money recorded outside Stripe toward the balance; ids for delete_stay_payment.', items: { type: 'object', properties: { id: text, amount_minor: { type: 'integer' }, method: text, paid_on: text, reference: nullableText }, required: ['id', 'amount_minor', 'method', 'paid_on', 'reference'] } },
 }, required: ['total_minor', 'currency', 'paid_minor', 'owed_minor', 'payments'] } as const
-async function sessionBalance(db: DbClient, organizationId: string, bookingId: string) {
-  const facts = await readStayMoney(db, organizationId, bookingId)
-  if (!facts) return null
-  const money = stayMoney(facts, facts)
-  return { total_minor: facts.total_minor, currency: facts.currency, paid_minor: money.paid_minor, owed_minor: Math.max(facts.total_minor - money.paid_minor, 0),
-    payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })) }
-}
 const record = { type: 'object', properties: { id: text, kind: { type: 'string', enum: ['booking'] }, status: { type: 'string', enum: [...BOOKING_STATUSES] }, party_size: { type: 'integer', minimum: 1 }, starts_at: text, ends_at: text, timezone: text, assigned_member_id: nullableText, location_id: nullableText, product_id: nullableText, product_kind: productKind, product_name: nullableText }, required: ['id', 'kind', 'status', 'party_size', 'starts_at', 'ends_at', 'timezone', 'assigned_member_id', 'location_id', 'product_id', 'product_kind', 'product_name'] }
 const booking = { type: 'object', properties: { booking_id: text, conversation_id: nullableText, product_id: text, product_kind: productKind, product_variant_id: nullableText, product_session_id: { ...nullableText, description: 'The session a slot booking holds; null for a stay, which holds nights.' }, unit: { type: 'string', enum: ['slot', 'nights'], description: 'What the booking holds: a session\'s places (slot) or a home\'s nights (nights).' }, status: { type: 'string', enum: [...BOOKING_STATUSES] }, is_complete: { type: 'boolean' }, party_size: { type: 'integer' }, version, updated_at: text, assigned_member_id: nullableText, location_id: nullableText, starts_at: text, ends_at: text, timezone: text, guest: { type: ['object', 'null'], properties: { name: nullableText }, required: ['name'], additionalProperties: false }, provenance: { type: ['object', 'null'], properties: { source: text, external_reference: nullableText, guest_acknowledgement: { type: 'boolean' } }, required: ['source', 'external_reference', 'guest_acknowledgement'] } }, required: ['booking_id', 'conversation_id', 'product_id', 'product_kind', 'product_variant_id', 'product_session_id', 'unit', 'status', 'is_complete', 'party_size', 'version', 'updated_at', 'assigned_member_id', 'location_id', 'starts_at', 'ends_at', 'timezone', 'guest', 'provenance'] }
 const session = { type: 'object', properties: { id: text, organization_id: text, product_id: text, location_id: nullableText, timezone: text, starts_at: text, ends_at: text, updated_at: nullableText, capacity: { type: ['integer', 'null'] }, status: text, claimed: { type: 'integer' }, remaining: { type: ['integer', 'null'] }, is_full: { type: 'boolean' } }, required: ['id', 'organization_id', 'product_id', 'location_id', 'starts_at', 'ends_at', 'timezone', 'capacity', 'status', 'claimed', 'remaining', 'is_full', 'updated_at'] }
@@ -368,10 +361,16 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     })
   }
   if (toolName === 'get_product_booking') {
+    // A deposit booking's balance is payment information: a member who cannot read payments gets none.
+    const bookingBalance = async () => {
+      if (!await roleAllows({ ...principal, permissions: { payments: ['read'] } })) return null
+      const facts = await readStayMoney(db, organizationId, id)
+      return facts ? sessionBalance(facts) : null
+    }
     const provenance = thread.payload.provenance
     return { booking_id: id, unit: row.unit, conversation_id: thread.id, version: row.version, updated_at: row.updated_at, guest: thread.payload.guest, answers: formAnswerSnapshotsSchema.parse(JSON.parse(row.answers)),
       provenance: mcpBookingProvenance(provenance),
-      record: mcpBookingRecord(operationalRecord), balance: await sessionBalance(db, organizationId, id), ...await agreementFields() }
+      record: mcpBookingRecord(operationalRecord), balance: await bookingBalance(), ...await agreementFields() }
   }
   const key = requiredString(args, 'idempotency_key')
   if (toolName === 'request_product_booking_change') {

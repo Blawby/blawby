@@ -2946,12 +2946,13 @@ export async function recordSessionPayment(db: DbClient, env: CloudflareEnv, acc
   const earlier = await replay()
   if (earlier) return earlier
   const now = new Date().toISOString()
-  const receipts = JSON.parse(facts.offline_payments_json) as StayPayment[]
+  // The receipts as this one leaves them: the batch stops if any other was recorded meanwhile.
+  const receipts = [...JSON.parse(facts.offline_payments_json) as StayPayment[], { amount_minor: payment.amount_minor, period_start: null }]
   const inserted = stayPaymentInsert(access, { id: bookingId, currency, location_id: locationId }, payment, key, now, 'booking')
   try {
     await executeBatch(db, [...inserted, receiptsAre(access.organizationId, bookingId, receipts),
       // The balance this receipt pays closes on Today.
-      ...stayMoneyTaskQueries(access.organizationId, { ...facts, offline_payments_json: JSON.stringify([...receipts, { amount_minor: payment.amount_minor, period_start: null }]) }, now)], { operation: 'Record session payment' })
+      ...stayMoneyTaskQueries(access.organizationId, { ...facts, offline_payments_json: JSON.stringify(receipts) }, now)], { operation: 'Record session payment' })
   } catch (error) {
     if (receiptsChanged(error)) fail(409, 'PAYMENT_CHANGED', 'Another payment was recorded on this booking at the same time. Reload the booking and record this payment again.', 'payment_id')
     if (/UNIQUE constraint failed: offline_payments\.organization_id, offline_payments\.idempotency_key/.test(error instanceof Error ? error.message : String(error))) {

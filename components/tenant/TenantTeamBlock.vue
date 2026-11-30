@@ -1,6 +1,10 @@
 <template>
   <section v-if="people.length" class="pb-16" data-parity-section="team">
     <div class="tenant-container">
+      <div v-if="title || description" class="max-w-2xl">
+        <h2 v-if="title" class="tenant-display-md text-highlighted">{{ title }}</h2>
+        <p v-if="description" class="mt-4 text-lg leading-8 text-muted">{{ description }}</p>
+      </div>
       <ul class="space-y-12 divide-y divide-default" role="list">
         <li v-for="person in people" :key="`${person.first_name}-${person.last_name}`" class="flex flex-col gap-10 pt-12 sm:flex-row items-center">
           <img v-if="person.media[0]?.public_url" :src="person.media[0].public_url" :alt="`${person.first_name} ${person.last_name}`" width="640" height="480" loading="lazy" class="w-full sm:w-2/5 flex-none rounded-2xl object-cover shadow-sm">
@@ -23,6 +27,9 @@ import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockTextOrNull, blockRecords } from '~/utils/tenant-page-block-data'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
+
+const title = computed(() => blockTextOrNull(props.block.data.title))
+const description = computed(() => blockTextOrNull(props.block.data.description))
 
 function itemMedia(index: number) {
   return props.block.media.filter(asset => asset.slot === `items.${index}.image`)

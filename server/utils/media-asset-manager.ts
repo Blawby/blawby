@@ -407,6 +407,8 @@ export function mediaPlacementsQuery(input: {
   slot?: string | string[]
   includePendingSocialCard?: boolean
   includeOrganizationFallback?: boolean
+  /** Only these placement ids, a SQL term over media_placements.id. */
+  placementIds?: { sql: string }
 }): BatchQuery {
   const owners = Array.isArray(input.owners) ? { sql: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet([...new Set(input.owners)].filter(Boolean))] } : input.owners
   return {
@@ -420,6 +422,7 @@ export function mediaPlacementsQuery(input: {
          ${input.includeOrganizationFallback ? "OR (mp.owner_type = 'organization' AND mp.owner_id = mp.organization_id AND mp.slot = 'social_share')" : ''})
        -- A turnover checklist's reference photos are read only by the checklist (server/domain/turnover-checklists.ts).
        ${input.slot ? 'AND mp.slot IN (SELECT value FROM json_each(?))' : "AND mp.slot NOT GLOB 'turnover_checklist.*'"}
+       ${input.placementIds ? `AND mp.id IN (${input.placementIds.sql})` : ''}
        AND (mp.status = 'active' ${input.includePendingSocialCard ? "OR (mp.slot = 'social_card' AND mp.status = 'pending')" : ''}) AND ma.status = 'active'
        -- A private slot's file (a conversation's photo, a booking's PDF, a listing's template) is read by its owner's own read, with a link that expires, never as public media.
        AND NOT ${privateMediaPlacementSql('mp')}

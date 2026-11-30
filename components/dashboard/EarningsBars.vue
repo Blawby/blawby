@@ -41,7 +41,7 @@ const below = (parts: Part[] | null) => -(parts ?? []).filter(part => part.amoun
 const total = (parts: Part[]) => parts.reduce((sum, part) => sum + part.amount, 0)
 const tint = (key: string) => earningsSourceTint(key) ?? 100
 const top = computed(() => Math.max(1, ...visibleMonths.value.map(row => above(row.parts))))
-const bottom = computed(() => -Math.max(0, ...visibleMonths.value.map(row => below(row.parts))))
+const bottom = computed(() => 0 - Math.max(0, ...visibleMonths.value.map(row => below(row.parts))) || 0)
 const range = computed(() => top.value - bottom.value)
 const zero = computed(() => top.value / range.value * 100)
 const ticks = computed(() => [top.value, top.value - range.value / 3, top.value - range.value * 2 / 3, bottom.value])

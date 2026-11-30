@@ -7,12 +7,16 @@ export const dashboardPresentationSchema = z.object({
   title_size: z.number(), body_size: z.number(), value_size: z.number(), shadow_radius: z.number(), shadow_opacity: z.number(), shadow_offset_y: z.number(), card_border_width: z.number(),
   light: palette, dark: palette,
 })
-/** Blawby's platform theme (assets/css/base.css): white and navy cards with no border, coral as the one accent. */
+/**
+ * Blawby's platform theme (assets/css/base.css): white and navy cards with no
+ * visible border, coral as the one accent. The border is 1pt in the card's own
+ * colour: released iOS builds require every dimension to be positive.
+ */
 export const dashboardPresentation = dashboardPresentationSchema.parse({
   gap: 12, minimum_card_width: 160, card_padding: 16, card_height: 184, corner_radius: 16,
-  title_size: 17, body_size: 14, value_size: 16, shadow_radius: 16, shadow_opacity: 0.1, shadow_offset_y: 6, card_border_width: 0,
-  light: { background: '#FFFFFF', card: '#FFFFFF', text: '#1F2547', secondary: '#5B5E73', border: '#EBEBEB', card_border: '#EBEBEB', accent: '#EE4237', comparison_accent: '#4A5380', rating_accent: '#239595' },
-  dark: { background: '#0F1225', card: '#1F2547', text: '#EEF0F8', secondary: '#9CA4C6', border: '#2C3360', card_border: '#2C3360', accent: '#FF614F', comparison_accent: '#9CA4C6', rating_accent: '#5DCBCB' },
+  title_size: 17, body_size: 14, value_size: 16, shadow_radius: 16, shadow_opacity: 0.1, shadow_offset_y: 6, card_border_width: 1,
+  light: { background: '#FFFFFF', card: '#FFFFFF', text: '#1F2547', secondary: '#5B5E73', border: '#EBEBEB', card_border: '#FFFFFF', accent: '#EE4237', comparison_accent: '#4A5380', rating_accent: '#239595' },
+  dark: { background: '#0F1225', card: '#1F2547', text: '#EEF0F8', secondary: '#9CA4C6', border: '#2C3360', card_border: '#1F2547', accent: '#FF614F', comparison_accent: '#9CA4C6', rating_accent: '#5DCBCB' },
 })
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 

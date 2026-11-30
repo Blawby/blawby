@@ -5,7 +5,7 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery } from '~/
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { canonicalDomainForPair, domainPair, normalizeDomain } from '~/server/utils/domain-shared'
 import { organizationEventQuery } from '~/server/utils/organization-events'
-import { BLAWBY_FREE_SITE_HOST, LEGACY_FREE_SITE_HOST } from '~/server/utils/tenant-hosts'
+import { BLAWBY_FREE_SITE_HOST } from '~/server/utils/tenant-hosts'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
 export interface DomainEnv {
@@ -135,7 +135,6 @@ function platformDomainCandidates(env: DomainEnv): string[] {
   const domains = values
     .filter((value): value is string => Boolean(value))
     .map((value) => value.replace(/^https?:\/\//, '').replace(/\/$/, '').toLowerCase())
-  if (domains.includes(BLAWBY_FREE_SITE_HOST)) domains.push(LEGACY_FREE_SITE_HOST)
   if (domains.length === 0) throw new Error('NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN or NUXT_PUBLIC_PLATFORM_DOMAIN is required')
   return domains
 }

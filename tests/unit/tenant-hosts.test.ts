@@ -71,12 +71,6 @@ test('isPlatformHost', async (t) => {
     assert.equal(isPlatformHost('www.blawby.com:443', prodEnv), false)
   })
 
-  await t.test('accepts the previous apex, which older iPhone builds call, beside the production free-site domain', () => {
-    assert.equal(isPlatformHost('krabiclaw.com', prodEnv), true)
-    assert.equal(isPlatformHost('krabiclaw.com:443', prodEnv), true)
-    assert.equal(isPlatformHost('www.krabiclaw.com', prodEnv), false)
-  })
-
   await t.test('does not recognize an unconfigured production host', () => {
     const env = { ...localEnv, NUXT_PUBLIC_PLATFORM_DOMAIN: 'http://localhost:3000' }
     assert.equal(isPlatformHost('blawby.com', env), false)

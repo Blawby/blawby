@@ -18,10 +18,14 @@ const SECTIONS = {
 } as const
 export type WorkspaceSectionId = keyof typeof SECTIONS
 
-/** `icon` is the web's icon and `symbol` the app's SF Symbol, as Menu rows and calendar modes carry them. */
+/**
+ * `icon` is the web's icon and `symbol` the app's SF Symbol, as Menu rows and calendar modes carry them.
+ * A reader accepts any section id: a page loaded before a deploy, like an installed app, may be
+ * sent a section added after it and must still read the rest.
+ */
 export const workspaceDescriptionSchema = z.object({
   label: z.string().min(1),
-  sections: z.array(z.object({ id: z.enum(Object.keys(SECTIONS) as [WorkspaceSectionId, ...WorkspaceSectionId[]]), label: z.string().min(1), icon: z.string().min(1), symbol: z.string().min(1) })),
+  sections: z.array(z.object({ id: z.string().min(1), label: z.string().min(1), icon: z.string().min(1), symbol: z.string().min(1) })),
 })
 export type WorkspaceDescription = z.infer<typeof workspaceDescriptionSchema>
 

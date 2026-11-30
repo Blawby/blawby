@@ -424,7 +424,8 @@ const navTargets = computed<DashboardMobileNavItem[]>(() => {
   const organizationBase = `/dashboard/${encodeURIComponent(scoped.slug)}`
   // Menu is the shell's own control: a slideover at md and up, the menu page below it.
   const routes: Record<Exclude<WorkspaceSectionId, 'menu'>, string> = { today: organizationBase, calendar: `${organizationBase}/calendar`, catalog: `${organizationBase}/products`, messages: `${organizationBase}/messages` }
-  return description.sections.flatMap(section => section.id === 'menu' ? [] : [{ key: section.id, label: section.label, icon: section.icon, to: routes[section.id] }])
+  // A section added by a deploy after this page loaded has no route in it yet; the next load draws it.
+  return description.sections.flatMap(section => Object.hasOwn(routes, section.id) ? [{ key: section.id, label: section.label, icon: section.icon, to: routes[section.id as keyof typeof routes] }] : [])
 })
 
 // The top nav (tablet and desktop, md and up) and the bottom bar (mobile, below

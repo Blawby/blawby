@@ -10,6 +10,7 @@ import { collectionArticlePath } from '../../utils/article-collections.ts'
 import { tenantBlogPostPath } from '../../utils/tenant-blog-route.ts'
 import { blockVideo, youTubeVideoId, youTubeWatchUrl } from '../../shared/youtube-video.ts'
 import { getPlatformOrganization } from './platform-organization.ts'
+import { transcriptMarkdown } from '../../utils/tenant-page-blocks.ts'
 import { articleCategoryNameSql } from './content/article-categories.ts'
 import { BLAWBY_BUG_REPORT_URL, BLAWBY_FEATURE_REQUEST_URL, BLAWBY_REPOSITORY_URL } from '../../shared/open-source.ts'
 
@@ -182,6 +183,7 @@ export function renderContentBlocksForLlm(blocks: LlmContentBlock[]) {
     if (block.type === 'faq') return serializeFaqMarkdown(block)
     if (block.type === 'how_to') return serializeHowToMarkdown(block)
     if (block.type === 'ai_assistance') return serializeAiAssistanceMarkdown(block)
+    if (block.type === 'transcript') return transcriptMarkdown(block.data)
     if (block.type === 'callout') {
       // Article callouts render title/body as literal text, including punctuation and line breaks.
       const title = literalMarkdown(block.data.title)

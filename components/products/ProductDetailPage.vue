@@ -750,10 +750,8 @@ const productMedia = computed(() => uniqueMediaAssets([
   ...(props.product.image ? [props.product.image] : []),
   ...props.product.gallery,
 ]))
-const galleryItems = computed(() => uniqueMediaAssets([
-  ...productMedia.value,
-  ...(props.pageDocument?.media.filter(asset => asset.slot === 'cover' || asset.slot === 'gallery') ?? []),
-]).filter(asset => asset.public_url).map(asset => ({
+// The offering's photos are its own; its page holds none of them.
+const galleryItems = computed(() => productMedia.value.filter(asset => asset.public_url).map(asset => ({
   asset_id: asset.asset_id,
   url: asset.public_url!,
   kind: asset.kind,

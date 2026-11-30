@@ -54,7 +54,7 @@
           <div v-if="editable && showInserter(index, block)" class="mb-2 sm:absolute sm:right-full sm:top-0 sm:mb-0 sm:mr-2">
             <button
               class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/60 transition hover:border-current/60 hover:text-current"
-              :aria-label="inserterIndex === index ? 'Close the insert menu' : 'Insert an image, video, question list, how-to, call to action, or divider'"
+              :aria-label="inserterIndex === index ? 'Close the insert menu' : 'Insert an image, video, question list, how-to, call to action, divider, or transcript'"
               :aria-expanded="inserterIndex === index"
               @click="toggleInserter(index)"
             >
@@ -187,6 +187,19 @@
           <p v-if="block.data.description" class="mt-2 opacity-75">{{ block.data.description }}</p>
           <a v-if="safeUrl(block.data.url)" :href="safeUrl(block.data.url)!" class="mt-4 inline-flex rounded-lg bg-current px-4 py-2 font-semibold text-white no-underline"><span class="mix-blend-difference">{{ block.data.label || 'Learn more' }}</span></a>
         </div>
+        <div v-else-if="block.type === 'transcript' && editable" class="space-y-2 rounded-xl border border-dashed border-current/25 p-4">
+          <UInput :model-value="String(block.data.label || '')" :placeholder="TRANSCRIPT_DEFAULT_LABEL" aria-label="Transcript label" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
+          <UTextarea :model-value="String(block.data.markdown || '')" :rows="6" autoresize placeholder="Paste the video's transcript" aria-label="Transcript" class="w-full" @update:model-value="value => updateBlockData(index, 'markdown', String(value))" />
+        </div>
+        <!-- Closed until opened, and in the server's HTML either way: crawlers and screen readers get every word. -->
+        <details v-else-if="block.type === 'transcript' && isRenderable(block)" class="group/transcript rounded-xl border border-current/15">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-3 p-5 font-semibold [&::-webkit-details-marker]:hidden">
+            {{ transcriptLabel(block.data) }}
+            <UIcon name="i-lucide-chevron-down" class="size-5 shrink-0 transition-transform group-open/transcript:rotate-180" />
+          </summary>
+          <!-- eslint-disable-next-line vue/no-v-html -->
+          <div class="prose max-w-none border-t border-current/15 px-5 pb-5 pt-4" v-html="renderMarkdown(String(block.data.markdown || ''), index)" />
+        </details>
         <hr v-else-if="block.type === 'divider'" class="border-current opacity-20">
         <div v-else-if="editable" class="rounded-lg border border-dashed border-current/20 p-4 text-sm opacity-70">
           {{ block.type.replaceAll('_', ' ') }} block
@@ -209,7 +222,7 @@ import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
-import type { TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+import { TRANSCRIPT_DEFAULT_LABEL, transcriptLabel, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
 
 const props = withDefaults(defineProps<{
   title: string
@@ -245,10 +258,10 @@ const shownBlocks = computed(() => props.blocks.map((block, index) => ({ block, 
   .filter(({ index }) => leadIndex.value < 0 || (index !== leadIndex.value && !(index === 0 && hasCover.value))))
 const { t, locale } = useI18n()
 function formatDate(value: string) { return formatTimestamp(value, locale.value, 'UTC', { dateStyle: 'medium' }) }
-// At two hundred words a minute, from the words a reader reads.
+// At two hundred words a minute, from the words a reader reads: a transcript repeats the video, so it is not counted.
 const readMinutes = computed(() => {
   const words = props.blocks
-    .map(block => block.type === 'heading' ? block.data.text : block.data.markdown)
+    .map(block => block.type === 'heading' ? block.data.text : block.type === 'markdown' ? block.data.markdown : null)
     .filter(value => typeof value === 'string')
     .join(' ').trim().split(/\s+/).filter(Boolean).length
   return Math.max(1, Math.ceil(words / 200))
@@ -270,6 +283,7 @@ const inserterItems = [
   { type: 'how_to', label: 'How-To', icon: 'i-lucide-list-ordered' },
   { type: 'cta', label: 'Call to action', icon: 'i-lucide-megaphone' },
   { type: 'divider', label: 'Divider', icon: 'i-lucide-minus' },
+  { type: 'transcript', label: 'Transcript', icon: 'i-lucide-captions' },
 ] as const
 
 /** An empty block the caret is in, or one whose menu is already open. */

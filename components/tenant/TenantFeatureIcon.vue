@@ -7,6 +7,7 @@ const props = defineProps<{ name?: string | null }>()
 
 const LUCIDE_BY_HEROICON: Record<string, string> = {
   AcademicCapIcon: 'i-lucide-graduation-cap',
+  ArrowTrendingUpIcon: 'i-lucide-trending-up',
   AdjustmentsHorizontalIcon: 'i-lucide-sliders-horizontal',
   BriefcaseIcon: 'i-lucide-briefcase',
   BuildingOffice2Icon: 'i-lucide-building-2',
@@ -15,8 +16,11 @@ const LUCIDE_BY_HEROICON: Record<string, string> = {
   ChatBubbleBottomCenterTextIcon: 'i-lucide-message-square-text',
   ChatBubbleLeftRightIcon: 'i-lucide-messages-square',
   CheckIcon: 'i-lucide-check',
+  ClipboardDocumentIcon: 'i-lucide-clipboard-list',
   ClipboardDocumentCheckIcon: 'i-lucide-clipboard-check',
   ClipboardDocumentListIcon: 'i-lucide-clipboard-list',
+  CloudArrowUpIcon: 'i-lucide-cloud-upload',
+  ComputerDesktopIcon: 'i-lucide-monitor',
   ClipboardIcon: 'i-lucide-clipboard',
   CurrencyDollarIcon: 'i-lucide-circle-dollar-sign',
   DocumentCheckIcon: 'i-lucide-file-check',
@@ -30,6 +34,7 @@ const LUCIDE_BY_HEROICON: Record<string, string> = {
   ScaleIcon: 'i-lucide-scale',
   ShieldCheckIcon: 'i-lucide-shield-check',
   ShieldExclamationIcon: 'i-lucide-shield-alert',
+  SparklesIcon: 'i-lucide-sparkles',
   StarIcon: 'i-lucide-star',
   UserGroupIcon: 'i-lucide-users',
   UserIcon: 'i-lucide-user',

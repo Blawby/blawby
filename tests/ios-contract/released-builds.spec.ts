@@ -12,7 +12,7 @@ import { testBaseUrl } from '../e2e/test-env'
 // app's own loaders read every main screen of every seeded business. A value a
 // build cannot decode fails here, named, instead of on a customer's phone.
 
-const repository = process.env.IOS_APP_REPOSITORY ?? 'git@github.com:Blawby/blawby-ios-app.git'
+const repository = process.env.IOS_APP_REPOSITORY ?? 'https://github.com/Blawby/blawby-ios-app.git'
 const admin = findE2eAuthFixture(E2E_ADMIN_ID)
 
 interface Build { label: string; sha: string }

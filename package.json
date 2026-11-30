@@ -27,7 +27,7 @@
     "test:migrations": "node --experimental-strip-types --test tests/integration/database-baseline.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:local": "playwright test",
-    "ios:contract": "cross-env PLAYWRIGHT_PORT=3577 PLAYWRIGHT_HELP_URL=https://blawby.com/help playwright test --config playwright.ios-contract.config.ts",
+    "ios:contract": "node scripts/ios-contract.mjs",
     "test:browser": "playwright test --project=chromium --workers=1",
     "test:deployed": "playwright test --config playwright.deployed.config.ts",
     "test:e2e:guest-journeys": "playwright test tests/e2e/tenant-guest-journeys.spec.ts --project=chromium --workers=1",

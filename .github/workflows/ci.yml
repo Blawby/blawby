@@ -121,79 +121,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # Each iOS build people have installed is built from its own released source
-  # and reads this commit's server through the app's own loaders. A response a
-  # released build cannot decode stops here; production does not deploy without it.
-  ios-contract:
-    name: iOS contract
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
-      || (github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && !(github.base_ref == 'main' && github.head_ref == 'staging'))
-    runs-on: macos-26
-    timeout-minutes: 75
-    permissions:
-      contents: read
-    env:
-      BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
-      PLATFORM_OWNER_EMAILS: ${{ secrets.PLATFORM_OWNER_EMAILS }}
-      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY_E2E }}
-      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET_STAGING }}
-      NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_E2E }}
-      NUXT_PUBLIC_WHATSAPP_NUMBER: "16197200000"
-      PREVIEW_SECRET: ${{ secrets.PREVIEW_SECRET_PREVIEW }}
-      GOOGLE_PLACES_API_KEY: ""
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      MCP_CIMD_CLIENT_URL: https://staging.blawby.com/api/auth/oauth2/test-client-metadata
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: "24.18.1"
-      - run: corepack enable
-      - name: Restore Yarn package cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ~/.yarn/berry/cache
-          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
-          restore-keys: yarn-${{ runner.os }}-
-      - run: corepack yarn install --immutable
-      # The app's source is private: a read-only deploy key on Blawby/blawby-ios-app.
-      - name: Authorize reading the app repository
-        env:
-          IOS_APP_DEPLOY_KEY: ${{ secrets.IOS_APP_DEPLOY_KEY }}
-        run: |
-          install -m 600 /dev/null "$RUNNER_TEMP/ios-app-key"
-          printf '%s\n' "$IOS_APP_DEPLOY_KEY" > "$RUNNER_TEMP/ios-app-key"
-          echo "GIT_SSH_COMMAND=ssh -i $RUNNER_TEMP/ios-app-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" >> "$GITHUB_ENV"
-      - name: List the supported app builds
-        run: |
-          mkdir -p .wrangler
-          git ls-remote git@github.com:Blawby/blawby-ios-app.git 'refs/tags/contract/*' refs/heads/main > .wrangler/ios-contract-builds
-      # A build's source never changes, so its compiled app is reused until the builds do.
-      - name: Restore the compiled app builds
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: .wrangler/ios-contract
-          key: ios-contract-${{ runner.os }}-${{ hashFiles('.wrangler/ios-contract-builds') }}
-          restore-keys: ios-contract-${{ runner.os }}-
-      - run: yarn ios:contract
-      - name: Upload the contract report
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ios-contract-report
-          path: |
-            playwright-report/
-            test-results/
-            ~/.config/.wrangler/logs/
-          retention-days: 14
-          if-no-files-found: ignore
-
   e2e-staging:
     name: Deploy and test staging
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
@@ -341,10 +268,13 @@ jobs:
   deploy-production:
     name: Deploy production
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [typecheck, ios-contract]
+    needs: [typecheck]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: production
+    permissions:
+      contents: read
+      statuses: read
     outputs:
       nuxt_build_id: ${{ steps.nuxt_build.outputs.id }}
     concurrency:
@@ -366,6 +296,25 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # `yarn ios:contract` builds every iOS build people have installed from its
+      # own source and has it read this code's server, then records this status
+      # on the commit it ran against. Production takes only code that carries it:
+      # this commit, or a parent whose files are identical (the merged branch).
+      - name: Require the iOS contract status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          for commit in $(git rev-list --parents -n 1 HEAD); do
+            [ "$(git rev-parse "$commit^{tree}")" = "$tree" ] || continue
+            state="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/statuses" --paginate --jq '.[] | select(.context == "iOS contract") | .state' | head -n 1)"
+            if [ "$state" = success ]; then
+              echo "iOS contract passed on $commit"
+              exit 0
+            fi
+          done
+          echo "::error::No passing iOS contract status for this code. Run yarn ios:contract on $GITHUB_SHA (docs/operations/release-and-outage-prevention.md), then re-run this job."
+          exit 1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24.18.1"

@@ -131,7 +131,11 @@ function localizeQuestions(questions: FormQuestion[], wording?: string | null) {
   return localizeFormQuestions(questions, wording ? formQuestionLocalizationSchema.parse(JSON.parse(wording)) : null)
 }
 
-/** The site's questions and wording for the current public language. */
+/**
+ * The site's questions and wording for the current public language. Whether
+ * the visitor may see the site at all (live, or the owner's preview of a
+ * private one) is decided by tenant resolution before this runs.
+ */
 export function preparePublicInquiryForm(organizationId: string | { sql: string }, locale: string | { sql: string }) {
   const statement: BatchQuery = {
     query: `SELECT o.vertical, o.theme_id, json_extract(o.settings_json, '$.inquiry.questions') AS questions,
@@ -139,7 +143,7 @@ export function preparePublicInquiryForm(organizationId: string | { sql: string 
         WHERE rl.organization_id = o.id AND rl.resource_type = 'organization' AND rl.resource_id = o.id
           AND rl.locale = ${typeof locale === 'string' ? '?' : locale.sql}
           AND NOT EXISTS (SELECT 1 FROM organization_locales l WHERE l.organization_id = o.id AND l.is_source = 1 AND l.locale = rl.locale)) AS wording
-       FROM organization o WHERE o.id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND o.status = 'active'`,
+       FROM organization o WHERE o.id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}`,
     params: [...(typeof locale === 'string' ? [locale] : []), ...(typeof organizationId === 'string' ? [organizationId] : [])],
   }
   return { statement, read(row: unknown) {

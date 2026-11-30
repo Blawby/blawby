@@ -28,7 +28,7 @@ export function prepareDashboardMenu(native = false) {
   }, mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT p.id FROM products p WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.status = 'active' AND m.slot IN ('image', 'gallery')) ORDER BY p.created_at, p.id LIMIT 3` },
   }), { query: `SELECT role FROM user WHERE id = ${BATCH_VIEWER.user}`, params: [] }, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }), billing.query]
-  return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options?: { origin: string; impersonated: boolean }) {
+  return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options?: { help_url: string; impersonated: boolean }) {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
   const insightsAllowed = await roleAllows({ ...principal, permissions: { analytics: ['read'] } })
@@ -72,7 +72,7 @@ export function prepareDashboardMenu(native = false) {
     destination('account', 'Account settings', 'i-lucide-user-round-cog', 'account', '/dashboard/account/profile'),
     ...native ? [
       { id: 'workspaces', label: 'Switch workspace', subtitle: organization.name, icon: 'i-lucide-repeat-2', native: 'workspaces', action: {} },
-      { id: 'help', label: 'Help', icon: 'i-lucide-circle-help', native: 'help', external_url: new URL('/help', options!.origin).href },
+      { id: 'help', label: 'Help', icon: 'i-lucide-circle-help', native: 'help', external_url: options!.help_url },
       ...await roleAllows({ ...principal, permissions: { payments: ['integration'] } }) ? [destination('payments', 'Payments', 'i-lucide-credit-card', 'payments')] : [],
       ...hasPlatformAdminPermission(user.role, { user: ['impersonate'] }) && !options!.impersonated ? [{ id: 'support-access', label: 'Support access', icon: 'i-lucide-shield', native: 'support-access', action: {} }] : [],
     ] : [{ id: 'switch-personal', label: 'Switch to Personal', icon: 'i-lucide-repeat-2', native: 'switch-personal', action: {} }],

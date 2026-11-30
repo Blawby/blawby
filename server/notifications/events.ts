@@ -608,8 +608,11 @@ export function bookingChangeMessage(input: BookingChangeEventInput): MemberAler
 }
 
 export interface DomainEventInput {
-  event: 'added' | 'synced' | 'deleted'
+  /** The owner has just connected the domain. */
+  added?: boolean
+  /** The name the site is known by: the hostname, or the root of a hostname and its www twin. */
   domain: string
+  hostnames: string[]
   status: string
   /** Why the domain is not live, as its provider stated it. */
   error: string | null
@@ -633,17 +636,19 @@ const DOMAIN_IMPACT: Record<string, string> = {
 const RECORD_PURPOSE: Record<string, string> = { ownership: 'Proves you own the domain', dcv_delegation: 'Lets the certificate renew', traffic: 'Points the domain at your site', ssl: 'Issues the HTTPS certificate' }
 
 export function domainUpdateMessage(input: DomainEventInput): MemberAlertMessage {
-  const headline = { added: `Domain added: ${input.domain}`, synced: input.status === 'active' ? `${input.domain} is live` : `${input.domain} is ${input.status}`, deleted: `Domain removed: ${input.domain}` }[input.event]
+  const headline = input.status === 'deleted' ? `Domain removed: ${input.domain}`
+    : input.added ? `Domain added: ${input.domain}`
+      : input.status === 'active' ? `${input.domain} is live` : `${input.domain} is ${input.status}`
   const impact = DOMAIN_IMPACT[input.status]
   if (!impact) throw new Error(`Domain status ${input.status} has no stated impact`)
-  const records = input.status === 'active' || input.event === 'deleted' ? [] : input.records
+  const { records } = input
   return {
     title: headline,
     preheader: `${input.domain} · ${input.status}`,
     hero: null,
     intro: impact,
     facts: facts(
-      fact('domain', 'Domain', input.domain, true),
+      fact('domain', 'Domain', input.hostnames.join(', '), true),
       fact('status', 'Status', input.status, true),
       fact('error', 'Reason', input.error),
     ),

@@ -664,10 +664,10 @@ const anchorId = (subject: DeliverySubject) => 'messageId' in subject ? subject.
  * stay) is recorded on the audit row that says the owner was told, keyed by
  * the event, so a replay finds the same row and sends nothing twice.
  */
-async function auditAnchor(db: DbClient, input: { organizationId: string; eventKey: string; template: string; entityType: string; entityId: string; locationId?: string | null }): Promise<DeliveryAnchor> {
+async function auditAnchor(db: DbClient, input: { organizationId: string; eventKey: string; template: string; entityType: string; entityId: string; locationId?: string | null; metadata?: Record<string, unknown> }): Promise<DeliveryAnchor> {
   const dedupeKey = `alert:${input.eventKey}`
   const audit = organizationEventQuery({ organizationId: input.organizationId, locationId: input.locationId ?? null, actorType: 'system', eventType: 'owner.alerted' satisfies OrganizationEventType,
-    entityType: input.entityType, entityId: input.entityId, dedupeKey, metadata: { template: input.template } })
+    entityType: input.entityType, entityId: input.entityId, dedupeKey, metadata: { template: input.template, ...input.metadata } })
   await execute(db, `${audit.query} ON CONFLICT(dedupe_key) DO NOTHING`, audit.params)
   const entry = await queryFirst<{ id: string }>(db, 'SELECT id FROM activity_entries WHERE dedupe_key = ? AND organization_id = ?', [dedupeKey, input.organizationId])
   if (!entry) throw new Error(`The alert ${input.eventKey} has no audit row to record its deliveries on`)
@@ -778,6 +778,8 @@ export async function notifyOwner(
      */
     idempotencyKey?: string
     entity?: { type: string; id: string }
+    /** Facts kept on that audit row beside the template: what this alert told. */
+    auditMetadata?: Record<string, unknown>
     /** Native financial event identity, independent of later buyer linking. */
     deliveryEventKey?: string
     /** A webhook caller can finish a recorded failed send on its next delivery. */
@@ -821,7 +823,7 @@ export async function notifyOwner(
   if (threadContext) deliveryContext = threadContext
   else {
     if (!opts.idempotencyKey || !opts.entity) throw new Error(`Alert ${opts.template} is about no conversation and names no event to record its deliveries on`)
-    deliveryContext = await auditAnchor(db, { organizationId: opts.organizationId, eventKey: opts.idempotencyKey, template: opts.template, entityType: opts.entity.type, entityId: opts.entity.id, locationId: opts.locationId })
+    deliveryContext = await auditAnchor(db, { organizationId: opts.organizationId, eventKey: opts.idempotencyKey, template: opts.template, entityType: opts.entity.type, entityId: opts.entity.id, locationId: opts.locationId, metadata: opts.auditMetadata })
   }
 
   // Owners and admins hear about every booking; the member it is assigned to hears about theirs.

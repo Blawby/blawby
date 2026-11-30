@@ -421,7 +421,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
     title: 'Owner — custom domain updated',
     whatsappTemplate: 'domain_update',
     message: domainUpdateMessage({
-      event: 'synced', domain: 'www.emberslice.com', status: 'active', error: null, records: [], apexNote: null,
+      domain: 'emberslice.com', hostnames: ['emberslice.com', 'www.emberslice.com'], status: 'active', error: null, records: [], apexNote: null,
       dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',
     }),
   },
@@ -431,7 +431,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
     title: 'Owner — custom domain needs DNS records',
     whatsappTemplate: 'domain_update',
     message: domainUpdateMessage({
-      event: 'added', domain: 'www.emberslice.com', status: 'pending', error: null, apexNote: 'Forward emberslice.com to https://www.emberslice.com',
+      added: true, domain: 'emberslice.com', hostnames: ['emberslice.com', 'www.emberslice.com'], status: 'pending', error: null, apexNote: 'Forward emberslice.com to https://www.emberslice.com',
       records: [
         { type: 'TXT', name: '_cf-custom-hostname.www.emberslice.com', value: '6f1c2a9e-preview-ownership', purpose: 'ownership' },
         { type: 'CNAME', name: 'www', value: 'customers.blawby.com', purpose: 'traffic' },
@@ -445,7 +445,7 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
     title: 'Owner — custom domain could not be set up',
     whatsappTemplate: 'domain_update',
     message: domainUpdateMessage({
-      event: 'synced', domain: 'www.emberslice.com', status: 'failed', apexNote: null,
+      domain: 'www.emberslice.com', hostnames: ['www.emberslice.com'], status: 'failed', apexNote: null,
       error: 'The CNAME record for www.emberslice.com points to another provider.',
       records: [{ type: 'CNAME', name: 'www', value: 'customers.blawby.com', purpose: 'traffic' }],
       dashboardUrl: 'https://blawby.com/dashboard/ember-slice/website/domains',

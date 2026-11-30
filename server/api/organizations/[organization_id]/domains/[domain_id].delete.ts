@@ -20,8 +20,8 @@ export default defineHandler(async (event) => {
 
   try {
     await changeDashboardDomain(env, db, {
-      organizationId, organizationSlug: organization.slug, actorId: session.user.id, actorType: organization.member_role as 'owner' | 'admin',
-    }, domain, 'deleted')
+      organizationId, actorId: session.user.id, actorType: organization.member_role as 'owner' | 'admin',
+    }, domain)
     return jsonResponse({ success: true })
   } catch (error) {
     const normalizedError = error instanceof Error ? error : new Error('Failed to delete domain')

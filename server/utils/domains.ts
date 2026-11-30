@@ -19,7 +19,7 @@ export interface DomainEnv {
   NUXT_PUBLIC_PLATFORM_DOMAIN?: string
 }
 
-export type DomainStatus = 'pending' | 'verifying' | 'active' | 'blocked' | 'failed' | 'disabled' | 'deleted'
+export type DomainStatus = 'pending' | 'verifying' | 'active' | 'blocked' | 'failed' | 'disabled'
 export type DomainRole = 'canonical' | 'secondary'
 
 export interface DomainRecord {
@@ -175,7 +175,7 @@ export async function ensureDomainAvailable(db: D1Database, domains: string[], e
   const existing = await queryFirst<{ domain?: string }>(db, `
     SELECT domain
     FROM organization_domains
-    WHERE domain IN (SELECT value FROM json_each(?)) AND status != 'deleted' ${exclusion}
+    WHERE domain IN (SELECT value FROM json_each(?)) ${exclusion}
     LIMIT 1
   `, params)
 
@@ -497,7 +497,7 @@ async function persistCloudflareState(
           SELECT 1
           FROM organization_domains expected
           WHERE expected.id = ? AND expected.role = 'canonical'
-            AND expected.desired_state = 'active' AND expected.status NOT IN ('disabled', 'deleted') AND expected.updated_at = ?
+            AND expected.desired_state = 'active' AND expected.status <> 'disabled' AND expected.updated_at = ?
         )
     `,
       params: [now, before.organization_id, domainId, domainId, before.updated_at],
@@ -547,7 +547,7 @@ async function persistCloudflareState(
     query: `
     UPDATE organization_domains
     SET ${columns.map(column => `${column} = ?`).join(', ')}
-    WHERE id = ? AND desired_state = 'active' AND status NOT IN ('disabled', 'deleted') AND updated_at = ?
+    WHERE id = ? AND desired_state = 'active' AND status <> 'disabled' AND updated_at = ?
   `,
     params: [...columns.map(column => next[column]), domainId, before.updated_at],
   })
@@ -777,7 +777,7 @@ export async function deleteCustomDomain(
 ): Promise<void> {
   const domain = await queryFirst<DomainRecord>(db, `
     UPDATE organization_domains SET desired_state = 'deleted', next_check_at = NULL
-    WHERE id = ? AND type = 'custom' AND status <> 'deleted'
+    WHERE id = ? AND type = 'custom'
     RETURNING *
   `, [domainId])
   if (!domain) throw new Error('Domain not found')
@@ -799,11 +799,9 @@ export async function deleteCustomDomain(
 
   const now = new Date().toISOString()
 
-  // If the Cloudflare hostname is still live, the domain must NOT be marked
-  // deleted locally — ensureDomainAvailable only excludes status = 'deleted',
-  // so doing so would let another site claim a hostname Cloudflare still
-  // routes to this one. The row keeps Cloudflare's answer; deleting again asks
-  // Cloudflare again.
+  // If the Cloudflare hostname is still live, the row must stay: removing it
+  // would let another site claim a hostname Cloudflare still routes to this
+  // one. The row keeps Cloudflare's answer; deleting again asks Cloudflare again.
   if (cloudflareDeleteError) {
     await executeBatch(db, [{
       query: `UPDATE organization_domains SET error_message = ?, updated_at = ? WHERE id = ?`,
@@ -824,12 +822,10 @@ export async function deleteCustomDomain(
   }
 
   const [deleted] = await executeBatch(db, [{
-    query: `
-    UPDATE organization_domains
-    SET status = 'deleted', role = 'secondary', updated_at = ?
-    WHERE id = ? AND status <> 'deleted'
-  `,
-    params: [now, domainId],
+    // The row goes: the domain_deleted event is its record, and the name is
+    // free to connect again.
+    query: 'DELETE FROM organization_domains WHERE id = ?',
+    params: [domainId],
   }, organizationEventQuery({
     organizationId: domain.organization_id,
     entityType: 'domain',
@@ -845,7 +841,7 @@ export async function deleteCustomDomain(
   await promoteCanonicalIfReady(db, domain.organization_id)
 
   // Same ordering as reconcileDomain, for the same reason: the row is already
-  // 'deleted', so a second call answers "Domain not found" and never reaches
+  // gone, so a second call answers "Domain not found" and never reaches
   // here again. Raising before the promotion left the site with no canonical
   // domain at all, which is worse than the analytics it was protecting.
   if (domain.status === 'active') {
@@ -863,7 +859,7 @@ async function deleteCustomDomainsWhere(
 ): Promise<void> {
   const domains = await queryAll<{ id: string }>(db, `
     SELECT id FROM organization_domains
-    WHERE ${scope.column} = ? AND type = 'custom' AND status != 'deleted'
+    WHERE ${scope.column} = ? AND type = 'custom'
   `, [scope.value])
   // Every domain is attempted before any failure is raised, because one that
   // cannot be deleted must not strand the rest. But a sweep that left domains

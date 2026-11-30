@@ -26,7 +26,7 @@ export async function reconcileRequestedDomains(env: CloudflareEnv, event: Domai
   for (const check of event.domains) {
     const domain = await queryFirst<DomainRecord>(db, `
       SELECT * FROM organization_domains WHERE id = ? AND organization_id = ? AND cloudflare_hostname_id IS ?
-        AND type = 'custom' AND desired_state = 'active' AND status NOT IN ('disabled', 'deleted')
+        AND type = 'custom' AND desired_state = 'active' AND status <> 'disabled'
     `, [check.id, event.organization_id, check.cloudflare_hostname_id])
     if (!domain) continue
     const synced = await syncDomainWithCloudflare(env, db, domain, event.actor?.type, event.actor?.id)
@@ -88,7 +88,7 @@ export async function checkDashboardDomainGroup(env: CloudflareEnv, db: D1Databa
   const root = rootDomainForPair(domain.domain)
   const targets = await queryAll<Pick<DomainRecord, 'id' | 'cloudflare_hostname_id'>>(db, `
     SELECT id, cloudflare_hostname_id FROM organization_domains WHERE organization_id = ? AND domain IN (?, ?)
-      AND type = 'custom' AND desired_state = 'active' AND status NOT IN ('disabled', 'deleted')
+      AND type = 'custom' AND desired_state = 'active' AND status <> 'disabled'
     ORDER BY role ASC, id
   `, [actor.organizationId, root, `www.${root}`])
   if (!targets.some(item => item.id === domain.id)) throw new HTTPError({ statusCode: 409, message: 'This domain can no longer be checked.' })

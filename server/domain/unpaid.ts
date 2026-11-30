@@ -270,14 +270,17 @@ export function closedBookingPaymentTasksQuery(organizationId: string, bookingId
   }
 }
 
-/** A session booking paid by a deposit, moved to another time: its balance falls due on the new session's day (#2179). */
-export function movedBalanceTaskQuery(organizationId: string, bookingId: string, session: { id: string; starts_at: string; timezone: string }, now: string): BatchQuery {
+/**
+ * A session booking paid by a deposit, moving to another time: its balance falls due on the new
+ * session's day (#2179). It joins the move's own batch, which a refused move rolls back whole.
+ */
+export function movedBalanceTaskQuery(organizationId: string, bookingId: string, session: { starts_at: string; timezone: string }, now: string): BatchQuery {
+  const due = dayStart(bookingDay(session.starts_at, session.timezone), session.timezone)
   return {
     query: `UPDATE tasks SET due_at = ?, version = version + 1, updated_at = ?
       WHERE organization_id = ? AND kind = '${PAYMENT_TASK_KIND}' AND subject_type = 'booking' AND subject_id = ? AND dedupe_key = 'payment:' || ? || ':balance'
-        AND status = 'open' AND due_at IS NOT ? AND EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND product_session_id = ?)`,
-    params: [dayStart(bookingDay(session.starts_at, session.timezone), session.timezone), now, organizationId, bookingId, bookingId,
-      dayStart(bookingDay(session.starts_at, session.timezone), session.timezone), organizationId, bookingId, session.id],
+        AND status = 'open' AND due_at IS NOT ?`,
+    params: [due, now, organizationId, bookingId, bookingId, due],
   }
 }
 

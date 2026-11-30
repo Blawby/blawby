@@ -916,7 +916,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     assert.equal(openHandoff.headers.get('cache-control'), 'private, no-store')
     const open = await openHandoff.json()
     assert.deepEqual(open, {
-      payment_id: 'changing', state: 'open', title: 'Cabin', quantity: 1, unit_amount: 20000,
+      payment_id: 'changing', state: 'open', title: 'Cabin', quantity: 1, unit_amount: 20000, deposit: null,
       stay: { product_id: 'cabin', check_in_date: '2099-10-01', check_out_date: '2099-10-03', nights: 2, nightly: [10000, 10000], adults: 1, children: 0, infants: 0, cancellation_policy: 'flexible', installments: null, later_payments_add_tax: false },
       approved_stay_path: null,
       billing_details: { name: 'Guest', email: 'guest@example.com' },

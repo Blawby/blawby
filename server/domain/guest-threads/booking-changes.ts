@@ -224,8 +224,9 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
         sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, writeGuard: guarded, resolved,
         requireUndecided: { requestId: thread.id, organizationId: thread.organization_id, decisionDedupeKey: decisionDedupeKey ?? '' }, now,
       })
-      // A balance still owed on a deposit booking falls due on its new day.
-      return [...resolved.preceding, move, movedBalanceTaskQuery(thread.organization_id, bookingId, target, now)]
+      // A balance still owed on a deposit booking falls due on its new day. It runs before the move, whose
+      // write the caller checks last; a move refused rolls it back with the rest of the batch.
+      return [...resolved.preceding, movedBalanceTaskQuery(thread.organization_id, bookingId, target, now), move]
     },
   }
 }

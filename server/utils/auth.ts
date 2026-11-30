@@ -649,12 +649,12 @@ function buildAuth(env: CloudflareEnv) {
         // Only a successful integration link continues to resource selection.
         if (new URL(location, authBaseUrl).href !== callback.href) return
         const nativeIntegration = NATIVE_RETURN_SCHEMES.includes(callback.protocol) && callback.host === 'connections'
-          ? callback.pathname.match(/^\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads|personal-calendar)$/)?.[1]
+          ? callback.pathname.match(/^\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads|youtube|personal-calendar)$/)?.[1]
           : undefined
-        const integration = nativeIntegration ?? callback.pathname.match(/^\/dashboard\/[^/]+\/integrations\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads)$/)?.[1]
+        const integration = nativeIntegration ?? callback.pathname.match(/^\/dashboard\/[^/]+\/integrations\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads|youtube)$/)?.[1]
           ?? (/^\/dashboard\/[^/]+\/calendar\/settings\/availability\/google-calendar$/.test(callback.pathname) || /^\/dashboard\/account\/profile\/calendar\/[^/]+\/google-calendar$/.test(callback.pathname) ? 'google-calendar' : undefined)
         if (!integration) return
-        const provider = (integration.startsWith('google-') || integration === 'personal-calendar') ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
+        const provider = (integration.startsWith('google-') || integration === 'personal-calendar' || integration === 'youtube') ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
         if (ctx.params?.id !== provider) return
         const accountId = (ctx.context as IntegrationCallbackContext).integrationAccountId
         if (accountId) callback.searchParams.set('account_id', accountId)

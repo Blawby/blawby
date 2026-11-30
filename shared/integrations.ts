@@ -21,6 +21,7 @@ export type IntegrationKey =
   | 'facebook'
   | 'instagram'
   | 'discord'
+  | 'youtube'
 
 export type IntegrationGroup = 'sync' | 'connection'
 
@@ -165,6 +166,16 @@ export const INTEGRATIONS: readonly IntegrationDefinition[] = [
       { icon: 'i-lucide-shield', title: 'One channel', text: 'Blawby posts only in that channel, and looks there only for its own posts.' },
     ],
     asks: 'Discord will ask which server to add the Blawby bot to, and to see which servers you manage.',
+  },
+  {
+    key: 'youtube', name: 'YouTube', logo: 'i-logos-youtube-icon', group: 'connection', entitlement: 'managed_service', items: { noun: 'channel', plural: 'channels', selection: 'one' },
+    purpose: 'Turn your YouTube videos into articles and see how they perform.',
+    gains: [
+      { icon: 'i-lucide-file-text', title: 'Videos into articles', text: 'Ask your assistant to write an article from a video, with its chapters and transcript.' },
+      { icon: 'i-lucide-video', title: 'Video details filled in', text: 'Fill a video block’s title and upload date from YouTube.' },
+      { icon: 'i-lucide-chart-column', title: 'How your videos do', text: 'See views, watch time and subscribers in Insights.' },
+    ],
+    asks: 'Google will ask to let Blawby see your YouTube channel and its analytics, and to see, edit and delete your videos and captions: YouTube grants caption downloads only with that permission. Blawby only reads; it never uploads, edits or deletes anything on YouTube.',
   },
 ]
 

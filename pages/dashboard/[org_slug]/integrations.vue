@@ -52,6 +52,7 @@ export interface IntegrationsSummary {
   google_search_console: ConnectedIntegration | null
   facebook: ConnectedIntegration | null
   instagram: ConnectedIntegration | null
+  youtube: ConnectedIntegration | null
   discord: ConnectedIntegration | null
   airbnb: { status: string; connected_at: string | null } | null
 }

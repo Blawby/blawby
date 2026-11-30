@@ -29,6 +29,7 @@ export type IntegrationProduct =
   | 'facebook'
   | 'instagram'
   | 'discord'
+  | 'youtube'
 
 export interface ReleaseIntegrationResult {
   product: IntegrationProduct
@@ -44,6 +45,7 @@ const PROVIDER: Record<IntegrationProduct, IntegrationProvider> = {
   'facebook': 'facebook',
   'instagram': 'instagram',
   'discord': 'discord',
+  'youtube': 'youtube',
 }
 
 export async function releaseIntegration(

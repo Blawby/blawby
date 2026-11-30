@@ -121,7 +121,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     // A restaurant's pages, in its words: no homes, Reservations, Returning diners.
     assert.deepEqual(index.sections.map(section => [section.title, section.pages.map(page => page.title)]), [['Quality', ['Overall rating']],
       ['Reservations & rates', ['Reservations', 'Cancellation rate', 'Party size', 'Average value', 'Income by channel']],
-      ['Conversion', ['Reservation conversion', 'Reservation lead time', 'Returning diners', 'Page views', 'Top pages', 'Sources']], ['Marketing', ['Instagram', 'Google Ads']]])
+      ['Conversion', ['Reservation conversion', 'Reservation lead time', 'Returning diners', 'Page views', 'Top pages', 'Sources']], ['Marketing', ['Instagram', 'Google Ads', 'YouTube']]])
 
     for (const length of ['7', '30', '365']) {
       const overview = await insightsOverview(db, reader, length, true)
@@ -198,6 +198,8 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
     // Marketing comes through the same read: without the Growth plan it says so and where to fix it.
     const instagram = await read('marketing/instagram')
     assert.deepEqual([instagram.note, instagram.action, instagram.metrics, instagram.list], ['Instagram insights require the Growth plan.', { label: 'Instagram settings', to: '/dashboard/tables/integrations/instagram' }, [], null])
+    const youtube = await read('marketing/youtube')
+    assert.deepEqual([youtube.note, youtube.action, youtube.metrics, youtube.list], ['YouTube requires the Growth plan.', { label: 'YouTube settings', to: '/dashboard/tables/integrations/youtube' }, [], null])
 
     // MCP reads the same page.
     const tool = await handleAnalyticsTools({ toolName: 'get_organization_analytics', args: { page: 'conversion/sources', ...range }, organization: { db, organizationId: 'org-tables', env } } as never)

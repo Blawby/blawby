@@ -66,6 +66,15 @@
               -->
               <UInput class="mt-2 w-full" :model-value="String(block.data.caption || '')" placeholder="Caption" @update:model-value="value => setBlockData(index, 'caption', value)" />
             </template>
+            <template #video-editor="{ block, index }">
+              <template v-if="youTubeVideoId(block.data.url)">
+                <UButton v-if="youtubeVideos.get(youTubeVideoId(block.data.url)!)" icon="i-lucide-youtube" color="neutral" variant="soft" size="sm" @click="fillFromYouTube(index)">Fill from YouTube</UButton>
+                <div v-else-if="youtubeFailures.has(youTubeVideoId(block.data.url)!)" class="flex flex-wrap items-center gap-2">
+                  <p role="alert" class="text-sm text-error">{{ youtubeFailures.get(youTubeVideoId(block.data.url)!) }}</p>
+                  <UButton color="neutral" variant="ghost" size="xs" @click="retryChannelVideo(youTubeVideoId(block.data.url)!)">Try again</UButton>
+                </div>
+              </template>
+            </template>
           </BlogArticleRenderer>
         </div>
       </div>
@@ -118,6 +127,7 @@ import { useEventListener } from '@vueuse/core'
 const props = withDefaults(defineProps<{ repository: BlogPostRepository; initialPost: BlogPost | null; organizationId: string; panelId?: string; mediaPickerComponent: Component }>(), {
   panelId: 'blog-post-editor',
 })
+const dashboardApi = useDashboardApi()
 const emit = defineEmits<{ saved: [post: BlogPost] }>()
 const route = useRoute()
 const postId = computed(() => String(route.params.post_id || ''))
@@ -398,6 +408,41 @@ async function publish() {
 function isArticleValid() { return Boolean(form.title.trim() && serializeBody().trim()) }
 function serializeBody() { return savedBlocks().map(block => block.type === 'heading' ? `${'#'.repeat(Math.max(2, Math.min(6, block.level || 2)))} ${String(block.data.text || '')}` : block.type === 'markdown' ? String(block.data.markdown || '') : block.type === 'divider' ? '---' : `{{component type="${block.type}"}}`).filter(Boolean).join('\n\n') }
 function updateBlock(index: number, block: BlogEditorBlock) { blocks.value[index] = block }
+
+// A video on the connected YouTube channel fills what its block leaves empty; a typed value stays.
+interface ChannelVideo { video_id: string; title: string; published_at: string }
+const youtubeVideos = reactive(new Map<string, ChannelVideo | null>())
+const youtubeFailures = reactive(new Map<string, string>())
+async function readChannelVideo(videoId: string) {
+  if (youtubeVideos.has(videoId) || youtubeFailures.has(videoId)) return
+  youtubeVideos.set(videoId, null)
+  try {
+    const { video } = await dashboardApi(`/api/organizations/${encodeURIComponent(props.organizationId)}/integrations/youtube/videos/${encodeURIComponent(videoId)}`, {
+      validate: (value): value is { video: ChannelVideo | null } => isRecord(value) && (value.video === null || (isRecord(value.video) && typeof value.video.title === 'string' && typeof value.video.published_at === 'string')),
+    })
+    youtubeVideos.set(videoId, video)
+  } catch (cause) {
+    youtubeFailures.set(videoId, getErrorMessage(cause, 'Could not read this video from YouTube.'))
+  }
+}
+function retryChannelVideo(videoId: string) {
+  youtubeVideos.delete(videoId)
+  youtubeFailures.delete(videoId)
+  void readChannelVideo(videoId)
+}
+onMounted(() => watch(() => blocks.value.flatMap(block => block.type === 'video' ? [youTubeVideoId(block.data.url)].filter((id): id is string => Boolean(id)) : []),
+  ids => { for (const id of ids) void readChannelVideo(id) }, { immediate: true }))
+function fillFromYouTube(index: number) {
+  const block = blocks.value[index]
+  const video = block && youtubeVideos.get(youTubeVideoId(block.data.url) ?? '')
+  if (!block || !video) return
+  const empty = (key: string) => !String(block.data[key] ?? '').trim()
+  blocks.value[index] = { ...block, data: {
+    ...block.data,
+    ...(empty('title') ? { title: video.title } : {}),
+    ...(empty('upload_date') ? { upload_date: video.published_at } : {}),
+  } }
+}
 function setBlockData(index: number, key: string, value: unknown) { blocks.value[index] = { ...blocks.value[index]!, data: { ...blocks.value[index]!.data, [key]: value } } }
 function handleInsertBlock(index: number, _cursorPosition: number) {
   const block = blocks.value[index]

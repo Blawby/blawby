@@ -6,6 +6,7 @@ import { localDateBounds, parseAnalyticsRange } from '~/server/utils/analytics-c
 import { assignedGuestThreadScope, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { loadInstagramInsights } from '~/server/utils/instagram-insights'
 import { loadGoogleAdsInsights } from '~/server/utils/google-ads-insights'
+import { channelReport, youtubeAccess } from '~/server/utils/youtube'
 import { bookingDay } from '~/server/domain/requests'
 import { setupQueries, setupViews } from '~/server/domain/opportunities'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -212,7 +213,7 @@ function insightsCurrency(currencies: string[], defaultCurrency: string) {
 
 
 /** How a number reads. Money is in the minor units of the page's currency; micros are Google Ads'. */
-type Format = 'count' | 'percent' | 'rating' | 'money' | 'micros' | 'nights' | 'days' | 'people' | 'text'
+type Format = 'count' | 'percent' | 'rating' | 'money' | 'micros' | 'nights' | 'days' | 'people' | 'seconds' | 'text'
 const count = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(value)
 function formatter(format: Format, currency: string | null): (value: number) => string {
   if (format === 'percent') return value => `${count(value)}%`
@@ -221,6 +222,7 @@ function formatter(format: Format, currency: string | null): (value: number) => 
   if (format === 'micros') return value => new Intl.NumberFormat('en-US', { style: 'currency', currency: currency! }).format(value / 1_000_000)
   if (format === 'nights') return value => `${count(value)} ${value === 1 ? 'night' : 'nights'}`
   if (format === 'days') return value => `${count(value)} ${value === 1 ? 'day' : 'days'}`
+  if (format === 'seconds') return value => `${Math.floor(value / 60)}:${String(Math.round(value % 60)).padStart(2, '0')}`
   return count
 }
 const shortDate = (date: string) => formatCalendarDate(date, 'en', { month: 'short', day: 'numeric' })
@@ -1005,7 +1007,7 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
 }
 
 /** The Marketing pages, read from the provider as they open; a page that cannot be read says why and where to fix it. */
-const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads', (env: CloudflareEnv, context: PageContext) => Promise<PageRead>> = {
+const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | 'marketing/youtube', (env: CloudflareEnv, context: PageContext) => Promise<PageRead>> = {
   'marketing/instagram': async (env, context) => {
     const page = await loadInstagramInsights(env, context.reader.organizationId, { startDate: context.range.startDate, endDate: context.range.endDate })
     if (page.status !== 'connected') return { metrics: [], list: null, note: page.message, action: { label: 'Instagram settings', to: `/dashboard/${context.reader.slug}/integrations/instagram` } }
@@ -1040,6 +1042,33 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads', (e
       list: {
         kind: 'rows', heading: 'Campaign', columns: [{ label: 'Spend', format: 'micros' }, { label: 'Clicks', format: 'count' }],
         rows: page.campaigns.map(campaign => ({ key: campaign.id, label: campaign.name, values: [campaign.costMicros, campaign.clicks] }))
+      },
+    }
+  },
+  'marketing/youtube': async (env, context) => {
+    let access: Awaited<ReturnType<typeof youtubeAccess>>
+    try {
+      access = await youtubeAccess(env, context.reader.organizationId)
+    } catch (error) {
+      // Not on the plan, not connected or not granted: the page says which and links to the connection.
+      if (!HTTPError.isError(error) || ![403, 404, 409].includes(error.status)) throw error
+      return { metrics: [], list: null, note: error.message, action: { label: 'YouTube settings', to: `/dashboard/${context.reader.slug}/integrations/youtube` } }
+    }
+    const report = await channelReport(access.accessToken, access.channel_id, context.range.startDate, context.range.endDate)
+    const day = (field: 'views' | 'estimated_minutes_watched' | 'average_view_duration' | 'subscribers_gained' | 'subscribers_lost') =>
+      context.dates.map(date => report.days.find(entry => entry.date === date)?.[field] ?? null)
+    return {
+      note: `${access.channel_title} · YouTube counts days in Pacific Time and reports them up to two days late.`,
+      metrics: [
+        { key: 'views', label: 'Views', format: 'count', value: report.totals.views, daily: day('views') },
+        { key: 'minutes_watched', label: 'Minutes watched', format: 'count', value: report.totals.estimated_minutes_watched, daily: day('estimated_minutes_watched') },
+        { key: 'average_view_duration', label: 'Average view duration', format: 'seconds', value: report.totals.average_view_duration },
+        { key: 'subscribers_gained', label: 'Subscribers gained', format: 'count', value: report.totals.subscribers_gained, daily: day('subscribers_gained') },
+        { key: 'subscribers_lost', label: 'Subscribers lost', format: 'count', value: report.totals.subscribers_lost, daily: day('subscribers_lost') },
+      ],
+      list: {
+        kind: 'rows', heading: 'Video', columns: [{ label: 'Views', format: 'count' }, { label: 'Minutes watched', format: 'count' }],
+        rows: report.top_videos.map(video => ({ key: video.video_id, label: video.title ?? video.video_id, values: [video.views, video.estimated_minutes_watched] }))
       },
     }
   },

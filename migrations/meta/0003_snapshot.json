@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "df2ff689-e2fe-49a4-b1a4-181799fa783d",
+  "id": "9245b7f2-d4fa-4d18-8d2b-870059da1e32",
   "prevId": "e0c6df24-faea-482c-b173-b1c49c7274e5",
   "tables": {
     "account": {
@@ -9137,7 +9137,7 @@
       "checkConstraints": {
         "organization_integrations_provider_check": {
           "name": "organization_integrations_provider_check",
-          "value": "provider IN ('facebook', 'instagram', 'discord', 'google_analytics', 'google_ads', 'meta_ads', 'google_search_console', 'google_calendar')"
+          "value": "provider IN ('facebook', 'instagram', 'discord', 'google_analytics', 'google_ads', 'meta_ads', 'google_search_console', 'google_calendar', 'youtube')"
         },
         "organization_integrations_values_check": {
           "name": "organization_integrations_values_check",
@@ -11742,27 +11742,6 @@
         },
         "payment_min_party_size": {
           "name": "payment_min_party_size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "prepayment_minor": {
-          "name": "prepayment_minor",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "prepayment_basis": {
-          "name": "prepayment_basis",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "prepayment_refundable": {
-          "name": "prepayment_refundable",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

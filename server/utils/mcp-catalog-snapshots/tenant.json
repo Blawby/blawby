@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:11239cc97600525da2696ff9358d7d9237aa105d78bfc88accd71ac49a759a41",
-  "documentationFingerprint": "sha256:0b5d0ccb297964c44c32599284008b8cb82b1866d16cd8fff8d685a2a1bb6769",
+  "fingerprint": "sha256:b5121116c111e71d14d107607b6718c22336d6aa0dbda5950cf002604c8d34a4",
+  "documentationFingerprint": "sha256:4d0e2f4bbd0068d9be2772a196e8efcd2e9324080abe44470f65dd7112b35664",
   "tools": [
     {
       "name": "add_organization_language",
@@ -52954,7 +52954,8 @@
                                   "conversion/top-pages",
                                   "conversion/sources",
                                   "marketing/instagram",
-                                  "marketing/google-ads"
+                                  "marketing/google-ads",
+                                  "marketing/youtube"
                                 ],
                                 "type": "string"
                               },
@@ -69972,6 +69973,232 @@
       "uiResourceUri": null
     },
     {
+      "name": "get_youtube_transcript",
+      "title": "Get youtube transcript",
+      "description": "Read a video's transcript as plain paragraphs, without timestamps: the owner's captions in the site's source language, else any of their captions, else YouTube's automatic (asr) captions.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "video_id": {
+            "description": "The YouTube video id.",
+            "pattern": "^[\\w-]{11}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "standard",
+              "asr"
+            ],
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "video_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "language",
+          "kind",
+          "text"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get youtube transcript"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "analytics",
+      "minimumRole": "admin",
+      "requiredEntitlement": "managed_service",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "get_youtube_video",
+      "title": "Get youtube video",
+      "description": "Read one video on the connected YouTube channel: title, description, tags, publish date, duration, chapters (parsed from the description by YouTube's rule: lines starting with a timestamp, the first at 0:00, at least three) and its caption tracks. To fill an article's video block, write title, upload_date (published_at) and duration from here.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "video_id": {
+            "description": "The YouTube video id.",
+            "pattern": "^[\\w-]{11}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "captions": {
+            "items": {
+              "properties": {
+                "caption_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "forced: only the subtitles shown over foreign speech or on-screen text, never a transcript.",
+                  "enum": [
+                    "standard",
+                    "asr",
+                    "forced"
+                  ],
+                  "type": "string"
+                },
+                "language": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "caption_id",
+                "language",
+                "kind",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "chapters": {
+            "items": {
+              "properties": {
+                "time": {
+                  "description": "mm:ss, or h:mm:ss past an hour.",
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "time",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duration": {
+            "description": "ISO 8601 duration, such as PT12M30S.",
+            "type": "string"
+          },
+          "privacy_status": {
+            "description": "public, unlisted or private.",
+            "type": "string"
+          },
+          "published_at": {
+            "description": "ISO 8601 date-time.",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "thumbnail_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "video_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "title",
+          "published_at",
+          "duration",
+          "privacy_status",
+          "thumbnail_url",
+          "url",
+          "description",
+          "tags",
+          "chapters",
+          "captions"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get youtube video"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "analytics",
+      "minimumRole": "admin",
+      "requiredEntitlement": "managed_service",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "invite_organization_member",
       "title": "Invite organization member",
       "description": "Invite a teammate by email using Better Auth. The invitation remains pending until they accept. Set resend only when the user wants an existing invitation sent again.",
@@ -77487,6 +77714,120 @@
       "domain": "bookings",
       "minimumRole": "admin",
       "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_youtube_videos",
+      "title": "List youtube videos",
+      "description": "List the connected YouTube channel's uploads, newest first, including private and unlisted ones. Use get_youtube_video for a video's description, chapters and captions, and get_youtube_transcript for its words.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Videos per page (default 25).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "page_token": {
+            "description": "next_page_token from the previous page.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "channel_id": {
+            "type": "string"
+          },
+          "next_page_token": {
+            "description": "Pass as page_token for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "videos": {
+            "items": {
+              "properties": {
+                "duration": {
+                  "description": "ISO 8601 duration, such as PT12M30S.",
+                  "type": "string"
+                },
+                "privacy_status": {
+                  "description": "public, unlisted or private.",
+                  "type": "string"
+                },
+                "published_at": {
+                  "description": "ISO 8601 date-time.",
+                  "type": "string"
+                },
+                "thumbnail_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "video_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "video_id",
+                "title",
+                "published_at",
+                "duration",
+                "privacy_status",
+                "thumbnail_url",
+                "url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "channel_id",
+          "videos",
+          "next_page_token"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List youtube videos"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "analytics",
+      "minimumRole": "admin",
+      "requiredEntitlement": "managed_service",
       "fileParams": [],
       "uiResourceUri": null
     },
@@ -136699,7 +137040,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:f1de795453594d5e7a12d2f31be197a5b768ca56f243b60e02d22ea54e63ce86",
+        "get_organization_analytics": "sha256:b3c7230f3cc8f321cf6778748488186b3246ee7dd8b0a4c14faba76aa332f448",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

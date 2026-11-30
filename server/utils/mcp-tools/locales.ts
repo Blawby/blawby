@@ -1,7 +1,7 @@
 import { CONTENT_DOCUMENT_KINDS, LOCALIZED_RESOURCE_TYPES } from '~/shared/content-registries'
 import type { McpToolDefinition } from './shared'
 import { contentBlockObject, organizationTool, workspaceContextObject } from './shared'
-import { TENANT_PAGE_BLOCKS_SCHEMA } from './content'
+import { CONTENT_DOCUMENT_BLOCKS_SCHEMA } from './content'
 import { localizedResourceValuesSchema } from '~/server/utils/localization-registry'
 import { PRODUCT_KINDS, productDetailsSchema } from '~/shared/product-details'
 import type { McpExecutorContext } from './execution'
@@ -116,7 +116,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
       resource_id: { type: 'string' },
       locale: { type: 'string' },
       values: { ...resourceValuesInput, properties: { ...resourceValuesInput.properties, ...localizedDocumentValues.properties } },
-      content_blocks: TENANT_PAGE_BLOCKS_SCHEMA,
+      content_blocks: CONTENT_DOCUMENT_BLOCKS_SCHEMA,
       updated_at: { type: ['string', 'null'], description: 'content_document only: required current translation updated_at when replacing an existing document. Omit or use null when creating a translation.' },
       oneOf: [
         ...resourceValueBranches.map(branch => ({ ...branch, not: { anyOf: [{ required: ['content_blocks'] }, { required: ['updated_at'] }] } })),

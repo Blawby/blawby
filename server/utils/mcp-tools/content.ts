@@ -1,4 +1,4 @@
-import { CONTENT_BLOCK_TYPES } from '~/shared/content-registries'
+import { CONTENT_BLOCK_TYPES, PAGE_CONTENT_BLOCK_TYPES, contentBlockDataSchema } from '~/shared/content-registries'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { listPublicLocaleRepresentations, resolvePublicDocumentSourcePath } from '~/server/utils/public-locale-representations'
 import { loadExactPublicLocalizations, resolveLocalizedRouteResourceId } from '~/server/utils/public-localization'
@@ -49,28 +49,34 @@ export const TENANT_PAGE_METADATA_SCHEMA = {
   sort_order: { type: 'number', description: "The page's position in the site's page list. Send the sort_order from the last read unless you are reordering." },
 }
 
-const TENANT_PAGE_BLOCK_PROPERTIES = {
-  id: { type: 'string' },
-  type: { type: 'string', enum: [...CONTENT_BLOCK_TYPES] },
-  source_block_id: { type: ['string', 'null'] },
-  parent_block_id: { type: ['string', 'null'] },
-  level: { type: ['integer', 'null'], minimum: 1, maximum: 6 },
-  data: contentBlockDataInputSchema,
-  media: { type: 'array', items: contentBlockMediaInputRef },
-  updated_at: contentBlockUpdatedAtInput,
+/** A whole document's block array, offering only the block types that document may hold. */
+function blockArraySchema(types: readonly ContentBlockType[]) {
+  const properties = {
+    id: { type: 'string' },
+    type: { type: 'string', enum: [...types] },
+    source_block_id: { type: ['string', 'null'] },
+    parent_block_id: { type: ['string', 'null'] },
+    level: { type: ['integer', 'null'], minimum: 1, maximum: 6 },
+    data: { anyOf: types.map(type => ({ ...contentBlockDataSchema(type), title: type })) },
+    media: { type: 'array', items: contentBlockMediaInputRef },
+    updated_at: contentBlockUpdatedAtInput,
+  }
+  return {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties,
+      required: ['type', 'data'],
+      additionalProperties: false,
+      anyOf: contentBlockTypeBranches({ properties, required: ['type', 'data'], additionalProperties: false }, types),
+    },
+    description: 'Complete canonical block array. Each existing block must retain its id unless its removal is explicitly confirmed. Block data never contains asset IDs or delivery URLs. Omit media to preserve that block\'s current placements; provide media explicitly to replace them, or call set_media with owner_type "content_block", the block id, and the intended slot.',
+  }
 }
 
-export const TENANT_PAGE_BLOCKS_SCHEMA = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: TENANT_PAGE_BLOCK_PROPERTIES,
-    required: ['type', 'data'],
-    additionalProperties: false,
-    anyOf: contentBlockTypeBranches({ properties: TENANT_PAGE_BLOCK_PROPERTIES, required: ['type', 'data'], additionalProperties: false }),
-  },
-  description: 'Complete canonical block array. Each existing block must retain its id unless its removal is explicitly confirmed. Block data never contains asset IDs or delivery URLs. Omit media to preserve that block\'s current placements; provide media explicitly to replace them, or call set_media with owner_type "content_block", the block id, and the intended slot.',
-}
+export const TENANT_PAGE_BLOCKS_SCHEMA = blockArraySchema(PAGE_CONTENT_BLOCK_TYPES)
+/** Any content document's blocks: a translation may be of an article or a page. */
+export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(CONTENT_BLOCK_TYPES)
 
 // One block, addressed by id, on any content document: a blog article, a tenant
 // page variant, a doc. Where it sits is a relationship to a neighbour, so an

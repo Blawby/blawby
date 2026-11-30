@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:fb1ebd62d7fd636e70498e155dbf17d6ee38f5ef05921cdb29141125e34f0205",
-  "documentationFingerprint": "sha256:43ae5d67acb714edaa90198d6f8aa2c92c09cff1e275448dadd4e544e4c2070a",
+  "fingerprint": "sha256:16fb1ef7b2e1948cfee7f9c3ef4626788dc748e721d54688afee78b2b77c813a",
+  "documentationFingerprint": "sha256:fad36766fe15849a5259e2134a9f7fc975e1885d3a9df6829cb08660be34e220",
   "tools": [
     {
       "name": "add_organization_language",
@@ -1807,6 +1807,25 @@
             "required": [],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -3414,6 +3433,51 @@
             ],
             "title": "ai_assistance",
             "type": "object"
+          },
+          {
+            "properties": {
+              "after_block_id": {
+                "description": "The block this one follows. Omit to append at the end.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
+                "$ref": "#/$defs/content_transcript"
+              },
+              "document_id": {
+                "description": "The blog post id or site page variant id.",
+                "type": "string"
+              },
+              "level": {
+                "description": "Heading blocks only.",
+                "maximum": 6,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "media": {
+                "description": "Required on image blocks: one item, the picture. Send a block's media as a read returned it.",
+                "items": {
+                  "$ref": "#/$defs/content_block_media"
+                },
+                "type": "array"
+              },
+              "type": {
+                "const": "transcript",
+                "type": "string"
+              }
+            },
+            "required": [
+              "document_id",
+              "type",
+              "data"
+            ],
+            "title": "transcript",
+            "type": "object"
           }
         ],
         "properties": {
@@ -3553,6 +3617,10 @@
               {
                 "$ref": "#/$defs/content_ai_assistance",
                 "title": "ai_assistance"
+              },
+              {
+                "$ref": "#/$defs/content_transcript",
+                "title": "transcript"
               }
             ]
           },
@@ -3615,7 +3683,8 @@
               "product_grid",
               "location_grid",
               "social_posts",
-              "ai_assistance"
+              "ai_assistance",
+              "transcript"
             ],
             "type": "string"
           }
@@ -5308,6 +5377,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -7304,6 +7392,63 @@
                   ],
                   "title": "ai_assistance",
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/content_transcript"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "transcript",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "parent_block_id",
+                    "type",
+                    "level",
+                    "data",
+                    "media",
+                    "updated_at"
+                  ],
+                  "title": "transcript",
+                  "type": "object"
                 }
               ],
               "properties": {
@@ -7373,7 +7518,8 @@
                     "product_grid",
                     "location_grid",
                     "social_posts",
-                    "ai_assistance"
+                    "ai_assistance",
+                    "transcript"
                   ],
                   "type": "string"
                 },
@@ -15366,6 +15512,25 @@
             ],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -15996,6 +16161,59 @@
                   ],
                   "title": "callout",
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/content_transcript"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "description": "Required on image blocks: one item, the picture. A block read back keeps its media by sending it as read.",
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "transcript",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "transcript",
+                  "type": "object"
                 }
               ],
               "properties": {
@@ -16044,6 +16262,10 @@
                     {
                       "$ref": "#/$defs/content_callout",
                       "title": "callout"
+                    },
+                    {
+                      "$ref": "#/$defs/content_transcript",
+                      "title": "transcript"
                     }
                   ]
                 },
@@ -16087,7 +16309,8 @@
                     "divider",
                     "ai_assistance",
                     "cta",
-                    "callout"
+                    "callout",
+                    "transcript"
                   ],
                   "type": "string"
                 },
@@ -17829,6 +18052,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -19863,6 +20105,63 @@
                       ],
                       "title": "ai_assistance",
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "$ref": "#/$defs/content_transcript"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "transcript",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "transcript",
+                      "type": "object"
                     }
                   ],
                   "properties": {
@@ -19932,7 +20231,8 @@
                         "product_grid",
                         "location_grid",
                         "social_posts",
-                        "ai_assistance"
+                        "ai_assistance",
+                        "transcript"
                       ],
                       "type": "string"
                     },
@@ -21949,58 +22249,6 @@
       "description": "Add food or drink, an experience or class, a practice area or consultation, a restaurant location's tables (kind table, one per location, booked like any offering), or a place to stay. An experience can start as a private draft without booking setup. To make it public, configure its booking flow or supply an external booking URL. Supplying booking creates its configuration, offering, schedule and public page together, using instant confirmation and no online collection by default. A place to stay needs stay (its location and stay settings), keeps its public house rules in details, and is priced per night by its variant price; guests book it on the site and pay in full, so it takes no order_url and publishes only once it has a nightly price and online payments are set up. Repeat the same idempotency key on retry.",
       "inputSchema": {
         "$defs": {
-          "content_ai_assistance": {
-            "additionalProperties": false,
-            "properties": {
-              "intro": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "label": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "prompts": {
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "copy_label": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "description": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "prompt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "title": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "title"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              }
-            },
-            "required": [],
-            "type": "object"
-          },
           "content_block_media": {
             "additionalProperties": false,
             "properties": {
@@ -26208,60 +26456,6 @@
                       ],
                       "title": "social_posts",
                       "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "data": {
-                          "$ref": "#/$defs/content_ai_assistance"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "level": {
-                          "maximum": 6,
-                          "minimum": 1,
-                          "type": [
-                            "integer",
-                            "null"
-                          ]
-                        },
-                        "media": {
-                          "items": {
-                            "$ref": "#/$defs/content_block_media"
-                          },
-                          "type": "array"
-                        },
-                        "parent_block_id": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "source_block_id": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "type": {
-                          "const": "ai_assistance",
-                          "type": "string"
-                        },
-                        "updated_at": {
-                          "description": "As read. Ignored on a whole-document write.",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "type",
-                        "data"
-                      ],
-                      "title": "ai_assistance",
-                      "type": "object"
                     }
                   ],
                   "properties": {
@@ -26390,10 +26584,6 @@
                         {
                           "$ref": "#/$defs/content_social_posts",
                           "title": "social_posts"
-                        },
-                        {
-                          "$ref": "#/$defs/content_ai_assistance",
-                          "title": "ai_assistance"
                         }
                       ]
                     },
@@ -26458,8 +26648,7 @@
                         "page_grid",
                         "product_grid",
                         "location_grid",
-                        "social_posts",
-                        "ai_assistance"
+                        "social_posts"
                       ],
                       "type": "string"
                     },
@@ -30743,58 +30932,6 @@
       "description": "Add a new authored site page or a new language version of an existing source page. Existing document IDs and occupied language paths are refused; existing pages and their content are retained. Supply the actual content for the named language; no translation is generated. Pages on a live site can become public immediately. Returns the new document, blocks and editor information.",
       "inputSchema": {
         "$defs": {
-          "content_ai_assistance": {
-            "additionalProperties": false,
-            "properties": {
-              "intro": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "label": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "prompts": {
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "copy_label": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "description": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "prompt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "title": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "title"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              }
-            },
-            "required": [],
-            "type": "object"
-          },
           "content_block_media": {
             "additionalProperties": false,
             "properties": {
@@ -34267,60 +34404,6 @@
                   ],
                   "title": "social_posts",
                   "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "$ref": "#/$defs/content_ai_assistance"
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "level": {
-                      "maximum": 6,
-                      "minimum": 1,
-                      "type": [
-                        "integer",
-                        "null"
-                      ]
-                    },
-                    "media": {
-                      "items": {
-                        "$ref": "#/$defs/content_block_media"
-                      },
-                      "type": "array"
-                    },
-                    "parent_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "type": {
-                      "const": "ai_assistance",
-                      "type": "string"
-                    },
-                    "updated_at": {
-                      "description": "As read. Ignored on a whole-document write.",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "data"
-                  ],
-                  "title": "ai_assistance",
-                  "type": "object"
                 }
               ],
               "properties": {
@@ -34449,10 +34532,6 @@
                     {
                       "$ref": "#/$defs/content_social_posts",
                       "title": "social_posts"
-                    },
-                    {
-                      "$ref": "#/$defs/content_ai_assistance",
-                      "title": "ai_assistance"
                     }
                   ]
                 },
@@ -34517,8 +34596,7 @@
                     "page_grid",
                     "product_grid",
                     "location_grid",
-                    "social_posts",
-                    "ai_assistance"
+                    "social_posts"
                   ],
                   "type": "string"
                 },
@@ -36290,6 +36368,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -38292,6 +38389,63 @@
                       ],
                       "title": "ai_assistance",
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "$ref": "#/$defs/content_transcript"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "transcript",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "transcript",
+                      "type": "object"
                     }
                   ],
                   "properties": {
@@ -38361,7 +38515,8 @@
                         "product_grid",
                         "location_grid",
                         "social_posts",
-                        "ai_assistance"
+                        "ai_assistance",
+                        "transcript"
                       ],
                       "type": "string"
                     },
@@ -41145,6 +41300,25 @@
             "required": [],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -43139,6 +43313,63 @@
                   ],
                   "title": "ai_assistance",
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/content_transcript"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "transcript",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "parent_block_id",
+                    "type",
+                    "level",
+                    "data",
+                    "media",
+                    "updated_at"
+                  ],
+                  "title": "transcript",
+                  "type": "object"
                 }
               ],
               "properties": {
@@ -43208,7 +43439,8 @@
                     "product_grid",
                     "location_grid",
                     "social_posts",
-                    "ai_assistance"
+                    "ai_assistance",
+                    "transcript"
                   ],
                   "type": "string"
                 },
@@ -46453,6 +46685,25 @@
             "required": [],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -48485,6 +48736,63 @@
                       ],
                       "title": "ai_assistance",
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "$ref": "#/$defs/content_transcript"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "transcript",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "transcript",
+                      "type": "object"
                     }
                   ],
                   "properties": {
@@ -48554,7 +48862,8 @@
                         "product_grid",
                         "location_grid",
                         "social_posts",
-                        "ai_assistance"
+                        "ai_assistance",
+                        "transcript"
                       ],
                       "type": "string"
                     },
@@ -61058,6 +61367,25 @@
             "required": [],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -63657,6 +63985,63 @@
                           ],
                           "title": "ai_assistance",
                           "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "data": {
+                              "$ref": "#/$defs/content_transcript"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "media": {
+                              "items": {
+                                "$ref": "#/$defs/content_block_media"
+                              },
+                              "type": "array"
+                            },
+                            "parent_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "position": {
+                              "type": "integer"
+                            },
+                            "source_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "type": {
+                              "const": "transcript",
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "parent_block_id",
+                            "type",
+                            "level",
+                            "data",
+                            "media",
+                            "updated_at"
+                          ],
+                          "title": "transcript",
+                          "type": "object"
                         }
                       ],
                       "properties": {
@@ -63726,7 +64111,8 @@
                             "product_grid",
                             "location_grid",
                             "social_posts",
-                            "ai_assistance"
+                            "ai_assistance",
+                            "transcript"
                           ],
                           "type": "string"
                         },
@@ -65564,6 +65950,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -67566,6 +67971,63 @@
                       ],
                       "title": "ai_assistance",
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "$ref": "#/$defs/content_transcript"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "transcript",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "transcript",
+                      "type": "object"
                     }
                   ],
                   "properties": {
@@ -67635,7 +68097,8 @@
                         "product_grid",
                         "location_grid",
                         "social_posts",
-                        "ai_assistance"
+                        "ai_assistance",
+                        "transcript"
                       ],
                       "type": "string"
                     },
@@ -80005,6 +80468,25 @@
             "required": [],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -82574,6 +83056,60 @@
                   ],
                   "title": "ai_assistance",
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/content_transcript"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "maximum": 6,
+                      "minimum": 1,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "transcript",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "transcript",
+                  "type": "object"
                 }
               ],
               "properties": {
@@ -82706,6 +83242,10 @@
                     {
                       "$ref": "#/$defs/content_ai_assistance",
                       "title": "ai_assistance"
+                    },
+                    {
+                      "$ref": "#/$defs/content_transcript",
+                      "title": "transcript"
                     }
                   ]
                 },
@@ -82771,7 +83311,8 @@
                     "product_grid",
                     "location_grid",
                     "social_posts",
-                    "ai_assistance"
+                    "ai_assistance",
+                    "transcript"
                   ],
                   "type": "string"
                 },
@@ -84986,6 +85527,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -87652,6 +88212,63 @@
                           ],
                           "title": "ai_assistance",
                           "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "data": {
+                              "$ref": "#/$defs/content_transcript"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "media": {
+                              "items": {
+                                "$ref": "#/$defs/content_block_media"
+                              },
+                              "type": "array"
+                            },
+                            "parent_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "position": {
+                              "type": "integer"
+                            },
+                            "source_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "type": {
+                              "const": "transcript",
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "parent_block_id",
+                            "type",
+                            "level",
+                            "data",
+                            "media",
+                            "updated_at"
+                          ],
+                          "title": "transcript",
+                          "type": "object"
                         }
                       ],
                       "properties": {
@@ -87721,7 +88338,8 @@
                             "product_grid",
                             "location_grid",
                             "social_posts",
-                            "ai_assistance"
+                            "ai_assistance",
+                            "transcript"
                           ],
                           "type": "string"
                         },
@@ -97421,6 +98039,25 @@
             "required": [],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -97718,6 +98355,10 @@
               {
                 "$ref": "#/$defs/content_ai_assistance",
                 "title": "ai_assistance"
+              },
+              {
+                "$ref": "#/$defs/content_transcript",
+                "title": "transcript"
               }
             ],
             "description": "Complete replacement data; omitted fields are removed."
@@ -99428,6 +100069,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -101424,6 +102084,63 @@
                   ],
                   "title": "ai_assistance",
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/content_transcript"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "transcript",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "parent_block_id",
+                    "type",
+                    "level",
+                    "data",
+                    "media",
+                    "updated_at"
+                  ],
+                  "title": "transcript",
+                  "type": "object"
                 }
               ],
               "properties": {
@@ -101493,7 +102210,8 @@
                     "product_grid",
                     "location_grid",
                     "social_posts",
-                    "ai_assistance"
+                    "ai_assistance",
+                    "transcript"
                   ],
                   "type": "string"
                 },
@@ -110590,6 +111308,25 @@
             ],
             "type": "object"
           },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          },
           "content_video": {
             "additionalProperties": false,
             "properties": {
@@ -111266,6 +112003,59 @@
                   ],
                   "title": "callout",
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/content_transcript"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "description": "Required on image blocks: one item, the picture. A block read back keeps its media by sending it as read.",
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "transcript",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "transcript",
+                  "type": "object"
                 }
               ],
               "properties": {
@@ -111314,6 +112104,10 @@
                     {
                       "$ref": "#/$defs/content_callout",
                       "title": "callout"
+                    },
+                    {
+                      "$ref": "#/$defs/content_transcript",
+                      "title": "transcript"
                     }
                   ]
                 },
@@ -111357,7 +112151,8 @@
                     "divider",
                     "ai_assistance",
                     "cta",
-                    "callout"
+                    "callout",
+                    "transcript"
                   ],
                   "type": "string"
                 },
@@ -113092,6 +113887,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -115130,6 +115944,63 @@
                       ],
                       "title": "ai_assistance",
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "$ref": "#/$defs/content_transcript"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "transcript",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "transcript",
+                      "type": "object"
                     }
                   ],
                   "properties": {
@@ -115199,7 +116070,8 @@
                         "product_grid",
                         "location_grid",
                         "social_posts",
-                        "ai_assistance"
+                        "ai_assistance",
+                        "transcript"
                       ],
                       "type": "string"
                     },
@@ -126659,58 +127531,6 @@
       "description": "Replace a page’s metadata and complete ordered blocks using its current timestamp. Omitted summary and product binding retain their values; removing blocks requires their exact IDs.",
       "inputSchema": {
         "$defs": {
-          "content_ai_assistance": {
-            "additionalProperties": false,
-            "properties": {
-              "intro": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "label": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "prompts": {
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "copy_label": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "description": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "prompt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "title": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "title"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              }
-            },
-            "required": [],
-            "type": "object"
-          },
           "content_block_media": {
             "additionalProperties": false,
             "properties": {
@@ -130183,60 +131003,6 @@
                   ],
                   "title": "social_posts",
                   "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "$ref": "#/$defs/content_ai_assistance"
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "level": {
-                      "maximum": 6,
-                      "minimum": 1,
-                      "type": [
-                        "integer",
-                        "null"
-                      ]
-                    },
-                    "media": {
-                      "items": {
-                        "$ref": "#/$defs/content_block_media"
-                      },
-                      "type": "array"
-                    },
-                    "parent_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "source_block_id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "type": {
-                      "const": "ai_assistance",
-                      "type": "string"
-                    },
-                    "updated_at": {
-                      "description": "As read. Ignored on a whole-document write.",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "data"
-                  ],
-                  "title": "ai_assistance",
-                  "type": "object"
                 }
               ],
               "properties": {
@@ -130365,10 +131131,6 @@
                     {
                       "$ref": "#/$defs/content_social_posts",
                       "title": "social_posts"
-                    },
-                    {
-                      "$ref": "#/$defs/content_ai_assistance",
-                      "title": "ai_assistance"
                     }
                   ]
                 },
@@ -130433,8 +131195,7 @@
                     "page_grid",
                     "product_grid",
                     "location_grid",
-                    "social_posts",
-                    "ai_assistance"
+                    "social_posts"
                   ],
                   "type": "string"
                 },
@@ -132210,6 +132971,25 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_transcript": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "markdown": {
+                "description": "Markdown.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
             "type": "object"
           },
           "content_video": {
@@ -134212,6 +134992,63 @@
                       ],
                       "title": "ai_assistance",
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "$ref": "#/$defs/content_transcript"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "transcript",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "transcript",
+                      "type": "object"
                     }
                   ],
                   "properties": {
@@ -134281,7 +135118,8 @@
                         "product_grid",
                         "location_grid",
                         "social_posts",
-                        "ai_assistance"
+                        "ai_assistance",
+                        "transcript"
                       ],
                       "type": "string"
                     },
@@ -135328,7 +136166,7 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:cfbc5125c6cbfa8e9fff28b4174427e8c3fff2c94f5729382188ae78800e59c5",
+        "create_product": "sha256:70a0f1ae64f895a543dc5088b1893fe19bf30e871586510f3736f49ac6d90732",
         "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
@@ -135383,7 +136221,7 @@
       },
       "toolContracts": {
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "create_product": "sha256:cfbc5125c6cbfa8e9fff28b4174427e8c3fff2c94f5729382188ae78800e59c5",
+        "create_product": "sha256:70a0f1ae64f895a543dc5088b1893fe19bf30e871586510f3736f49ac6d90732",
         "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
@@ -135429,14 +136267,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "get_site_page": "sha256:78687eb713625ca0df8bd1c7a0f99b93e9aad860c41779e3704cd6eaeb0cc5a2",
+        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "remove_media": "sha256:d2dd16e415892bd8900fabcf5f0d352af5fdfd03113b144c30fa379f38f14eca",
         "reorder_media": "sha256:f468a025c26e49399929741f6e86101eadca8d620c09acdfd32f2fd3374e3942",
         "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a",
-        "update_site_page": "sha256:ad3bed9848189c97eb291b07c38a707d5ed06f2eaa7e6e97ce7635b0af30b8f2"
+        "update_site_page": "sha256:6923a946633c555e3ebbb57ededb484a17062e047c8f70abe15661b26e17f187"
       }
     },
     {
@@ -135452,7 +136290,7 @@
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
         "get_product": "sha256:c8270bc0e91bc60249c60c0b9c8fb0c6051130a5b0e00ab51b83b228adee6af7",
-        "get_site_page": "sha256:78687eb713625ca0df8bd1c7a0f99b93e9aad860c41779e3704cd6eaeb0cc5a2",
+        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:5552901092ddb50f5e4f4f63b498c2b022beb19185315a3d8b0c561851b4f028",
         "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a"
@@ -135467,9 +136305,9 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:cfbc5125c6cbfa8e9fff28b4174427e8c3fff2c94f5729382188ae78800e59c5",
+        "create_product": "sha256:70a0f1ae64f895a543dc5088b1893fe19bf30e871586510f3736f49ac6d90732",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
-        "get_site_page": "sha256:78687eb713625ca0df8bd1c7a0f99b93e9aad860c41779e3704cd6eaeb0cc5a2",
+        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
@@ -135480,7 +136318,7 @@
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
         "update_organization_settings": "sha256:4f1a62735af2470e974d07b775594aa2a76f8526128c444ee7ad240783d50f13",
-        "update_site_page": "sha256:ad3bed9848189c97eb291b07c38a707d5ed06f2eaa7e6e97ce7635b0af30b8f2"
+        "update_site_page": "sha256:6923a946633c555e3ebbb57ededb484a17062e047c8f70abe15661b26e17f187"
       }
     },
     {
@@ -135513,14 +136351,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "get_site_page": "sha256:78687eb713625ca0df8bd1c7a0f99b93e9aad860c41779e3704cd6eaeb0cc5a2",
+        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a",
         "update_product": "sha256:f6594777a4dd8f128e1e31385348c6a0db725e1a9517d7ad4a8bfebc674fcfae",
-        "update_site_page": "sha256:ad3bed9848189c97eb291b07c38a707d5ed06f2eaa7e6e97ce7635b0af30b8f2"
+        "update_site_page": "sha256:6923a946633c555e3ebbb57ededb484a17062e047c8f70abe15661b26e17f187"
       }
     },
     {

@@ -670,7 +670,7 @@ function preparePublicPostProjection(records: BatchQuery) {
   }
 }
 
-const publicPostSelect = (locale: string, block = false) => `SELECT ${block ? 'block.id AS block_id, ' : ''}
+const publicPostSelect = (locale: string, block = false) => `SELECT ${block ? "block.id AS block_id, json_extract(block.data_json, '$.limit') AS block_limit, " : ''}
     root.id, root.organization_id, root.slug AS root_slug, p.id AS representation_id, COALESCE(p.slug, root.slug) AS slug, p.title, p.summary AS body,
     root.metadata_json AS root_metadata_json, p.metadata_json, root.published_at, root.status, root.visibility,
     root.location_id, bl.title AS location_title, bl.slug AS location_slug
@@ -691,8 +691,7 @@ export function preparePublicPostBlocks(organization: { sql: string }, document:
         WHERE root.organization_id = ${organization.sql} AND ${listedPostSql}
       ) selected
     )
-    SELECT ranked.* FROM ranked JOIN content_blocks b ON b.id = ranked.block_id
-    WHERE rank <= COALESCE(json_extract(b.data_json, '$.limit'), ${SOCIAL_POSTS_BLOCK_DEFAULT}) + 1 ORDER BY block_id, rank`,
+    SELECT * FROM ranked WHERE rank <= COALESCE(block_limit, ${SOCIAL_POSTS_BLOCK_DEFAULT}) + 1 ORDER BY block_id, rank`,
   }
   const plan = preparePublicPostProjection(records)
   return { queries: plan.queries, read(rows: D1Result[], context: Parameters<typeof plan.read>[1]) {

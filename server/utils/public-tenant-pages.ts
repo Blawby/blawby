@@ -24,7 +24,7 @@ import { documentOfRootSql } from '~/server/utils/content/documents'
 import { listPublicLocaleRepresentations, publicDocumentLocaleQuery, type LocalizedRouteCandidate } from '~/server/utils/public-locale-representations'
 import { preparePublicPostBlocks, type PublicSocialPost } from '~/server/utils/post-management'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { isLegalPracticeSite, PLATFORM_SITE, resolvePublicSite } from '~/utils/site-routing'
+import { hasPublicLocationPages, isLegalPracticeSite, PLATFORM_SITE, resolvePublicSite } from '~/utils/site-routing'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
 import { hasSiteProductPage, presentationForProduct, publicLocationPath } from '~/utils/product-presentation'
 import { publicLocationSql } from '~/server/utils/public-locations'
@@ -302,7 +302,7 @@ function projectBlocks(
   // link to the contact page rather than to location pages they do not have.
   const legalPractice = isLegalPracticeSite({ themeId: organizationRow.theme_id, vertical: organizationRow.vertical })
   const defaultServices = pagePath === '/services' && legalPractice && blocks.length === 1 && blocks[0]?.type === 'hero'
-  const defaultLocationGrid = pagePath === '/' && site.slug !== 'platform' && organizationRow.vertical !== 'lodging' && !blocks.some(block => block.type === 'location_grid')
+  const defaultLocationGrid = pagePath === '/' && site.slug !== 'platform' && hasPublicLocationPages(organizationRow.vertical) && !blocks.some(block => block.type === 'location_grid')
   const addressVisible = !legalPractice || organizationRow.address_visibility === 'visible'
   // Each grid gets the products it named, and only those. Keyed by collection
   // rather than flattened into one list: two grids on a page name two different

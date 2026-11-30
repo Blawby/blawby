@@ -738,6 +738,8 @@ function welcomeVerticalPrompt(vertical: string | null | undefined, organization
       return `What kind of dining experience or cuisine are you featuring at ${organizationName}? If you need a hand setting up your menu, table reservations, or customizing your site, just reply directly to this email — I’m happy to help you get everything dialed in.`
     case 'lodging':
       return `Tell me a bit about your property — how many homes or rooms are you hosting with ${organizationName}? If you need a hand adding your first stay, setting up calendar sync with Airbnb or Vrbo, or customizing your site, just reply directly to this email — I’m happy to help you get everything dialed in.`
+    case 'agency':
+      return `Tell me a bit about the work you do at ${organizationName}. If you need a hand writing your first article or case study, building your pages, or customizing your site, just reply directly to this email — I’m happy to help you get everything dialed in.`
     case 'service':
       return `Tell me a bit about your practice at ${organizationName}. If you need a hand setting up your practice areas, consultation requests, attorney profiles, or customizing your site, just reply directly to this email — I’m happy to help you get everything dialed in.`
     default:

@@ -1,5 +1,5 @@
 <template>
-  <div class="grid gap-3 sm:grid-cols-2" :class="{ 'grid-cols-2 lg:grid-cols-4': compact }">
+  <div class="grid gap-3 sm:grid-cols-2" :class="{ 'grid-cols-2 lg:grid-cols-3': compact }">
     <button
       v-for="choice in choices"
       :key="choice.value"
@@ -13,21 +13,25 @@
       @click="emit('update:modelValue', choice.value)"
     >
       <UIcon :name="choice.icon" class="size-7 text-highlighted" />
-      <span class="text-base font-medium text-highlighted">{{ choice.label }}</span>
+      <span class="space-y-1">
+        <span class="block text-base font-medium text-highlighted">{{ choice.label }}</span>
+        <span v-if="choice.description" class="block text-sm text-muted">{{ choice.description }}</span>
+      </span>
     </button>
   </div>
 </template>
 
 <script setup lang="ts">
 /**
- * A grid of equal cards: an icon above a label, nothing else. For a choice
- * whose options need no explaining — a property type, a business type.
+ * A grid of equal cards: an icon above a label, and a line of description
+ * only for an option whose label alone does not say what it covers.
  * Selection is a ring, not a fill, so the cards read the same whether one is
  * chosen or not.
  */
 export interface OnboardingChoice {
   value: string
   label: string
+  description?: string
   icon: string
 }
 

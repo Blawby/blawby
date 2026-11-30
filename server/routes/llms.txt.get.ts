@@ -30,6 +30,11 @@ export default defineHandler(async (event) => {
         { title: 'Places to stay', path: '/stays', description: 'Home listings, stay details, nightly availability, and direct booking.' },
         { title: 'Contact', path: '/contact', description: 'Contact the host about a stay.' },
       )
+    } else if (vertical === 'agency') {
+      coreLinks.push(
+        { title: 'Blog', path: '/blog', description: 'Articles, case studies and video.' },
+        { title: 'Contact', path: '/contact', description: 'Tell us about your project.' },
+      )
     } else if (vertical === 'service') {
       coreLinks.push(
         { title: 'Contact', path: '/contact', description: 'Office location, consultation inquiry, and contact details.' },

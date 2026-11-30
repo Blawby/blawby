@@ -78,9 +78,13 @@ export function isLegalPractice(vertical: string | null | undefined): boolean {
   return String(vertical ?? '').trim().toLowerCase() === 'service'
 }
 
-/** Lodging publishes homes at /stays; its address records are not public branch pages. */
+/**
+ * Lodging publishes homes at /stays and an agency is reached through its
+ * contact page; neither's address records are public branch pages.
+ */
 export function hasPublicLocationPages(vertical: string | null | undefined): boolean {
-  return String(vertical ?? '').trim().toLowerCase() !== 'lodging'
+  const normalized = String(vertical ?? '').trim().toLowerCase()
+  return normalized !== 'lodging' && normalized !== 'agency'
 }
 
 export function isPublicLocationPath(path: string): boolean {

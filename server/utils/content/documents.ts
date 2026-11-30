@@ -6,7 +6,7 @@ import { HTTPError } from 'nitro';
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '../../db/index.ts'
 import { d1JsonStringSet } from '../../db/d1-limits.ts'
-import { validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
+import { transcriptMarkdown, validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
 import type { content_documents } from '../../db/schema.ts'
 import {
   CONTENT_BLOCK_TYPES,
@@ -188,6 +188,7 @@ export function renderContentBlocksToMarkdown(blocks: Array<Pick<ContentBlockRow
       if (block.type === 'markdown') {
         return typeof data.markdown === 'string' ? data.markdown.trim() : ''
       }
+      if (block.type === 'transcript') return transcriptMarkdown(data)
       if (block.type === 'divider') return '---'
       return `{{component type="${block.type}"}}`
     })

@@ -229,7 +229,7 @@ const saveLabel = computed(() => {
   // Pending media remains on the canvas, outside the saved document.
   return contentDirty.value || blocks.value.some(block => !isSavable(block)) ? 'Unsaved changes' : 'Saved'
 })
-type InserterBlockType = 'image' | 'video' | 'faq' | 'how_to' | 'cta' | 'divider'
+type InserterBlockType = 'image' | 'video' | 'faq' | 'how_to' | 'cta' | 'divider' | 'transcript'
 
 /**
  * Writes the article as the canvas holds it and takes back what the canvas
@@ -325,9 +325,12 @@ function applyLoadedPost(loaded: BlogPost) {
 function addCover() {
   blocks.value.unshift({ type: 'image', data: { caption: '' }, media: [] })
 }
-/** What is written: an image block waiting for its picture, or a video block for its link, stays on the canvas and out of the document. */
+/** What is written: an image block waiting for its picture, a video block for its link, or a transcript for its text, stays on the canvas and out of the document. */
 function isSavable(block: BlogEditorBlock) {
-  return block.type === 'image' ? Boolean(block.media?.length) : block.type === 'video' ? Boolean(block.data.url) : true
+  if (block.type === 'image') return Boolean(block.media?.length)
+  if (block.type === 'video') return Boolean(block.data.url)
+  if (block.type === 'transcript') return Boolean(String(block.data.markdown ?? '').trim())
+  return true
 }
 const INCOMPLETE_VIDEO = 'Finish the video block: it needs a YouTube link and a title.'
 function assertVideosComplete() {
@@ -407,7 +410,7 @@ function handleInsertBlock(index: number, _cursorPosition: number) {
 // every freshly inserted image block unsavable. `changeImage` writes the chosen
 // asset to `media`; only alt and caption belong here.
 function structuralBlockData(type: string) {
-  return type === 'faq' ? { source: 'page_qa' } : type === 'how_to' ? { steps: [{ name: '', text: '' }] } : type === 'image' ? { caption: '' } : type === 'video' ? { url: '', title: '', caption: '' } : type === 'cta' ? { title: '', description: null, label: null, url: null } : {}
+  return type === 'faq' ? { source: 'page_qa' } : type === 'how_to' ? { steps: [{ name: '', text: '' }] } : type === 'image' ? { caption: '' } : type === 'video' ? { url: '', title: '', caption: '' } : type === 'cta' ? { title: '', description: null, label: null, url: null } : type === 'transcript' ? { label: null, markdown: '' } : {}
 }
 // A non-text block (image/FAQ/how-to/divider/etc.) left as the last block in
 // the post is a dead end — there's no textarea or rich editor to click into

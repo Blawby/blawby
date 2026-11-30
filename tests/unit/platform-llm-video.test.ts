@@ -33,6 +33,14 @@ test('LLM video rendering uses a plain watch URL without a name and keeps descri
   assert.equal(renderContentBlocksForLlm(blocks), `${watchUrl}\n\nFirst description\n\n[Walkthrough](${watchUrl})\n\nSecond description`)
 })
 
+test('LLM transcripts render under their label, or the default one', () => {
+  const blocks = [
+    { type: 'transcript', position: 0, level: null, data: { markdown: '  **Paul:** Welcome back.  ' }, media: [] },
+    { type: 'transcript', position: 1, level: null, data: { label: 'Transcripción', markdown: 'Bienvenidos.' }, media: [] },
+  ]
+  assert.equal(renderContentBlocksForLlm(blocks), '## Read the transcript\n\n**Paul:** Welcome back.\n\n## Transcripción\n\nBienvenidos.')
+})
+
 test('buildLlmsTxt includes coreLinks when provided for tenant', () => {
   const result = buildLlmsTxt('https://restaurant.example.com', [], [], {
     title: 'Ember & Slice',

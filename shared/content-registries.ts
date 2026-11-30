@@ -25,6 +25,7 @@ export const PUBLICATION_CONTENT_BLOCK_TYPES = [
   'ai_assistance',
   'cta',
   'callout',
+  'transcript',
 ] as const
 
 export type PublicationContentBlockType = typeof PUBLICATION_CONTENT_BLOCK_TYPES[number]

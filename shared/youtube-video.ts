@@ -77,12 +77,47 @@ export function videoUploadDate(value: unknown): string | null {
   return null
 }
 
+export const VIDEO_UPLOAD_DATE_NOTICE = 'Add the upload date so search engines can show this video.'
+
+const ISO_DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i
+const CLOCK_DURATION = /^(?:(\d+):([0-5]\d)|(\d+)):([0-5]\d)$/
+
+/** An ISO 8601 duration, as YouTube reports one (P1DT2H3M4S), in seconds, or null for anything else. */
+export function isoDurationSeconds(value: unknown): number | null {
+  if (typeof value !== 'string') return null
+  const match = ISO_DURATION.exec(value.trim())
+  if (!match || /^P$|T$/i.test(value.trim())) return null
+  const [days, hours, minutes, seconds] = match.slice(1).map(part => Number(part ?? 0))
+  return ((days! * 24 + hours!) * 60 + minutes!) * 60 + seconds!
+}
+
+/**
+ * A video's length as ISO 8601 (PT1H2M3S), from what an author types — 12:30,
+ * 1:02:03 or PT12M30S — or null for anything else, including no length at all.
+ */
+export function videoDuration(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const clock = CLOCK_DURATION.exec(value.trim())
+  const total = clock
+    ? (clock[1] !== undefined ? Number(clock[1]) * 3600 + Number(clock[2]) * 60 : Number(clock[3]) * 60) + Number(clock[4])
+    : isoDurationSeconds(value)
+  if (!total || !Number.isSafeInteger(total)) return null
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return `PT${h ? `${h}H` : ''}${m ? `${m}M` : ''}${s ? `${s}S` : ''}`
+}
+
 export interface VideoSchemaInput {
   /** A YouTube address, or the file of a video the site uploaded. */
   url: unknown
   name: unknown
   description?: unknown
   uploadDate: unknown
+  /** The video's length, as an author typed it or as stored. */
+  duration?: unknown
+  /** The video's transcript as plain text. */
+  transcript?: unknown
   /** An uploaded video's poster; a YouTube video's thumbnail comes from its id. */
   thumbnailUrl?: unknown
 }
@@ -100,12 +135,16 @@ export function videoObjectSchema(input: VideoSchemaInput, id: string): Record<s
   const poster = typeof input.thumbnailUrl === 'string' && /^https:\/\//.test(input.thumbnailUrl) ? input.thumbnailUrl : null
   if (!name || !uploadDate || !(videoId || (file && poster))) return null
   const description = typeof input.description === 'string' ? input.description.trim() : ''
+  const duration = videoDuration(input.duration)
+  const transcript = typeof input.transcript === 'string' ? input.transcript.trim() : ''
   return {
     '@type': 'VideoObject',
     '@id': id,
     name,
     ...(description ? { description } : {}),
     uploadDate,
+    ...(duration ? { duration } : {}),
+    ...(transcript ? { transcript } : {}),
     ...(videoId
       ? { thumbnailUrl: youTubeThumbnailUrl(videoId), embedUrl: youTubeEmbedUrl(videoId), url: youTubeWatchUrl(videoId) }
       : { thumbnailUrl: poster, contentUrl: file }),
@@ -114,16 +153,17 @@ export function videoObjectSchema(input: VideoSchemaInput, id: string): Record<s
 
 /** The video a block shows, in the one shape every reader of it uses, or null for a block that shows none. */
 export function blockVideo(block: { type: string; data: Record<string, unknown> }): VideoSchemaInput | null {
-  if (block.type === 'video') return { url: block.data.url, name: block.data.title, description: block.data.caption, uploadDate: block.data.upload_date }
-  if (block.type === 'video_feature') return { url: block.data.video_url, name: block.data.video_title || block.data.title, description: block.data.description, uploadDate: block.data.upload_date }
+  if (block.type === 'video') return { url: block.data.url, name: block.data.title, description: block.data.caption, uploadDate: block.data.upload_date, duration: block.data.duration }
+  if (block.type === 'video_feature') return { url: block.data.video_url, name: block.data.video_title || block.data.title, description: block.data.description, uploadDate: block.data.upload_date, duration: block.data.duration }
   return null
 }
 
-/** The page's videos as VideoObjects, numbered in page order. */
-export function videoObjectNodes(blocks: ReadonlyArray<{ type: string; data: Record<string, unknown> }>, pageUrl: string) {
+/** The page's videos as VideoObjects, numbered in page order. An article's transcript belongs to its first one. */
+export function videoObjectNodes(blocks: ReadonlyArray<{ type: string; data: Record<string, unknown> }>, pageUrl: string, transcript?: string | null) {
   return blocks
     .map(blockVideo)
     .filter((video): video is VideoSchemaInput => video !== null)
     .map((video, index) => videoObjectSchema(video, `${pageUrl}#video-${index + 1}`))
     .filter((node): node is Record<string, unknown> => node !== null)
+    .map((node, index) => index === 0 && transcript?.trim() ? { ...node, transcript: transcript.trim() } : node)
 }

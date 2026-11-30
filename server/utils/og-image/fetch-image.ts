@@ -104,6 +104,11 @@ export async function fetchTransformedImageAsDataUri(
     return null
   }
   if (!response.body) return null
+  // Cloudflare Images does not take SVG input; the card's renderer draws SVG itself.
+  if (contentType === 'image/svg+xml') {
+    const svg = await readBoundedStream(response.body, maxBytes)
+    return svg ? `data:image/svg+xml;base64,${uint8ArrayToBase64(svg)}` : null
+  }
 
   const transformed = await images.input(response.body).transform(transform).output(output)
   const buffer = await readBoundedStream(transformed.image(), maxBytes)

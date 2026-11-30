@@ -175,7 +175,9 @@ export function useSocialMetadata(input: MaybeRefOrGetter<PageSocialMetadataInpu
     const blocks = (value.contentBlocks ?? []).filter(block =>
       block.data.status !== 'inactive' && block.data.render_enabled !== false && block.data.schema_enabled !== false,
     )
-    const videos = videoObjectNodes(blocks, tags.canonicalUrl)
+    // An article's transcript is its video's: the first transcript block, as plain text, on the first video.
+    const transcriptBlock = value.article ? blocks.find(block => block.type === 'transcript') : undefined
+    const videos = videoObjectNodes(blocks, tags.canonicalUrl, transcriptBlock ? markdownToPlainText(String(transcriptBlock.data.markdown ?? '')) : null)
     const shouldEmitSchema = (
       site === 'platform'
       || value.schema === true

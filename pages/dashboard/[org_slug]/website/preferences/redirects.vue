@@ -4,7 +4,7 @@
       <UAlert v-if="actionError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="actionError" />
       <UAlert v-if="loadError" color="error" variant="soft" title="Redirects could not be loaded" :description="loadError" />
 
-      <UForm :state="form" class="grid gap-3 sm:grid-cols-[1fr_1fr_10rem_auto] sm:items-end" @submit="addRedirect">
+      <UForm :state="form" class="grid gap-4" @submit="addRedirect">
         <UFormField label="From" name="from_path">
           <UInput v-model="form.from_path" placeholder="/old-page" class="w-full" data-testid="redirect-from" />
         </UFormField>
@@ -14,7 +14,7 @@
         <UFormField label="Type" name="type">
           <USelect v-model="form.type" :items="typeItems" class="w-full" />
         </UFormField>
-        <UButton type="submit" label="Add redirect" color="neutral" :loading="adding" :disabled="!canAdd" />
+        <UButton type="submit" label="Add redirect" color="neutral" class="justify-self-start" :loading="adding" :disabled="!canAdd" />
       </UForm>
 
       <DashboardEmptyState

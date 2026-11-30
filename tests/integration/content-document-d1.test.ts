@@ -11,6 +11,10 @@ import {
   prepareContentDocumentUpdate, prepareContentDocumentDeletion, updateContentDocument,
 } from '../../server/utils/content/documents.ts'
 import { applySchema } from './support/schema.ts'
+import Ajv from 'ajv'
+import { BLOG_TOOLS, handleBlogTools } from '../../server/utils/mcp-tools/blog.ts'
+import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
+import { isMcpRenderResponse } from '../../server/utils/mcp-render.ts'
 
 test('document scopes, translations, block ownership and concurrent edits persist through real D1', async () => {
   const miniflare = new Miniflare({ workers: [{ config: {
@@ -262,6 +266,52 @@ test('category names and hierarchy remain valid during concurrent D1 writes', as
     await updateArticleCategory(db, { organizationId: 'category-org', categoryId: branch.id, name: 'Renamed branch', actorId: 'category-author' })
     assert.deepEqual(await db.prepare('SELECT name, parent_id FROM article_categories WHERE id = ?').bind(branch.id).first(), { name: 'Renamed branch', parent_id: destination.id })
     assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length, 0)
+  } finally {
+    await miniflare.dispose()
+  }
+})
+
+test('create_blog_post keeps an explicit slug, refuses one already in use and replays its idempotency key', async () => {
+  const miniflare = new Miniflare({ workers: [{ config: {
+    name: 'article-slug-test', compatibilityDate: '2024-11-01',
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': {
+      type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }',
+    } } }, env: { DB: { type: 'd1' } },
+  } }] })
+  try {
+    const db = await miniflare.getD1Database('DB')
+    await applySchema(db)
+    await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('slug-org', 'Slug org', 'slug-org', 'slug-org', 'USD', 'UTC')").run()
+    await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('slug-org-en', 'slug-org', 'en', 1, 'published')").run()
+    await db.prepare("INSERT INTO user (id, name, email) VALUES ('slug-author', 'Slug author', 'slug@example.test')").run()
+    const category = await createArticleCategory(db, { organizationId: 'slug-org', collection: 'blog', name: 'Guides', actorId: 'slug-author' })
+    const env = { DB: db, PREVIEW_SECRET: 'preview-secret' } as unknown as CloudflareEnv
+    const organization = { env, db, organizationId: 'slug-org', userId: 'slug-author', role: 'owner', isPlatformAdmin: false, scopes: [] } as unknown as McpExecutorContext['organization']
+    const ajv = new Ajv({ strict: false })
+    const mcp = async (toolName: string, args: Record<string, unknown>) => {
+      assert(ajv.validate(BLOG_TOOLS.find(tool => tool.name === toolName)!.inputSchema, { organization_id: 'slug-org', ...args }), `${toolName} input: ${ajv.errorsText()}`)
+      const result = await handleBlogTools({ toolName, args, organization } as McpExecutorContext)
+      return (isMcpRenderResponse(result) ? result.structuredContent : result) as { post: { id: string; slug: string; updated_at: string; status: string } }
+    }
+    const article = (key: string, title: string) => ({ idempotency_key: key, slug: 'shopify-store-optimization-tips', title, category_id: category.id,
+      content_blocks: [{ type: 'markdown', data: { markdown: 'Body', editor_mode: 'rich' } }] })
+
+    const { post } = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
+    assert.equal(post.slug, 'shopify-store-optimization-tips', 'the slug is the one given, not one derived from the title')
+    const published = await mcp('publish_blog_post', { post_id: post.id, updated_at: post.updated_at })
+    assert.equal(published.post.status, 'published')
+    assert.deepEqual(await db.prepare('SELECT slug, status FROM content_documents WHERE id = ?').bind(post.id).first(), { slug: 'shopify-store-optimization-tips', status: 'published' }, 'the published article is stored under the given slug, the one /blog/<slug> reads')
+
+    await assert.rejects(mcp('create_blog_post', article('second', 'Another article')), (error: unknown) => {
+      assert(error instanceof HTTPError)
+      assert.equal(error.statusCode, 409)
+      assert.equal(error.message, 'slug is already in use')
+      return true
+    })
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM content_documents WHERE organization_id = 'slug-org' AND kind = 'article'").first<{ n: number }>())?.n, 1, 'the refused create wrote nothing')
+
+    const replayed = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
+    assert.equal(replayed.post.id, post.id, 'retrying the first key returns the first article')
   } finally {
     await miniflare.dispose()
   }

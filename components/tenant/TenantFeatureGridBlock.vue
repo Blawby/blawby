@@ -119,13 +119,7 @@ const ctaUrl = computed(() => {
 const isArticles = computed(() => blockText(props.block.data.source) === 'organization_posts' || props.page.recipe === 'blog')
 
 const features = computed(() => blockRecords(props.block.data.items).map((item, index) => {
-  const blockMedia = props.block.media?.filter(asset =>
-    asset.slot === `items.${index}.image` ||
-    asset.slot === `items.${index}.media` ||
-    asset.slot === `items.${index}` ||
-    asset.slot === `features.${index}.image` ||
-    asset.slot === `features.${index}`
-  ) ?? []
+  const blockMedia = props.block.media?.filter(asset => asset.slot === `items.${index}.image`) ?? []
   const mediaRecords = blockMedia.length ? blockMedia : blockRecords(item.media)
   return {
     title: blockText(item.title),

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:8d719cd0f1c5213598447b923ae8e2ff07de4ead87e35608a92a3f95a587162a",
-  "documentationFingerprint": "sha256:de4b318a49bc756f4e6ff983c4b4c20226ab8564202b130108b5fe6184691ffd",
+  "fingerprint": "sha256:b9005cd2ab4abb09bfa31511ce7e6ab22dc725d31f14b76800300e44cb25efe0",
+  "documentationFingerprint": "sha256:f318b1a0ba465d5c28250a2fb93903854870dd7fcd330c4447ee50e4c6557fe6",
   "tools": [
     {
       "name": "add_organization_language",
@@ -294,20 +294,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -3882,20 +3868,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -8387,20 +8359,6 @@
                           "images.0"
                         ],
                         "pattern": "^images\\.\\d+$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "features.0.icon"
-                        ],
-                        "pattern": "^features\\.\\d+\\.icon$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "people.0.image"
-                        ],
-                        "pattern": "^people\\.\\d+\\.image$",
                         "type": "string"
                       }
                     ]
@@ -15168,20 +15126,6 @@
                     ],
                     "pattern": "^images\\.\\d+$",
                     "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
-                    "type": "string"
                   }
                 ]
               },
@@ -16611,20 +16555,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -22451,20 +22381,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -31208,20 +31124,6 @@
                     ],
                     "pattern": "^images\\.\\d+$",
                     "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
-                    "type": "string"
                   }
                 ]
               },
@@ -35032,20 +34934,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -39978,20 +39866,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -45379,20 +45253,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -60175,20 +60035,6 @@
                     ],
                     "pattern": "^images\\.\\d+$",
                     "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
-                    "type": "string"
                   }
                 ]
               },
@@ -64775,20 +64621,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -79648,20 +79480,6 @@
                     ],
                     "pattern": "^images\\.\\d+$",
                     "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
-                    "type": "string"
                   }
                 ]
               },
@@ -84724,20 +84542,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -95469,20 +95273,6 @@
                         ],
                         "pattern": "^images\\.\\d+$",
                         "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "features.0.icon"
-                        ],
-                        "pattern": "^features\\.\\d+\\.icon$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "people.0.image"
-                        ],
-                        "pattern": "^people\\.\\d+\\.image$",
-                        "type": "string"
                       }
                     ]
                   }
@@ -96915,20 +96705,6 @@
                         ],
                         "pattern": "^images\\.\\d+$",
                         "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "features.0.icon"
-                        ],
-                        "pattern": "^features\\.\\d+\\.icon$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "people.0.image"
-                        ],
-                        "pattern": "^people\\.\\d+\\.image$",
-                        "type": "string"
                       }
                     ]
                   }
@@ -97280,20 +97056,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -99328,20 +99090,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -104959,20 +104707,6 @@
                         ],
                         "pattern": "^images\\.\\d+$",
                         "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "features.0.icon"
-                        ],
-                        "pattern": "^features\\.\\d+\\.icon$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "people.0.image"
-                        ],
-                        "pattern": "^people\\.\\d+\\.image$",
-                        "type": "string"
                       }
                     ]
                   }
@@ -105303,20 +105037,6 @@
                               "images.0"
                             ],
                             "pattern": "^images\\.\\d+$",
-                            "type": "string"
-                          },
-                          {
-                            "examples": [
-                              "features.0.icon"
-                            ],
-                            "pattern": "^features\\.\\d+\\.icon$",
-                            "type": "string"
-                          },
-                          {
-                            "examples": [
-                              "people.0.image"
-                            ],
-                            "pattern": "^people\\.\\d+\\.image$",
                             "type": "string"
                           }
                         ]
@@ -108089,20 +107809,6 @@
                         ],
                         "pattern": "^images\\.\\d+$",
                         "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "features.0.icon"
-                        ],
-                        "pattern": "^features\\.\\d+\\.icon$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "people.0.image"
-                        ],
-                        "pattern": "^people\\.\\d+\\.image$",
-                        "type": "string"
                       }
                     ]
                   }
@@ -108567,20 +108273,6 @@
                           "images.0"
                         ],
                         "pattern": "^images\\.\\d+$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "features.0.icon"
-                        ],
-                        "pattern": "^features\\.\\d+\\.icon$",
-                        "type": "string"
-                      },
-                      {
-                        "examples": [
-                          "people.0.image"
-                        ],
-                        "pattern": "^people\\.\\d+\\.image$",
                         "type": "string"
                       }
                     ]
@@ -111745,20 +111437,6 @@
                     ],
                     "pattern": "^images\\.\\d+$",
                     "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
-                    "type": "string"
                   }
                 ]
               },
@@ -113227,20 +112905,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -128572,20 +128236,6 @@
                     ],
                     "pattern": "^images\\.\\d+$",
                     "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
-                    "type": "string"
                   }
                 ]
               },
@@ -132400,20 +132050,6 @@
                       "images.0"
                     ],
                     "pattern": "^images\\.\\d+$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "features.0.icon"
-                    ],
-                    "pattern": "^features\\.\\d+\\.icon$",
-                    "type": "string"
-                  },
-                  {
-                    "examples": [
-                      "people.0.image"
-                    ],
-                    "pattern": "^people\\.\\d+\\.image$",
                     "type": "string"
                   }
                 ]
@@ -137122,7 +136758,7 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:de2e1c5285336b54521688421435620206f1e94302ce1a8a447df1baf04c0747",
+        "create_product": "sha256:2ddcb3bfcf724cf910836e8e6c6def51880aa97c148bbd2191d083b81fe6325d",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
@@ -137176,14 +136812,14 @@
         "text": "Create a bookable offering from: <description> Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices. Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID. Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or attach_media for existing assets. Open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "create_product": "sha256:de2e1c5285336b54521688421435620206f1e94302ce1a8a447df1baf04c0747",
+        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
+        "create_product": "sha256:2ddcb3bfcf724cf910836e8e6c6def51880aa97c148bbd2191d083b81fe6325d",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
-        "save_media_attachment": "sha256:5552901092ddb50f5e4f4f63b498c2b022beb19185315a3d8b0c561851b4f028"
+        "save_media_attachment": "sha256:581349b04a2ee323a26d5feecc121e0e401a5929f98c1e57f3ed1f2eaf80a7f0"
       }
     },
     {
@@ -137222,15 +136858,15 @@
         "text": "Use get_workspace_context, list_site_pages and get_site_page to read the selected business's homepage, and list_media_assets for its media. Open its public preview and recommend the most useful improvements in plain language. Check if hero media, brand logo, favicon, and bookable offerings (such as places to stay or menu items via product_grid) are present, and ask the user for any missing brand assets. Apply requested copy changes with update_site_page; use set_media for one image or attach_media, remove_media and reorder_media for a gallery. Read back the page and public result."
       },
       "toolContracts": {
-        "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
+        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
+        "get_site_page": "sha256:32703b2ea723152fd0fad6329010b99fde0cc308e48e349e61ede737599ca02e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
-        "remove_media": "sha256:d2dd16e415892bd8900fabcf5f0d352af5fdfd03113b144c30fa379f38f14eca",
-        "reorder_media": "sha256:f468a025c26e49399929741f6e86101eadca8d620c09acdfd32f2fd3374e3942",
-        "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a",
-        "update_site_page": "sha256:867806b92acf485942b1131828d823a7efb335cd013547dd315b0a4a46b3dfc9"
+        "remove_media": "sha256:23168bee1b144a987235a664e4d2859b8223fb6fe25090e567f63b521420a00a",
+        "reorder_media": "sha256:1215c6898d27f602f9ee80ab5955e70bffddc054e114ce684a8ae8c66c616a3e",
+        "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
+        "update_site_page": "sha256:af00dc62bc02609f4894f9b53de0e448c12f4431f9040eebe78f4c410eec9003"
       }
     },
     {
@@ -137242,14 +136878,14 @@
         "text": "Inspect the supplied photos and use get_workspace_context plus the relevant get_site_page, get_location, get_product or get_post read to resolve the intended owner and placement. Ask only about an ambiguous destination. Use save_media_attachment with a stable idempotency_key and the intended placement for each attachment; retries reuse that key. For an existing asset use set_media or attach_media. Read back the owner and open the public result before reporting placement."
       },
       "toolContracts": {
-        "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
+        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
-        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
+        "get_site_page": "sha256:32703b2ea723152fd0fad6329010b99fde0cc308e48e349e61ede737599ca02e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "save_media_attachment": "sha256:5552901092ddb50f5e4f4f63b498c2b022beb19185315a3d8b0c561851b4f028",
-        "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a"
+        "save_media_attachment": "sha256:581349b04a2ee323a26d5feecc121e0e401a5929f98c1e57f3ed1f2eaf80a7f0",
+        "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee"
       }
     },
     {
@@ -137261,9 +136897,9 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:de2e1c5285336b54521688421435620206f1e94302ce1a8a447df1baf04c0747",
+        "create_product": "sha256:2ddcb3bfcf724cf910836e8e6c6def51880aa97c148bbd2191d083b81fe6325d",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
-        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
+        "get_site_page": "sha256:32703b2ea723152fd0fad6329010b99fde0cc308e48e349e61ede737599ca02e",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
@@ -137274,7 +136910,7 @@
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
         "update_organization_settings": "sha256:4f1a62735af2470e974d07b775594aa2a76f8526128c444ee7ad240783d50f13",
-        "update_site_page": "sha256:867806b92acf485942b1131828d823a7efb335cd013547dd315b0a4a46b3dfc9"
+        "update_site_page": "sha256:af00dc62bc02609f4894f9b53de0e448c12f4431f9040eebe78f4c410eec9003"
       }
     },
     {
@@ -137306,15 +136942,15 @@
         "text": "Use get_workspace_context, list_site_pages, get_site_page, list_media_assets and list_products to read the actual public pages, media and catalog. Recommend specific improvements in plain language: high-impact hero image or video, logo and favicon, brand colors, offerings showcase on the homepage, and host story with portrait on the about page. Apply the requested copy with update_site_page or update_product, and media with set_media or attach_media. Read back the changed record and verify the public result."
       },
       "toolContracts": {
-        "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
+        "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
+        "get_site_page": "sha256:32703b2ea723152fd0fad6329010b99fde0cc308e48e349e61ede737599ca02e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
-        "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a",
+        "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
         "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63",
-        "update_site_page": "sha256:867806b92acf485942b1131828d823a7efb335cd013547dd315b0a4a46b3dfc9"
+        "update_site_page": "sha256:af00dc62bc02609f4894f9b53de0e448c12f4431f9040eebe78f4c410eec9003"
       }
     },
     {

@@ -1,7 +1,7 @@
 import { hasPublicLocationPages } from '~/utils/site-routing'
 import { parsePricingAmount, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
 import { FAQ_BLOCK_SOURCES } from '../shared/faq-block'
-import { videoUploadDate, youTubeVideoId } from '../shared/youtube-video'
+import { videoDuration, videoUploadDate, youTubeVideoId } from '../shared/youtube-video'
 import { isSupportedMediaPlacement } from '../shared/media-placement-contract'
 import { PLATFORM_LOCALES } from '../shared/platform-locales'
 
@@ -109,6 +109,8 @@ export interface TenantPageSnapshotMetadata {
 export interface TenantPageField {
   kind: 'text' | 'markdown' | 'url' | 'enum' | 'media' | 'reference' | 'list' | 'calculator' | 'number' | 'record'
   label: string
+  /** What an author or assistant needs to know to fill it, beyond its label. */
+  description?: string
   required?: boolean
   /** Long-form prose; a single-line control is wrong for it. */
   multiline?: boolean
@@ -214,6 +216,16 @@ const CTA_FIELDS = {
   featured: { kind: 'media', label: 'Featured image', translatable: false, section: 'image', slot: 'featured' },
 } as const
 
+// What lets a page describe its video to search engines.
+const videoUploadDateField = (section: string): TenantPageField => ({
+  kind: 'text', label: 'Upload date (YYYY-MM-DD)', translatable: false, section,
+  description: 'Required for the video to appear in search structured data. YYYY-MM-DD.',
+})
+const videoDurationField = (section: string): TenantPageField => ({
+  kind: 'text', label: 'Duration (e.g. 12:30 or PT12M30S)', translatable: false, section,
+  description: "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+})
+
 const GRID_ITEM_FIELDS = {
   title: text('Title', { required: true }),
   description: prose('Description'),
@@ -269,7 +281,8 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     url: link('YouTube URL', { required: true, section: 'content' }),
     title: text('Video title', { required: true, section: 'content' }),
     caption: text('Caption', { section: 'content' }),
-    upload_date: { kind: 'text', label: 'Upload date (YYYY-MM-DD)', translatable: false, section: 'search' },
+    upload_date: videoUploadDateField('search'),
+    duration: videoDurationField('search'),
   }, { accessibility: 'required', seo: 'structured' }),
 
   faq: blockDefinitionWithMetadata('faq', 'Questions & answers', 'i-lucide-messages-square', 'The questions published for this page or site.', ALL_RECIPES, {
@@ -514,7 +527,8 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     description: prose('Description', { section: 'settings' }),
     video_title: text('Video title', { section: 'video' }),
     video_url: link('YouTube URL', { section: 'video' }),
-    upload_date: { kind: 'text', label: 'Upload date (YYYY-MM-DD)', translatable: false, section: 'video' },
+    upload_date: videoUploadDateField('video'),
+    duration: videoDurationField('video'),
     items: {
       kind: 'list', label: 'Points', section: 'items',
       of: { title: text('Title', { required: true }), description: prose('Description') },
@@ -830,6 +844,11 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
   }
   if ((type === 'video' || type === 'video_feature') && data.upload_date && !videoUploadDate(data.upload_date)) {
     throw new Error(`${type}.upload_date must be a date written YYYY-MM-DD.`)
+  }
+  if ((type === 'video' || type === 'video_feature') && data.duration != null && data.duration !== '') {
+    const duration = videoDuration(data.duration)
+    if (!duration) throw new Error(`${type}.duration must be a length written 12:30, 1:02:03 or PT12M30S.`)
+    data = { ...data, duration }
   }
   return { ...data }
 }

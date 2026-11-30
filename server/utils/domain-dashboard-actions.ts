@@ -19,21 +19,27 @@ async function requestDomainCheck(env: CloudflareEnv, organizationId: string, do
   })
 }
 
+const PAIR_QUERY = `
+  SELECT * FROM organization_domains WHERE organization_id = ? AND domain IN (?, ?)
+    AND type = 'custom' AND desired_state = 'active' AND status <> 'disabled'
+  ORDER BY role ASC, id
+`
+
 export async function reconcileRequestedDomains(env: CloudflareEnv, event: DomainCheck): Promise<void> {
   const db = env.DB
-  const checked = new Map<string, DomainRecord[]>()
+  // Each hostname pair as it stood before this check, told as one alert however many of its hostnames were checked.
+  const pairs = new Map<string, DomainRecord[]>()
   for (const check of event.domains) {
     const domain = await queryFirst<DomainRecord>(db, `
       SELECT * FROM organization_domains WHERE id = ? AND organization_id = ? AND cloudflare_hostname_id IS ?
         AND type = 'custom' AND desired_state = 'active' AND status <> 'disabled'
     `, [check.id, event.organization_id, check.cloudflare_hostname_id])
     if (!domain) continue
-    await syncDomainWithCloudflare(env, db, domain, event.actor?.type, event.actor?.id)
     const root = rootDomainForPair(domain.domain)
-    checked.set(root, [...checked.get(root) ?? [], domain])
+    if (!pairs.has(root)) pairs.set(root, await queryAll<DomainRecord>(db, PAIR_QUERY, [event.organization_id, root, `www.${root}`]))
+    await syncDomainWithCloudflare(env, db, domain, event.actor?.type, event.actor?.id)
   }
-  // One alert for a hostname and its www twin, however many of them this check covered.
-  for (const [root, before] of checked) {
+  for (const [root, before] of pairs) {
     await notifyDomainLifecycle(env, db, { organizationId: event.organization_id, domain: root, before })
   }
 }
@@ -86,11 +92,7 @@ export async function changeDashboardDomain(env: CloudflareEnv, db: D1Database, 
 export async function checkDashboardDomainGroup(env: CloudflareEnv, db: D1Database, actor: DomainActor, domain: DomainRecord) {
   if (domain.organization_id !== actor.organizationId || domain.type !== 'custom') throw new HTTPError({ statusCode: 404, message: 'Custom domain not found' })
   const root = rootDomainForPair(domain.domain)
-  const targets = await queryAll<Pick<DomainRecord, 'id' | 'cloudflare_hostname_id'>>(db, `
-    SELECT id, cloudflare_hostname_id FROM organization_domains WHERE organization_id = ? AND domain IN (?, ?)
-      AND type = 'custom' AND desired_state = 'active' AND status <> 'disabled'
-    ORDER BY role ASC, id
-  `, [actor.organizationId, root, `www.${root}`])
+  const targets = await queryAll<DomainRecord>(db, PAIR_QUERY, [actor.organizationId, root, `www.${root}`])
   if (!targets.some(item => item.id === domain.id)) throw new HTTPError({ statusCode: 409, message: 'This domain can no longer be checked.' })
   await requestDomainCheck(env, actor.organizationId, targets, actor)
 }

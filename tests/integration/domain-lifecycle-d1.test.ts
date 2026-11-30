@@ -19,6 +19,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await applySchema(db)
     await db.prepare("INSERT INTO organization(id,name,slug, default_currency, timezone) VALUES('org','Org','org', 'USD', 'UTC'),('other','Other','other', 'USD', 'UTC'),('audit','Audit','audit', 'USD', 'UTC')").run()
     await db.prepare("INSERT INTO user(id,name,email) VALUES('operator','Operator','operator@example.test')").run()
+    await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('audit-owner','audit','operator','owner')").run()
     const env = { NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'example.test', CF_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_API_TOKEN: 'test', CF_SAAS_CNAME_TARGET: 'target.example.test' }
     await createSystemSubdomain(env, db, 'org', 'first')
     await createSystemSubdomain(env, db, 'org', 'second')
@@ -73,7 +74,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     })
     providerMode = 'live-cutover'
     const events = captureEvents()
-    const dashboardEnv = { ...env, DB: db, EVENTS: events.binding, CLOUDFLARE_API_TOKEN: 'test', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://provider.example.test',
+    const dashboardEnv = { ...env, DB: db, EVENTS: events.binding, CLOUDFLARE_API_TOKEN: 'test', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://provider.example.test', EMAIL_DELIVERY_MODE: 'log_only',
       MEDIA_BUCKET: {}, ORGANIZATION_CACHE: {}, AI: {},
       CF_ACCOUNT_ID: 'account', CF_CUSTOM_HOSTNAMES_WEBHOOK_SECRET: 'domain-certificate-fixture',
       BETTER_AUTH_URL: 'https://provider.example.test', BETTER_AUTH_SECRET: 'fixture-domain-auth-secret-long-enough', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests',
@@ -175,6 +176,8 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.ok(zarazReads > readsBeforeDeactivationRetry)
     assert.equal(await auditCount('domain.failed'), 1)
     assert.equal(await auditCount('owner.alerted'), 3)
+    // Each alert reached the owner once.
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id WHERE a.organization_id='audit' AND a.event_name='owner.alerted'").first('n'), 3)
 
     const domainChanges = await auditCount('domain_state_changed')
     providerMode = 'stale'

@@ -19,7 +19,7 @@ interface DomainTold {
   needs: string[]
 }
 
-/** A removal told this recently is looked through, so removing a domain and connecting it again repeats nothing. */
+/** Connecting a domain again this soon after its removal was told repeats nothing the owner already has. */
 const RECONNECT_WINDOW_MS = 60 * 60 * 1000
 
 /** The Blawby operator addresses operational mail is copied to. */
@@ -82,13 +82,17 @@ export async function notifyDomainLifecycle(
 
   const alertKey = `domain:${opts.organizationId}:${root}:`
   const alerts = (await queryAll<{ id: string; created_at: string; told: string | null }>(db, `
-    SELECT id, created_at, json_extract(payload_json, '$.metadata.told') AS told FROM activity_entries
+    SELECT id, created_at, json_extract(payload_json, '$.metadata.told') AS told FROM activity_entries a
     WHERE organization_id = ? AND event_name = 'owner.alerted' AND dedupe_key >= ? AND dedupe_key < ?
+      -- An alert whose sends never started told nobody: the next check finds its row again and sends.
+      AND EXISTS (SELECT 1 FROM guest_thread_deliveries WHERE activity_entry_id = a.id)
     ORDER BY created_at DESC, rowid DESC LIMIT 2
   `, [opts.organizationId, `alert:${alertKey}`, `alert:${alertKey.slice(0, -1)};`]))
     .map(alert => ({ ...alert, told: JSON.parse(alert.told ?? 'null') as DomainTold | null }))
   const [latest, earlier] = alerts
-  const reconnected = domains.length && latest?.told?.status === 'deleted' && earlier?.told && Date.now() - Date.parse(latest.created_at) < RECONNECT_WINDOW_MS
+  // After a removal, the domain being back with no alert since means its reconnection repeated what was told before.
+  const reconnected = domains.length && latest?.told?.status === 'deleted' && earlier?.told
+    && (!opts.added || Date.now() - Date.parse(latest.created_at) < RECONNECT_WINDOW_MS)
   const lastTold = (reconnected ? earlier.told : latest?.told) ?? (opts.before?.length ? describe(opts.before).told : null)
 
   const current = domains.length

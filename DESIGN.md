@@ -398,8 +398,8 @@ panel add no padding, scroll container or column. A row whose highlight reaches
 the edge pulls into the gutter (`-mx-4`). Commit footers are framed by the
 panel.
 
-**Cards.** Record sections and payment summaries use `UCard variant="record"`;
-other content cards use `UCard variant="subtle"`. Empty states use `UEmpty`.
+**Cards.** Every card is `DashboardSurface` (see "One card" below). Empty
+states use `UEmpty`.
 Dashboard-wide status (the live connection, a failed background refresh) is the
 shell's one banner; a screen shows only its own failures.
 

@@ -130,6 +130,7 @@
             <UInput :model-value="String(block.data.upload_date || '')" placeholder="Upload date (YYYY-MM-DD)" class="w-full" @update:model-value="value => updateBlockData(index, 'upload_date', String(value))" />
             <UInput :model-value="String(block.data.caption || '')" placeholder="Caption" class="w-full sm:col-span-2" @update:model-value="value => updateBlockData(index, 'caption', String(value))" />
           </div>
+          <slot v-if="editable" name="video-editor" :block="block" :index="index" />
         </figure>
         <UAlert v-else-if="block.type === 'faq' && editable" color="neutral" variant="soft" title="Questions come from Q&amp;A" description="This block lists the published Q&amp;A records for this article. Add or edit questions in the site's Q&amp;A manager." />
         <dl v-else-if="block.type === 'faq' && isRenderable(block) && faqItems(block).length" class="space-y-5">

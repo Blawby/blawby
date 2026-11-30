@@ -13,7 +13,7 @@ import { assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/ut
 
 const request = z.object({ integration: z.enum([
   'facebook', 'instagram', 'discord', 'google-calendar', 'google-analytics',
-  'google-search-console', 'google-ads', 'meta-ads', 'personal-calendar',
+  'google-search-console', 'google-ads', 'meta-ads', 'youtube', 'personal-calendar',
 ]), attempt: z.uuid() })
 
 const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
@@ -58,7 +58,7 @@ export default defineHandler(async event => {
     }
     const session = await auth.api.verifyOneTimeToken({ body: { token: query.ticket } })
     const headers = new Headers({ authorization: `Bearer ${session.session.token}` })
-    const provider = integration.startsWith('google-') || personally ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
+    const provider = integration.startsWith('google-') || integration === 'youtube' || personally ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
     const scopes = personally ? [...MEMBER_BUSY_SCOPES] : integration === 'instagram' ? [] : [...INTEGRATION_SCOPES[integration]]
     const response = await auth.api.linkSocialAccount({
       headers, asResponse: true,

@@ -11,7 +11,6 @@ import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectExactL
 import { hashReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { withViewer } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy } from '~/server/utils/booking-policy-summary'
-import { bookingCharge } from '~/shared/booking-payment'
 import { freeCancellationUntil } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
 
@@ -78,9 +77,8 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
     const picture = ownerPicturesFromRows(organizationId, ownerType, [ownerId], media!.results).get(ownerId)
     const paid = paidOnlineFromRows(payments!.results)
     const policy = parseBookingPolicy(row.policy_json)
-    // A deposit the guest's cancellation keeps (#2179), and the price it was paid toward.
+    // A deposit the guest's cancellation keeps (#2179): what they paid online.
     const prepayment = policy.payment?.prepayment ?? null
-    const charge = policy.payment && prepayment ? { ...bookingCharge(policy.payment, record.party_size), currency: policy.payment.currency } : null
     return {
       kind: 'booking' as const,
       name: request.payload.guest.name,
@@ -92,7 +90,6 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       can_retry_cancellation: Boolean(refunds!.results.length),
       refund_on_cancel: paid !== null && prepayment?.refundable !== false && now <= freeCancellationUntil(record.starts_at, record.advance_notice_minutes),
       deposit_kept: paid !== null && prepayment?.refundable === false,
-      charge,
       advance_notice_minutes: record.advance_notice_minutes,
       locale,
       product_id: record.product_id,

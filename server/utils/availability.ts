@@ -1600,18 +1600,20 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
  * may move to another location's tables, taking that product's option
  * (`productVariantId`); `fromProductId` is the product it is booked on now.
  */
-export async function sessionMoveQuery(db: DbClient, input: SessionAllocationInput & { bookingId: string; fromProductId: string; productVariantId: string; writeGuard?: BatchQuery }): Promise<BatchQuery> {
+export async function sessionMoveQuery(db: DbClient, input: SessionAllocationInput & { bookingId: string; fromProductId: string; productVariantId: string; writeGuard?: BatchQuery
+  /** A booking paid by a deposit (#2179): its whole price for the party it moves with; null keeps the stored one. */
+  totalMinor?: number | null }): Promise<BatchQuery> {
   const allocation = await sessionAllocationPredicate(db, { ...input, replacingBookingId: input.bookingId })
   return {
-    query: `UPDATE bookings SET product_id = ?, product_variant_id = ?, product_session_id = ?, party_size = ?, updated_at = ?, version = version + 1,
+    query: `UPDATE bookings SET product_id = ?, product_variant_id = ?, product_session_id = ?, party_size = ?, total_minor = COALESCE(?, total_minor), updated_at = ?, version = version + 1,
         location_id = (SELECT location_id FROM product_sessions WHERE id = ?), starts_at = (SELECT starts_at FROM product_sessions WHERE id = ?),
         ends_at = (SELECT ends_at FROM product_sessions WHERE id = ?), timezone = (SELECT timezone FROM product_sessions WHERE id = ?)
       WHERE ${input.writeGuard ? `(${input.writeGuard.query}) AND ` : ''}id = ? AND organization_id = ? AND product_id = ? AND status IN ('pending', 'confirmed')
         AND EXISTS (SELECT 1 FROM product_sessions current_session WHERE current_session.id=bookings.product_session_id AND current_session.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))
         AND ${allocation.query}
         AND (NOT EXISTS (SELECT 1 FROM payments p WHERE p.organization_id=bookings.organization_id AND p.subject_type='booking' AND p.subject_id=bookings.id AND p.captured_amount>p.refunded_amount)
-          OR (party_size=? AND (SELECT location_id FROM product_sessions WHERE id=bookings.product_session_id) IS (SELECT location_id FROM product_sessions WHERE id=? AND organization_id=bookings.organization_id)))`,
-    params: [input.productId, input.productVariantId, input.sessionId, input.partySize, input.now, input.sessionId, input.sessionId, input.sessionId, input.sessionId, ...(input.writeGuard?.params ?? []), input.bookingId, input.organizationId, input.fromProductId, ...allocation.params!, input.partySize, input.sessionId],
+          OR ((party_size=? OR total_minor IS NOT NULL) AND (SELECT location_id FROM product_sessions WHERE id=bookings.product_session_id) IS (SELECT location_id FROM product_sessions WHERE id=? AND organization_id=bookings.organization_id)))`,
+    params: [input.productId, input.productVariantId, input.sessionId, input.partySize, input.totalMinor ?? null, input.now, input.sessionId, input.sessionId, input.sessionId, input.sessionId, ...(input.writeGuard?.params ?? []), input.bookingId, input.organizationId, input.fromProductId, ...allocation.params!, input.partySize, input.sessionId],
     event: { type: 'calendar.changed', organization_id: input.organizationId, booking_id: input.bookingId },
   }
 }
@@ -1644,7 +1646,7 @@ export async function sessionClaimQuery(db: DbClient, input: {
 }): Promise<BatchQuery> {
   const allocation = await sessionAllocationPredicate(db, input)
   const payment = input.payment
-  // A new booking asks for the offering's deposit; a move keeps the booking row (sessionMoveQuery) and with it its deposit and total.
+  // A new booking asks for the offering's deposit; a move keeps the booking row (sessionMoveQuery) and with it its deposit.
   return {
     query: `
       INSERT INTO bookings (

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:eff2dd97e392486773678a40ef682585ea494098ab976284563400587722056c",
-  "documentationFingerprint": "sha256:a48e46236b6692bfe90d1f23ccbdd330b75ecb120b15ddd95212c4cbe838da20",
+  "fingerprint": "sha256:11239cc97600525da2696ff9358d7d9237aa105d78bfc88accd71ac49a759a41",
+  "documentationFingerprint": "sha256:0b5d0ccb297964c44c32599284008b8cb82b1866d16cd8fff8d685a2a1bb6769",
   "tools": [
     {
       "name": "add_organization_language",
@@ -103815,7 +103815,7 @@
     {
       "name": "request_product_booking_change",
       "title": "Request product booking change",
-      "description": "Propose a different session or party size to the guest, or apply the move now when allowed. A proposal emails the guest a link to accept or decline and the booking stays as it is until they accept; send no separate message about it. Legal consultation time changes require client acceptance. Give product_id for a table move to a different offering. For a stay, give new dates with apply true.",
+      "description": "Propose a different session or party size to the guest, or apply the move now when allowed. A proposal emails the guest a link to accept or decline and the booking stays as it is until they accept; send no separate message about it. Legal consultation time changes require client acceptance. Give product_id for a table move to a different offering. A booking paid by a deposit takes a new party size at the price it was booked at: its total and balance change, nothing more is charged online, and a smaller party gets no automatic refund. For a stay, give new dates with apply true.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -136578,7 +136578,7 @@
         "mark_conversation_read": "sha256:4284ca380f9c4245e346ef2952bbb3d0e49719491d6a3ada129bf55a681672a4",
         "mark_conversation_unread": "sha256:93abd5acbb4e271d1a1bf843bc1c9a3ef04a44e20b3252461c089d612ab69161",
         "reject_product_booking": "sha256:e32106c950ae05df69644bff5533cee3a4bd1fbdf5b6fffdaaebe361c0cad461",
-        "request_product_booking_change": "sha256:ead83389d5ea58e0ad416069344037b793a38c7517aa274e0c2a1895deeb28a2",
+        "request_product_booking_change": "sha256:859d8118e495dbd1f0e323ce041f529dc15c395fddf46a5e94260208af80fe59",
         "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
         "start_conversation": "sha256:a39d46341c069673d967628f78638bb7ddbcf94a8689796860962531e8d2192d",
         "update_conversation_group": "sha256:9e592077c678b7f3e11eb78535391b0d8ae3cff57f58e5ba78923e20710142c5"

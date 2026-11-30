@@ -1,5 +1,6 @@
 import { getQuery } from 'nitro/h3'
 import { onboardingAnswers, readOnboardingFlow } from '~/server/utils/onboarding-flow'
+import { readableVerticals } from '~/server/utils/native-app-verticals'
 // The owner's unfinished draft, so reloading /dashboard/onboarding picks up
 // where they left off instead of asking every question again. An abandoned
 // draft resumes only the cleanup its owner already requested.
@@ -29,7 +30,7 @@ export default defineHandler(async (event) => {
   const row = plan.read((auth.results ?? await executeBatch(db, [plan.query]))[0]!)
 
   const screen = getQuery(event).view === 'screen'
-  const initial = () => readOnboardingFlow(env, onboardingAnswers.parse({ vertical: null, source: null, placeId: null, name: '', sourceLocale: null, country: '', timezone: '', currency: null }), { validateSubdomain: false })
+  const initial = () => readOnboardingFlow(env, onboardingAnswers.parse({ vertical: null, source: null, placeId: null, name: '', sourceLocale: null, country: '', timezone: '', currency: null }), { validateSubdomain: false, verticals: readableVerticals(event) })
   if (!row) return jsonResponse({ ...noDraft, ...(screen ? { flow: await initial() } : {}) })
   if (row.status === 'abandoned') {
     if (!row.organization_id || !row.subdomain_candidate) throw new HTTPError({ statusCode: 409, statusMessage: 'Website draft cleanup has no recorded organization or address. Its native ownership must be verified.', data: { code: 'ONBOARDING_DRAFT_DISCARD_INCOMPLETE', draft_id: row.id } })
@@ -64,7 +65,7 @@ export default defineHandler(async (event) => {
     country: payload.source.details.country ?? '', timezone: payload.source.details.timezone ?? '',
     timezoneStepVisited: payload.timezone_step_visited ?? false, pausedStep: payload.partial ? payload.paused_step : undefined,
     currency: payload.source.details.currency, confirmationMode: payload.source.details.confirmation_mode,
-  }), { validateSubdomain: false }) : null
+  }), { validateSubdomain: false, verticals: readableVerticals(event) }) : null
   return jsonResponse({
     ...(screen ? { flow } : {}),
     success: true,

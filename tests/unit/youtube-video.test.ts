@@ -26,12 +26,13 @@ test('a duration is stored and emitted as ISO 8601, and anything else is refused
   assert.equal(videoDuration('1:02:03'), 'PT1H2M3S')
   assert.equal(videoDuration('PT12M30S'), 'PT12M30S')
   assert.equal(videoDuration('P1DT2M'), 'PT24H2M')
-  for (const value of ['', 'P', 'PT', 'P1DT', '12', '12:3', '1:60:00', '12:60', 'twelve minutes', '0:00', 'P0D', 750]) assert.equal(videoDuration(value), null)
+  for (const value of ['', 'P', 'PT', 'P1DT', '12', '12:3', '1:60:00', '12:60', 'twelve minutes', '0:00', 'P0D', 750, `PT${'9'.repeat(400)}H`]) assert.equal(videoDuration(value), null)
   assert.equal(videoObjectNodes([video({ upload_date: '2026-11-01', duration: '1:02:03' })], page)[0]?.duration, 'PT1H2M3S')
 })
 
 test('the first VideoObject carries the transcript', () => {
   const nodes = videoObjectNodes([video({ upload_date: '2026-11-01' }), video({ upload_date: '2026-11-02' })], page, ' Welcome back. ')
+  assert.equal(nodes.length, 2)
   assert.equal(nodes[0]?.transcript, 'Welcome back.')
   assert.equal(nodes[1]?.transcript, undefined)
 })

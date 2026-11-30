@@ -101,7 +101,7 @@ export function videoDuration(value: unknown): string | null {
   const total = clock
     ? (clock[1] !== undefined ? Number(clock[1]) * 3600 + Number(clock[2]) * 60 : Number(clock[3]) * 60) + Number(clock[4])
     : isoDurationSeconds(value)
-  if (!total) return null
+  if (!total || !Number.isSafeInteger(total)) return null
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)
   const s = total % 60

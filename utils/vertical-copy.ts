@@ -5,7 +5,8 @@ export type OrganizationVertical =
   | "restaurant"
   | "experience"
   | "service"
-  | "lodging";
+  | "lodging"
+  | "agency";
 
 // The single canonical list of app-level verticals a tenant can be created
 // or migrated with. This is the one place that enumerates every supported
@@ -13,7 +14,7 @@ export type OrganizationVertical =
 // rather than redeclaring its own array, and any UI vertical picker should
 // import this (or ALL_VERTICALS) instead of hand-writing a local
 // 'restaurant' | 'experience' union that silently omits new verticals.
-export const ALL_VERTICALS: OrganizationVertical[] = ["restaurant", "experience", "service", "lodging"];
+export const ALL_VERTICALS: OrganizationVertical[] = ["restaurant", "experience", "service", "lodging", "agency"];
 
 // Vertical wording lives in the platform catalogs under `vertical.*` (and the
 // shared site keys a vertical reuses), so every language a site can be
@@ -175,6 +176,37 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     locationLabel: "vertical.service.location",
     callUsLabel: "vertical.service.call",
   },
+  // An agency publishes pages, articles, case studies and video and is reached
+  // through its contact form, so its one action is "Get in touch" → /contact.
+  agency: {
+    ...shared,
+    assigneeLabel: "vertical.agency.assignee",
+    assigneeNoun: "vertical.agency.assignee_noun",
+    contactSubtitle: "vertical.agency.contact_subtitle",
+    contactSubjectCatering: "vertical.agency.contact_subject",
+    reserveCta: "vertical.agency.reserve",
+    reservationPageKicker: "vertical.agency.page_kicker",
+    reservationRequestButton: "vertical.agency.request",
+    reservationWord: "vertical.agency.word",
+    reservationExploreLabel: "vertical.agency.explore",
+    experiencesPageTitle: "vertical.agency.offerings",
+    locationGroupLine: "vertical.agency.location_group",
+    otherLocationsHeading: "vertical.agency.other_locations",
+    seoReservationDescription: "vertical.agency.seo_description",
+    findUsKicker: "site.header.contact",
+    visitLocationCta: "vertical.agency.visit_location",
+    guestReviewsLabel: "vertical.agency.client_reviews",
+    whatGuestsSayLabel: "vertical.agency.what_clients_say",
+    connectGoogleLocationsCta: "vertical.agency.connect_google_locations",
+    viewExperienceCta: "vertical.agency.view_offering",
+    guestsMaxLabel: "vertical.agency.people_max",
+    guestsLabel: "vertical.agency.people",
+    specialRequestsLabel: "vertical.agency.project_details",
+    guestLabel: "vertical.agency.person",
+    guestsLabelPlural: "vertical.agency.people_plural",
+    locationLabel: "vertical.agency.location",
+    callUsLabel: "vertical.call_us",
+  },
 }
 
 const ROUTES: Record<OrganizationVertical, Pick<VerticalCopy, Route>> = {
@@ -182,6 +214,7 @@ const ROUTES: Record<OrganizationVertical, Pick<VerticalCopy, Route>> = {
   experience: { ctaRoute: "/experiences", reservationExploreRoute: "/experiences" },
   lodging: { ctaRoute: "", reservationExploreRoute: "" },
   service: { ctaRoute: "", reservationExploreRoute: "/services" },
+  agency: { ctaRoute: "/contact", reservationExploreRoute: "/blog" },
 }
 
 // Catalog messages use vue-i18n's syntax: `{name}` placeholders and
@@ -216,6 +249,7 @@ export function getVerticalLabel(vertical: string | null | undefined): string {
   if (v === "experience") return "Experience"
   if (v === "restaurant") return "Restaurant"
   if (v === "lodging") return "Vacation rental"
+  if (v === "agency") return "Agency"
   return "Business"
 }
 
@@ -268,11 +302,13 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
 }
 
 // Restaurants, professional services and lodging get their schema.org subtype plus
-// LocalBusiness; other verticals fall back to the generic LocalBusiness type.
+// LocalBusiness; an agency may have no public address, so it is an Organization;
+// other verticals fall back to the generic LocalBusiness type.
 export function getBusinessSchemaTypes(vertical: string | null | undefined): string[] {
   const v = normalizeVertical(vertical)
   if (v === "restaurant") return ["Restaurant", "LocalBusiness"]
   if (v === "service") return ["ProfessionalService", "LocalBusiness"]
   if (v === "lodging") return ["LodgingBusiness", "LocalBusiness"]
+  if (v === "agency") return ["Organization"]
   return ["LocalBusiness"]
 }

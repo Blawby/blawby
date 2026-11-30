@@ -128,6 +128,7 @@ export function websitePreferencesRows(slug: string, settings: {
       ...(settings.status === 'suspended' ? { native: undefined } : {}), status: settings.status === 'active' ? 'success' : 'neutral' },
     row('localization', 'languages', 'Languages', 'languages', 'Languages the site is published in'),
     row('domains', 'website-domains', 'Domains', 'globe-2', settings.public_url ?? 'Not connected'),
+    { id: 'redirects', label: 'Redirects', icon: 'i-lucide-signpost', summary: 'Send old addresses to new pages', to: `${website}/preferences/redirects` },
     row('currency', 'website-currency', 'Currency', currencyIcon, currency),
     row('booking', 'website-booking', settings.display.booking_title,
       'calendar-check', settings.display.booking_summary,

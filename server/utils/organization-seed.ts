@@ -77,6 +77,11 @@ export async function seedNewOrganization(
       ['terms', '/policies/terms', pageTitle('terms'), 'legal'],
       ['third-party-notices', '/third-party-notices', pageTitle('third_party_notices'), 'legal'],
     ] as const) sitePages.set(page, { path, title, pageType, recipe: page });
+  } else if (vertical === 'agency') {
+    for (const [page, path, title] of [
+      ['privacy', '/policies/privacy', pageTitle('privacy')],
+      ['terms', '/policies/terms', pageTitle('terms')],
+    ] as const) sitePages.set(page, { path, title, pageType: 'legal', recipe: page });
   }
   const pagesToCreate: Array<{
     data: {

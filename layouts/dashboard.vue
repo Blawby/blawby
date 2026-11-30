@@ -7,6 +7,15 @@
       <DashboardShell>
         <slot />
       </DashboardShell>
+      <!-- Offline, one bar and one state stand in for every screen's own failure, as Bumble's offline mode does. -->
+      <template v-if="offline">
+        <div class="fixed inset-x-0 top-0 z-[100] bg-neutral-900 py-3 text-center text-sm font-semibold text-white" role="status" data-testid="offline-bar">You’re using Blawby offline</div>
+        <div class="fixed inset-x-0 bottom-0 top-11 z-[90] flex flex-col items-center justify-center gap-5 bg-default px-6 text-center" data-testid="offline-state">
+          <div class="flex size-28 items-center justify-center rounded-full bg-neutral-500 text-white"><UIcon name="i-lucide-wifi-off" class="size-11" /></div>
+          <h1 class="text-2xl font-bold text-highlighted">No internet connection</h1>
+          <p class="max-w-sm text-muted">Blawby needs the internet to show your bookings and messages. It reconnects as soon as you’re back online.</p>
+        </div>
+      </template>
     </UTheme>
   </component>
 </template>
@@ -28,6 +37,24 @@ const document = useState('dashboard:server-document', () => (import.meta.server
     || rendersWebsiteDocument(route.path.slice(`/dashboard/${route.params.org_slug}`.length), route.query)
     || /^\/dashboard\/[^/]+(?:\/(?:bookings\/[^/]+|locations(?:\/.*)?|products|earnings(?:\/(?:performance|payouts))?|integrations(?:\/google-calendar)?))?\/?$/.test(route.path)))
 const wrapper = document.value ? 'div' : ClientOnly
+// The browser's own online state; back online, every screen reads again rather than keeping the failure it met offline.
+const offline = ref(false)
+if (import.meta.client) {
+  const update = () => {
+    const was = offline.value
+    offline.value = !navigator.onLine
+    if (was && !offline.value) void refreshNuxtData()
+  }
+  onMounted(() => {
+    update()
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+  })
+  onBeforeUnmount(() => {
+    window.removeEventListener('online', update)
+    window.removeEventListener('offline', update)
+  })
+}
 
 if (import.meta.client && 'serviceWorker' in navigator) {
   usePwaInstall()

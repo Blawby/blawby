@@ -30,14 +30,10 @@ upstream_protocol = "http"
 # Keep this list in sync with SCHEDULED_TASKS in server/scheduled-tasks.ts.
 crons = ["0 0 * * SUN"]
 
-# The previous domain: older iPhone builds call krabiclaw.com, and retired
-# *.krabiclaw.com sites redirect to their successors from organization_domains.
+# Retired *.krabiclaw.com sites redirect to their successors from
+# organization_domains. A krabiclaw.com zone rule redirects the apex itself.
 [[routes]]
 pattern = "*.krabiclaw.com/*"
-zone_name = "krabiclaw.com"
-
-[[routes]]
-pattern = "krabiclaw.com/*"
 zone_name = "krabiclaw.com"
 
 [[routes]]

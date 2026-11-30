@@ -18,7 +18,7 @@ import { TENANT_TYPES } from "~/utils/tenant-routing";
 import { cloudflareEnv, isInternalSelfFetch, readRequiredBody } from "../utils/api-response";
 import { platformHostname } from "../utils/domains";
 import {
-  BLAWBY_FREE_SITE_HOST, environmentTenantAliasSlug, isNonProductionHost, LEGACY_FREE_SITE_HOST, normalizeHost,
+  environmentTenantAliasSlug,
   hostnameOf,
   isPlatformHost,
   usesTenantHeader,
@@ -841,19 +841,7 @@ export default defineHandler(async (event) => {
   // else and reads `event.context.organizationId`.
   const host = (event.req.headers.get("host")) || "";
   const env = cloudflareEnv(event);
-  // Dashboard deep links must first reach the host that owns the OAuth cookie.
   const dashboard = tenantPath === '/dashboard' || tenantPath.startsWith('/dashboard/')
-  const browserEntry = event.method === 'HEAD' || (event.method === 'GET' && event.req.headers.get('accept')?.includes('text/html'))
-  if (browserEntry && (dashboard || tenantPath === '/login' || tenantPath === '/signup'
-    || tenantPath === '/forgot-password' || /^\/accept-invitation\/[^/]+$/.test(tenantPath))) {
-    const authOrigin = env.BETTER_AUTH_URL && new URL(env.BETTER_AUTH_URL)
-    const freeSiteHost = normalizeHost(env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN)
-    if (authOrigin && authOrigin.protocol === 'https:' && !isNonProductionHost(authOrigin.hostname)
-      && authOrigin.hostname !== url.hostname && (url.hostname === freeSiteHost
-        || (freeSiteHost === BLAWBY_FREE_SITE_HOST && url.hostname === LEGACY_FREE_SITE_HOST))) {
-      return redirect(`${authOrigin.origin}${url.pathname}${url.search}`, 302)
-    }
-  }
 
   // The local harness and the staging alias name the tenant explicitly.
   // An unresolvable selector must never become the platform's homepage.

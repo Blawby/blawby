@@ -32,6 +32,12 @@ const presentation: Record<OrganizationVertical, Omit<OnboardingFlow['businessTy
     icon: 'i-lucide-house',
     example: { name: 'Saltleaf Stays', image: '/images/products/saltleaf-stays-website.webp' },
   },
+  agency: {
+    label: 'Agency',
+    description: 'Agencies, studios, consultants and creators: a website, blog, case studies and video, with a contact form.',
+    icon: 'i-lucide-pen-tool',
+    example: { name: 'Your agency website', image: '/images/website/onboarding-neutral.webp' },
+  },
 }
 
 export const onboardingAnswers = z.object({

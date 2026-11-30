@@ -126,9 +126,13 @@ export function isOrganizationRole(role: string): role is OrganizationRole {
   return Object.hasOwn(organizationRoles, role)
 }
 
-export function organizationRoleLabel(role: string): string {
-  if (!isOrganizationRole(role)) throw new Error(`Unknown organization role: ${role}`)
-  return role === 'member' ? 'Member' : organizationRoleCards[role].label
+/** Better Auth stores a membership's roles as one comma-separated value; every one is named. */
+export function organizationRoleLabel(roles: string): string {
+  return roles.split(',').map((value) => {
+    const role = value.trim()
+    if (!isOrganizationRole(role)) throw new Error(`Unknown organization role: ${role}`)
+    return role === 'member' ? 'Member' : organizationRoleCards[role].label
+  }).join(', ')
 }
 
 export function rolesForVertical(vertical: string | null): OrganizationRole[] {

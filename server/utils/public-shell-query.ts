@@ -172,10 +172,11 @@ function appendPublicShellQueries(
                         ma.public_url, ma.thumbnail_url, ma.kind, ma.mime_type, ma.width, ma.height
                    FROM media_placements mp
                    JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
-                  WHERE mp.organization_id = ? AND mp.status = 'active'
-                    AND ((mp.owner_type = 'organization' AND mp.owner_id = mp.organization_id)
-                      OR (mp.owner_type = 'business_location' AND mp.slot IN ('hero', 'social_card')))
-                  ORDER BY mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.id`, [organizationId]),
+                  WHERE +mp.organization_id = ? AND mp.status = 'active'
+                    AND ((mp.owner_type = 'organization' AND mp.owner_id = ?)
+                      OR (mp.owner_type = 'business_location' AND mp.slot IN ('hero', 'social_card')
+                        AND mp.owner_id IN (SELECT id FROM business_locations WHERE organization_id = ?)))
+                  ORDER BY mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.id`, [organizationId, organizationId, organizationId]),
   }
 }
 

@@ -36,6 +36,13 @@
       "when": 1796009681342,
       "tag": "0004_booking_prepayment",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796035381004,
+      "tag": "0005_stay_config_location_index",
+      "breakpoints": true
     }
   ]
 }

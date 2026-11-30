@@ -159,23 +159,37 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
     OR (b.type = 'contact_form' AND json_extract(b.data_json, '$.booking_product_id') IS NOT NULL))`
   const catalogScope = predicate ? organization : { sql: `(SELECT organization_id FROM page_scope
     WHERE ${hasDefaultCatalog} OR ${hasGrid} OR path = '/services')` }
+  // The homepage default comes first: it decides most products before the per-product block and collection lookups.
   const offerings = preparePublishedOfferingGrid(catalogScope, predicate ?? `
+    ${home ? `((SELECT o.theme_id FROM organization o WHERE o.id = ${org}) <> '${PLATFORM_SITE.themeId}' AND (
+      p.kind IN ('experience','stay') OR json_extract(p.details_json, '$.featured') = 1
+      OR (p.kind='dish' AND EXISTS (SELECT 1 FROM (${sections})
+        WHERE COALESCE(json_array_length(data_json, '$.product_ids'), 0)=0
+          AND NULLIF(TRIM(json_extract(data_json, '$.collection_id')), '') IS NULL))))
+    OR ` : ''}
     p.id IN (SELECT selected.value FROM (${sections}) grid, json_each(grid.data_json, '$.product_ids') selected)
     OR p.id IN (SELECT json_extract(data_json, '$.booking_product_id') FROM (${block}) form WHERE form.type='contact_form')
     OR EXISTS (SELECT 1 FROM collection_products cp WHERE cp.organization_id = p.organization_id AND cp.product_id = p.id
       AND cp.collection_id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections})))
     OR (p.kind='service' AND (SELECT path FROM page_scope)='/services' AND (SELECT COUNT(*) FROM (${block}))=1
       AND EXISTS (SELECT 1 FROM (${block}) hero WHERE hero.type='hero'))
-    ${home ? `OR ((SELECT o.theme_id FROM organization o WHERE o.id = ${org}) <> '${PLATFORM_SITE.themeId}' AND (
-      p.kind IN ('experience','stay') OR json_extract(p.details_json, '$.featured') = 1
-      OR (p.kind='dish' AND EXISTS (SELECT 1 FROM (${sections})
-        WHERE COALESCE(json_array_length(data_json, '$.product_ids'), 0)=0
-          AND NULLIF(TRIM(json_extract(data_json, '$.collection_id')), '') IS NULL))))` : ''}
   `)
   const collections = { query: `SELECT id, location_id FROM collections
     WHERE organization_id = ${org} AND id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections}))` }
-  const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
-    owners: { sql: offerings.ids.query, params: offerings.ids.params } })
+  // A card shows the product's cover, else its first gallery photo, and a recently viewed variant its own picture.
+  const covers = `SELECT image.id FROM media_placements image
+      WHERE image.organization_id = ${org} AND image.owner_type = 'product' AND image.owner_id IN (SELECT id FROM catalog_ids) AND image.slot = 'image'
+    UNION SELECT (SELECT g.id FROM media_placements g
+        JOIN media_assets ga ON ga.id = g.asset_id AND ga.organization_id = g.organization_id AND ga.status = 'active'
+        WHERE g.organization_id = ${org} AND g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'gallery' AND g.status = 'active'
+        ORDER BY g.sort_order LIMIT 1) FROM catalog_ids owner
+    UNION SELECT g.id FROM product_variants v JOIN media_placements g ON g.organization_id = v.organization_id
+        AND g.owner_type = 'product' AND g.owner_id = v.product_id AND g.asset_id = v.media_asset_id
+      WHERE v.organization_id = ${org} AND v.product_id IN (SELECT id FROM catalog_ids) AND v.media_asset_id IS NOT NULL`
+  const coverMedia = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
+    owners: { sql: 'SELECT id FROM catalog_ids' }, slot: ['image', 'gallery'], placementIds: { sql: covers } })
+  const media = { query: `WITH catalog_ids AS MATERIALIZED (${offerings.ids.query}) ${coverMedia.query.trimStart()}`,
+    params: [...offerings.ids.params ?? [], ...coverMedia.params ?? []] }
   const paths = { query: `SELECT root.product_id, rep.path
     FROM content_documents root JOIN content_documents rep ON rep.root_id=root.id AND rep.row_role='representation' AND rep.locale=${locale.sql}
     WHERE root.organization_id=${org} AND root.kind='page' AND rep.path IS NOT NULL

@@ -9,7 +9,12 @@ import { BLAWBY_FREE_SITE_HOST } from '~/server/utils/tenant-hosts'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
 export interface DomainEnv {
+  /** The zone whose Zaraz configuration is reconciled; absent wherever Zaraz is. */
   CF_ZONE_ID?: string
+  /** The Cloudflare for SaaS zone custom hostnames are created in. */
+  CF_CUSTOM_HOSTNAMES_ZONE_ID?: string
+  /** Set where the zone is shared with production: the only hostnames this environment may create, check or delete end in it. */
+  CF_CUSTOM_HOSTNAMES_TEST_SUFFIX?: string
   CF_PLATFORM_ZONE_ID?: string
   CF_CUSTOM_HOSTNAMES_API_TOKEN?: string
   CLOUDFLARE_API_TOKEN?: string
@@ -160,6 +165,9 @@ export function validateCustomDomain(env: DomainEnv, domain: string): { valid: b
     }
   }
 
+  const refusal = hostnameRefusal(env, normalized)
+  if (refusal) return { valid: false, reason: refusal }
+
   const firstLabel = labels[0]
   if (firstLabel !== 'www' && reservedDomains.includes(firstLabel || '')) {
     return { valid: false, reason: 'This hostname is reserved' }
@@ -271,18 +279,29 @@ export async function createSystemSubdomain(
 }
 
 function requireCloudflareConfig(env: DomainEnv) {
-  if (!env.CF_ZONE_ID) throw new Error('CF_ZONE_ID is required')
+  if (!env.CF_CUSTOM_HOSTNAMES_ZONE_ID) throw new Error('CF_CUSTOM_HOSTNAMES_ZONE_ID is required')
   if (!env.CF_CUSTOM_HOSTNAMES_API_TOKEN) throw new Error('CF_CUSTOM_HOSTNAMES_API_TOKEN is required')
   if (!env.CF_SAAS_CNAME_TARGET) throw new Error('CF_SAAS_CNAME_TARGET is required')
 }
 
+/** Why this environment may not touch `hostname` in Cloudflare, when it may not. */
+function hostnameRefusal(env: DomainEnv, hostname: string): string | null {
+  const suffix = env.CF_CUSTOM_HOSTNAMES_TEST_SUFFIX
+  return suffix && !hostname.toLowerCase().endsWith(`.${suffix}`) ? `This environment only connects test domains ending in .${suffix}` : null
+}
+
+/** Every Cloudflare custom-hostname call names the hostname it is about, and is refused here when the environment may not touch it. */
 async function cloudflareRequest<T>(
   env: DomainEnv,
-  path: string,
+  hostname: string,
+  id: string | null,
   init: RequestInit = {},
   signal?: AbortSignal
 ): Promise<T> {
   requireCloudflareConfig(env)
+  const refusal = hostnameRefusal(env, hostname)
+  if (refusal) throw new Error(refusal)
+  const path = `/zones/${env.CF_CUSTOM_HOSTNAMES_ZONE_ID}/custom_hostnames${id ? `/${id}` : ''}`
 
   const response = await fetch(`${CF_API_BASE}${path}`, {
     ...init,
@@ -322,7 +341,7 @@ async function createCloudflareHostname(
   hostname: string,
   signal?: AbortSignal
 ): Promise<CloudflareCustomHostname> {
-  return cloudflareRequest<CloudflareCustomHostname>(env, `/zones/${env.CF_ZONE_ID}/custom_hostnames`, {
+  return cloudflareRequest<CloudflareCustomHostname>(env, hostname, null, {
     method: 'POST',
     body: JSON.stringify({
       hostname,
@@ -331,19 +350,19 @@ async function createCloudflareHostname(
   }, signal)
 }
 
-async function getCloudflareHostname(env: DomainEnv, id: string, signal?: AbortSignal): Promise<CloudflareCustomHostname> {
-  return cloudflareRequest<CloudflareCustomHostname>(env, `/zones/${env.CF_ZONE_ID}/custom_hostnames/${id}`, {}, signal)
+async function getCloudflareHostname(env: DomainEnv, hostname: string, id: string, signal?: AbortSignal): Promise<CloudflareCustomHostname> {
+  return cloudflareRequest<CloudflareCustomHostname>(env, hostname, id, {}, signal)
 }
 
-async function patchCloudflareHostname(env: DomainEnv, id: string, strategy: DomainRecord['validation_strategy'], signal?: AbortSignal): Promise<CloudflareCustomHostname> {
-  return cloudflareRequest<CloudflareCustomHostname>(env, `/zones/${env.CF_ZONE_ID}/custom_hostnames/${id}`, {
+async function patchCloudflareHostname(env: DomainEnv, hostname: string, id: string, strategy: DomainRecord['validation_strategy'], signal?: AbortSignal): Promise<CloudflareCustomHostname> {
+  return cloudflareRequest<CloudflareCustomHostname>(env, hostname, id, {
     method: 'PATCH',
     body: JSON.stringify({ ssl: cloudflareSslSettings(strategy) })
   }, signal)
 }
 
-async function deleteCloudflareHostname(env: DomainEnv, id: string): Promise<void> {
-  await cloudflareRequest(env, `/zones/${env.CF_ZONE_ID}/custom_hostnames/${id}`, { method: 'DELETE' })
+async function deleteCloudflareHostname(env: DomainEnv, hostname: string, id: string): Promise<void> {
+  await cloudflareRequest(env, hostname, id, { method: 'DELETE' })
 }
 
 function firstSslValidation(hostname: CloudflareCustomHostname) {
@@ -638,7 +657,7 @@ export async function createCustomDomainPair(
     role: (domain === canonical ? 'canonical' : 'secondary') as DomainRole
   }))
   const cloudflareByDomainId = new Map<string, CloudflareCustomHostname>()
-  const createdHostnameIds: string[] = []
+  const createdHostnames: Array<{ id: string; hostname: string }> = []
   const insertedDomainIds: string[] = []
   const records: DomainRecord[] = []
 
@@ -647,7 +666,7 @@ export async function createCustomDomainPair(
     for (const entry of entries) {
       const hostname = await createCloudflareHostname(env, entry.domain)
       cloudflareByDomainId.set(entry.id, hostname)
-      if (hostname.id) createdHostnameIds.push(hostname.id)
+      if (hostname.id) createdHostnames.push({ id: hostname.id, hostname: entry.domain })
     }
 
     // The pair, what the owner did and what it achieved commit as one: the
@@ -702,11 +721,11 @@ export async function createCustomDomainPair(
     // that fails does not strand the rest; whatever was left behind is named
     // in the error this function throws.
     const leftBehind: string[] = []
-    for (const hostnameId of createdHostnameIds) {
+    for (const created of createdHostnames) {
       try {
-        await deleteCloudflareHostname(env, hostnameId)
+        await deleteCloudflareHostname(env, created.hostname, created.id)
       } catch (cleanupError) {
-        leftBehind.push(`Cloudflare hostname ${hostnameId} (${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)})`)
+        leftBehind.push(`Cloudflare hostname ${created.id} (${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)})`)
       }
     }
 
@@ -747,13 +766,13 @@ export async function syncDomainWithCloudflare(
     dnsInspection = await inspectDomainResolution(env, domain.domain)
     const providerId = domain.cloudflare_hostname_id
     hostname = providerId
-      ? await getCloudflareHostname(env, providerId)
+      ? await getCloudflareHostname(env, domain.domain, providerId)
       : await createCloudflareHostname(env, domain.domain)
     if (!hostname.id || (providerId && hostname.id !== providerId) || hostname.hostname !== domain.domain) {
       throw new Error('The Cloudflare hostname does not match this domain')
     }
     if (providerId && actorId && (hostname.status !== 'active' || hostname.ssl?.status !== 'active')) {
-      hostname = await patchCloudflareHostname(env, providerId, domain.validation_strategy)
+      hostname = await patchCloudflareHostname(env, domain.domain, providerId, domain.validation_strategy)
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
@@ -785,7 +804,7 @@ export async function deleteCustomDomain(
   let cloudflareDeleteError: string | null = null
   if (domain.cloudflare_hostname_id) {
     try {
-      await deleteCloudflareHostname(env, domain.cloudflare_hostname_id)
+      await deleteCloudflareHostname(env, domain.domain, domain.cloudflare_hostname_id)
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error('Cloudflare hostname deletion failed')
       cloudflareDeleteError = normalizedError.message || 'Cloudflare hostname deletion failed'

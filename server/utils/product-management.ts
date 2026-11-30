@@ -2479,7 +2479,7 @@ type BookingScheduleScopeRow = { product_id: string; location_id: string | null 
 
 export function bookingScheduleScopesQuery(organizationId: string | { sql: string }, ids: BatchQuery) {
   return { query: `
-    WITH configured AS (
+    WITH configured AS MATERIALIZED (
       SELECT c.* FROM product_booking_configs c WHERE c.organization_id=${typeof organizationId === 'string' ? '?' : organizationId.sql} AND c.duration_minutes>0
         AND c.product_id IN (${ids.query})
         AND (c.scheduling_mode<>'provider' OR EXISTS (
@@ -2487,8 +2487,8 @@ export function bookingScheduleScopesQuery(organizationId: string | { sql: strin
             AND ms.timezone IS NOT NULL AND json_array_length(ms.weekly_json)>0))
     )
     SELECT c.product_id, pl.location_id FROM configured c
-      JOIN product_locations pl ON pl.organization_id=c.organization_id AND pl.product_id=c.product_id
-      JOIN business_locations l ON l.id=pl.location_id AND l.organization_id=c.organization_id
+      CROSS JOIN product_locations pl ON pl.organization_id=c.organization_id AND pl.product_id=c.product_id
+      CROSS JOIN business_locations l ON l.id=pl.location_id AND l.organization_id=c.organization_id
       WHERE l.status='active' AND ((
         c.seating_interval_minutes IS NOT NULL AND (json_array_length(l.opening_hours,'$.periods')>0 OR EXISTS (
           SELECT 1 FROM json_each(l.special_hours) WHERE json_extract(value,'$.kind')='hours'

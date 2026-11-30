@@ -18,9 +18,9 @@ export default defineHandler(async (event) => {
   if (readString(notification, 'type') !== 'ssl.custom_hostname_certificate.deployment.succeeded') return new Response(null, { status: 204 })
 
   const zone = readString(readRecord(metadata, 'zone'), 'id')
-  if (!env.CF_ACCOUNT_ID || !env.CF_ZONE_ID) return jsonResponse({ error: 'Cloudflare account and zone must be configured' }, { status: 503 })
+  if (!env.CF_ACCOUNT_ID || !env.CF_CUSTOM_HOSTNAMES_ZONE_ID) return jsonResponse({ error: 'Cloudflare account and zone must be configured' }, { status: 503 })
   if (readString(readRecord(metadata, 'account'), 'id') !== env.CF_ACCOUNT_ID
-    || zone !== env.CF_ZONE_ID) return jsonResponse({ error: 'Unexpected Cloudflare account or zone' }, { status: 403 })
+    || zone !== env.CF_CUSTOM_HOSTNAMES_ZONE_ID) return jsonResponse({ error: 'Unexpected Cloudflare account or zone' }, { status: 403 })
 
   const data = readRecord(payload, 'data')
   const providerId = readString(data, 'id')

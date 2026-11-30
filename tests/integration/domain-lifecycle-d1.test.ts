@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import domainWebhook from '../../server/api/integrations/cloudflare/custom-hostnames/webhook.post.ts'
-import { createSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain } from '../../server/utils/domains.ts'
+import { createSystemSubdomain, isSystemSubdomainSpent, ensureDomainAvailable, syncDomainWithCloudflare, deleteCustomDomain, validateCustomDomain } from '../../server/utils/domains.ts'
 import { checkDashboardDomainGroup, connectDashboardDomain } from '../../server/utils/domain-dashboard-actions.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DomainRecord } from '../../server/utils/domains.ts'
@@ -20,7 +20,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await db.prepare("INSERT INTO organization(id,name,slug, default_currency, timezone) VALUES('org','Org','org', 'USD', 'UTC'),('other','Other','other', 'USD', 'UTC'),('audit','Audit','audit', 'USD', 'UTC')").run()
     await db.prepare("INSERT INTO user(id,name,email) VALUES('operator','Operator','operator@example.test')").run()
     await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('audit-owner','audit','operator','owner')").run()
-    const env = { NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'example.test', CF_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_API_TOKEN: 'test', CF_SAAS_CNAME_TARGET: 'target.example.test' }
+    const env = { NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'example.test', CF_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_ZONE_ID: 'zone', CF_CUSTOM_HOSTNAMES_API_TOKEN: 'test', CF_SAAS_CNAME_TARGET: 'target.example.test' }
     await createSystemSubdomain(env, db, 'org', 'first')
     await createSystemSubdomain(env, db, 'org', 'second')
     assert.equal(await isSystemSubdomainSpent(env, db, 'first'), true)
@@ -32,6 +32,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
       VALUES ('other-custom','other','other.example.test','custom','pending','other-provider')`).run()
     await db.prepare("INSERT INTO subscription (id, plan, referenceId, status) VALUES ('sub-audit', 'growth', 'audit', 'active')").run()
     let requestsMade = 0
+    let hostnameCalls = 0
     let providerMode: 'pending' | 'observe' | 'stale' | 'delete-failed' | 'delete-success' | 'live-cutover' = 'pending'
     let dnsCutover = false
     let providerAvailable = true
@@ -41,6 +42,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     let zarazConfig: unknown = { tools: {}, triggers: {}, settings: { ecommerce: true } }
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       const request = new URL(String(url))
+      if (request.pathname.includes('/custom_hostnames')) hostnameCalls += 1
       if (request.pathname.endsWith('/settings/zaraz/config')) {
         if (init?.method === 'PUT') zarazConfig = JSON.parse(String(init.body))
         else zarazReads += 1
@@ -208,6 +210,19 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     // The deletion and its audit row commit together.
     assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'audit' AND event_name = 'domain_deleted'").first('n'), 1)
     assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id = 'other'").first('n'), 0)
+
+    // An environment that shares the hostname zone touches only its test suffix:
+    // any other hostname is refused before Cloudflare is called.
+    const fenced = { ...dashboardEnv, CF_CUSTOM_HOSTNAMES_TEST_SUFFIX: 'test.example.org' }
+    const callsBefore = hostnameCalls
+    assert.deepEqual(validateCustomDomain(fenced, 'customer.example.net'), { valid: false, reason: 'This environment only connects test domains ending in .test.example.org' })
+    assert.deepEqual(validateCustomDomain(fenced, 'www.pair.test.example.org'), { valid: true })
+    const [customerRow] = await storedDomains(db, 'other')
+    assert.ok(customerRow?.cloudflare_hostname_id)
+    await assert.rejects(syncDomainWithCloudflare(fenced, db, customerRow), /only connects test domains/)
+    await assert.rejects(deleteCustomDomain(fenced, db, customerRow.id, 'system'), /only connects test domains/)
+    assert.equal((await storedDomains(db, 'other')).length, 1)
+    assert.equal(hostnameCalls, callsBefore)
 
     // The audit trail belongs to the organization it describes: deleting the
     // organization takes its entries with it rather than stranding them.

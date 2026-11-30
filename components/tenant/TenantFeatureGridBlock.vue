@@ -80,17 +80,20 @@
         <article
           v-for="(feature, index) in features"
           :key="index"
-          class="relative h-full rounded-2xl border border-default bg-elevated p-8 shadow-sm"
+          class="relative h-full overflow-hidden rounded-2xl border border-default bg-elevated shadow-sm"
+          :class="pictures && feature.media[0]?.public_url ? 'pb-8' : 'p-8'"
         >
-          <div v-if="feature.media[0]?.public_url" class="mb-6 h-14">
+          <img v-if="pictures && feature.media[0]?.public_url" :src="feature.media[0].public_url!" :alt="feature.title" width="800" height="600" loading="lazy" class="mb-6 aspect-[4/3] w-full object-cover">
+          <div v-else-if="feature.media[0]?.public_url" class="mb-6 h-14">
             <img :src="feature.media[0].public_url!" :alt="feature.title" width="64" height="64" loading="lazy" class="h-full w-auto max-w-full rounded object-contain">
           </div>
           <TenantFeatureIcon v-else-if="feature.icon" :name="feature.icon" class="mb-6 size-8 text-primary" />
-          <h3 class="mt-4 tenant-display text-xl font-bold text-highlighted">
-            {{ feature.title }}
+          <h3 class="tenant-display text-xl font-bold text-highlighted" :class="pictures && feature.media[0]?.public_url ? 'px-8' : 'mt-4'">
+            <NuxtLink v-if="feature.url" :to="feature.url" class="after:absolute after:inset-0">{{ feature.title }}</NuxtLink>
+            <template v-else>{{ feature.title }}</template>
           </h3>
-          <TenantRichText v-if="feature.body" unstyled class="prose prose-sm mt-3 max-w-none text-sm text-default" :content="feature.body" />
-          <p v-else-if="feature.description" class="mt-3 text-sm leading-relaxed text-muted">{{ feature.description }}</p>
+          <TenantRichText v-if="feature.body" unstyled class="prose prose-sm mt-3 max-w-none text-sm text-default" :class="{ 'px-8': pictures && feature.media[0]?.public_url }" :content="feature.body" />
+          <p v-else-if="feature.description" class="mt-3 text-sm leading-relaxed text-muted" :class="{ 'px-8': pictures && feature.media[0]?.public_url }">{{ feature.description }}</p>
         </article>
       </div>
       <div v-if="ctaLabel && ctaUrl" class="mt-12 flex justify-center">
@@ -118,6 +121,7 @@ const ctaUrl = computed(() => {
   return url && isInternalRoute(url) ? localePath(url) : url
 })
 
+const pictures = computed(() => blockText(props.block.data.layout) === 'pictures')
 const isArticles = computed(() => blockText(props.block.data.source) === 'organization_posts' || props.page.recipe === 'blog')
 
 const features = computed(() => blockRecords(props.block.data.items).map((item, index) => {
@@ -127,6 +131,7 @@ const features = computed(() => blockRecords(props.block.data.items).map((item, 
     title: blockText(item.title),
     description: blockText(item.description),
     body: blockText(item.body),
+    url: (() => { const url = blockText(item.url); return url && isInternalRoute(url) ? localePath(url) : url })(),
     icon: blockText(item.icon),
     media: mediaRecords.map(m => ({
       asset_id: blockText(m.asset_id) || '',

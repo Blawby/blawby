@@ -1,4 +1,5 @@
 import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/bookings'
+import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardFetch, type DashboardRequestScope } from '~/composables/dashboardFetch'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { organizationRoles } from '~/utils/organization-access'
@@ -36,6 +37,8 @@ export interface DashboardOrganization {
   /** The modules this organization has (resolveCmsCapabilities); whether a screen exists reads this. */
   calendar: CalendarCapabilities
   features: ProductFeature[]
+  /** What the workspace is: its business type's name and this member's sections (utils/workspace-description.ts). */
+  workspace: WorkspaceDescription
 }
 
 export interface DashboardLocation {
@@ -55,8 +58,12 @@ export interface DashboardLocation {
 }
 
 
-/** A workspace the account belongs to, with its mark (`logo` placement) for the switcher; null when it has none. */
-export type DashboardWorkspaceLink = Pick<DashboardOrganization, 'id' | 'name' | 'slug'> & { image_url: string | null }
+/** A workspace the account belongs to, with its mark (`logo` placement) for the switcher (null when it has none) and what it is, for the shell's tabs. */
+export type DashboardWorkspaceLink = Pick<DashboardOrganization, 'id' | 'name' | 'slug' | 'workspace'> & { image_url: string | null }
+export const isDashboardWorkspaceLink = (value: unknown): value is DashboardWorkspaceLink => isRecord(value)
+  && typeof value.id === 'string' && typeof value.name === 'string' && typeof value.slug === 'string'
+  && (value.image_url === null || typeof value.image_url === 'string')
+  && workspaceDescriptionSchema.safeParse(value.workspace).success
 
 interface DashboardContextResponse {
   success: boolean
@@ -97,6 +104,7 @@ const isDashboardOrganization = (value: unknown): value is DashboardOrganization
   && typeof value.timezone === 'string'
   && Array.isArray(value.features) && value.features.every(feature => typeof feature === 'string')
   && calendarCapabilitiesSchema.safeParse(value.calendar).success
+  && workspaceDescriptionSchema.safeParse(value.workspace).success
   && isMediaList(value.media)
   && (value.media as Array<Record<string, unknown>>).every(item => item.presentation === null || (isRecord(item.presentation) && LOGO_SHAPES.includes(item.presentation.shape as LogoPresentation['shape'])))
 
@@ -121,9 +129,7 @@ const isDashboardContextResponse = (value: unknown): value is DashboardContextRe
   && isDashboardOrganization(value.organization)
   && typeof value.has_unread === 'boolean'
   && Array.isArray(value.workspaces)
-  && value.workspaces.every(workspace => isRecord(workspace)
-    && typeof workspace.id === 'string' && typeof workspace.name === 'string' && typeof workspace.slug === 'string'
-    && (workspace.image_url === null || typeof workspace.image_url === 'string'))
+  && value.workspaces.every(isDashboardWorkspaceLink)
   && Array.isArray(value.locations)
   && value.locations.every(isDashboardLocation)
 

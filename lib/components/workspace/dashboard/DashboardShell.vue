@@ -133,7 +133,8 @@ import DashboardTopNav from '~/lib/components/workspace/dashboard/DashboardTopNa
 import DashboardMenuSlideover from '~/lib/components/workspace/dashboard/DashboardMenuSlideover.vue'
 import type { DashboardScopeHeaderModel } from '~/lib/components/workspace/dashboard/DashboardScopeHeader.vue'
 import { dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
-import type { DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
+import { isDashboardWorkspaceLink, type DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
+import type { WorkspaceSectionId } from '~/utils/workspace-description'
 import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 import { authClient } from '~/lib/auth-client'
 import { reconcileAnalyticsConsent } from '~/composables/useAnalyticsConsentReconciliation'
@@ -192,14 +193,13 @@ const dashboard = useDashboardOrganization()
 const userId = computed(() => sessionData.value?.user.id)
 const accountScope = computed(() => dashboard.scope.value === null)
 const isAccountWorkspaces = (value: unknown): value is { organizations: DashboardWorkspaceLink[] } => isRecord(value) && Array.isArray(value.organizations)
-  && value.organizations.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.name === 'string' && typeof row.slug === 'string'
-    && (row.image_url === null || typeof row.image_url === 'string'))
+  && value.organizations.every(isDashboardWorkspaceLink)
 const accountWorkspaces = useAsyncData('dashboard:account-workspaces', async (_app, { signal }) => {
   const reader = userId.value
   if (!reader || !accountScope.value) return null
   // The account's organizations with their marks: the same read the Organizations list and the iOS switcher use.
   const result = await applicationFetch('/api/account/organizations', { signal, validate: isAccountWorkspaces })
-  return { user_id: reader, workspaces: result.organizations.map(({ id, name, slug, image_url }) => ({ id, name, slug, image_url })) }
+  return { user_id: reader, workspaces: result.organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })) }
 }, { immediate: false, server: false })
 if (import.meta.client) {
   watch([accountScope, userId], ([account, reader]) => {
@@ -415,15 +415,17 @@ const navTargets = computed<DashboardMobileNavItem[]>(() => {
     { key: 'calendar', label: 'Calendar', icon: 'i-lucide-calendar-days', to: '/dashboard/account/calendar' },
     { key: 'messages', label: 'Messages', icon: 'i-lucide-message-square', to: '/dashboard/account/messages' },
   ]
-  if (!scopeOrganization.value) return []
-  const organizationBase = `/dashboard/${encodeURIComponent(scopeOrganization.value.slug)}`
-  return [
-    { key: 'today', label: 'Today', icon: 'i-lucide-bookmark', to: organizationBase },
-    { key: 'calendar', label: 'Calendar', icon: 'i-lucide-calendar-days', to: `${organizationBase}/calendar` },
-    // Everything the organization offers, whatever its kind; Airbnb's Listings tab.
-    { key: 'catalog', label: 'Catalog', icon: 'i-lucide-layout-grid', to: `${organizationBase}/products` },
-    { key: 'messages', label: 'Messages', icon: 'i-lucide-message-square', to: `${organizationBase}/messages` },
-  ]
+  const scoped = scopeOrganization.value
+  if (!scoped) return []
+  // The organization's tabs are its workspace description's sections, the list the iOS app draws too:
+  // the routed organization's own, otherwise the active organization's from the account's workspaces.
+  const description = organization.value?.id === scoped.id ? organization.value.workspace : organizations.value.find(link => link.id === scoped.id)?.workspace
+  if (!description) return []
+  const organizationBase = `/dashboard/${encodeURIComponent(scoped.slug)}`
+  // Menu is the shell's own control: a slideover at md and up, the menu page below it.
+  const routes: Record<Exclude<WorkspaceSectionId, 'menu'>, string> = { today: organizationBase, calendar: `${organizationBase}/calendar`, catalog: `${organizationBase}/products`, messages: `${organizationBase}/messages` }
+  // A section added by a deploy after this page loaded has no route in it yet; the next load draws it.
+  return description.sections.flatMap(section => Object.hasOwn(routes, section.id) ? [{ key: section.id, label: section.label, icon: section.icon, to: routes[section.id as keyof typeof routes] }] : [])
 })
 
 // The top nav (tablet and desktop, md and up) and the bottom bar (mobile, below

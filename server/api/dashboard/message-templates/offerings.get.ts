@@ -26,6 +26,8 @@ export default defineHandler(async (event) => {
   return jsonResponse({
     ...await listMessageOfferings(db, access),
     triggers,
+    // What a message's "applies to" list holds here: Homes, Tables and experiences, Consultations.
+    scope_label: words.scope,
     can_manage: access.manage,
     offset_days: offsets('day', SCHEDULE_LIMITS.days, 'On the day'),
     offset_hours: offsets('hour', SCHEDULE_LIMITS.hours, 'At the event'),

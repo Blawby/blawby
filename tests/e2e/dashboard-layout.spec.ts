@@ -166,7 +166,7 @@ test.describe('dashboard pane hierarchy', () => {
     try {
       const balances = await page.request.get(`/api/dashboard/payments/unpaid?org=${tenant.slug}`)
       expect(balances.status(), await balances.text()).toBe(200)
-      expect(await balances.json()).toEqual({ bookings: [] })
+      expect(await balances.json()).toEqual({ bookings: [], note: null })
       await page.setViewportSize(PHONE)
       await open(page, `/dashboard/${tenant.slug}/payments`)
       const payments = page.locator('#dashboard-panel-organization-payments')

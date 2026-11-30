@@ -1,6 +1,6 @@
 import type { Subscription } from '@better-auth/stripe'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import type { stripe_connected_accounts } from '~/server/db/schema'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { getPlanEntitlements, type EntitlementsMap } from '~/server/utils/billing-entitlements'
@@ -85,7 +85,7 @@ export async function readCheckoutSeller(db: DbClient, organizationId: string) {
 
 export function checkoutSellerQuery(organization: BatchQuery): BatchQuery {
   return {
-    query: `SELECT a.*, o.id AS seller_id, o.slug AS seller_slug, o.subdomain AS seller_subdomain,
+    query: `SELECT ${tableColumnsSql(schema.stripe_connected_accounts, 'a')}, o.id AS seller_id, o.slug AS seller_slug, o.subdomain AS seller_subdomain,
       o.stripeCustomerId AS seller_customer_id,
       EXISTS (SELECT 1 FROM payment_servicing_tenants ps WHERE ps.organization_id=o.id) AS servicing,
       s.id AS subscription_id, s.plan AS subscription_plan, s.status AS subscription_status, s.periodEnd AS period_end,

@@ -1,7 +1,7 @@
 import { parseCookie } from 'cookie-es'
 import type { ProductKind } from '~/shared/product-details'
 import { HTTPError, type H3Event } from 'nitro'
-import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, type BatchQuery, type DbClient } from '~/server/db'
 import { faqBlockSource, faqItems, qaListQuery, type QaDocument } from '~/server/utils/location-qa'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { prepareTenantPageAtPath, publicTenantPageSql, type TenantPageDto } from '~/server/utils/content/pages'
@@ -186,25 +186,26 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
     UNION SELECT g.id FROM product_variants v JOIN media_placements g ON g.organization_id = v.organization_id
         AND g.owner_type = 'product' AND g.owner_id = v.product_id AND g.asset_id = v.media_asset_id
       WHERE v.organization_id = ${org} AND v.product_id IN (SELECT id FROM catalog_ids) AND v.media_asset_id IS NOT NULL`
-  const coverMedia = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
+  const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
     owners: { sql: 'SELECT id FROM catalog_ids' }, slot: ['image', 'gallery'], placementIds: { sql: covers } })
-  const media = { query: `WITH catalog_ids AS MATERIALIZED (${offerings.ids.query}) ${coverMedia.query.trimStart()}`,
-    params: [...offerings.ids.params ?? [], ...coverMedia.params ?? []] }
   const paths = { query: `SELECT root.product_id, rep.path
     FROM content_documents root JOIN content_documents rep ON rep.root_id=root.id AND rep.row_role='representation' AND rep.locale=${locale.sql}
     WHERE root.organization_id=${org} AND root.kind='page' AND rep.path IS NOT NULL
-      AND root.product_id IN (${offerings.ids.query}) AND ${publicTenantPageSql('root')}`, params: [...locale.params ?? [], ...offerings.ids.params ?? []] }
+      AND root.product_id IN (SELECT id FROM catalog_ids) AND ${publicTenantPageSql('root')}`, params: locale.params }
+  // One statement selects the page's offerings once; every part reads that set.
+  const catalog = mergeStatements(offerings.ids, [...offerings.queries, collections, media, paths])
   return {
-    queries: [...offerings.queries, collections, media, paths],
+    queries: [catalog.query],
     async read(rows: D1Result[], context: { db: DbClient; env: CloudflareEnv; organizationId: string; locale: string; site: AuthoredPageSite; locations: Array<{ id: string; slug: string }>; localizations: readonly ExactPublicLocalization[] | null }) {
       const { db, env, organizationId, locale, site, locations, localizations } = context
-      const products = (await offerings.read(rows.slice(0, offerings.queries.length), db, env, organizationId, site.default_currency as CurrencyCode | null)).map(publicProduct)
+      const parts = catalog.read(rows[0]!)
+      const products = (await offerings.read(parts.slice(0, offerings.queries.length), db, env, organizationId, site.default_currency as CurrencyCode | null)).map(publicProduct)
       return {
         products: localizations ? projectExactLocalizedCollection('product', products, localizations) : products,
-        collections: rows.at(-3)!.results as Array<{ id: string; location_id: string | null }>,
+        collections: parts.at(-3)!.results as Array<{ id: string; location_id: string | null }>,
         locations: localizations ? projectExactLocalizedCollection('business_location', locations, localizations) : locations,
-        media: groupMediaPlacements(rows.at(-2)!.results), locale, localizations,
-        pageRepresentations: rows.at(-1)!.results as { product_id: string; path: string }[],
+        media: groupMediaPlacements(parts.at(-2)!.results), locale, localizations,
+        pageRepresentations: parts.at(-1)!.results as { product_id: string; path: string }[],
       }
     },
   }

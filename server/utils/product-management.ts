@@ -7,7 +7,7 @@ import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
-import { d1JsonArray, d1JsonValue, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonArray, d1JsonValue, executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -284,7 +284,7 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     // for each: 184,000 rows for one 365-dish menu. `+pr.organization_id`
     // keeps it off the (organization, variant) index, which walks a home's
     // dated night prices: 12,852 rows for 59 homes' 61 base prices.
-    { query: `SELECT pr.* FROM product_variants v
+    { query: `SELECT ${tableColumnsSql(schema.prices, 'pr')} FROM product_variants v
       CROSS JOIN prices pr ON +pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
       WHERE v.organization_id = ${org} AND v.product_id IN (${selection.query}) AND pr.stay_date IS NULL AND pr.weekend = 0
       ORDER BY pr.product_variant_id, pr.valid_from_at, pr.id`, params },
@@ -616,25 +616,25 @@ export function preparePublicProductSelection(organizationId: string | { sql: st
   }
 }
 
-/** Public page grids name their offerings before reading their relationships and publication readiness. */
+/**
+ * Public page grids name their offerings once, as `catalog_ids`, and every
+ * relationship and readiness statement reads that set.
+ */
 export function preparePublishedOfferingGrid(organization: { sql: string }, predicate: string) {
   const selection = organizationProductSelection({ organizationId: organization, publishedOnly: true })
-  const selected = `${selection.selection} AND (${predicate})`
-  const { params } = selection
-  const idQuery = (condition?: string) => ({ query: `SELECT p.id ${selected}${condition ? ` AND (${condition})` : ''}`, params })
-  const ids = idQuery()
-  const relations = prepareProductRelations(organization, ids)
+  const ids = { name: 'catalog_ids', query: `SELECT p.id ${selection.selection} AND (${predicate})`, params: selection.params }
+  const catalog = { query: 'SELECT id FROM catalog_ids' }
+  const relations = prepareProductRelations(organization, catalog)
   return {
     ids,
     queries: [
-      { query: `SELECT ${PRODUCT_COLUMNS} ${selected} ORDER BY p.name, p.id`, params },
+      { query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM catalog_ids) ORDER BY p.name, p.id` },
       ...relations.queries,
-      bookingScheduleScopesQuery(organization, idQuery("p.order_url IS NULL OR p.order_url = ''")),
+      bookingScheduleScopesQuery(organization, { query: `SELECT p.id FROM products p
+        WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM catalog_ids) AND (p.order_url IS NULL OR p.order_url = '')` }),
       checkoutSellerQuery({
-        query: `CASE WHEN EXISTS (SELECT 1 ${selected}
-          AND EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id=p.organization_id
-            AND c.product_id=p.id AND c.online_payment_required=1)) THEN ${organization.sql} END`,
-        params,
+        query: `CASE WHEN EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${organization.sql}
+          AND c.product_id IN (SELECT id FROM catalog_ids) AND c.online_payment_required = 1) THEN ${organization.sql} END`,
       }),
     ],
     async read([products, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {

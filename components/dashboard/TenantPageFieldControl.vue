@@ -1,6 +1,6 @@
 <template>
   <!-- A choice with nothing to choose is not a control. -->
-  <UFormField v-if="!isEmptyChoice" :label="field.label" :required="field.required" :description="description">
+  <UFormField v-if="!isEmptyChoice" :label="field.label" :required="field.required" :description="description" :help="help">
     <!-- A list of plain strings — how_to's tools and supplies. -->
     <UInputTags
       v-if="field.kind === 'list'"
@@ -126,6 +126,7 @@ import MediaPicker from '~/lib/components/workspace/media/MediaPicker.vue'
 import TenantPageGalleryField from '~/components/dashboard/TenantPageGalleryField.vue'
 import TenantPageCalculatorField from '~/components/dashboard/TenantPageCalculatorField.vue'
 import { isPlatformSite } from '~/utils/site-routing'
+import { VIDEO_UPLOAD_DATE_NOTICE, videoUploadDate } from '~/shared/youtube-video'
 import type { TenantPageField } from '~/utils/tenant-page-blocks'
 
 /**
@@ -178,6 +179,9 @@ const description = computed(() => {
   if (props.field.pairedWith) return 'Set this together with its pair, or leave both empty.'
   return undefined
 })
+
+/** A video without an upload date is left out of the page's structured data, so the gap is said where it is filled. */
+const help = computed(() => props.fieldKey === 'upload_date' && !videoUploadDate(stringValue.value) ? VIDEO_UPLOAD_DATE_NOTICE : undefined)
 
 /**
  * `level` is the block's own column, not its data. The level control used to

@@ -127,8 +127,10 @@
           <div v-if="editable" class="grid gap-2 sm:grid-cols-2">
             <UInput :model-value="String(block.data.url || '')" placeholder="YouTube link" class="w-full sm:col-span-2" @update:model-value="value => updateBlockData(index, 'url', String(value))" />
             <UInput :model-value="String(block.data.title || '')" placeholder="Video title" class="w-full" @update:model-value="value => updateBlockData(index, 'title', String(value))" />
-            <UInput :model-value="String(block.data.upload_date || '')" placeholder="Upload date (YYYY-MM-DD)" class="w-full" @update:model-value="value => updateBlockData(index, 'upload_date', String(value))" />
-            <UInput :model-value="String(block.data.caption || '')" placeholder="Caption" class="w-full sm:col-span-2" @update:model-value="value => updateBlockData(index, 'caption', String(value))" />
+            <UInput :model-value="String(block.data.upload_date || '')" placeholder="Upload date (YYYY-MM-DD)" aria-label="Upload date" :aria-describedby="videoUploadDate(block.data.upload_date) ? undefined : `upload-date-notice-${index}`" class="w-full" @update:model-value="value => updateBlockData(index, 'upload_date', String(value))" />
+            <p v-if="!videoUploadDate(block.data.upload_date)" :id="`upload-date-notice-${index}`" class="text-sm opacity-70 sm:col-span-2">{{ VIDEO_UPLOAD_DATE_NOTICE }}</p>
+            <UInput :model-value="String(block.data.duration || '')" placeholder="Duration (e.g. 12:30 or PT12M30S)" aria-label="Duration" class="w-full" @update:model-value="value => updateBlockData(index, 'duration', String(value))" />
+            <UInput :model-value="String(block.data.caption || '')" placeholder="Caption" class="w-full" @update:model-value="value => updateBlockData(index, 'caption', String(value))" />
           </div>
           <slot v-if="editable" name="video-editor" :block="block" :index="index" />
         </figure>
@@ -218,7 +220,7 @@ import ContentAiAssistanceSection from '~/components/content/ContentAiAssistance
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
-import { youTubeVideoId } from '~/shared/youtube-video'
+import { VIDEO_UPLOAD_DATE_NOTICE, videoUploadDate, youTubeVideoId } from '~/shared/youtube-video'
 import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils/markdown'
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b5121116c111e71d14d107607b6718c22336d6aa0dbda5950cf002604c8d34a4",
-  "documentationFingerprint": "sha256:4d0e2f4bbd0068d9be2772a196e8efcd2e9324080abe44470f65dd7112b35664",
+  "fingerprint": "sha256:8d719cd0f1c5213598447b923ae8e2ff07de4ead87e35608a92a3f95a587162a",
+  "documentationFingerprint": "sha256:de4b318a49bc756f4e6ff983c4b4c20226ab8564202b130108b5fe6184691ffd",
   "tools": [
     {
       "name": "add_organization_language",
@@ -1835,10 +1835,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -1858,6 +1866,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -1891,6 +1906,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -5407,10 +5423,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -5430,6 +5454,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -5463,6 +5494,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -15570,10 +15602,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -18112,10 +18152,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -18135,6 +18183,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -18168,6 +18223,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -23917,10 +23973,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -23940,6 +24004,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -23973,6 +24044,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -32657,10 +32729,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -32680,6 +32760,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -32713,6 +32800,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -36485,10 +36573,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -36508,6 +36604,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -36541,6 +36644,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -41415,10 +41519,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -41438,6 +41550,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -41471,6 +41590,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -46800,10 +46920,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -46823,6 +46951,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -46856,6 +46991,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -61579,10 +61715,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -61602,6 +61746,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -61635,6 +61786,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -66164,10 +66316,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -66187,6 +66347,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -66220,6 +66387,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -81020,10 +81188,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -81043,6 +81219,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -81076,6 +81259,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -86081,10 +86265,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -86104,6 +86296,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -86137,6 +86336,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -98621,10 +98821,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -98644,6 +98852,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -98677,6 +98892,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -100653,10 +100869,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -100676,6 +100900,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -100709,6 +100940,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -111947,10 +112179,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -114528,10 +114768,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -114551,6 +114799,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -114584,6 +114839,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -129837,10 +130093,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -129860,6 +130124,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -129893,6 +130164,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -133669,10 +133941,18 @@
                   "null"
                 ]
               },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": "string"
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -133692,6 +133972,13 @@
             "additionalProperties": false,
             "properties": {
               "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration": {
+                "description": "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
                 "type": [
                   "string",
                   "null"
@@ -133725,6 +134012,7 @@
                 ]
               },
               "upload_date": {
+                "description": "Required for the video to appear in search structured data. YYYY-MM-DD.",
                 "type": [
                   "string",
                   "null"
@@ -136834,7 +137122,7 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:2c0e56abbd90de36f3a4c73d3128d8e37161b040d8d27e8614739ccb26e3bef5",
+        "create_product": "sha256:de2e1c5285336b54521688421435620206f1e94302ce1a8a447df1baf04c0747",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
@@ -136889,7 +137177,7 @@
       },
       "toolContracts": {
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "create_product": "sha256:2c0e56abbd90de36f3a4c73d3128d8e37161b040d8d27e8614739ccb26e3bef5",
+        "create_product": "sha256:de2e1c5285336b54521688421435620206f1e94302ce1a8a447df1baf04c0747",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
@@ -136935,14 +137223,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
+        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "remove_media": "sha256:d2dd16e415892bd8900fabcf5f0d352af5fdfd03113b144c30fa379f38f14eca",
         "reorder_media": "sha256:f468a025c26e49399929741f6e86101eadca8d620c09acdfd32f2fd3374e3942",
         "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a",
-        "update_site_page": "sha256:6923a946633c555e3ebbb57ededb484a17062e047c8f70abe15661b26e17f187"
+        "update_site_page": "sha256:867806b92acf485942b1131828d823a7efb335cd013547dd315b0a4a46b3dfc9"
       }
     },
     {
@@ -136958,7 +137246,7 @@
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
-        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
+        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:5552901092ddb50f5e4f4f63b498c2b022beb19185315a3d8b0c561851b4f028",
         "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a"
@@ -136973,9 +137261,9 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:2c0e56abbd90de36f3a4c73d3128d8e37161b040d8d27e8614739ccb26e3bef5",
+        "create_product": "sha256:de2e1c5285336b54521688421435620206f1e94302ce1a8a447df1baf04c0747",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
-        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
+        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
@@ -136986,7 +137274,7 @@
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
         "update_organization_settings": "sha256:4f1a62735af2470e974d07b775594aa2a76f8526128c444ee7ad240783d50f13",
-        "update_site_page": "sha256:6923a946633c555e3ebbb57ededb484a17062e047c8f70abe15661b26e17f187"
+        "update_site_page": "sha256:867806b92acf485942b1131828d823a7efb335cd013547dd315b0a4a46b3dfc9"
       }
     },
     {
@@ -137019,14 +137307,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:30fe5981d4d55f9583137bbd0a9f076e9e38f70ea930c263be38cdfdd3a69c03",
-        "get_site_page": "sha256:7948ccf7cf2d663b498297c79b95353e35fd1830c21e3122889a42fca95eca1c",
+        "get_site_page": "sha256:84f85277f680c22889160a9502e269beaac1e5726d00febbd3a47c0fe95329cf",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:c8ee4190c63e157b19c87d4ec8e5d1c87791d4b21c217b961e83a739c0456a4a",
         "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63",
-        "update_site_page": "sha256:6923a946633c555e3ebbb57ededb484a17062e047c8f70abe15661b26e17f187"
+        "update_site_page": "sha256:867806b92acf485942b1131828d823a7efb335cd013547dd315b0a4a46b3dfc9"
       }
     },
     {

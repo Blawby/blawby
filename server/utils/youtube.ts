@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
-import { youTubeWatchUrl } from '~/shared/youtube-video'
+import { isoDurationSeconds, youTubeWatchUrl } from '~/shared/youtube-video'
 import { linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from './auth'
 import { hasOrganizationEntitlement } from './billing'
 import { readIntegration } from './organization-integrations'
@@ -129,7 +129,7 @@ export async function getVideo(accessToken: string, channelId: string, videoId: 
   const description = video.snippet.description ?? ''
   return {
     ...videoSummary(video), description, tags: video.snippet.tags ?? [],
-    chapters: youtubeChapters(description, isoDurationSeconds(video.contentDetails.duration)), captions: await listCaptions(accessToken, videoId),
+    chapters: youtubeChapters(description, reportedDurationSeconds(video.contentDetails.duration)), captions: await listCaptions(accessToken, videoId),
   }
 }
 
@@ -228,12 +228,10 @@ export function youtubeChapters(description: string, durationSeconds: number): A
   })
 }
 
-/** An ISO 8601 duration as YouTube reports one (P1DT2H3M4S) in seconds. */
-export function isoDurationSeconds(duration: string): number {
-  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(duration)
-  if (!match) throw new HTTPError({ statusCode: 502, message: `YouTube returned a duration that is not ISO 8601: ${duration}`, data: { code: 'YOUTUBE_ERROR' } })
-  const [days, hours, minutes, seconds] = match.slice(1).map(part => Number(part ?? 0))
-  return ((days! * 24 + hours!) * 60 + minutes!) * 60 + seconds!
+function reportedDurationSeconds(duration: string): number {
+  const seconds = isoDurationSeconds(duration)
+  if (seconds === null) throw new HTTPError({ statusCode: 502, message: `YouTube returned a duration that is not ISO 8601: ${duration}`, data: { code: 'YOUTUBE_ERROR' } })
+  return seconds
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', '#39': '\'' }

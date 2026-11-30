@@ -56,7 +56,7 @@ function fieldSchema(key: string, field: TenantPageField): Record<string, unknow
   if (field.kind === 'number') return { type: 'integer', ...(field.min !== undefined ? { minimum: field.min } : {}), ...(field.max !== undefined ? { maximum: field.max } : {}) }
   if (field.kind === 'reference' && key.endsWith('_ids')) return { type: 'array', ...(field.min !== undefined ? { minItems: field.min } : {}), items: { type: 'string', minLength: 1, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, uniqueItems: true }
   if (field.kind === 'calculator') return PRICING_CALCULATOR_SCHEMA
-  return { type: field.required ? 'string' : ['string', 'null'], ...(field.options?.length ? { enum: [...field.options.map(option => option.value), ...(!field.required ? [null] : [])] } : {}), ...(field.kind === 'markdown' ? { description: 'Markdown.' } : {}) }
+  return { type: field.required ? 'string' : ['string', 'null'], ...(field.options?.length ? { enum: [...field.options.map(option => option.value), ...(!field.required ? [null] : [])] } : {}), ...(field.kind === 'markdown' || field.description ? { description: [field.kind === 'markdown' ? 'Markdown.' : '', field.description ?? ''].filter(Boolean).join(' ') } : {}) }
 }
 
 function fieldsSchema(fields: Readonly<Record<string, TenantPageField>>): Record<string, unknown> {

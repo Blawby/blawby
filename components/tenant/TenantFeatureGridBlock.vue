@@ -81,8 +81,8 @@
           :key="index"
           class="relative h-full rounded-2xl border border-default bg-elevated p-8 shadow-sm"
         >
-          <div v-if="feature.media[0]?.public_url" class="mb-6 size-14 rounded-lg">
-            <img :src="feature.media[0].public_url!" :alt="feature.title" width="64" height="64" loading="lazy" class="size-full rounded object-cover">
+          <div v-if="feature.media[0]?.public_url" class="mb-6 h-14">
+            <img :src="feature.media[0].public_url!" :alt="feature.title" width="64" height="64" loading="lazy" class="h-full w-auto max-w-full rounded object-contain">
           </div>
           <TenantFeatureIcon v-else-if="feature.icon" :name="feature.icon" class="mb-6 size-8 text-primary" />
           <h3 class="mt-4 tenant-display text-xl font-bold text-highlighted">

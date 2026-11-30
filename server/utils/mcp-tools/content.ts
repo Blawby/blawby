@@ -35,6 +35,8 @@ import { refreshSocialCard } from '~/server/utils/social-card'
 import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
 import { paginateMcpCollection } from '~/server/utils/mcp-pagination'
 import { NOT_HANDLED, optionalString, requiredString, rethrowAsInvalidParams } from './execution'
+import { CLAIMED_PUBLIC_ROUTES } from '#claimed-public-routes'
+import { createRedirects, deleteRedirect, listRedirects, MAX_REDIRECTS_PER_BATCH, REDIRECT_BEHAVIORS, REDIRECT_STATUS_CODES } from '~/server/utils/content/redirects'
 
 // Page writes provide complete required metadata; omitted optional values retain
 // their stored values on update.
@@ -128,6 +130,16 @@ const TENANT_PAGE_LIFECYCLE_OUTPUT = {
   },
   required: ['page'],
 }
+
+const REDIRECT_OBJECT = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' }, from_path: { type: 'string' }, to_path: { type: ['string', 'null'] },
+    status_code: { type: 'integer' }, behavior: { type: 'string' }, locale: { type: 'string' }, created_at: { type: 'string' },
+  },
+  required: ['id', 'from_path', 'to_path', 'status_code', 'behavior', 'locale', 'created_at'],
+  additionalProperties: false,
+} as const
 
 export const CONTENT_TOOLS: McpToolDefinition[] = [
   organizationTool({
@@ -269,6 +281,57 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
           },
         },
         required: ['deleted'],
+      },
+    }),
+  organizationTool({
+      name: 'list_redirects',
+      description: "List the site's redirects: old paths that send visitors to a new path (301 by default) or answer 410 Gone.",
+      domain: 'content',
+      minimumRole: 'admin',
+      inputSchema: { ...paginationInputSchema },
+      outputSchema: {
+        type: 'object',
+        properties: { redirects: { type: 'array', items: REDIRECT_OBJECT }, page_info: pageInfoObject },
+        required: ['redirects', 'page_info'],
+        additionalProperties: false,
+      },
+    }),
+  organizationTool({
+      name: 'create_redirects',
+      description: "Add redirects from old paths to new ones on this site, such as the addresses of a site moved onto Blawby. All rows are written or none: a row whose from_path is already a page, a published article, a built-in page or another redirect, or whose to_path is itself redirected, refuses the whole batch and the error names the row.",
+      domain: 'content',
+      minimumRole: 'admin',
+      inputSchema: {
+        redirects: {
+          type: 'array', minItems: 1, maxItems: MAX_REDIRECTS_PER_BATCH,
+          items: {
+            type: 'object',
+            properties: {
+              from_path: { type: 'string', description: 'The old path, starting with /, with no query string or fragment.' },
+              to_path: { type: 'string', description: 'The path on this site to send visitors to, starting with /. Required unless behavior is gone.' },
+              status_code: { type: 'integer', enum: [...REDIRECT_STATUS_CODES], description: 'Defaults to 301 (permanent).' },
+              behavior: { type: 'string', enum: [...REDIRECT_BEHAVIORS], description: 'redirect (default) sends visitors to to_path; gone answers 410 Gone.' },
+            },
+            required: ['from_path'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['redirects'],
+      outputSchema: { type: 'object', properties: { redirects: { type: 'array', items: REDIRECT_OBJECT } }, required: ['redirects'], additionalProperties: false },
+    }),
+  organizationTool({
+      name: 'delete_redirect',
+      description: 'Delete one redirect; its old path stops redirecting at once.',
+      domain: 'content',
+      minimumRole: 'admin',
+      inputSchema: { redirect_id: { type: 'string', minLength: 1 } },
+      required: ['redirect_id'],
+      outputSchema: {
+        type: 'object',
+        properties: { deleted: { type: 'object', properties: { id: { type: 'string' }, from_path: { type: 'string' } }, required: ['id', 'from_path'], additionalProperties: false } },
+        required: ['deleted'],
+        additionalProperties: false,
       },
     }),
 ]
@@ -545,6 +608,19 @@ export async function handleContentTools(ctx: McpExecutorContext): Promise<unkno
       const document = await requireOrganizationDocument(ctx, existing.document_id)
       await deleteContentBlock(organization.db, blockId, { updated_at: requiredString(args, "updated_at"), actorId: organization.userId })
       return await contentBlocksChanged(ctx, document, null, `Deleted the ${existing.type} block.`)
+    }
+    case "list_redirects": {
+      const redirects = await listRedirects(organization.db, organization.organizationId)
+      const page = paginateMcpCollection(redirects, args, { resource: `redirects:${organization.organizationId}` })
+      return { redirects: page.items, page_info: page.page_info }
+    }
+    case "create_redirects": {
+      const redirects = await createRedirects(organization.db, { organizationId: organization.organizationId, redirects: args.redirects, claims: CLAIMED_PUBLIC_ROUTES })
+      return renderStructuredResponse({ redirects }, `Added ${redirects.length} ${redirects.length === 1 ? 'redirect' : 'redirects'}.`)
+    }
+    case "delete_redirect": {
+      const deleted = await deleteRedirect(organization.db, { organizationId: organization.organizationId, redirectId: requiredString(args, "redirect_id") })
+      return renderStructuredResponse({ deleted }, `Deleted the redirect from ${deleted.from_path}.`)
     }
     default:
       return NOT_HANDLED

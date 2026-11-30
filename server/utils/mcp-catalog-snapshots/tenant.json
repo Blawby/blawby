@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:e4ed07e0cdf9dce93f97317436cc85a58d8d472f32c986128d5566b4346dd83d",
-  "documentationFingerprint": "sha256:b1cdf372f38caeecc3f88c8b177f0a87382710fc4873fbe2a2776f42daba26fb",
+  "fingerprint": "sha256:fb1ebd62d7fd636e70498e155dbf17d6ee38f5ef05921cdb29141125e34f0205",
+  "documentationFingerprint": "sha256:43ae5d67acb714edaa90198d6f8aa2c92c09cff1e275448dadd4e544e4c2070a",
   "tools": [
     {
       "name": "add_organization_language",
@@ -30606,6 +30606,138 @@
       "uiResourceUri": null
     },
     {
+      "name": "create_redirects",
+      "title": "Create redirects",
+      "description": "Add redirects from old paths to new ones on this site, such as the addresses of a site moved onto Blawby. All rows are written or none: a row whose from_path is already a page, a published article, a built-in page or another redirect, or whose to_path is itself redirected, refuses the whole batch and the error names the row.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "redirects": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "behavior": {
+                  "description": "redirect (default) sends visitors to to_path; gone answers 410 Gone.",
+                  "enum": [
+                    "redirect",
+                    "gone"
+                  ],
+                  "type": "string"
+                },
+                "from_path": {
+                  "description": "The old path, starting with /, with no query string or fragment.",
+                  "type": "string"
+                },
+                "status_code": {
+                  "description": "Defaults to 301 (permanent).",
+                  "enum": [
+                    301,
+                    302,
+                    307,
+                    308
+                  ],
+                  "type": "integer"
+                },
+                "to_path": {
+                  "description": "The path on this site to send visitors to, starting with /. Required unless behavior is gone.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from_path"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "redirects"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "redirects": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "behavior": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "from_path": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "status_code": {
+                  "type": "integer"
+                },
+                "to_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "from_path",
+                "to_path",
+                "status_code",
+                "behavior",
+                "locale",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "redirects"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Create redirects"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "content",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "create_site_page",
       "title": "Create site page",
       "description": "Add a new authored site page or a new language version of an existing source page. Existing document IDs and occupied language paths are refused; existing pages and their content are retained. Supply the actual content for the named language; no translation is generated. Pages on a live site can become public immediately. Returns the new document, blocks and editor information.",
@@ -43665,6 +43797,76 @@
         }
       ],
       "domain": "qa",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "delete_redirect",
+      "title": "Delete redirect",
+      "description": "Delete one redirect; its old path stops redirecting at once.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "redirect_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "deleted": {
+            "additionalProperties": false,
+            "properties": {
+              "from_path": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "from_path"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Delete redirect"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "content",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -74822,6 +75024,126 @@
       ],
       "domain": "products",
       "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_redirects",
+      "title": "List redirects",
+      "description": "List the site's redirects: old paths that send visitors to a new path (301 by default) or answer 410 Gone.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque next_cursor from the previous page.",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Page size. Defaults to 50; maximum 100.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "number"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "page_info": {
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "has_more",
+              "next_cursor"
+            ],
+            "type": "object"
+          },
+          "redirects": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "behavior": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "from_path": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "status_code": {
+                  "type": "integer"
+                },
+                "to_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "from_path",
+                "to_path",
+                "status_code",
+                "behavior",
+                "locale",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "redirects",
+          "page_info"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List redirects"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "content",
+      "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null

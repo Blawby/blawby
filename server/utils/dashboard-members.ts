@@ -36,7 +36,6 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
   ])
   const creatorRole = organizationOptions.creatorRole
   const hasCreatorRole = (role: string) => role.split(',').map(value => value.trim()).includes(creatorRole)
-  const roleLabel = (role: string) => role.split(',').map(value => organizationRoleLabel(value.trim())).join(', ')
   const canGrantOwner = hasCreatorRole(organization.role)
   const memberRoles = rolesForVertical(organization.vertical).filter(role => staffAccessWritesEnabled(env) || !organizationRoleCards[role].vertical)
   const roleChoices = memberRoles
@@ -60,7 +59,7 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
         isCurrentUser: member.userId === userId,
         user: { name: member.user.name, email: member.user.email, image: member.user.image ?? null },
         role: member.role,
-        roleLabel: roleLabel(member.role),
+        roleLabel: organizationRoleLabel(member.role),
         roleChoices: canUpdate && (!owner || canGrantOwner) && !(owner && onlyOwner && member.userId === userId) ? roleChoices : [],
         canRemove: canRemove && !owner && member.userId !== userId,
       }
@@ -73,7 +72,7 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
         id: invitation.id,
         email: invitation.email,
         role: invitation.role,
-        roleLabel: roleLabel(invitation.role),
+        roleLabel: organizationRoleLabel(invitation.role),
         expiresAt: invitation.expiresAt,
         statusLabel: 'Pending',
         canResend: canInvite && (!hasCreatorRole(invitation.role) || canGrantOwner),

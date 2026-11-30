@@ -95,14 +95,21 @@ additively and use this sequence for a release that affects the native app.
 Retire an old route or field once supported builds no longer use it.
 
 6. **New values in fields the app decodes.** Adding or changing a value in a
-   field released builds decode as an enum (a workspace `vertical`, a role, a
-   status) is a breaking change for those builds: an unknown value fails the
-   whole response. Before it ships, run the live App Store build's source and
-   the build in review in the Simulator against staging with an account that
-   has the new value, and confirm the screen still loads. Builds older than the
-   first one that decodes the value are not sent it: the server reads
-   `X-Blawby-App-Version` and leaves the value out for them
-   (`server/utils/native-app-verticals.ts` for verticals).
+   field released builds decode as an enum (a role, a status, a calendar mode)
+   is a breaking change for those builds: an unknown value fails the whole
+   response. Before it ships, run the live App Store build's source and the
+   build in review in the Simulator against staging with an account that has
+   the new value, and confirm the screen still loads.
+
+   A new workspace vertical is not such a change. From 1.9.2 the app reads each
+   workspace's `workspace` description (its label and sections,
+   `utils/workspace-description.ts`) and keeps no list of verticals; builds
+   before 1.9.2, which decode `vertical` as an enum, are sent only the four
+   verticals they know (`server/utils/native-app-verticals.ts`). Add the
+   vertical on the server and confirm in a current Simulator build that the
+   workspace shows its label and sections. Delete `vertical` from
+   `GET /api/account/organizations` and that file once `IOS_MINIMUM_VERSION`
+   has reached 1.9.2.
 
 ## Queue and webhook cutover
 

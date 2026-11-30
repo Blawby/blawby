@@ -17,6 +17,7 @@ import { recordRequestPhase } from '~/server/utils/request-metrics'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
 import type { DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
+import { describeWorkspace } from '~/utils/workspace-description'
 
 /** Calendar applicability is read from the same accessible homes and sessions as its views. */
 export function prepareCalendarCapabilities(organization: BatchQuery, userId: string | { sql: string }) {
@@ -83,7 +84,7 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
       ...(locations ? [
         hasUnreadQuery(organizationId, userId, new Date()),
         // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
-        { query: `SELECT o.id, o.name, o.slug, ${ORGANIZATION_LOGO_URL_SQL} AS image_url FROM member m JOIN organization o ON o.id = m.organizationId
+        { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url FROM member m JOIN organization o ON o.id = m.organizationId
           WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
         ...locations.queries,
       ] : []),
@@ -97,7 +98,8 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
         features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]),
         locationData: locations?.read(locationRows, resolvedId),
         has_unread: locations ? presentHasUnread(unread) : undefined,
-        workspaces: workspaces?.results as DashboardWorkspaceLink[] | undefined,
+        workspaces: (workspaces?.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string }> | undefined)
+          ?.map(({ vertical, role, ...link }): DashboardWorkspaceLink => ({ ...link, workspace: describeWorkspace({ vertical, role }) })),
       }
     },
   }
@@ -135,7 +137,7 @@ export function presentDashboardContext(
   const { memberId, ...business } = organization
   return {
     success: true as const,
-    organization: { ...business, effective_plan, media, features, calendar, member_id: memberId },
+    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business), member_id: memberId },
     locations,
     has_unread,
     workspaces,

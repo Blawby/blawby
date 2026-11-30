@@ -1,7 +1,8 @@
 import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
 import { roleAllows } from '~/server/utils/member-access'
-import { rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
+import { workspaceOperationsRoles } from '~/utils/organization-access'
+import { catalogAccess, describeWorkspace } from '~/utils/workspace-description'
 import {defineHandler,HTTPError} from 'nitro'
 import {getQuery} from 'nitro/h3'
 import {cloudflareEnv,jsonResponse} from '~/server/utils/api-response'
@@ -11,10 +12,8 @@ import { mediaPlacementsQuery, groupMediaPlacements } from '~/server/utils/media
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { readableVerticals } from '~/server/utils/native-app-verticals'
-const productRoles = new Set<string>([...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })])
-const kitchenRoles = new Set<string>(rolesAllowing({ menu: ['read'] }))
 const operationsRoles = new Set<string>(workspaceOperationsRoles)
-/** The organizations this account belongs to, each with its mark, vertical, default currency and this account's role: the Organizations list under Account settings and the iOS workspace switcher. */
+/** The organizations this account belongs to, each with its mark, default currency, this account's role and what the workspace is (`workspace`: its label and sections): the Organizations list under Account settings, the web shell's tabs and the iOS app. `vertical` stays for iOS builds before 1.9.2, which read it instead of `workspace`. */
 export default defineHandler(async event=>{
  const env=cloudflareEnv(event)
  const query = getQuery(event)
@@ -39,8 +38,7 @@ export default defineHandler(async event=>{
  const readable = readableVerticals(event)
  const organizations=await Promise.all(rows.filter(row => !readable || readable.has(row.vertical)).map(async ({calendar_json,...row})=>{
    const roles = row.role.split(',').map(value => value.trim())
-   const catalog_access = roles.some(role => productRoles.has(role)) ? 'products' : roles.some(role => kitchenRoles.has(role)) ? 'menu' : 'none'
-   return { ...row, catalog_access, operations_access: roles.some(role => operationsRoles.has(role)), ...(screen ? { can_delete: await roleAllows({organizationId:row.id,role:row.role,permissions:{organization:['delete']}}) } : {}), calendar: calendar.decode(calendar_json), image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null }
+   return { ...row, workspace: describeWorkspace(row), catalog_access: catalogAccess(row.role), operations_access: roles.some(role => operationsRoles.has(role)), ...(screen ? { can_delete: await roleAllows({organizationId:row.id,role:row.role,permissions:{organization:['delete']}}) } : {}), calendar: calendar.decode(calendar_json), image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null }
  }))
  const website_setup_action = screen ? draft!.read(draftRows!) ? {...WEBSITE_ONBOARDING_RESUME_ACTION,kind:'resume' as const} : {...WEBSITE_ONBOARDING_CREATE_ACTION,kind:'create' as const} : undefined
  return jsonResponse({organizations,...(screen ? {website_setup_action} : {})},{headers:{'cache-control':'private, no-store'}})

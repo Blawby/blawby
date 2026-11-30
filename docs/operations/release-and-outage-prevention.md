@@ -13,7 +13,8 @@ history are the release record; do not add release manifests, server release hea
 release locks or rollback scripts.
 
 1. Keep one coherent change in one pull request targeting `staging`.
-2. Pull-request CI runs `Checks` and the E2E suite against a local D1.
+2. Pull-request CI runs `Checks`, the E2E suite and the `iOS contract` check
+   against a local D1.
 3. Merge to `staging` once those pass, and start read-only MCP and browser
    checks on staging as soon as it deploys.
 4. Open or update the `staging` → `main` pull request. Promote only after the
@@ -37,6 +38,24 @@ migration safeguards or production data protections.
 Keep routes and response fields used by supported iOS builds working while
 those builds are installed, including during App Review. Ship server changes
 additively and use this sequence for a release that affects the native app.
+
+**`iOS contract` blocks every release.** CI builds each supported app build
+from its own source, signs it in to a local Worker of the commit under test,
+and has the app's own loaders read the account, the workspace list, a switch
+to each seeded workspace and its Today, Menu, Earnings, Insights, Messages,
+Catalog and Calendar. A response a build cannot decode fails the check with the
+build, the workspace, the endpoint and the field. It runs on every pull request
+and on the push to `main`, where `Deploy production` waits for it.
+
+- The supported builds are the `contract/<version>-<build>` tags in
+  `Blawby/blawby-ios-app` at or above production's `IOS_MINIMUM_VERSION`, plus
+  its `main`. Tag the commit of every build uploaded to Apple and push the tag;
+  raising `IOS_MINIMUM_VERSION` retires the builds below it.
+- The data is the E2E seed (`tests/e2e/seed`). It must hold a workspace of
+  every vertical; the check fails first when one is missing. Seed a business
+  with any other new value the app reads before shipping it.
+- Run it locally with `yarn ios:contract` (Xcode and read access to the app
+  repository; `IOS_APP_REPOSITORY=<path>` reads a local clone instead).
 
 1. **Staging.** Run the affected authenticated checks in the existing deployed
    verification suite. Open each affected screen in the staging demo workspace
@@ -97,9 +116,8 @@ Retire an old route or field once supported builds no longer use it.
 6. **New values in fields the app decodes.** Adding or changing a value in a
    field released builds decode as an enum (a workspace `vertical`, a role, a
    status) is a breaking change for those builds: an unknown value fails the
-   whole response. Before it ships, run the live App Store build's source and
-   the build in review in the Simulator against staging with an account that
-   has the new value, and confirm the screen still loads. Builds older than the
+   whole response. Before it ships, seed a business that carries the new value
+   so `iOS contract` reads it as every supported build. Builds older than the
    first one that decodes the value are not sent it: the server reads
    `X-Blawby-App-Version` and leaves the value out for them
    (`server/utils/native-app-verticals.ts` for verticals).

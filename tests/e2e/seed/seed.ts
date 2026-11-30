@@ -41,7 +41,7 @@ interface TenantPlan {
   name: string
   slug: string
   subdomain: string
-  vertical: 'restaurant' | 'experience' | 'service' | 'lodging'
+  vertical: 'restaurant' | 'experience' | 'service' | 'lodging' | 'agency'
   currency: string
   timezone: string
   /** The Blawby plan the business pays for; null stays on Basic. */
@@ -122,13 +122,14 @@ export async function seedE2e(baseURL: string) {
     await createActors(admin)
     const manifest: SeedManifest = { baseURL, adminUserId: E2E_ADMIN_ID, platformOrganizationId, tenants: {} as SeedManifest['tenants'] }
     const create: CreateTenant = plan => createTenant(baseURL, plan)
-    const [{ seedRestaurant }, { seedExperience }, { seedLegal }, { seedLodging }] = await Promise.all([
-      import('./tenants/restaurant.ts'), import('./tenants/experience.ts'), import('./tenants/legal.ts'), import('./tenants/lodging.ts'),
+    const [{ seedRestaurant }, { seedExperience }, { seedLegal }, { seedLodging }, { seedAgency }] = await Promise.all([
+      import('./tenants/restaurant.ts'), import('./tenants/experience.ts'), import('./tenants/legal.ts'), import('./tenants/lodging.ts'), import('./tenants/agency.ts'),
     ])
     manifest.tenants.restaurant = await seedRestaurant(create)
     manifest.tenants.experience = await seedExperience(create)
     manifest.tenants.legal = await seedLegal(create)
     manifest.tenants.lodging = await seedLodging(create)
+    manifest.tenants.agency = await seedAgency(create)
     const { seedPlatform } = await import('./tenants/platform.ts')
     await seedPlatform(admin, platformOrganizationId)
     mkdirSync(new URL('.', SEED_MANIFEST_PATH), { recursive: true })

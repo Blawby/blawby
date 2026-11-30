@@ -1,0 +1,92 @@
+import { execFile, execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { promisify } from 'node:util'
+import { expect, request, test } from '@playwright/test'
+import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { compareAppVersions, parseAppVersion } from '../../server/utils/app-version'
+import { ALL_VERTICALS } from '../../utils/vertical-copy'
+import { testBaseUrl } from '../e2e/test-env'
+
+// Every iOS build people have installed reads this server. Each one is built
+// from its own released source and signed in to the local Worker, where the
+// app's own loaders read every main screen of every seeded business. A value a
+// build cannot decode fails here, named, instead of on a customer's phone.
+
+const repository = process.env.IOS_APP_REPOSITORY ?? 'git@github.com:Blawby/blawby-ios-app.git'
+const admin = findE2eAuthFixture(E2E_ADMIN_ID)
+
+interface Build { label: string; sha: string }
+
+/** `contract/<version>-<build>` tags mark the builds uploaded to Apple; `main` is the one being prepared. */
+function supportedBuilds(): Build[] {
+  const minimum = /^IOS_MINIMUM_VERSION = "(.*)"$/m.exec(readFileSync('wrangler.toml', 'utf8'))?.[1]
+  if (minimum === undefined) throw new Error('wrangler.toml has no production IOS_MINIMUM_VERSION')
+  const refs = execFileSync('git', ['ls-remote', repository, 'refs/tags/contract/*', 'refs/heads/main'], { encoding: 'utf8' })
+  const builds: Build[] = []
+  for (const line of refs.trim().split('\n')) {
+    const [sha, ref] = line.split('\t') as [string, string]
+    if (ref === 'refs/heads/main') { builds.push({ label: 'main', sha }); continue }
+    const tag = /^refs\/tags\/contract\/(\d+(?:\.\d+)*)-(\d+)$/.exec(ref)
+    if (!tag) throw new Error(`${ref} is not contract/<version>-<build>`)
+    const label = `${tag[1]} (${tag[2]})`
+    if (!minimum || compareAppVersions(parseAppVersion(label)!, parseAppVersion(minimum)!) >= 0) builds.push({ label, sha })
+  }
+  if (!builds.some(build => build.label !== 'main')) throw new Error(`${repository} has no contract/<version>-<build> tag for a released build`)
+  return builds
+}
+
+const run = promisify(execFile)
+
+async function source(sha: string) {
+  const directory = `.wrangler/ios-contract/${sha}`
+  if (!existsSync(`${directory}/ios/project.yml`)) {
+    mkdirSync(directory, { recursive: true })
+    await run('git', ['init', '--quiet'], { cwd: directory })
+    await run('git', ['fetch', '--quiet', '--depth', '1', repository, sha], { cwd: directory })
+    await run('git', ['checkout', '--quiet', 'FETCH_HEAD'], { cwd: directory })
+  }
+  return directory
+}
+
+async function simulator() {
+  const { stdout } = await run('xcrun', ['simctl', 'list', 'devices', 'available', '--json'])
+  const runtimes = JSON.parse(stdout).devices as Record<string, Array<{ udid: string; name: string }>>
+  const phones = Object.keys(runtimes).filter(runtime => runtime.includes('.iOS-')).sort()
+    .flatMap(runtime => runtimes[runtime]!.filter(device => device.name.startsWith('iPhone')))
+  const phone = phones.at(-1)
+  if (!phone) throw new Error('No iPhone Simulator is installed')
+  return phone.udid
+}
+
+test('the seed has a workspace of every business type the server can send', async () => {
+  const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
+  try {
+    const signedIn = await api.post('/api/auth/sign-in/email', { data: { email: admin.email, password: E2E_PASSWORD } })
+    expect(signedIn.status()).toBe(200)
+    const listed = await api.get('/api/account/organizations?onboarding_status=active')
+    expect(listed.status()).toBe(200)
+    const { organizations } = await listed.json() as { organizations: Array<{ vertical: string }> }
+    const seeded = new Set(organizations.map(organization => organization.vertical))
+    expect(ALL_VERTICALS.filter(vertical => !seeded.has(vertical)), 'Add a business of each missing type to tests/e2e/seed, owned by the platform administrator').toEqual([])
+  } finally { await api.dispose() }
+})
+
+for (const build of supportedBuilds()) {
+  test(`iOS ${build.label} reads every screen of every workspace`, async () => {
+    const directory = await source(build.sha)
+    const result = await run('xcodebuild', [
+      'test', '-project', 'ios/Blawby.xcodeproj', '-scheme', 'Blawby', '-destination', `id=${await simulator()}`,
+      '-derivedDataPath', '.derived', `BLAWBY_IDENTITY_URL=${testBaseUrl()}`,
+    ], {
+      cwd: directory, maxBuffer: 512 * 1024 * 1024,
+      env: { ...process.env, TEST_RUNNER_CONTRACT_EMAIL: admin.email, TEST_RUNNER_CONTRACT_PASSWORD: E2E_PASSWORD },
+    }).catch((error: { stdout: string; stderr: string }) => error)
+    const output = `${result.stdout}\n${result.stderr}`
+    const failures = [...new Set(output.split('\n').filter(line => line.startsWith('CONTRACT-FAILURE\t')))]
+      .map(line => line.split('\t').slice(1)).map(([workspace, screen, reason]) => `iOS ${build.label} · ${workspace} · ${screen}: ${reason}`)
+    expect(failures).toEqual([])
+    // No named failure and no success means the build or the Simulator itself failed.
+    expect(output.split('\n').filter(line => /error:|\*\* TEST FAILED \*\*|\*\* BUILD FAILED \*\*/.test(line)).slice(0, 40), `xcodebuild for iOS ${build.label}`).toEqual([])
+    expect(output).toContain('** TEST SUCCEEDED **')
+  })
+}

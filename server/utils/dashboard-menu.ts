@@ -84,8 +84,8 @@ export function prepareDashboardMenu(native = false) {
     title: 'Menu', navigation, permissions, primary_action, promo,
     presentation: dashboardPresentation,
     cards: [
-      ...(totals.length ? [{ id: 'earnings', photos: [], title: 'Earnings', value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency)}`).join(' · '), detail: `Total for ${new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))}`, symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.total) : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
-      ...(index ? [{ id: 'insights', photos, title: 'Insights', value: reviews.rating === null ? 'No ratings yet' : `★ ${reviews.rating.toFixed(2)}`, detail: `${reviews.count} ${reviews.count === 1 ? 'review' : 'reviews'}`, symbol: 'star.bubble.fill', bars: [] }] : []),
+      ...(totals.length ? [{ id: 'earnings', photos: [], title: 'Earnings', value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency)}`).join(' · '), detail: `Total for ${new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))}`, symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.total) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
+      ...(index ? [{ id: 'insights', photos, title: 'Insights', value: reviews.rating === null ? 'No ratings yet' : `★ ${reviews.rating.toFixed(2)}`, detail: `${reviews.count} ${reviews.count === 1 ? 'review' : 'reviews'}`, symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
     ],
     insights: index,
   }

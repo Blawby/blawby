@@ -928,11 +928,13 @@ const averageRating = computed(() => {
   if (!props.reviews.length) return null
   return (props.reviews.reduce((total, review) => total + review.rating, 0) / props.reviews.length).toFixed(1)
 })
+// A deposit the guest's cancellation keeps is never described as free to cancel (booking-policy-summary.ts says the same after booking).
+const depositKept = computed(() => !!props.booking?.online_payment_required && props.booking.prepayment_minor !== null && props.booking.prepayment_refundable === false)
 const experienceHighlights = computed(() => {
   if (isStay.value) return []
   const recent = [...props.reviews].sort((left, right) => (right.original_review_date ?? right.created_at).localeCompare(left.original_review_date ?? left.created_at))[0]
   return [
-    ...(props.booking ? [{ key: 'cancellation', icon: 'calendar-days' as const, title: t('site.experience_detail.cancellation'), text: t('booking_policy.cancellation', { window: noticeDuration(freeCancellationNoticeMinutes(props.booking.advance_notice_minutes), locale.value) }) }] : []),
+    ...(props.booking ? [{ key: 'cancellation', icon: 'calendar-days' as const, title: t('site.experience_detail.cancellation'), text: t(depositKept.value ? 'booking_policy.cancellation_deposit_kept' : 'booking_policy.cancellation', { window: noticeDuration(freeCancellationNoticeMinutes(props.booking.advance_notice_minutes), locale.value) }) }] : []),
     ...(recent ? [{ key: 'review', icon: 'star' as const, title: t('site.experience_detail.recent_review'), text: `“${recent.content}” — ${recent.author_name}` }] : []),
   ]
 })

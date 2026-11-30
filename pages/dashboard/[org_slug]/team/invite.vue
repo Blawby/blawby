@@ -17,10 +17,10 @@
       </UFormField>
     </form>
     <div v-else class="space-y-6">
-      <button type="button" class="flex w-full items-center gap-3 rounded-lg border border-default p-3 text-left" :disabled="inviting" @click="step = 'email'">
+      <DashboardSurface :presentation="dashboardPresentation" as="button" type="button" class="flex w-full items-center gap-3 text-left" :disabled="inviting" @click="step = 'email'">
         <span class="min-w-0 flex-1"><span class="block text-sm text-muted">{{ screen.email_label }}</span><span class="block truncate font-medium text-highlighted">{{ email.trim() }}</span></span>
         <span class="text-sm font-medium text-highlighted underline">Edit</span>
-      </button>
+      </DashboardSurface>
       <fieldset class="space-y-2" :disabled="inviting">
         <legend class="mb-2 font-medium">{{ screen.role_label }}</legend>
         <label v-for="choice in screen.roles" :key="choice.value" class="flex cursor-pointer items-start gap-3 rounded-lg border border-default p-3">
@@ -39,6 +39,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { authClient } from '~/lib/auth-client'
 import { staffInviteScreen } from '~/shared/staff-invite'
 import { isOrganizationMembersData, organizationMembersKey, type OrganizationMembersData } from '~/utils/organization-members'

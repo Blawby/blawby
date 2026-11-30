@@ -60,7 +60,7 @@
       <UFormField label="Other homes with manual blocked dates" description="Include homes missing from the reservation export if their Hostaway calendars have closures to move.">
         <USelect :model-value="draft.additional_homes" :items="additionalHomeItems" multiple placeholder="Choose any other homes to review" aria-label="Other homes with manual blocked dates" class="w-full" @update:model-value="setAdditionalHomes($event)" />
       </UFormField>
-      <div v-for="home in mappedHomes" :key="home.product_id" class="space-y-5 rounded-xl border border-default p-5">
+      <DashboardSurface v-for="home in mappedHomes" :key="home.product_id" :presentation="dashboardPresentation" class="space-y-5">
         <h2 class="text-lg font-semibold text-highlighted">{{ home.name }}: manual blocked dates</h2>
         <p class="text-sm text-muted">Check this home's Hostaway calendar for maintenance, owner stays and other blocked dates. Add any closures that are not reservations in the export.</p>
         <div v-for="block in blocksFor(home.product_id)" :key="block.index" class="space-y-4 border-t border-default pt-4">
@@ -73,23 +73,23 @@
         </div>
         <UButton label="Add blocked dates" icon="i-lucide-plus" color="neutral" variant="outline" @click="addBlock(home.product_id)" />
         <UCheckbox :model-value="draft.blocks_reviewed.includes(home.product_id)" :label="`I checked ${home.name}'s manual blocks and included every missing closure.`" @update:model-value="reviewBlocks(home.product_id, Boolean($event))" />
-      </div>
+      </DashboardSurface>
       <UButton v-if="context && !context.homes.length" :to="airbnbPath" label="Open Airbnb sync" color="neutral" variant="outline" />
     </div>
 
     <div v-else-if="openKey === 'review'" class="space-y-6">
       <template v-if="preview">
         <div class="grid grid-cols-2 gap-3">
-          <div v-for="stat in counts" :key="stat.label" class="rounded-xl bg-elevated p-4"><span class="block text-2xl font-semibold text-highlighted">{{ stat.count }}</span><span class="text-sm text-muted">{{ stat.label }}</span></div>
+          <DashboardSurface v-for="stat in counts" :key="stat.label" :presentation="dashboardPresentation" as="div"><span class="block text-2xl font-semibold text-highlighted">{{ stat.count }}</span><span class="text-sm text-muted">{{ stat.label }}</span></DashboardSurface>
         </div>
         <UAlert v-if="dirty" color="warning" variant="soft" description="You changed the source details. Update the preview before importing." />
         <UAlert v-for="issue in preview.issues" :key="issue" color="warning" variant="soft" :description="issue" />
         <p class="text-sm text-muted">Confirmed unpaid stays still occupy their nights. Existing channel bookings are checked by confirmation code. The import does not send a new-booking confirmation or collect payment. Your check-in and checkout message schedules still apply; review your arrival instructions before importing.</p>
-        <div v-if="draft.blocks.length" class="space-y-3 rounded-xl border border-default p-4">
+        <DashboardSurface v-if="draft.blocks.length" :presentation="dashboardPresentation" class="space-y-3">
           <h2 class="font-semibold text-highlighted">Manual blocked dates to move</h2>
           <p v-for="(block, index) in draft.blocks" :key="index" class="text-sm text-muted">{{ targetName(block.product_id) }} · {{ block.from }} → {{ block.to }} (first available)<template v-if="block.note"> · {{ block.note }}</template></p>
-        </div>
-        <div v-for="row in preview.rows" :key="row.row_number" class="rounded-xl border border-default p-4">
+        </DashboardSurface>
+        <DashboardSurface v-for="row in preview.rows" :key="row.row_number" :presentation="dashboardPresentation" as="article">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0"><p class="font-medium text-highlighted">{{ row.stay?.guest_name || row.source.guest_name || `Row ${row.row_number}` }}</p><p class="mt-1 text-sm text-muted">{{ row.source_listing }} → {{ targetName(row.product_id) }} · {{ row.source_id || 'Missing reservation ID' }}</p><p v-if="row.stay" class="mt-1 text-sm text-muted">{{ row.stay.check_in_date }} → {{ row.stay.check_out_date }} · {{ row.stay.currency }} {{ amount(row.stay.total_minor, row.stay.currency) }} · {{ row.stay.payment_status }}</p></div>
             <UBadge :color="row.state === 'needs_attention' ? 'warning' : row.state === 'skipped' ? 'neutral' : 'success'" variant="soft" :label="rowLabel(row.state)" />
@@ -107,17 +107,17 @@
               </UFormField>
             </div>
           </details>
-        </div>
+        </DashboardSurface>
       </template>
       <p v-else class="text-muted">Upload an export and match its columns and homes to build your preview.</p>
       <div v-if="receipt" class="space-y-3 border-t border-default pt-6">
         <h2 class="text-lg font-semibold">Import results</h2>
         <p class="text-sm text-muted">{{ receipt.imported }} imported · {{ receipt.existing }} already here · {{ receipt.remaining }} remaining · {{ receipt.failed }} failed</p>
-        <div v-for="outcome in receipt.outcomes" :key="outcome.source_id" class="rounded-xl border border-default p-4 text-sm">
+        <DashboardSurface v-for="outcome in receipt.outcomes" :key="outcome.source_id" :presentation="dashboardPresentation" as="article" class="text-sm">
           <p class="font-medium" :class="outcome.state === 'failed' ? 'text-error' : 'text-highlighted'">{{ outcome.source_id }} · {{ outcome.state === 'failed' && outcome.committed ? 'Saved; needs attention' : outcomeLabels[outcome.state] }}</p>
           <p v-if="outcome.detail" class="mt-1 text-muted">{{ outcome.detail }}</p>
           <UButton v-if="outcome.booking_id" :to="stayPath(outcome.booking_id)" label="View saved stay" color="neutral" variant="link" />
-        </div>
+        </DashboardSurface>
         <p v-for="block in receipt.blocks" :key="`${block.product_id}:${block.from}`" class="text-sm" :class="block.state === 'failed' ? 'text-error' : 'text-muted'">{{ block.from }}–{{ block.to }} · {{ block.state === 'saved' ? 'Closed dates saved' : block.state === 'pending' ? 'Waiting to save' : block.committed ? 'Saved; needs attention' : 'Not saved' }}<template v-if="block.detail">: {{ block.detail }}</template></p>
       </div>
     </div>
@@ -132,13 +132,13 @@
         <template v-else>
           <UAlert :color="verification.state === 'verified' ? 'success' : 'warning'" variant="soft" :title="verification.state === 'verified' ? 'Occupied dates are protected' : 'The handover needs attention'" :description="verification.state === 'verified' ? 'Blawby read the imported stays and checked the covered dates on connected Airbnb calendars.' : 'Keep affected listings paused while you resolve the items below.'" />
           <ul v-if="verification.issues.length" class="list-disc space-y-2 ps-5 text-sm text-error"><li v-for="issue in verification.issues" :key="issue">{{ issue }}</li></ul>
-          <div v-for="home in verification.homes" :key="home.product_id" class="space-y-2 rounded-xl border border-default p-4">
+          <DashboardSurface v-for="home in verification.homes" :key="home.product_id" :presentation="dashboardPresentation" as="article" class="space-y-2">
             <p class="font-medium text-highlighted">{{ home.name }}</p>
             <p class="text-sm text-muted">{{ home.checked_dates.length }} dates checked · {{ home.unverified_dates.length }} dates not verified</p>
             <p v-if="home.detail" class="text-sm text-muted">{{ home.detail }}</p>
             <details v-if="home.unverified_dates.length" class="text-sm text-muted"><summary class="cursor-pointer font-medium">Dates still needing verification</summary><p class="mt-2 break-words">{{ home.unverified_dates.join(', ') }}</p></details>
             <ul v-if="home.mismatches.length" class="list-disc space-y-1 ps-5 text-sm text-error"><li v-for="mismatch in home.mismatches" :key="mismatch">{{ mismatch }}</li></ul>
-          </div>
+          </DashboardSurface>
           <template v-if="verification.state === 'verified'">
             <p class="text-sm text-muted">Review your arrival instructions and any overlapping reservations. When you are ready, reopen the listings in Airbnb and confirm the handover below.</p>
             <UButton to="https://www.airbnb.com/hosting/listings" target="_blank" external label="Open Airbnb listings" color="neutral" variant="outline" icon="i-lucide-external-link" />
@@ -153,6 +153,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { migrationKey } from '../hostaway-migration.vue'
 import { MIGRATION_FIELDS, MIGRATION_REQUIRED_FIELDS, MIGRATION_FIELD_LABELS, type MigrationField, type MigrationRow } from '~/shared/stay-migration'
 import { formatMinorAmount } from '~/shared/prices'

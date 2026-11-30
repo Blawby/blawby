@@ -15,7 +15,7 @@
         <p class="mt-4 text-3xl font-semibold text-highlighted">{{ paymentMoney(detail.amount, detail.currency) }}</p>
       </div>
 
-      <UCard as="section" variant="subtle">
+      <DashboardSurface :presentation="dashboardPresentation">
         <dl class="divide-y divide-default">
           <div class="py-4 first:pt-0">
             <dt class="text-base font-semibold text-highlighted">{{ payoutStatusLabel(detail.status) }}</dt>
@@ -24,9 +24,9 @@
           <div v-if="detail.bank" class="py-4"><dt class="text-base font-semibold text-highlighted">Bank account</dt><dd class="mt-1 text-base text-muted">{{ detail.bank.bank_name ?? 'Bank account' }}, ••••{{ detail.bank.last4 }} ({{ detail.currency }})</dd></div>
           <div class="py-4 last:pb-0"><dt class="text-base font-semibold text-highlighted">Payout ID</dt><dd class="mt-1 break-all text-base text-muted">{{ detail.id }}</dd></div>
         </dl>
-      </UCard>
+      </DashboardSurface>
 
-      <UCard v-for="item in detail.items" :key="item.payment_id" as="section" variant="subtle" class="mt-6" :ui="{ body: 'text-center' }">
+      <DashboardSurface v-for="item in detail.items" :key="item.payment_id" :presentation="dashboardPresentation" class="mt-6 text-center">
         <span class="mx-auto flex size-20 items-center justify-center overflow-hidden rounded-full bg-elevated">
           <img v-if="item.image_url" :src="item.image_url" alt="" class="size-full object-cover">
           <UIcon v-else name="i-lucide-package" class="size-8 text-dimmed" />
@@ -37,7 +37,7 @@
           <div class="flex items-center justify-between gap-4 py-4"><div><dt class="text-base font-semibold text-highlighted">Payment</dt><dd class="mt-1 break-all text-sm text-muted">{{ item.payment_id }}</dd></div><UButton label="Details" color="neutral" variant="soft" :to="`/dashboard/${route.params.org_slug}/earnings/transactions/${encodeURIComponent(item.payment_id)}`" /></div>
           <div class="flex items-center justify-between gap-4 py-4"><dt class="text-base font-semibold text-highlighted">Total ({{ item.currency }})</dt><dd class="text-base font-semibold text-highlighted">{{ paymentMoney(item.amount, item.currency) }}</dd></div>
         </dl>
-      </UCard>
+      </DashboardSurface>
       <p v-if="!detail.items.length" class="mt-6 text-center text-sm text-muted">Stripe did not list any payments in this payout.</p>
     </template>
     <PaymentsHelp class="mt-8" />
@@ -45,6 +45,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import PaymentsHelp from '~/components/dashboard/PaymentsHelp.vue'
 import { paymentMoney } from '~/shared/payment-display'
 import { isPayoutDetail, payoutDate, payoutStatusLabel, type PayoutDetail, type PayoutItem } from '~/shared/earnings-display'

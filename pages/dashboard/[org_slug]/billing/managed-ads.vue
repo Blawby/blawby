@@ -18,15 +18,15 @@
           <UIcon :name="requirement.met ? 'i-lucide-circle-check' : 'i-lucide-circle'" class="size-4" />{{ requirement.label }}
         </li>
       </ul>
-      <div v-if="on" class="space-y-3 rounded-2xl border border-default p-5 text-sm text-toned">
+      <DashboardSurface v-if="on" :presentation="dashboardPresentation" class="space-y-3 text-sm text-toned">
         <p class="font-semibold text-highlighted">On since {{ formatExactDateTime(services!.managed_ads!.agreed_at) }}</p>
         <p>{{ SERVICES.managed_ads.ending }}</p>
-      </div>
+      </DashboardSurface>
       <template v-else-if="canUpdate">
-        <div v-if="next" class="space-y-3 rounded-2xl border border-default p-5">
+        <DashboardSurface v-if="next" :presentation="dashboardPresentation" class="space-y-3">
           <p class="text-sm text-toned">{{ next.detail }}</p>
           <UButton v-if="next.to" :to="next.to" :label="next.label" trailing-icon="i-lucide-arrow-right" />
-        </div>
+        </DashboardSurface>
         <p v-else-if="met" class="text-sm text-toned">{{ SERVICES.managed_ads.consent }}</p>
       </template>
     </div>
@@ -34,6 +34,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import BillingServiceIntro from '~/components/dashboard/BillingServiceIntro.vue'
 import { offer } from '~/shared/offers'
 import { SERVICES } from '~/shared/billing-model'

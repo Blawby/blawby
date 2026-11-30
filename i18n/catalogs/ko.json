@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "프로젝트에 대해 알려 주세요",
   "vertical.agency.person": "명",
   "vertical.agency.people_plural": "명",
-  "vertical.agency.location": "사무실"
+  "vertical.agency.location": "사무실",
+  "booking_policy.cancellation_deposit_kept": "보증금은 환불되지 않습니다. 취소해도 돌려받을 수 없습니다. 시작 시간 {window} 전까지 온라인으로 취소할 수 있습니다.",
+  "booking_policy.prepayment_per_guest": "예약 시 게스트 1인당 {amount}의 보증금을 결제합니다. 나머지 금액은 시작 시 업체에 직접 결제합니다.",
+  "booking_policy.prepayment_per_booking": "예약 시 {amount}의 보증금을 결제합니다. 나머지 금액은 시작 시 업체에 직접 결제합니다.",
+  "booking_policy.cancel_deposit_kept": "{amount}의 보증금은 환불되지 않으므로 돌려받을 수 없습니다.",
+  "payment.booking_total": "예약 총액",
+  "payment.balance_at_start": "시작 시 결제",
+  "payment.deposit_agreement": "버튼을 선택하면 {terms}에 동의하고 오늘 결제할 보증금을 결제하는 데 동의합니다. 나머지 금액은 시작 시 업체에 결제합니다."
 }

@@ -743,8 +743,6 @@ export async function getPublicSocialPost(
   locale: string,
   previewAuthorized = false,
 ) {
-  const organization = await queryFirst<{ id: string }>(db, "SELECT id FROM organization WHERE id = ? AND status = 'active' LIMIT 1", [organizationId])
-  if (!organization) return null
   const sourceLocale = await getSourceLocale(db, organizationId)
   const plan = preparePublicPostProjection({
     query: `${publicPostSelect('?')} WHERE root.kind = 'social_post' AND root.row_role = 'root' AND root.organization_id = ?

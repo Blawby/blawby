@@ -162,10 +162,10 @@ export function preparePaymentPerformance(
     const currency = currencies[0] ?? account?.default_currency
     if (!currency) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const selected = earned.find(row => row.month === month)!
-    const channel_reservations = selected.reservations
-    const months = earned.map(({ reservations: _reservations, ...row }) => row)
+    const channel_reservations = selected.channel_reservations
+    const months = earned
     const previous = comparisonPayments ? earningsYear([comparisonPayments, comparisonChannels!], year - 1) : null
-    const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months.map(({ reservations: _reservations, ...row }) => row) } : null
+    const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
     return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations,
       breakdown: [
         { key: 'captured_amount', label: 'Payments received', display: paymentMoney(selected.paid, currency) },
@@ -384,7 +384,7 @@ export function earningsYearQueries(organization: string | { sql: string }, year
   return [paymentMonthsQuery(organization, year), channelReservationAmountQuery(organization, `${year}-01-01`, `${year + 1}-01-01`)]
 }
 
-/** One currency's earnings months from `earningsYearQueries`: what was collected, refunded, reserved on a channel and their total. */
+/** One currency's earnings months from `earningsYearQueries`: what was collected, refunded, reserved on each channel and their total. */
 export function earningsYear([payments, channels]: D1Result[], year: number) {
   const paid = paymentMonths(payments!, year)
   const reserved = (channels!.results as Array<{ currency: string }>).map(row => row.currency)
@@ -392,9 +392,9 @@ export function earningsYear([payments, channels]: D1Result[], year: number) {
   if (currencies.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Earnings in more than one currency cannot be charted together', data: { code: 'MULTIPLE_EARNINGS_CURRENCIES', field: 'currency' } })
   const months = paid.months.map((row) => {
     const until = new Date(Date.UTC(year, Number(row.month.slice(5)), 1)).toISOString().slice(0, 10)
-    const reservations = channelReservationAmounts(channels!, `${row.month}-01`, until)
-    const channelTotal = reservations.reduce((sum, reservation) => sum + reservation.amount, 0)
-    return { ...row, channels: channelTotal, total: row.paid - row.refunded + channelTotal, reservations }
+    const channel_reservations = channelReservationAmounts(channels!, `${row.month}-01`, until)
+    const channelTotal = channel_reservations.reduce((sum, reservation) => sum + reservation.amount, 0)
+    return { ...row, channels: channelTotal, total: row.paid - row.refunded + channelTotal, channel_reservations }
   })
   return { currencies, months }
 }

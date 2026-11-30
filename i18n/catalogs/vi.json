@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "Hãy cho chúng tôi biết về dự án của bạn",
   "vertical.agency.person": "người",
   "vertical.agency.people_plural": "người",
-  "vertical.agency.location": "Văn phòng"
+  "vertical.agency.location": "Văn phòng",
+  "booking_policy.cancellation_deposit_kept": "Tiền đặt cọc không được hoàn lại: bạn sẽ không nhận lại nếu hủy. Bạn có thể hủy trực tuyến đến {window} trước giờ bắt đầu.",
+  "booking_policy.prepayment_per_guest": "Khoản đặt cọc {amount} mỗi khách được thanh toán khi đặt. Phần còn lại của giá được trả cho doanh nghiệp khi bắt đầu.",
+  "booking_policy.prepayment_per_booking": "Khoản đặt cọc {amount} được thanh toán khi đặt. Phần còn lại của giá được trả cho doanh nghiệp khi bắt đầu.",
+  "booking_policy.cancel_deposit_kept": "Khoản đặt cọc {amount} không được hoàn lại.",
+  "payment.booking_total": "Tổng đặt chỗ",
+  "payment.balance_at_start": "Thanh toán khi bắt đầu",
+  "payment.deposit_agreement": "Khi chọn nút này, tôi đồng ý với {terms} và thanh toán khoản đặt cọc đến hạn hôm nay. Phần còn lại của giá được trả cho doanh nghiệp khi bắt đầu."
 }

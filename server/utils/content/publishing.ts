@@ -656,8 +656,6 @@ export async function getPublishedBlogPost(
   env: CloudflareEnv,
   previewAuthorized = false,
 ) {
-  const active = await queryFirst<{ id: string }>(db, `SELECT id FROM organization WHERE id = ? AND status = 'active' LIMIT 1`, [organizationId])
-  if (!active) return null
   const pathOf = (articleSlug: string) => tenantBlogPostPath(articleSlug, collection)
   if (locale === await getSourceLocale(db, organizationId)) {
     const post = await getPublicOrganizationBlogPost(db, organizationId, collection, slug, env, previewAuthorized)

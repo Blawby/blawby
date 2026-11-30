@@ -13,24 +13,25 @@
         <div class="space-y-4"><AccountActivityCard v-for="item in section.items" :key="`${item.kind}:${item.id}`" :item="item" /></div>
       </section>
       <DashboardEmptyState v-if="!sections.length && !cancelled.length" illustration="/images/offers/calendar.webp" icon="i-lucide-history" title="No past activity yet" />
-      <UCard
+      <DashboardSurface
         v-if="cancelled.length"
         :as="NuxtLink"
+        :presentation="dashboardPresentation"
         :to="`${level.path.value}/cancelled`"
-        variant="subtle"
-        class="block no-underline transition-colors hover:bg-elevated"
-        :ui="{ body: 'flex items-center gap-4' }"
+        class="flex items-center gap-4 no-underline"
         data-testid="account-activity-cancelled"
       >
         <UIcon name="i-lucide-calendar-x" class="size-6 text-highlighted" />
         <span class="flex-1 text-base font-semibold text-highlighted">Cancelled</span>
         <UIcon name="i-lucide-chevron-right" class="size-5 text-muted" />
-      </UCard>
+      </DashboardSurface>
     </div>
   </DashboardIndexPanel>
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { NuxtLink } from '#components'
 import AccountActivityCard from '~/components/dashboard/AccountActivityCard.vue'
 import type { AccountActivityItem } from '~/shared/account-activity'

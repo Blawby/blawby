@@ -8,7 +8,7 @@
       <UAlert v-if="actionError" class="mb-5" color="error" variant="soft" icon="i-lucide-circle-alert" :description="actionError" />
       <template v-if="booking || stay">
         <UButton v-if="changeRetry" class="mb-5" label="Retry update" color="neutral" variant="outline" :disabled="busy !== null" @click="answerStayChange(changeRetry.messageId, changeRetry.decision)" />
-        <section v-for="change in pendingChanges" :key="change.id" class="mb-5 rounded-2xl border border-default bg-elevated p-5" :aria-labelledby="`change-title-${change.id}`" data-testid="booking-change-request">
+        <DashboardSurface v-for="change in pendingChanges" :key="change.id" :presentation="dashboardPresentation" class="mb-5" :aria-labelledby="`change-title-${change.id}`" data-testid="booking-change-request">
           <h3 :id="`change-title-${change.id}`" class="font-semibold text-highlighted">{{ t('booking.change_review') }}</h3>
           <p v-if="change.requested_by === 'guest'" class="mt-1 text-sm text-muted">{{ t('booking.change_requested_by_guest', { guest: detail?.guest_name, channel: 'Airbnb' }) }}</p>
           <div class="mt-4 grid grid-cols-2 gap-4 text-sm">
@@ -26,7 +26,7 @@
             <UButton :label="t('booking.change_accept')" :loading="busy === `accept-${change.id}`" :disabled="busy !== null" @click="answerStayChange(change.id, 'accept')" />
             <UButton :label="t('booking.change_decline')" color="neutral" variant="outline" :loading="busy === `decline-${change.id}`" :disabled="busy !== null" @click="answerStayChange(change.id, 'decline')" />
           </div>
-        </section>
+        </DashboardSurface>
         <!-- A channel stay overlapping another is the host's to resolve; it never resolves itself. -->
         <UAlert
           v-if="detail?.overbooked"
@@ -393,6 +393,30 @@
                 </NuxtLink>
               </template>
             </PaymentDetails>
+            <!-- A session booked with a deposit: its whole price, what was paid and what is left to pay at the session (#2179). -->
+            <template v-if="booking?.type === 'booking' && booking.balance">
+              <p class="mt-5 flex items-baseline justify-between gap-4 text-base text-highlighted">
+                <span>Total</span><span data-testid="booking-total">{{ balanceMoney(booking.balance.total_minor) }}</span>
+              </p>
+              <p class="mt-2 flex items-baseline justify-between gap-4 text-base text-highlighted">
+                <span>Paid</span><span data-testid="booking-amount-paid">{{ balanceMoney(booking.balance.paid_minor) }}</span>
+              </p>
+              <p class="mt-2 flex items-baseline justify-between gap-4 text-base font-semibold text-highlighted">
+                <span>{{ personalScope ? 'Due at the start' : 'Balance' }}</span><span data-testid="booking-balance">{{ balanceMoney(booking.balance.owed_minor) }}</span>
+              </p>
+              <ul v-if="booking.balance.payments.length" class="mt-4 space-y-3">
+                <li v-for="receipt in booking.balance.payments" :key="receipt.id" class="flex items-center gap-4">
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm text-highlighted">{{ balanceMoney(receipt.amount_minor) }} · {{ methodLabel(receipt.method) }}</span>
+                    <span class="block text-xs text-muted">{{ formatCalendarDate(receipt.paid_on, 'en') }}{{ receipt.reference ? ` · ${receipt.reference}` : '' }}</span>
+                  </span>
+                  <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" :aria-label="`Delete payment of ${balanceMoney(receipt.amount_minor)}`" :loading="busy === receipt.id" @click="deleteSessionPayment(receipt.id)" />
+                </li>
+              </ul>
+              <NuxtLink v-if="!personalScope && booking.status === 'confirmed'" :to="{ path: `${editorPath}/payment`, query: route.query }" :class="rowClass" class="mt-2" data-testid="booking-record-payment">
+                <UIcon name="i-lucide-receipt-text" class="size-4 shrink-0 text-highlighted" /><span class="min-w-0 flex-1">Record a payment</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
+              </NuxtLink>
+            </template>
           </div>
           <div v-if="!purchase" id="reservation-support" :class="sectionClass">
             <h2 class="text-lg font-semibold text-highlighted">Get support anytime</h2>
@@ -531,6 +555,8 @@ export const bookingEditorKey = Symbol('booking-editor') as InjectionKey<Booking
 </script>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { RouteLocationRaw } from 'vue-router'
 import { useResizeObserver } from '@vueuse/core'
 import { manageReservationGuestsKey } from '~/lib/components/workspace/messages/guest-thread-client'
@@ -1154,6 +1180,12 @@ function money(minor: number): string {
   return `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency)}`
 }
 function methodLabel(method: StayPaymentMethod) { return STAY_PAYMENT_METHOD_LABELS[method] }
+/** A session booking's amounts, in the currency its total was set in. */
+function balanceMoney(minor: number): string {
+  const currency = booking.value?.type === 'booking' ? booking.value.balance?.currency : null
+  if (!isCurrencyCode(currency)) throw new Error(`Unsupported booking currency ${String(currency)}`)
+  return `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency)}`
+}
 const LEDGER_LABELS = { paid: 'Paid', partial: 'Partial', due: 'Due', overdue: 'Overdue', upcoming: 'Upcoming' } as const
 const PAYMENT_STATUS_LABELS = { paid: 'Paid', overpaid: 'Paid', partial: 'Partly paid', unpaid: 'Unpaid' } as const
 const PAYMENT_STATUS_COLORS = { paid: 'success', overpaid: 'success', partial: 'warning', unpaid: 'error' } as const
@@ -1167,7 +1199,7 @@ function previousDay(date: string) {
 
 const changeRetry = ref<{ messageId: string; decision: 'accept' | 'decline' } | null>(null)
 // The payment day defaults to today where the home is; one key per payment being entered, kept across retries.
-const homeToday = () => stay.value ? localDateAt(new Date(), stay.value.timezone) : ''
+const homeToday = () => stay.value ? localDateAt(new Date(), stay.value.timezone) : booking.value?.timezone ? localDateAt(new Date(), booking.value.timezone) : ''
 
 async function run(key: string, action: () => Promise<unknown>, failure: string, reload = true) {
   if (busy.value) return
@@ -1233,6 +1265,25 @@ async function recordStayPayment(input: { amount: string; method: StayPaymentMet
     body: { amount_minor: negative ? -minor : minor, method: input.method, paid_on: input.paid_on, reference: input.reference || undefined, period_start: input.period_start || undefined, idempotency_key: input.idempotency_key },
   })
   await refreshDetails()
+}
+
+/** The payment step's write for a session booked with a deposit: money received toward its balance (#2179). */
+async function recordSessionPayment(input: { amount: string; method: StayPaymentMethod; paid_on: string; reference: string; idempotency_key: string }) {
+  const value = booking.value
+  const currency = value?.type === 'booking' ? value.balance?.currency : null
+  if (!value || !isCurrencyCode(currency)) throw new Error('This booking records no payments here')
+  const typed = input.amount.trim()
+  const negative = typed.startsWith('-')
+  const minor = majorAmountToMinor(negative ? typed.slice(1) : typed, currency)
+  await dashboardApi(`${dashboardBookingPath(props.bookingId)}/payments`, {
+    method: 'POST', validate: isSessionMoney,
+    body: { amount_minor: negative ? -minor : minor, method: input.method, paid_on: input.paid_on, reference: input.reference || undefined, idempotency_key: input.idempotency_key },
+  })
+  await refreshDetails()
+}
+const isSessionMoney = (value: unknown): value is { paid_minor: number; total_minor: number } => isRecord(value) && Number.isSafeInteger(value.paid_minor) && Number.isSafeInteger(value.total_minor)
+async function deleteSessionPayment(paymentId: string) {
+  await run(paymentId, () => dashboardApi(`${dashboardBookingPath(props.bookingId)}/payments/${encodeURIComponent(paymentId)}`, { method: 'DELETE', validate: isSessionMoney }), 'The payment could not be deleted')
 }
 
 async function deletePayment(paymentId: string) {
@@ -1345,7 +1396,11 @@ provide(bookingEditorKey, {
   formatCreatedAt,
   note,
   savePrivateNote,
-  stayPayment: { currency: computed(() => detail.value?.currency ?? null), today: homeToday, months: computed(() => detail.value?.installments ?? null), record: recordStayPayment },
+  stayPayment: {
+    currency: computed(() => detail.value?.currency ?? (booking.value?.type === 'booking' ? booking.value.balance?.currency : null) ?? null), today: homeToday,
+    months: computed(() => detail.value?.installments ?? null),
+    record: (input: Parameters<typeof recordStayPayment>[0]) => detail.value ? recordStayPayment(input) : recordSessionPayment(input),
+  },
   agreement: computed(() => {
     const read = agreementRead.value
     const view = panel.value

@@ -18,16 +18,18 @@
         :label="panelTitle"
       />
 
-      <NuxtLink
+      <DashboardSurface
+        :as="NuxtLink"
+        :presentation="dashboardPresentation"
         :to="payoutPath"
-        class="mt-6 flex items-center justify-between gap-4 rounded-2xl border border-default p-4 hover:bg-elevated"
+        class="mt-6 flex items-center justify-between gap-4"
       >
         <div>
           <p class="font-semibold text-highlighted">How you get paid</p>
           <p class="text-sm text-muted">Manage your Stripe account and payouts.</p>
         </div>
         <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" />
-      </NuxtLink>
+      </DashboardSurface>
     </template>
 
     <URadioGroup
@@ -40,9 +42,11 @@
 
     <!-- Chevron Row: Intake Questions -->
     <div class="mt-8 border-t border-default pt-6">
-      <NuxtLink
+      <DashboardSurface
+        :as="NuxtLink"
+        :presentation="dashboardPresentation"
         :to="questionsPath"
-        class="flex items-center justify-between p-4 rounded-2xl bg-default border border-default hover:bg-elevated transition group"
+        class="flex items-center justify-between transition group"
         data-testid="booking-intake-questions-link"
       >
         <div class="space-y-0.5">
@@ -54,15 +58,18 @@
           </div>
         </div>
         <UIcon name="i-lucide-chevron-right" class="size-5 text-muted group-hover:text-highlighted group-hover:translate-x-0.5 transition" />
-      </NuxtLink>
+      </DashboardSurface>
     </div>
   </DashboardLeafPanel>
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import LodgingBookingChoices from '~/lib/components/workspace/settings/LodgingBookingChoices.vue'
 import { organizationSettingsEditorKey } from '~/lib/components/workspace/settings/OrganizationSettingsPage.vue'
 import { formQuestionsSummary } from '~/utils/form-question-editing'
+const NuxtLink = resolveComponent('NuxtLink')
 
 definePageMeta({ layout: 'dashboard' })
 

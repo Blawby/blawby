@@ -29,30 +29,30 @@
 
         <!-- Nothing sent yet: Zillow's checklist. Each card shows a saved fact and opens what changes it. -->
         <div v-else class="space-y-4">
-          <button v-if="context.template" type="button" :class="cardClass" data-testid="card-template" :disabled="opening" @click="useTemplate">
+          <DashboardSurface v-if="context.template" :presentation="dashboardPresentation" as="button" type="button" :class="cardClass" data-testid="card-template" :disabled="opening" @click="useTemplate">
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-semibold text-highlighted">{{ context.label }}</span>
               <span class="mt-1 block text-sm text-muted">From your template, filled in from this booking</span>
             </span>
             <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ opening ? 'Filling…' : 'Review' }}</span>
-          </button>
-          <button type="button" :class="cardClass" data-testid="card-document" @click="documentPicker?.click()">
+          </DashboardSurface>
+          <DashboardSurface :presentation="dashboardPresentation" as="button" type="button" :class="cardClass" data-testid="card-document" @click="documentPicker?.click()">
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-semibold text-highlighted">{{ context.template ? 'Or upload a PDF' : context.label }}</span>
               <span class="mt-1 block truncate text-sm text-muted">{{ draft.file?.name ?? `Choose the PDF to sign` }}</span>
             </span>
             <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ draft.file ? 'Replace' : 'Choose' }}</span>
-          </button>
+          </DashboardSurface>
 
-          <button type="button" :class="cardClass" data-testid="card-signers" @click="openSigners">
+          <DashboardSurface :presentation="dashboardPresentation" as="button" type="button" :class="cardClass" data-testid="card-signers" @click="openSigners">
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-semibold text-highlighted">Signers</span>
               <span class="mt-1 block text-sm text-muted">{{ chosenSigners.length ? chosenSigners.map(signer => signer.role === 'host' ? `${signer.name} (you, last)` : signer.name).join(', ') : 'Choose who signs' }}</span>
             </span>
             <span class="text-sm font-semibold text-highlighted underline underline-offset-4">Edit</span>
-          </button>
+          </DashboardSurface>
 
-          <div v-if="context.when.length" class="rounded-xl border border-default p-4" data-testid="card-term">
+          <DashboardSurface v-if="context.when.length" :presentation="dashboardPresentation" as="div" data-testid="card-term">
             <p class="text-sm font-semibold text-highlighted">Term</p>
             <dl class="mt-1 grid grid-cols-2 gap-3 text-sm">
               <div v-for="row in context.when" :key="row.label">
@@ -60,15 +60,15 @@
                 <dd class="text-highlighted">{{ row.value }}<template v-if="row.detail"> · {{ row.detail }}</template></dd>
               </div>
             </dl>
-          </div>
+          </DashboardSurface>
 
-          <NuxtLink v-if="depositLine" :to="{ path: route.path.replace(/\/agreement$/, '/deposit'), query: route.query }" :class="cardClass" data-testid="card-deposit">
+          <DashboardSurface v-if="depositLine" :presentation="dashboardPresentation" :as="NuxtLink" :to="{ path: route.path.replace(/\/agreement$/, '/deposit'), query: route.query }" :class="cardClass" data-testid="card-deposit">
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-semibold text-highlighted">{{ editor?.deposit.value?.current.label }}</span>
               <span class="mt-1 block text-sm text-muted">{{ depositLine }}</span>
             </span>
             <span class="text-sm font-semibold text-highlighted underline underline-offset-4">Edit</span>
-          </NuxtLink>
+          </DashboardSurface>
 
           <UButton block size="lg" color="neutral" label="Next: mark where everyone signs" :disabled="!draftReady || busy !== null" :loading="opening" data-testid="booking-agreement-prepare" @click="openWorkspace" />
           <p v-if="!draftReady" class="text-center text-sm text-muted">{{ draft.file ? 'Choose at least one guest to sign.' : 'Choose the PDF to sign.' }}</p>
@@ -186,6 +186,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { openPdfDocument } from '~/utils/pdf-document'
 import BookingAgreement from '~/components/booking/BookingAgreement.vue'
@@ -206,7 +208,8 @@ const FIELD_KINDS = ['signature', 'date'] as const
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const SIZE = { signature: { width: 0.36, height: 0.05 }, date: { width: 0.18, height: 0.05 } }
 const rowClass = 'flex w-full items-center gap-3 py-4 text-left text-sm text-highlighted disabled:opacity-50'
-const cardClass = 'flex w-full items-center gap-4 rounded-xl border border-default p-4 text-left hover:bg-elevated'
+const cardClass = 'flex w-full items-center gap-4 text-left'
+const NuxtLink = resolveComponent('NuxtLink')
 
 const editor = inject(bookingEditorKey, null)
 const route = useRoute()

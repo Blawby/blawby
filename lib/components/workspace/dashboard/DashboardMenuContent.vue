@@ -25,7 +25,14 @@
           <img v-for="(photo, index) in card.photos.slice(0, 3)" :key="photo" :src="photo" alt="" class="size-12 rounded-xl border-2 border-elevated object-cover" :class="index ? '-ml-3' : ''">
           <span v-if="card.photos.length > 3" class="-ml-3 flex size-12 items-center justify-center rounded-xl border-2 border-elevated bg-default text-sm font-semibold text-highlighted">+{{ card.photos.length - 3 }}</span>
         </span>
-        <div v-else-if="card.bars.length" class="mt-auto flex h-10 items-end gap-1" aria-hidden="true"><span v-for="(amount, index) in card.bars" :key="index" class="min-w-0 flex-1 rounded-t-sm" :style="{ height: `${Math.max(1, amount / Math.max(1, ...card.bars) * 100)}%`, background: 'var(--surface-accent)' }" /></div>
+        <!-- The year's months as Earnings draws them: one column each, its sources stacked in steps of the accent. -->
+        <div v-else-if="card.months.length" class="mt-auto flex h-10 items-end gap-1" aria-hidden="true" :style="{ '--earnings-accent': (menu?.presentation ?? dashboardPresentation).light.accent, '--earnings-accent-dark': (menu?.presentation ?? dashboardPresentation).dark.accent }">
+          <span v-for="row in card.months" :key="row.month" class="flex h-full min-w-0 flex-1 flex-col justify-end">
+            <span class="earnings-stack flex flex-col-reverse overflow-hidden rounded-t-sm" :style="{ height: `${Math.max(1, kept(row) / Math.max(1, ...card.months.map(kept)) * 100)}%` }">
+              <span v-for="part in earningsParts(row).filter(part => part.amount > 0)" :key="part.key" class="earnings-part w-full shrink-0" :style="{ height: `${part.amount / Math.max(1, kept(row)) * 100}%`, '--earnings-tint': `${earningsSourceTint(part.key) ?? 100}%` }" />
+            </span>
+          </span>
+        </div>
         <UIcon v-else-if="!card.figure" :name="card.icon" class="mt-auto size-7 text-muted" />
       </DashboardSurface>
     </div>
@@ -65,6 +72,7 @@
 <script setup lang="ts">
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { earningsParts, earningsSourceTint, type EarningsMonth } from '~/shared/earnings-display'
 import EditorNavigationList from '~/components/dashboard/EditorNavigationList.vue'
 import OfferCard from '~/components/dashboard/OfferCard.vue'
 import { offer as canonicalOffer, type OfferId } from '~/shared/offers'
@@ -96,13 +104,14 @@ const cardsError = computed(() => {
   return error ? getErrorMessage(error, 'The Menu could not be loaded.') : null
 })
 const visitPhotos = computed(() => (activity.value?.activities ?? []).filter(item => item.image_url && (item.status === 'cancelled' || (item.ends_at && Date.parse(item.ends_at) < Date.now()) || item.kind === 'payment')).map(item => item.image_url as string))
+const kept = (row: EarningsMonth) => earningsParts(row).filter(part => part.amount > 0).reduce((sum, part) => sum + part.amount, 0)
 const cards = computed(() => personal.value
   ? [
-      { to: '/dashboard/account/activity', label: 'Past activity', subline: 'Visits and purchases', icon: 'i-lucide-history', figure: '', photos: visitPhotos.value, bars: [] as number[], testId: 'dashboard-menu-past-activity' },
-      { to: '/dashboard/account/profile/payments', label: 'Payments', subline: 'Payments and refunds', icon: 'i-lucide-credit-card', figure: '', photos: [] as string[], bars: [] as number[], testId: 'dashboard-menu-payments' },
+      { to: '/dashboard/account/activity', label: 'Past activity', subline: 'Visits and purchases', icon: 'i-lucide-history', figure: '', photos: visitPhotos.value, months: [] as EarningsMonth[], testId: 'dashboard-menu-past-activity' },
+      { to: '/dashboard/account/profile/payments', label: 'Payments', subline: 'Payments and refunds', icon: 'i-lucide-credit-card', figure: '', photos: [] as string[], months: [] as EarningsMonth[], testId: 'dashboard-menu-payments' },
     ]
   : inOrganization.value
-    ? (menuStatus.value === 'success' && menu.value && menu.value.organizationId === organization.value?.id ? menu.value.cards : []).map(card => ({ to: `${orgBase.value}/${card.id}`, label: card.title, subline: card.detail, icon: card.id === 'earnings' ? 'i-lucide-chart-no-axes-column' : 'i-lucide-star', figure: card.value, photos: card.photos, bars: card.bars, testId: `dashboard-menu-${card.id}` }))
+    ? (menuStatus.value === 'success' && menu.value && menu.value.organizationId === organization.value?.id ? menu.value.cards : []).map(card => ({ to: `${orgBase.value}/${card.id}`, label: card.title, subline: card.detail, icon: card.id === 'earnings' ? 'i-lucide-chart-no-axes-column' : 'i-lucide-star', figure: card.value, photos: card.photos, months: card.months, testId: `dashboard-menu-${card.id}` }))
     : [])
 
 // Airbnb's "Switch to hosting" / "Switch to travelling" is a row above Log out, not a picker.

@@ -200,6 +200,9 @@ const guestTermsFields = {
   accessibility_contact_required: { type: 'boolean', description: 'Ask guests needing accessibility support to contact the business before booking.' },
   payment_basis: { type: 'string', enum: ['per_guest', 'per_booking'], description: 'What the online price is charged for: per_guest (each place, a class seat) or per_booking (the booking as a whole, a table\'s deposit).' },
   payment_min_party_size: { type: ['integer', 'null'], minimum: 1, description: 'Smallest party that pays online, for example a deposit for parties of 6 or more; smaller parties book without paying. Null means every party pays when online_payment_required is true.' },
+  prepayment_minor: { type: ['integer', 'null'], minimum: 1, description: 'A deposit toward the price taken online when booking instead of the whole price, in the smallest unit of the organization currency; the rest is paid to the business at the session and shows as the booking\'s balance. Send prepayment_minor, prepayment_basis and prepayment_refundable together, or all three null to take the whole price. A deposit as large as the price takes the whole price. Applies when online_payment_required is true. Not deposit_minor, which is a security deposit held apart from the price.' },
+  prepayment_basis: { type: ['string', 'null'], enum: ['per_guest', 'per_booking', null], description: 'What the deposit is charged for, independent of payment_basis: per_guest (each place) or per_booking (once for the party). Null with prepayment_minor null.' },
+  prepayment_refundable: { type: ['boolean', 'null'], description: 'False keeps the deposit when the guest cancels, at any time; true returns it until free cancellation closes, as the whole price would be. The business cancelling or declining returns everything collected either way. Null with prepayment_minor null.' },
 } as const
 const advanceNoticeField = { advance_notice_minutes: { type: ['integer', 'null'], minimum: 0, description: 'Minimum notice in minutes (1440 is 1 day, 2880 is 2 days): clients cannot book or cancel online a session that starts sooner, and no booking is moved into one. Free cancellation closes at least 24 hours before the start either way. Null means no notice.' } } as const
 // Setup states online-ness through location_id null, never a second flag beside it.
@@ -547,6 +550,7 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
         ...scope, productId: requiredString(args, 'product_id'), actorId: organization.userId, env: organization.env,
         patch: { duration_minutes: args.duration_minutes, seating_interval_minutes: args.seating_interval_minutes, default_capacity: args.default_capacity, confirmation_mode: args.confirmation_mode, online_payment_required: args.online_payment_required, held_online: args.held_online, scheduling_mode: args.scheduling_mode, assigned_member_id: args.assigned_member_id, advance_notice_minutes: args.advance_notice_minutes,
           party_size_min: args.party_size_min, party_size_max: args.party_size_max, minimum_guest_age: args.minimum_guest_age, accessibility_contact_required: args.accessibility_contact_required, payment_basis: args.payment_basis, payment_min_party_size: args.payment_min_party_size, deposit_minor: args.deposit_minor,
+          prepayment_minor: args.prepayment_minor, prepayment_basis: args.prepayment_basis, prepayment_refundable: args.prepayment_refundable,
           questions: args.questions, expected_questions_revision: args.expected_questions_revision },
       })
       return { config }

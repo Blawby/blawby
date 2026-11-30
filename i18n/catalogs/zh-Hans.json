@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "告诉我们您的项目",
   "vertical.agency.person": "人",
   "vertical.agency.people_plural": "人",
-  "vertical.agency.location": "办公室"
+  "vertical.agency.location": "办公室",
+  "booking_policy.cancellation_deposit_kept": "定金不可退还：取消后不予退还。你可以在开始时间前 {window} 在线取消。",
+  "booking_policy.prepayment_per_guest": "预订时每位客人支付 {amount} 定金。其余费用在开始时直接支付给商家。",
+  "booking_policy.prepayment_per_booking": "预订时支付 {amount} 定金。其余费用在开始时直接支付给商家。",
+  "booking_policy.cancel_deposit_kept": "{amount} 的定金不可退还，因此不会退回。",
+  "payment.booking_total": "预订总额",
+  "payment.balance_at_start": "开始时支付",
+  "payment.deposit_agreement": "选择此按钮即表示我同意{terms}，并支付今天应付的定金。其余费用在开始时支付给商家。"
 }

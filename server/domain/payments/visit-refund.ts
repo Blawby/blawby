@@ -2,6 +2,7 @@ import {HTTPError} from 'nitro'
 import {queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {authorizePayments,requestRefundAuthorization,type Payment} from './index'
 import { freeCancellationUntil } from '~/shared/availability-settings'
+import { parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 
 /** Declining or cancelling a paid booking of any kind returns the whole payment, as Airbnb's host cancellation does. */
 export type VisitRefundAction='reject'|'cancel'
@@ -57,13 +58,16 @@ export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAc
  ]}
 }
 
-/** A guest's own cancellation before the free-cancellation deadline refunds the payment; cancellation always releases the seats. */
+/** A guest's own cancellation before the free-cancellation deadline refunds the payment, unless it was a non-refundable deposit; cancellation always releases the seats. */
 export async function guestVisitRefundQueries(db: DbClient, input: {
  organizationId: string; bookingId: string; requestId: string; startsAt: string; advanceNoticeMinutes: number | null; now: string; buyerUserId?: string
 }): Promise<{ queries: BatchQuery[]; guard: BatchQuery | null }> {
- const payment = await queryFirst<Payment>(db, "SELECT * FROM payments WHERE organization_id = ? AND subject_type = 'booking' AND subject_id = ? AND captured_amount > refunded_amount", [input.organizationId, input.bookingId])
+ const payment = await queryFirst<Payment & { policy_json: string }>(db, `SELECT p.*, b.policy_json FROM payments p JOIN bookings b ON b.organization_id = p.organization_id AND b.id = p.subject_id
+   WHERE p.organization_id = ? AND p.subject_type = 'booking' AND p.subject_id = ? AND p.captured_amount > p.refunded_amount`, [input.organizationId, input.bookingId])
  if (!payment) return { queries: [], guard: null }
  if (Date.parse(input.now) > Date.parse(freeCancellationUntil(input.startsAt, input.advanceNoticeMinutes))) return { queries: [], guard: null }
+ // A deposit the guest agreed is non-refundable (#2179) is kept whenever they cancel; the seats are still released.
+ if (parseBookingPolicy(payment.policy_json).payment?.prepayment?.refundable === false) return { queries: [], guard: null }
  const key = guestVisitRefundKey(input.bookingId)
  // One refund per cancellation: the batch refuses while an earlier one is still with Stripe.
  const guard: BatchQuery = {

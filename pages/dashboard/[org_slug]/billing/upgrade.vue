@@ -46,12 +46,12 @@
       <p class="mt-5 text-sm text-muted">Stripe shows the total before you pay.</p>
     </template>
     <template v-else-if="billing">
-      <UCard variant="record" class="mb-4 rounded-3xl">
+      <DashboardSurface :presentation="dashboardPresentation" class="mb-4">
         <div class="flex items-center justify-between gap-4">
           <h2 class="text-2xl font-semibold text-highlighted">{{ planName(BUSINESS_PLAN_ID) }}</h2>
           <span class="shrink-0 text-base font-semibold text-highlighted">{{ formatRecurring(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly, 'USD') }}</span>
         </div>
-      </UCard>
+      </DashboardSurface>
       <EditorNavigationList :groups="[{ id: 'changes', items: changes }]" />
       <p class="mt-5 border-t border-default pt-4 text-sm text-muted">{{ onStarter ? 'Stripe shows the total before you pay.' : 'This upgrade applies immediately. Stripe calculates any prorated charge for the rest of your billing period.' }}</p>
     </template>
@@ -59,6 +59,8 @@
 </template>
 
 <script setup lang="ts">
+import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import EditorNavigationList, { type EditorNavigationItem } from '~/components/dashboard/EditorNavigationList.vue'
 import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_ADDITIONS, PAID_PLAN_PRICES, STARTER_PLAN_ID, type NewSalePlanId } from '~/shared/billing-model'
 import { OFFERS, offer } from '~/shared/offers'

@@ -295,6 +295,10 @@ export interface ProductForm {
   payment_basis: 'per_guest' | 'per_booking'
   /** The smallest party that pays online; empty is every party. */
   payment_min_party_size: string
+  /** A deposit toward the price taken online instead of the whole price (#2179): its amount in the site's currency (empty for the whole price), what it is charged for, and whether a guest's cancellation keeps it. */
+  prepayment_major: string
+  prepayment_basis: 'per_guest' | 'per_booking'
+  prepayment_refundable: boolean
   /** The smallest and largest party one booking takes; empty does not limit it. */
   party_size_min: string
   party_size_max: string
@@ -894,7 +898,7 @@ const draft = useState<ProductForm>(draftKey, () => ({
   booking_duration: '',
   seating_interval: '',
   booking_capacity: '', scheduling_mode: 'business', assigned_member_id: null, confirmation_mode: 'instant', advance_notice_minutes: null, online_payment_required: false, held_online: false,
-  payment_basis: 'per_guest', payment_min_party_size: '', party_size_min: '', party_size_max: '', minimum_guest_age: '', accessibility_contact_required: false, deposit_major: '',
+  payment_basis: 'per_guest', payment_min_party_size: '', prepayment_major: '', prepayment_basis: 'per_booking', prepayment_refundable: true, party_size_min: '', party_size_max: '', minimum_guest_age: '', accessibility_contact_required: false, deposit_major: '',
   image_asset_id: null as string | null,
   // A new place to stay starts from these settings; an existing one is loaded from its own.
   stay_location_id: '', check_in_time: '15:00', check_in_end_time: '', check_out_time: '11:00', max_guests: '', min_nights: '', weekend_price_major: '', direct_discounts: {}, stay_member_id: null,
@@ -1002,6 +1006,15 @@ function depositMinor(): number | null | undefined {
     return minor > 0 ? minor : undefined
   } catch { return undefined }
 }
+/** The deposit toward the price as the three settings the server takes together: all null for the whole price. */
+function prepayment(): { prepayment_minor: number | null; prepayment_basis: 'per_guest' | 'per_booking' | null; prepayment_refundable: boolean | null } {
+  const typed = form.prepayment_major.trim()
+  if (!typed) return { prepayment_minor: null, prepayment_basis: null, prepayment_refundable: null }
+  let minor: number
+  try { minor = majorAmountToMinor(typed, currency) } catch { throw new Error('Enter the deposit as an amount, or choose the full price.') }
+  if (minor <= 0) throw new Error('Enter the deposit as an amount, or choose the full price.')
+  return { prepayment_minor: minor, prepayment_basis: form.prepayment_basis, prepayment_refundable: form.prepayment_refundable }
+}
 /** The deposit a save sends; an amount that is not one never reaches it as "none". */
 function requiredDeposit(): number | null {
   const minor = depositMinor()
@@ -1083,6 +1096,9 @@ function loadForm(row: Product) {
   form.held_online = row.booking?.held_online ?? false
   form.payment_basis = row.booking?.payment_basis ?? 'per_guest'
   form.payment_min_party_size = row.booking?.payment_min_party_size == null ? '' : String(row.booking.payment_min_party_size)
+  form.prepayment_major = row.booking?.prepayment_minor == null ? '' : minorAmountToMajor(row.booking.prepayment_minor, currency)
+  form.prepayment_basis = row.booking?.prepayment_basis ?? 'per_booking'
+  form.prepayment_refundable = row.booking?.prepayment_refundable ?? true
   form.party_size_min = row.booking?.party_size_min == null ? '' : String(row.booking.party_size_min)
   form.party_size_max = row.booking?.party_size_max == null ? '' : String(row.booking.party_size_max)
   form.minimum_guest_age = row.booking?.minimum_guest_age == null ? '' : String(row.booking.minimum_guest_age)
@@ -1915,7 +1931,7 @@ async function saveBooking(concern: BookingConcern) {
     : concern === 'confirmation' ? { confirmation_mode: form.confirmation_mode }
     : concern === 'notice' ? { advance_notice_minutes: form.advance_notice_minutes }
     : concern === 'assignment' ? { scheduling_mode: form.scheduling_mode, assigned_member_id: form.assigned_member_id }
-    : concern === 'payment' ? { online_payment_required: form.online_payment_required, payment_basis: form.payment_basis, payment_min_party_size: optionalCount(form.payment_min_party_size) }
+    : concern === 'payment' ? { online_payment_required: form.online_payment_required, payment_basis: form.payment_basis, payment_min_party_size: optionalCount(form.payment_min_party_size), ...(form.online_payment_required ? prepayment() : {}) }
     : concern === 'party' ? { party_size_min: optionalCount(form.party_size_min), party_size_max: optionalCount(form.party_size_max) }
     : concern === 'guest-terms' ? { minimum_guest_age: optionalCount(form.minimum_guest_age), accessibility_contact_required: form.accessibility_contact_required, deposit_minor: requiredDeposit() }
     : concern === 'location' ? { held_online: form.held_online }

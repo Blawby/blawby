@@ -857,5 +857,12 @@
   "vertical.agency.project_details": "プロジェクトについてお聞かせください",
   "vertical.agency.person": "名",
   "vertical.agency.people_plural": "名",
-  "vertical.agency.location": "オフィス"
+  "vertical.agency.location": "オフィス",
+  "booking_policy.cancellation_deposit_kept": "デポジットは返金不可です。キャンセルしても返金されません。オンラインでのキャンセルは開始時刻の{window}前まで可能です。",
+  "booking_policy.prepayment_per_guest": "予約時にゲスト1名あたり{amount}のデポジットをお支払いいただきます。残りの料金は開始時に事業者へ直接お支払いください。",
+  "booking_policy.prepayment_per_booking": "予約時に{amount}のデポジットをお支払いいただきます。残りの料金は開始時に事業者へ直接お支払いください。",
+  "booking_policy.cancel_deposit_kept": "{amount}のデポジットは返金不可のため、返金されません。",
+  "payment.booking_total": "予約合計",
+  "payment.balance_at_start": "開始時のお支払い",
+  "payment.deposit_agreement": "ボタンを選択すると、{terms}に同意し、本日支払うデポジットを支払うことに同意したものとみなされます。残りの料金は開始時に事業者へお支払いください。"
 }

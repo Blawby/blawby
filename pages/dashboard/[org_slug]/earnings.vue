@@ -9,8 +9,8 @@
           <h2 class="text-center text-sm font-semibold">Performance</h2>
           <p class="mt-3 break-words text-center text-4xl font-semibold tracking-tight">{{ total }}</p>
           <p class="mt-2 text-center text-xs text-muted">Total for {{ monthName }} ({{ data.performance.currency }})</p>
-          <EarningsBars preview class="mt-5" :months="[{month: selected!.month, amount: selected!.total}]" :selected="data.month" :currency="data.performance.currency" :presentation="data.presentation" @select="navigateTo(`${level.path.value}/performance`)" />
-          <dl class="my-5 space-y-3 text-sm"><div v-for="row in data.performance.breakdown.slice(0, 2)" :key="row.key" class="flex flex-wrap justify-between gap-2"><dt class="text-muted">{{ row.label }}</dt><dd class="font-medium">{{ row.display }}</dd></div></dl>
+          <EarningsBars preview class="mt-5" :months="[{month: selected!.month, parts: earningsParts(selected!)}]" :selected="data.month" :currency="data.performance.currency" :presentation="data.presentation" @select="navigateTo(`${level.path.value}/performance`)" />
+          <EarningsBreakdown class="my-5" :rows="data.performance.breakdown.filter(row => row.key !== 'net')" :presentation="data.presentation" />
           <UButton block color="neutral" variant="soft" label="View all details" :to="`${level.path.value}/performance`" />
         </DashboardSurface>
         <template v-if="data.payouts?.configured">
@@ -36,8 +36,9 @@ import { dashboardThemeStyle } from '~/shared/dashboard-presentation'
 import PaymentsHelp from '~/components/dashboard/PaymentsHelp.vue'
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import EarningsBars from '~/components/dashboard/EarningsBars.vue'
+import EarningsBreakdown from '~/components/dashboard/EarningsBreakdown.vue'
 import { paymentMoney } from '~/shared/payment-display'
-import { isEarningsOverview, payoutDate, payoutStatusLabel, type EarningsOverview } from '~/shared/earnings-display'
+import { earningsParts, isEarningsOverview, payoutDate, payoutStatusLabel, type EarningsOverview } from '~/shared/earnings-display'
 import { formatCalendarDate } from '~/utils/timezone'
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })
 useSeoMeta({ title: 'Earnings | Blawby', robots: 'noindex, nofollow' })

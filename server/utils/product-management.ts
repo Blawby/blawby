@@ -619,7 +619,7 @@ export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, 
         JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id AND l.status = 'active'
         WHERE pl.organization_id = ? AND pl.product_id ${scope}`, params: scopedParams },
     bookingScheduleScopesQuery(organizationId, ids),
-    checkoutSellerQuery({ query: `SELECT p.organization_id ${servicesAtSite} WHERE c.online_payment_required = 1 AND NULLIF(p.order_url, '') IS NULL LIMIT 1`, params }),
+    checkoutSellerQuery({ query: `(SELECT p.organization_id ${servicesAtSite} WHERE c.online_payment_required = 1 AND NULLIF(p.order_url, '') IS NULL LIMIT 1)`, params }),
   ], { operation: 'Read consultation booking readiness' })
   const pricesByVariant = Map.groupBy(prices!.results.map(mapPriceRow), price => price.product_variant_id)
   const variantsByProduct = Map.groupBy(variants!.results, row => row.product_id)

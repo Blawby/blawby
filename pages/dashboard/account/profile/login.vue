@@ -68,6 +68,11 @@
         <h2 class="text-lg font-semibold text-highlighted">Delete account</h2>
         <div class="mt-3 space-y-4">
           <p class="text-sm text-muted">Permanently deletes your account and the cards you saved with businesses. Businesses keep their records of your payments. Organizations are managed separately. This cannot be undone.</p>
+          <p v-if="account.loginProviderStatus('apple') !== 'not-connected'" class="text-sm text-muted">
+            If you use Sign in with Apple, after deleting your Blawby account,
+            <a href="https://support.apple.com/en-us/102571" target="_blank" rel="noopener noreferrer" class="underline">remove Blawby from Sign in with Apple in your Apple Account settings</a>
+            if it is still listed.
+          </p>
           <UAlert v-if="account.deleteError.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="account.deleteError.value" />
           <UFormField label="Type DELETE to confirm">
             <UInput v-model="account.deleteConfirmText.value" placeholder="DELETE" :disabled="account.deleting.value" class="w-full" />

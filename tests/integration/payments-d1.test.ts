@@ -28,7 +28,7 @@ import { retainPaymentsForTenantDeletion } from '../../server/domain/payments/re
 import { deliverPaymentsUsage } from '../../server/domain/payments/usage.ts'
 import { storeIntegration, readIntegration } from '../../server/utils/organization-integrations.ts'
 import { releaseIntegration } from '../../server/utils/integration-release.ts'
-import { hashPassword } from 'better-auth/crypto'
+import { hashPassword, symmetricEncrypt } from 'better-auth/crypto'
 import { H3 } from 'nitro/h3'
 import { createAuth } from '../../server/utils/auth.ts'
 import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/cancel.post.ts'
@@ -1759,6 +1759,82 @@ test('a payout sent and a payout failed are emailed to the business owner and ad
    { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments is on the way', recipient: 'owner@mail-fixture.blawby.com' },
   ])
  } finally { await runtime.dispose() }
+})
+
+test('Apple account deletion uses the owned web or native grant, and absence never blocks deletion or bypasses preconditions', { timeout: 120_000 }, async t => {
+ const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+ const encoded = Buffer.from(await crypto.subtle.exportKey('pkcs8', keys.privateKey)).toString('base64')
+ const privateKey = `-----BEGIN PRIVATE KEY-----\n${encoded}\n-----END PRIVATE KEY-----`
+ const scenarios = ['absent', 'web', 'refresh', 'refresh-failed', 'revoke-failed', 'native', 'wrong-apple', 'wrong-password', 'stale', 'sole-owner', 'malformed'] as const
+ for (const scenario of scenarios) {
+  const { db, runtime, env: bootEnv } = await boot()
+  try {
+   const env = { ...bootEnv, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-apple-delete-proof-secret-long-enough', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
+    STRIPE_SECRET_KEY: 'sk_test_local_apple_deletion_boundary', APPLE_APP_BUNDLE_ID: 'com.krabiclaw.app', APPLE_SERVICES_ID: 'com.krabiclaw.web', APPLE_TEAM_ID: 'LOCALTEAM', APPLE_KEY_ID: 'LOCALKEY', APPLE_PRIVATE_KEY: privateKey,
+    EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' }
+   const password = 'AppleDeleteProof123!'
+   await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES('apple-delete-credential','verified','credential','verified',?)").bind(await hashPassword(password)).run()
+   // The linked provider record is disposable fixture data; authentication is a
+   // normal SDK credential sign-in, never an inserted session or bearer token.
+   const stored = ['web', 'refresh', 'refresh-failed', 'revoke-failed'].includes(scenario)
+   const access = stored ? await symmetricEncrypt({ key: env.BETTER_AUTH_SECRET, data: 'local-web-access' }) : scenario === 'malformed' ? '' : null
+   const refresh = stored ? await symmetricEncrypt({ key: env.BETTER_AUTH_SECRET, data: 'local-web-refresh' }) : null
+   await db.prepare("INSERT INTO account(id,accountId,providerId,userId,accessToken,refreshToken,accessTokenExpiresAt) VALUES('apple-delete-linked','apple-subject','apple','verified',?,?,?)")
+    .bind(access, refresh, stored ? Math.floor((Date.now() + (scenario.startsWith('refresh') ? -60_000 : 300_000)) / 1000) : null).run()
+   if (scenario === 'sole-owner') await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('apple-only-owner',?,'verified','owner')").bind(ORG).run()
+   if (scenario === 'stale') t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+   const calls: string[] = []
+   const network = t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(request instanceof Request ? request.url : String(request))
+    assert.equal(url.origin, 'https://appleid.apple.com')
+    const body = new URLSearchParams(String(init?.body))
+    const clientId = scenario === 'native' || scenario === 'wrong-apple' ? env.APPLE_APP_BUNDLE_ID : env.APPLE_SERVICES_ID
+    assert.equal(body.get('client_id'), clientId)
+    const claims = JSON.parse(Buffer.from(body.get('client_secret')!.split('.')[1]!, 'base64url').toString())
+    assert.equal(claims.sub, clientId)
+    calls.push(url.pathname)
+    if (url.pathname === '/auth/token') {
+     if (scenario.startsWith('refresh')) {
+      assert.equal(body.get('grant_type'), 'refresh_token')
+      assert.equal(body.get('refresh_token'), 'local-web-refresh')
+      if (scenario === 'refresh-failed') throw new Error('Local Apple provider is unreachable')
+      return Response.json({ access_token: 'local-refreshed-access', expires_in: 300, token_type: 'Bearer' })
+     }
+     assert.equal(body.get('grant_type'), 'authorization_code')
+     assert.equal(body.get('code'), 'local-native-code')
+     const subject = scenario === 'wrong-apple' ? 'another-apple-subject' : 'apple-subject'
+     return Response.json({ refresh_token: 'local-native-refresh', id_token: `local.${Buffer.from(JSON.stringify({ sub: subject })).toString('base64url')}.local` })
+    }
+    assert.equal(url.pathname, '/auth/revoke')
+    assert.equal(body.get('token_type_hint'), scenario === 'native' ? 'refresh_token' : 'access_token')
+    assert.equal(body.get('token'), scenario === 'native' ? 'local-native-refresh' : scenario === 'refresh' ? 'local-refreshed-access' : 'local-web-access')
+    return scenario === 'revoke-failed' ? new Response('Local refusal', { status: 503 }) : new Response(null, { status: 200 })
+   })
+   try {
+    const auth = createAuth(env)
+    const login = await auth.api.signInEmail({ body: { email: 'verified@example.com', password }, asResponse: true })
+    assert.equal(login.status, 200)
+    const token = login.headers.get('set-auth-token')
+    assert(token)
+    const headers = new Headers({ authorization: `Bearer ${token}` })
+    if (scenario === 'native' || scenario === 'wrong-apple') headers.set('x-apple-authorization-code', 'local-native-code')
+    if (scenario === 'stale') t.mock.timers.setTime(Date.now() + 25 * 60 * 60 * 1000)
+    const body = scenario === 'absent' || scenario === 'stale' ? {} : { password: scenario === 'wrong-password' ? 'IncorrectPassword' : password }
+    headers.set('content-type', 'application/json')
+    const result = await auth.handler(new Request('https://proof.example/api/auth/delete-user', { method: 'POST', headers, body: JSON.stringify(body) }))
+    const success = ['absent', 'web', 'refresh', 'native'].includes(scenario)
+    assert.equal(result.status, success ? 200 : scenario === 'wrong-apple' ? 403 : scenario === 'revoke-failed' ? 502 : 400, await result.clone().text())
+    if (success) assert.deepEqual(await result.json(), { success: true, message: 'User deleted' })
+    assert.equal(await db.prepare("SELECT count(*) FROM user WHERE id='verified'").first('count(*)'), success ? 0 : 1)
+    assert.equal(await db.prepare("SELECT count(*) FROM session WHERE userId='verified'").first('count(*)'), success ? 0 : 1)
+    assert.equal(await db.prepare("SELECT count(*) FROM account WHERE userId='verified'").first('count(*)'), success ? 0 : 2)
+    if (['absent', 'wrong-password', 'stale', 'sole-owner', 'malformed'].includes(scenario)) assert.deepEqual(calls, [])
+    if (scenario === 'web') assert.deepEqual(calls, ['/auth/revoke'])
+    if (scenario === 'refresh' || scenario === 'native') assert.deepEqual(calls, ['/auth/token', '/auth/revoke'])
+    if (scenario === 'refresh-failed' || scenario === 'wrong-apple') assert.deepEqual(calls, ['/auth/token'])
+   } finally { network.mock.restore(); if (scenario === 'stale') t.mock.timers.reset() }
+  } finally { await runtime.dispose() }
+ }
 })
 
 test('Better Auth trusts billing and connection callbacks from either registered app scheme', async t => {

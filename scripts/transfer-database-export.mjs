@@ -3,7 +3,7 @@
 // Never imported by application runtime.
 //
 //   node scripts/transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite>
-//     [--payload <payload.sql>] [--without-jwks] [--delta-from <earlier-target.sqlite>]
+//     [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite>]
 //
 // A source is copied at the migration recorded in its D1 ledger, then the
 // pending forward migrations run on the copy. Any ledger/schema mismatch
@@ -302,15 +302,26 @@ function transferRows(db, table, projection = '*') {
  * replacement database that has taken its own writes since, and a row it
  * cannot insert fails the import visibly rather than overwriting one.
  */
-export function writePayload(target, payloadPath, schemaSql, { withoutJwks = false, deltaFrom = null } = {}) {
-  const tables = tableNames(target).filter(table => !(withoutJwks && table === 'jwks'))
+export function writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth = false, deltaFrom = null } = {}) {
+  assert(!preserveDestinationAuth || !deltaFrom, 'Destination auth preservation cannot be combined with --delta-from')
+  const oauthColumns = ['accessToken', 'refreshToken', 'idToken', 'accessTokenExpiresAt', 'refreshTokenExpiresAt', 'scope']
+  const identityColumns = ['id', 'userId', 'providerId', 'accountId']
+  const payloadTextTable = 'CREATE TABLE IF NOT EXISTS __transfer_payload_text (column_name TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY (column_name, part));'
+  const tables = tableNames(target).filter(table => !(preserveDestinationAuth && table === 'jwks'))
   const order = childFirstOrder(target, tables)
   const earlier = deltaFrom ? comparisonDatabase(deltaFrom) : null
   const delta = {}
   const leftBehind = {}
   try {
-    const lines = ['PRAGMA foreign_keys = OFF;', 'PRAGMA defer_foreign_keys = ON;', ...(earlier ? [] : order.map(table => `DELETE FROM ${qi(table)};`))]
-    let chunkedText = false
+    const lines = ['PRAGMA foreign_keys = OFF;', 'PRAGMA defer_foreign_keys = ON;']
+    let usesPayloadText = preserveDestinationAuth
+    // Capture the destination's opaque OAuth bundle before replacement deletes its accounts or users.
+    if (preserveDestinationAuth) lines.push(payloadTextTable,
+      'DELETE FROM __transfer_payload_text;',
+      `INSERT INTO __transfer_payload_text (column_name, part, value)
+        SELECT json_array(${identityColumns.map(qi).join(', ')}), -1, json_array(${oauthColumns.map(qi).join(', ')})
+        FROM account WHERE providerId <> 'credential';`)
+    if (!earlier) lines.push(...order.map(table => `DELETE FROM ${qi(table)};`))
     for (const table of [...order].reverse()) {
       const names = columns(target, table)
       let rows = transferRows(target, table)
@@ -335,17 +346,20 @@ export function writePayload(target, payloadPath, schemaSql, { withoutJwks = fal
         if (changed.length || deleted.length) leftBehind[table] = { changed, deleted }
       }
       for (const row of rows) {
-        let values = names.map(name => sqlLiteral(row[name]))
+        const preserveOauth = preserveDestinationAuth && table === 'account' && row.providerId !== 'credential'
+        let values = names.map(name => preserveOauth && oauthColumns.includes(name)
+          ? `(SELECT json_extract(value, '$[${oauthColumns.indexOf(name)}]') FROM __transfer_payload_text WHERE part = -1 AND column_name = json_array(${identityColumns.map(column => sqlLiteral(row[column])).join(', ')}))`
+          : sqlLiteral(row[name]))
         const insert = () => `INSERT INTO ${qi(table)} (${names.map(qi).join(', ')}) VALUES (${values.join(', ')});`
         // A D1 row may hold 2 MB, but each SQL statement is limited to 100 KB.
         // Assemble oversized text inside this import, preserving its exact bytes
         // and JSON constraints. The import table is removed before verification.
         if (Buffer.byteLength(insert()) > 100_000) {
-          if (!chunkedText) lines.push('CREATE TABLE IF NOT EXISTS __transfer_payload_text (column_name TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY (column_name, part));')
-          chunkedText = true
-          lines.push('DELETE FROM __transfer_payload_text;')
-          values = names.map(name => {
-            if (typeof row[name] !== 'string') return sqlLiteral(row[name])
+          if (!usesPayloadText) lines.push(payloadTextTable)
+          usesPayloadText = true
+          lines.push('DELETE FROM __transfer_payload_text WHERE part >= 0;')
+          values = names.map((name, index) => {
+            if ((preserveOauth && oauthColumns.includes(name)) || typeof row[name] !== 'string') return values[index]
             let text = '', bytes = 0, part = 0
             const flush = () => { lines.push(`INSERT INTO __transfer_payload_text VALUES (${sqlLiteral(name)}, ${part++}, ${sqlLiteral(text)});`); text = ''; bytes = 0 }
             for (const character of row[name]) {
@@ -354,14 +368,14 @@ export function writePayload(target, payloadPath, schemaSql, { withoutJwks = fal
               text += character; bytes += size
             }
             flush()
-            return `(SELECT group_concat(value, '') FROM (SELECT value FROM __transfer_payload_text WHERE column_name=${sqlLiteral(name)} ORDER BY part))`
+            return `(SELECT group_concat(value, '') FROM (SELECT value FROM __transfer_payload_text WHERE column_name=${sqlLiteral(name)} AND part >= 0 ORDER BY part))`
           })
         }
         assert(Buffer.byteLength(insert()) <= 100_000, `D1 statement exceeds 100 KB: ${table}`)
         lines.push(insert())
       }
     }
-    if (chunkedText) lines.push('DROP TABLE __transfer_payload_text;')
+    if (usesPayloadText) lines.push('DROP TABLE __transfer_payload_text;')
     lines.push('PRAGMA foreign_keys = ON;')
     writeFileSync(payloadPath, lines.join('\n') + '\n', { mode: 0o600 })
 
@@ -387,12 +401,16 @@ export function writePayload(target, payloadPath, schemaSql, { withoutJwks = fal
           assert(missing.length === 0, `Delta replay is missing ${missing.length} ${table} rows`)
         }
       } else {
-        // Replaying the payload onto a populated copy must reproduce the target exactly.
+        // Replay twice for idempotence. An empty destination has no OAuth credentials to retain.
         replay.exec(readFileSync(payloadPath, 'utf8'))
         replay.exec(readFileSync(payloadPath, 'utf8'))
         for (const table of tables) {
           const names = columns(target, table)
-          assert(digest(target.prepare(`SELECT * FROM ${qi(table)}`).all(), names) === digest(replay.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `Payload replay differs: ${table}`)
+          const expected = target.prepare(`SELECT * FROM ${qi(table)}`).all()
+          if (preserveDestinationAuth && table === 'account') for (const row of expected) {
+            if (row.providerId !== 'credential') for (const name of oauthColumns) row[name] = null
+          }
+          assert(digest(expected, names) === digest(replay.prepare(`SELECT * FROM ${qi(table)}`).all(), names), `Payload replay differs: ${table}`)
         }
       }
       assert(replay.pragma('foreign_key_check').length === 0, 'Payload replay has foreign key violations')
@@ -421,12 +439,13 @@ export const SCHEMA_OBJECTS_QUERY = "SELECT type, name, sql FROM sqlite_schema W
  * interleaved branch history keeps its pending data-only migrations.
  * @param {string} sourcePath
  * @param {string} targetPath
- * @param {{ payloadPath?: string | null, withoutJwks?: boolean, deltaFrom?: string | null }} [options]
+ * @param {{ payloadPath?: string | null, preserveDestinationAuth?: boolean, deltaFrom?: string | null }} [options]
  * @returns {Promise<TransferManifest>}
  */
-export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, withoutJwks = false, deltaFrom = null } = {}) {
+export async function transferDatabaseExport(sourcePath, targetPath, { payloadPath = null, preserveDestinationAuth = false, deltaFrom = null } = {}) {
   assert(!existsSync(targetPath), `Target already exists: ${targetPath}`)
   assert(!deltaFrom || payloadPath, 'A delta is a payload; pass --payload with --delta-from')
+  assert(!preserveDestinationAuth || !deltaFrom, 'Destination auth preservation cannot be combined with --delta-from')
   const files = migrationFiles(MIGRATIONS_DIRECTORY)
   assert(files[0] === '0000_baseline.sql', 'Migration chain must start with migrations/0000_baseline.sql')
   const baseSql = readFileSync(resolve(MIGRATIONS_DIRECTORY, files[0]), 'utf8')
@@ -504,7 +523,7 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     manifest.invariants = await auditTargetInvariants(target)
     const broken = manifest.invariants.filter(result => result.violations > 0)
     assert(broken.length === 0, `Invariant violations: ${JSON.stringify(broken)}`)
-    if (payloadPath) manifest.payload = writePayload(target, payloadPath, schemaSql, { withoutJwks, deltaFrom })
+    if (payloadPath) manifest.payload = writePayload(target, payloadPath, schemaSql, { preserveDestinationAuth, deltaFrom })
     writeFileSync(`${targetPath}.manifest.json`, JSON.stringify(manifest, null, 2), { mode: 0o600 })
     return manifest
   } finally {
@@ -535,11 +554,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2)
   const flag = name => { const index = args.indexOf(name); return index >= 0 ? args.splice(index, 1).length > 0 : false }
   const option = name => { const index = args.indexOf(name); return index >= 0 ? args.splice(index, 2)[1] : null }
-  const withoutJwks = flag('--without-jwks')
+  const preserveDestinationAuth = flag('--preserve-destination-auth')
   const payloadPath = option('--payload')
   const deltaFrom = option('--delta-from')
   const [sourcePath, targetPath] = args
-  if (!sourcePath || !targetPath) throw new Error('Usage: transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite> [--payload <payload.sql>] [--without-jwks] [--delta-from <earlier-target.sqlite>]')
-  printTransferReport(await transferDatabaseExport(sourcePath, targetPath, { payloadPath, withoutJwks, deltaFrom }))
+  if (!sourcePath || !targetPath || args.length !== 2) throw new Error('Usage: transfer-database-export.mjs <source.sql|source.sqlite> <target.sqlite> [--payload <payload.sql>] [--preserve-destination-auth] [--delta-from <earlier-target.sqlite>]')
+  printTransferReport(await transferDatabaseExport(sourcePath, targetPath, { payloadPath, preserveDestinationAuth, deltaFrom }))
   console.log('Transfer passed.')
 }

@@ -6,8 +6,9 @@
  * rows are copied into the current migration chain and audited before a target
  * is written.
  *
- * A normal production-to-staging refresh omits jwks: the destination retains
- * its own signing keys. A same-environment replacement
+ * A normal production-to-staging refresh retains the destination's signing
+ * keys and OAuth grants for exactly matching linked identities. Other copied
+ * identities reconnect through Better Auth. A same-environment replacement
  * names its source and carries that source's jwks across the binding repoint.
  *
  *   node --experimental-strip-types scripts/pull-production-snapshot.ts --staging
@@ -50,7 +51,7 @@ import { printTransferReport, SCHEMA_OBJECTS_QUERY, transferDatabaseExport } fro
 // production's eight, three product sessions against production's 808. A gate
 // standing in front of `main` on data that does not resemble production is the
 // reason tenant rendering, booking and localisation defects kept reaching
-// production green. Ordinary refreshes retain staging signing keys; replacements retain source keys.
+// production green. Ordinary refreshes retain staging auth; replacements retain source auth.
 const { values } = parseArgs({
   options: {
     staging: { type: 'boolean', default: false },
@@ -74,7 +75,11 @@ try { process.loadEnvFile() } catch (error) {
 if (values['source-file'] && target !== 'out') throw new Error('--source-file is for a read-only preflight.')
 if (values['source-file'] && values.source !== 'DB') throw new Error('Choose --source or --source-file, not both.')
 if (values['source-file'] && values.export) throw new Error('--export keeps a new export; --source-file has none to keep.')
-const omitJwks = target === 'staging' && values.source === 'DB'
+// Copied production OAuth ciphertext left Cedar's staging consultations at
+// FAILED_TO_GET_ACCESS_TOKEN before any Google request. The transfer cannot
+// make foreign ciphertext usable; Better Auth owns reconnect and encryption:
+// https://www.better-auth.com/docs/concepts/oauth
+const preserveDestinationAuth = target === 'staging' && values.source === 'DB'
 // Production is only ever loaded as a schema replacement: the top-level `DB`
 // binding already names the replacement, and the database it replaces has to
 // be named, or the source would be the destination.
@@ -218,7 +223,7 @@ execFileSync('yarn', ['lint:schema-drift'], { cwd: process.cwd(), stdio: 'inheri
 const directory = mkdtempSync(join(tmpdir(), 'blawby-snapshot-'))
 try {
   const dumpPath = values.export ? resolve(values.export) : join(directory, 'source.sqlite')
-  // The transfer below owns validation, destination signing-key preservation,
+  // The transfer below owns validation, destination auth preservation,
   // payload generation and load audits for either copy.
   if (!values['source-file']) {
     if (!accountId || !apiToken) throw new Error('Database snapshot requires a configured Cloudflare account and API token.')
@@ -229,7 +234,7 @@ try {
 
   const targetPath = values.out ? resolve(values.out) : join(directory, 'target.sqlite')
   const payloadPath = values.out ? `${targetPath}.payload.sql` : join(directory, 'payload.sql')
-  const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, withoutJwks: omitJwks, deltaFrom })
+  const manifest = await transferDatabaseExport(values['source-file'] ? resolve(values['source-file']) : dumpPath, targetPath, { payloadPath, preserveDestinationAuth, deltaFrom })
   printTransferReport(manifest)
   const rows = manifest.tables.reduce((total, table) => total + table.target_rows, 0)
   if (target === 'out') {
@@ -289,9 +294,9 @@ try {
       }
     }
     if (!deltaFrom) {
-      // Cross-environment payloads deliberately leave the destination's signing keys
-      // untouched. Verify only the tables the payload actually replaces.
-      const restoredTables = manifest.tables.filter(table => !(omitJwks && table.table === 'jwks'))
+      // Cross-environment payloads leave destination signing keys untouched;
+      // account identities are replaced while their own matching grants stay.
+      const restoredTables = manifest.tables.filter(table => !(preserveDestinationAuth && table.table === 'jwks'))
       // Rows of scalar counts: D1 refuses a UNION ALL across every table
       // ("too many terms in compound SELECT") and more than 100 result
       // columns, so the tables are counted 50 to a row.

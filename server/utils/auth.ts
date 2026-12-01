@@ -41,7 +41,7 @@ import { timingSafeEqualText } from '~/server/utils/dev-route-auth'
 import { notifyOrganizationInvited, notifyOrganizationInvitationAccepted } from '~/server/utils/notifications'
 import { PRODUCT_NEWS_ELIGIBILITY_FIELDS, removeProductNewsContact, syncProductNewsContact } from '~/server/domain/product-news-contacts'
 import { cleanupOrganizationBeforeDelete } from '~/server/utils/tenant-deletion'
-import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
+import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, appleDeletionClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
@@ -359,19 +359,28 @@ async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof 
   const accounts = await (await createAuth(env).$context).internalAdapter.findAccounts(userId)
   for (const account of accounts) await requireDisconnectedGoogleAds(db, account)
 
-  // An account signed in with Apple proves it again at deletion so its grant can be revoked.
-  const appleAccount = await queryFirst<{ accountId: string }>(db, `SELECT "accountId" FROM account WHERE "userId" = ? AND "providerId" = 'apple'`, [userId])
+  const appleAccount = accounts.find(account => account.providerId === 'apple')
   const appleCode = request?.headers.get(APPLE_AUTHORIZATION_CODE_HEADER)?.trim()
-  if (appleAccount && !appleCode) {
-    throw new APIError('BAD_REQUEST', { code: 'APPLE_REAUTHENTICATION_REQUIRED', message: 'Sign in with Apple again to delete this account.' })
-  }
   if (!appleAccount && appleCode) {
     throw new APIError('BAD_REQUEST', { code: 'APPLE_ACCOUNT_MISMATCH', message: 'This account has no Apple ID linked.' })
   }
   // The code is single use, so the grant it yields is revoked at once: a later
   // failure then leaves no unrevoked grant behind, and the retry brings a new
   // code.
-  if (appleAccount && appleCode) await revokeAppleGrant(env, await exchangeAppleAuthorizationCode(env, appleCode, appleAccount.accountId))
+  if (appleAccount && appleCode) {
+    await revokeAppleGrant(await exchangeAppleAuthorizationCode(env, appleCode, appleAccount.accountId))
+  } else if (appleAccount) {
+    // Web authorization codes were already consumed by Better Auth's callback.
+    // Ask the SDK for this linked account's token, including any required refresh.
+    const { accessToken } = await createAuth(env).api.getAccessToken({ body: { accountId: appleAccount.id, userId } })
+    if (!accessToken) throw new APIError('BAD_REQUEST', { code: 'APPLE_REAUTHENTICATION_REQUIRED', message: 'Sign in with Apple again to delete this account.' })
+    await revokeAppleGrant({
+      clientId: env.APPLE_SERVICES_ID,
+      clientSecret: await appleDeletionClientSecret(env, env.APPLE_SERVICES_ID),
+      token: accessToken,
+      tokenType: 'access_token',
+    })
+  }
 }
 
 /** Where a password is chosen, and the body field that carries it. */

@@ -2,13 +2,10 @@ import { APIError } from 'better-auth'
 
 import type { CloudflareEnv } from '~/server/utils/auth'
 
-// Apple requires an app that offers Sign in with Apple to revoke the user's
-// Apple grant when they delete their account (App Review 5.1.1(v)). Blawby
-// keeps no Apple tokens: the native app asks Apple to authorize again at
-// deletion, sends the fresh authorization code, and Blawby exchanges it for
-// a refresh token and revokes that. Better Auth's Apple provider implements
-// neither the native code exchange nor revocation, so these two calls are made
-// here against Apple's documented endpoints.
+// Better Auth owns web authorization, encrypted grant storage and refresh.
+// Its Apple provider has no revocation operation. Account deletion revokes the
+// SDK's Services ID access token, or exchanges the iOS app's fresh code and
+// revokes that bundle ID grant, using Apple's documented endpoints.
 
 const APPLE = 'https://appleid.apple.com'
 export const APPLE_AUTHORIZATION_CODE_HEADER = 'x-apple-authorization-code'
@@ -39,8 +36,8 @@ export async function appleClientSecret(env: CloudflareEnv, clientId: string, li
   return `${signingInput}.${base64url(signature)}`
 }
 
-async function nativeAppClientSecret(env: CloudflareEnv): Promise<string> {
-  const secret = await appleClientSecret(env, env.APPLE_APP_BUNDLE_ID, 300)
+export async function appleDeletionClientSecret(env: CloudflareEnv, clientId: string): Promise<string> {
+  const secret = await appleClientSecret(env, clientId, 300)
   if (!secret) {
     throw new APIError('INTERNAL_SERVER_ERROR', { code: 'APPLE_NOT_CONFIGURED', message: 'APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are required to delete an account signed in with Apple.' })
   }
@@ -51,8 +48,8 @@ async function nativeAppClientSecret(env: CloudflareEnv): Promise<string> {
  * Exchanges the native app's fresh authorization code and checks it belongs to
  * the Apple account linked to this user. Returns the refresh token to revoke.
  */
-export async function exchangeAppleAuthorizationCode(env: CloudflareEnv, code: string, appleAccountId: string): Promise<{ refreshToken: string; clientSecret: string }> {
-  const clientSecret = await nativeAppClientSecret(env)
+export async function exchangeAppleAuthorizationCode(env: CloudflareEnv, code: string, appleAccountId: string): Promise<AppleRevocationGrant> {
+  const clientSecret = await appleDeletionClientSecret(env, env.APPLE_APP_BUNDLE_ID)
   const response = await fetch(`${APPLE}/auth/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -68,14 +65,21 @@ export async function exchangeAppleAuthorizationCode(env: CloudflareEnv, code: s
   if (claims.sub !== appleAccountId) {
     throw new APIError('FORBIDDEN', { code: 'APPLE_ACCOUNT_MISMATCH', message: 'That Apple ID is not the one linked to this account.' })
   }
-  return { refreshToken: tokens.refresh_token, clientSecret }
+  return { token: tokens.refresh_token, tokenType: 'refresh_token', clientId: env.APPLE_APP_BUNDLE_ID, clientSecret }
 }
 
-export async function revokeAppleGrant(env: CloudflareEnv, grant: { refreshToken: string; clientSecret: string }): Promise<void> {
+export interface AppleRevocationGrant {
+  token: string
+  tokenType: 'access_token' | 'refresh_token'
+  clientId: string
+  clientSecret: string
+}
+
+export async function revokeAppleGrant(grant: AppleRevocationGrant): Promise<void> {
   const response = await fetch(`${APPLE}/auth/revoke`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: env.APPLE_APP_BUNDLE_ID, client_secret: grant.clientSecret, token: grant.refreshToken, token_type_hint: 'refresh_token' }),
+    body: new URLSearchParams({ client_id: grant.clientId, client_secret: grant.clientSecret, token: grant.token, token_type_hint: grant.tokenType }),
   })
   if (!response.ok) {
     throw new APIError('BAD_GATEWAY', { code: 'APPLE_REVOCATION_FAILED', message: `Apple did not revoke the Sign in with Apple grant (${response.status}): ${(await response.text()).slice(0, 300)}` })

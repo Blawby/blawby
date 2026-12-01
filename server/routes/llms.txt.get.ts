@@ -18,25 +18,31 @@ export default defineHandler(async (event) => {
   const organizationName = (event.context.organization as { name?: string | null } | undefined)?.name?.trim() || ''
   if (isTenant && organizationId && !organizationName) throw new HTTPError({ statusCode: 500, statusMessage: 'Tenant brand name is not configured' })
 
+  // The links an AI reader is given are the ones the owner put in the site's header.
+  const siteOrganizationId = String(event.context.organizationId || '')
+  const pagesQuery = publishedTenantPagePathsQuery(siteOrganizationId, { sql: '(SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 1)' })
+  const [navigationRows, pageRows] = await executeBatch(db, [
+    { query: "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", params: [siteOrganizationId] },
+    { query: pagesQuery.query, params: [siteOrganizationId, siteOrganizationId] },
+  ], { operation: 'Read llms.txt navigation' })
+  const navigationJson = (navigationRows!.results[0] as { navigation: string | null } | undefined)?.navigation ?? null
+  const ownerHeader = navigationJson ? parseSiteNavigation(JSON.parse(navigationJson)).header : null
+  let ownerCoreLinks: Array<{ title: string; path: string; description: string }> | null = null
+  if (ownerHeader) {
+    const pages = pageRows!.results as Array<{ id: string; path: string; title: string; summary: string | null }>
+    const resolved = resolveSiteNavigation({ header: ownerHeader, header_action: null, footer_columns: null }, { pageLinks: pages, automatic: { header: [], header_action: null, footer_columns: [] } })
+    const summaries = new Map(pages.map(page => [page.path, page.summary]))
+    ownerCoreLinks = resolved.header.flatMap(item => isNavigationGroup(item) ? item.children : [item])
+      .filter(link => !link.external)
+      .map(link => ({ title: link.label, path: link.href, description: summaries.get(link.href) || '' }))
+  }
+
   if (isTenant && organizationId) {
     const orgRecord = event.context.organization as { name?: string | null; vertical?: string | null } | undefined
     const vertical = orgRecord?.vertical
     const coreLinks: Array<{ title: string; path: string; description: string }> = []
-    // The links an AI reader is given are the ones the owner put in the site's header.
-    const pagesQuery = publishedTenantPagePathsQuery(organizationId, { sql: '(SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 1)' })
-    const [navigationRows, pageRows] = await executeBatch(db, [
-      { query: "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", params: [organizationId] },
-      { query: pagesQuery.query, params: [organizationId, organizationId] },
-    ], { operation: 'Read llms.txt navigation' })
-    const navigationJson = (navigationRows!.results[0] as { navigation: string | null } | undefined)?.navigation ?? null
-    const ownerHeader = navigationJson ? parseSiteNavigation(JSON.parse(navigationJson)).header : null
-    if (ownerHeader) {
-      const pages = pageRows!.results as Array<{ id: string; path: string; title: string; summary: string | null }>
-      const resolved = resolveSiteNavigation({ header: ownerHeader, header_action: null, footer_columns: null }, { pageLinks: pages, automatic: { header: [], header_action: null, footer_columns: [] } })
-      const summaries = new Map(pages.map(page => [page.path, page.summary]))
-      for (const link of resolved.header.flatMap(item => isNavigationGroup(item) ? item.children : [item])) {
-        if (!link.external) coreLinks.push({ title: link.label, path: link.href, description: summaries.get(link.href) || '' })
-      }
+    if (ownerCoreLinks) {
+      coreLinks.push(...ownerCoreLinks)
     } else if (vertical === 'restaurant') {
       coreLinks.push(
         { title: 'Menu', path: '/menu', description: 'Current food and drink menu, pricing, and dietary details.' },
@@ -96,15 +102,7 @@ export default defineHandler(async (event) => {
       buildPlatformBlogLinkEntries(posts ?? [], origin),
       {
         coreHeading: 'Platform & Solutions',
-        coreLinks: [
-          { title: 'AI agent (Blawby)', path: '/plugin', description: 'Run your business from ChatGPT, Claude, or compatible AI apps with Blawby.' },
-          { title: 'Integrations', path: '/integrations', description: 'Connected business services for calendars, reservations, stays, listings, and analytics.' },
-          { title: 'Pricing & Plans', path: '/pricing', description: 'Published plans, included features, and payment pricing.' },
-          { title: 'Law firms (Blawby)', path: '/legal', description: 'Law firm websites, practice areas, attorney profiles, and legal consultation requests.' },
-          { title: 'Restaurants (Saya)', path: '/restaurants', description: 'Restaurant websites, menus, and table reservations.' },
-          { title: 'Lodging & Stays (PMS)', path: '/lodging', description: 'Lodging websites, listings, nightly availability, direct bookings, and Airbnb synchronization.' },
-          { title: 'Experiences', path: '/experiences', description: 'Experience websites, dated sessions, and ticketed bookings.' },
-        ],
+        coreLinks: ownerCoreLinks ?? [],
       },
     ),
   )

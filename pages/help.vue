@@ -32,6 +32,9 @@ definePageMeta({ layout: 'standalone' })
 // A page about the business: its image is the organization's.
 const { social_image: organizationSocialImage, site: organizationTemplate } = useTenantOrganization().organization
 if (organizationTemplate.slug !== 'platform') throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+// The header renders Blawby's navigation from the shell.
+const shell = useOrganizationShellState()
+if (import.meta.server) await shell.ready
 useSocialMetadata({
   path: '/help',
   socialImage: organizationSocialImage,

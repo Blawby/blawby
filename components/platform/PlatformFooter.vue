@@ -15,11 +15,11 @@
           </p>
         </div>
 
-        <div v-for="column in COLUMNS" :key="column.title">
+        <div v-for="column in navigation.footer_columns" :key="column.title">
           <div class="mb-3.5 text-[11px] font-bold uppercase tracking-[0.18em] text-dimmed">{{ column.title }}</div>
           <ul class="flex list-none flex-col gap-2.5 p-0">
-            <li v-for="link in column.links" :key="link.to">
-              <NuxtLink :to="link.to" class="text-[14px] text-muted no-underline transition-colors hover:text-default">
+            <li v-for="link in column.links" :key="link.href">
+              <NuxtLink :to="link.href" :external="link.external || undefined" :target="link.external ? '_blank' : undefined" :rel="link.external ? 'noopener' : undefined" class="text-[14px] text-muted no-underline transition-colors hover:text-default">
                 {{ link.label }}
               </NuxtLink>
             </li>
@@ -33,43 +33,6 @@
 </template>
 
 <script setup lang="ts">
-import { BLAWBY_REPOSITORY_URL } from '~/shared/open-source'
-
-const COLUMNS = [
-  {
-    title: 'Solutions',
-    links: [
-      { label: 'Restaurants', to: '/restaurants' },
-      { label: 'Experiences', to: '/experiences' },
-      { label: 'Lodging', to: '/lodging' },
-      { label: 'Law firms', to: '/legal' },
-    ],
-  },
-  {
-    title: 'Product',
-    links: [
-      { label: 'AI agent', to: '/plugin' },
-      { label: 'Integrations', to: '/integrations' },
-      { label: 'Products', to: '/products' },
-      { label: 'Pricing', to: '/pricing' },
-      { label: 'Templates', to: '/templates' },
-    ],
-  },
-  {
-    title: 'Company',
-    links: [
-      { label: 'About', to: '/about' },
-      { label: 'Blog', to: '/blog' },
-    ],
-  },
-  {
-    title: 'Resources',
-    links: [
-      { label: 'Docs', to: '/docs' },
-      { label: 'Help center', to: '/help' },
-      { label: 'GitHub', to: BLAWBY_REPOSITORY_URL },
-    ],
-  },
-] as const
-
+// Blawby's own footer columns are the platform organization's navigation, set like any site's.
+const navigation = useSiteNavigation()
 </script>

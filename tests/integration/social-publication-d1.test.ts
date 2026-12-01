@@ -548,6 +548,37 @@ test('Better Auth returns the Instagram account it linked to the native Connecti
     assert.ok(id)
     const account = await db.prepare('SELECT providerId, accountId, userId FROM account WHERE id = ?').bind(id).first()
     assert.deepEqual(account, { providerId: 'instagram', accountId: 'new-instagram-subject', userId: 'owner' })
+
+    // Reconnect the account the completed OAuth flow actually linked. Its
+    // explicit selection is owned by the session and bound into the ticket.
+    for (const account_id of ['fb-account', 'missing-account']) {
+      const refused = await local('/api/dashboard/connection-authorization?org=org-a', {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session}` },
+        body: JSON.stringify({ integration: 'instagram', attempt: crypto.randomUUID(), account_id }),
+      })
+      assert.equal(refused.status, 404, await refused.clone().text())
+    }
+    const reconnect = await local('/api/dashboard/connection-authorization?org=org-a', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session}` },
+      body: JSON.stringify({ integration: 'instagram', attempt: crypto.randomUUID(), account_id: id }),
+    })
+    assert.equal(reconnect.status, 200, await reconnect.clone().text())
+    const selected = new URL((await reconnect.json() as { authorization_url: string }).authorization_url)
+    assert.equal(selected.searchParams.get('account_id'), id)
+    for (const accountId of [null, 'fb-account']) {
+      const changed = new URL(selected)
+      if (accountId === null) changed.searchParams.delete('account_id')
+      else changed.searchParams.set('account_id', accountId)
+      const refused = await local(changed)
+      assert.equal(refused.status, 302)
+      assert.equal(new URL(refused.headers.get('location')!).searchParams.get('error'), 'This authorization link is invalid.')
+      assert.equal(refused.headers.get('set-cookie'), null)
+    }
+    const reopened = await local(selected)
+    assert.equal(reopened.status, 302)
+    const selectedProvider = new URL(reopened.headers.get('location')!)
+    assert.equal(selectedProvider.hostname, 'www.instagram.com')
+    assert.equal(selectedProvider.searchParams.get('login_hint'), 'new-instagram-subject')
   } finally {
     t.mock.restoreAll()
     restore()

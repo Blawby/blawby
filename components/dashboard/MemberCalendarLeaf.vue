@@ -7,6 +7,7 @@
     <template v-else-if="editor.record.value?.calendar_account_id">
      <div class="flex items-center gap-3 pb-6"><UIcon name="i-logos-google-calendar" class="size-8" /><span class="text-base font-medium text-highlighted">Google Calendar</span><UBadge class="ml-auto" color="success" variant="subtle">Connected</UBadge></div>
      <SettingRow v-model="enabled" label="Check my calendar for conflicts" description="Clients can't book you when Google Calendar shows you busy. Only busy times are read, never what an event is." :disabled="!entitled && !enabled" />
+     <UButton class="mt-6" color="neutral" variant="outline" :disabled="editor.saving.value" :loading="connection.linking.value" @click="connect">Reconnect Google Calendar</UButton>
     </template>
     <template v-else>
      <p v-if="!editor.record.value?.timezone" class="mb-6 text-muted">Choose your timezone in Hours before connecting Google Calendar.</p>
@@ -28,7 +29,25 @@ const connection=useIntegrationConnection('google',MEMBER_BUSY_SCOPES)
 const enabled=ref(Boolean(editor.record.value?.calendar_ids.length))
 function revert(){enabled.value=Boolean(editor.record.value?.calendar_ids.length)}
 watch(()=>editor.record.value,revert,{immediate:true})
-async function connect(){if(!editor.record.value?.timezone){editor.error.value='Choose your timezone in Hours first.';return}await connection.connect({access_type:'offline',prompt:'consent select_account'})}
-async function save(){await editor.calendar(enabled.value || Boolean(connection.accountId.value),connection.accountId.value??editor.record.value?.calendar_account_id??undefined);if(!editor.error.value)await connection.clear()}
-onMounted(async()=>{if(connection.accountId.value){enabled.value=true;await save()}})
+async function connect(){
+ if(!editor.record.value?.timezone){editor.error.value='Choose your timezone in Hours first.';return}
+ await connection.connect({access_type:'offline',prompt:'consent select_account'},editor.record.value.calendar_account_id??undefined)
+}
+async function save(){
+ const selected=editor.record.value?.calendar_account_id
+ if(connection.accountId.value && selected){
+  if(connection.accountId.value!==selected){connection.error.value='That is a different Google account. Reconnect using the account already selected for this calendar.';return}
+  await connection.clear()
+  return
+ }
+ await editor.calendar(enabled.value || Boolean(connection.accountId.value),connection.accountId.value??selected??undefined)
+ if(!editor.error.value)await connection.clear()
+}
+onMounted(()=>{
+ watch(()=>editor.loaded.value && connection.accountId.value,async accountId=>{
+  if(!accountId)return
+  if(!editor.record.value?.calendar_account_id)enabled.value=true
+  await save()
+ },{immediate:true})
+})
 </script>

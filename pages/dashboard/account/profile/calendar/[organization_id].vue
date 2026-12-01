@@ -9,7 +9,7 @@ definePageMeta({layout:'dashboard'})
 const route=useRoute(),organizationId=String(route.params.organization_id)
 const {data,error}=await useAsyncData(`my-scheduling-member:${organizationId}`,async()=>{
  const [members,permission]=await Promise.all([
-  applicationFetch<{members:{id:string;self:boolean}[]}>(`/api/organizations/${organizationId}/members/scheduling`,{validate:(v):v is {members:{id:string;self:boolean}[]}=>isRecord(v)&&Array.isArray(v.members)&&v.members.every(m=>isRecord(m)&&typeof m.id==='string'&&typeof m.self==='boolean')}),
+  applicationFetch<{members:{id:string;self:boolean}[]}>(`/api/organizations/${organizationId}/members/scheduling`,{query:{view:'assignment'},validate:(v):v is {members:{id:string;self:boolean}[]}=>isRecord(v)&&Array.isArray(v.members)&&v.members.every(m=>isRecord(m)&&typeof m.id==='string'&&typeof m.self==='boolean')}),
   authClient.organization.hasPermission({organizationId,permissions:{members:['update']}}),
  ])
  if(permission.error)throw new Error(permission.error.message||'Your profile publishing permission could not be checked.')

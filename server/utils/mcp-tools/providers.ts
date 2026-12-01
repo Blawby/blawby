@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { organizationTool, type McpToolDefinition } from './shared'
-import { memberSchedulingList, readMemberScheduling, requireSchedulingAccess, writeMemberScheduling, selectBusyCalendars } from '~/server/domain/member-scheduling'
+import { memberSchedulingList, readMemberScheduling, readMemberSchedulingSettings, requireSchedulingAccess, writeMemberScheduling, selectBusyCalendars } from '~/server/domain/member-scheduling'
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { requiredString, NOT_HANDLED, type McpExecutorContext } from './execution'
 const member={member_id:{type:'string',minLength:1,description:'Organization membership ID from get_member_scheduling.members[].id or list_organization_members.members[].id, not the person’s userId. Ordinary members may name only their own membership.'}}
@@ -23,8 +23,8 @@ type MemberSettings = NonNullable<Awaited<ReturnType<typeof readMemberScheduling
 function schedulingRead(saved: MemberSettings | null) {
  return saved === null ? null : Object.fromEntries(Object.keys(scheduling.properties).map(key=>[key,saved[key as keyof MemberSettings]]))
 }
-function profileRead(saved: MemberSettings | null) {
- return saved === null ? null : Object.fromEntries(Object.keys(profile.properties).map(key=>[key,saved[key as keyof MemberSettings]]))
+function profileRead(saved: Awaited<ReturnType<typeof readMemberSchedulingSettings>>) {
+ return saved === null ? null : Object.fromEntries(Object.keys(profile.properties).map(key=>[key,saved[key as keyof typeof saved]]))
 }
 export const PROVIDERS_TOOLS:McpToolDefinition[]=[
  organizationTool({name:'get_member_scheduling',outputSchema:schedulingListResult,domain:'providers',minimumRole:'member',description:'List accessible organization memberships and their hours, time off and Calendar status when member_id is omitted, or read one membership’s scheduling. A valid membership without saved settings returns scheduling null. A profile-only record has null timezone, weekly and time_off. Use get_member_public_profile for authored host profiles and approval. Ordinary members can read only themselves; owners/admins can inspect their team. No Google event content or credentials are returned.',inputSchema:{...member}}),
@@ -39,18 +39,18 @@ export async function handleProvidersTools(ctx:McpExecutorContext):Promise<unkno
  if(toolName==='get_member_scheduling' && args.member_id===undefined)return {members:(await memberSchedulingList(actor)).members.map(member=>({...member,scheduling:schedulingRead(member.scheduling)}))}
  const memberId=requiredString(args,'member_id')
  await requireSchedulingAccess(actor,memberId)
- let saved
- if(toolName==='get_member_scheduling' || toolName==='get_member_public_profile') {
-  saved=await readMemberScheduling(organization.db,actor.env,actor.organizationId,memberId)
-  return toolName==='get_member_scheduling'?{scheduling:schedulingRead(saved)}:{profile:profileRead(saved)}
+ if(toolName==='get_member_scheduling')return {scheduling:schedulingRead(await readMemberScheduling(organization.db,actor.env,actor.organizationId,memberId))}
+ if(toolName==='get_member_public_profile')return {profile:profileRead(await readMemberSchedulingSettings(organization.db,actor.organizationId,memberId))}
+ if(toolName==='set_member_scheduling' || toolName==='update_member_public_profile') {
+  const input={...args};delete input.member_id
+  const saved=await writeMemberScheduling(actor,memberId,input as unknown as Parameters<typeof writeMemberScheduling>[2])
+  await purgePublicResourceCacheNow(actor.env,actor.organizationId)
+  return toolName==='update_member_public_profile'?{profile:profileRead(saved)}:{scheduling:{member_id:saved.member_id,updated_at:saved.updated_at,timezone:saved.timezone,weekly:saved.weekly,time_off:saved.time_off}}
  }
- else if(toolName==='set_member_scheduling' || toolName==='update_member_public_profile') {const input={...args};delete input.member_id;saved=await writeMemberScheduling(actor,memberId,input as unknown as Parameters<typeof writeMemberScheduling>[2]);await purgePublicResourceCacheNow(actor.env,actor.organizationId)}
- else if(toolName==='set_member_busy_calendars') {
-  await selectBusyCalendars(actor,memberId,args as unknown as Parameters<typeof selectBusyCalendars>[2])
-  saved=await readMemberScheduling(organization.db,actor.env,actor.organizationId,memberId)
- } else return NOT_HANDLED
- if(!saved)throw new HTTPError({statusCode:404,message:'Member scheduling not found',data:{code:'MEMBER_SCHEDULING_NOT_FOUND'}})
- if(toolName==='update_member_public_profile')return {profile:profileRead(saved)}
- if(toolName==='set_member_busy_calendars')return {scheduling:{member_id:saved.member_id,updated_at:saved.updated_at,calendar_account_id:saved.calendar_account_id,calendar_ids:saved.calendar_ids,calendar_status:saved.calendar_status,calendar_conflict_count:saved.calendar_conflict_count}}
- return {scheduling:{member_id:saved.member_id,updated_at:saved.updated_at,timezone:saved.timezone,weekly:saved.weekly,time_off:saved.time_off}}
+ if(toolName==='set_member_busy_calendars') {
+  const saved=await selectBusyCalendars(actor,memberId,args as unknown as Parameters<typeof selectBusyCalendars>[2])
+  if(!saved)throw new HTTPError({statusCode:404,message:'Member scheduling not found',data:{code:'MEMBER_SCHEDULING_NOT_FOUND'}})
+  return {scheduling:{member_id:saved.member_id,updated_at:saved.updated_at,calendar_account_id:saved.calendar_account_id,calendar_ids:saved.calendar_ids,calendar_status:saved.calendar_status,calendar_conflict_count:saved.calendar_conflict_count}}
+ }
+ return NOT_HANDLED
 }

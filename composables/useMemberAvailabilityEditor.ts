@@ -1,8 +1,8 @@
 import type { InjectionKey } from 'vue'
-import type { readMemberScheduling } from '~/server/domain/member-scheduling'
+import type { readMemberSchedulingSettings } from '~/server/domain/member-scheduling'
 import type { WorkingHours } from '~/shared/member-scheduling'
 
-export type MemberSchedule = Awaited<ReturnType<typeof readMemberScheduling>>
+export type MemberSchedule = Awaited<ReturnType<typeof readMemberSchedulingSettings>>
 
 function isSchedulingResponse(value: unknown): value is { scheduling: MemberSchedule; calendar_sync?: boolean } {
   if (!isRecord(value)) return false
@@ -64,7 +64,7 @@ export function createMemberAvailabilityEditor(organizationId: string, memberId:
   }
   async function load() {
     await run(async () => {
-      const value = await applicationFetch(`${base}/scheduling`, { validate: isSchedulingResponse })
+      const value = await applicationFetch(`${base}/scheduling`, { query: { view: 'settings' }, validate: isSchedulingResponse })
       reset(value.scheduling)
       calendarSync.value = value.calendar_sync === true
       loaded.value = true
@@ -73,7 +73,7 @@ export function createMemberAvailabilityEditor(organizationId: string, memberId:
   async function readFailedSave() {
     const pending = recovery.value
     if (!pending) return
-    const saved = (await applicationFetch(`${base}/scheduling`, { validate: isSchedulingResponse })).scheduling
+    const saved = (await applicationFetch(`${base}/scheduling`, { query: { view: 'settings' }, validate: isSchedulingResponse })).scheduling
     const matchesAttempt = saved !== null && Object.entries(pending.body).every(([key, value]) => key === 'updated_at'
       || JSON.stringify(key === 'public_approved' ? Boolean(saved?.public_approved) : saved?.[key as keyof NonNullable<MemberSchedule>]) === JSON.stringify(value))
     if (!matchesAttempt && (saved?.updated_at ?? null) !== pending.body.updated_at) {

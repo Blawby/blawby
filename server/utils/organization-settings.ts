@@ -395,7 +395,7 @@ async function attemptOrganizationUpdate(
             AND translated.resource_id = language.organization_id AND translated.locale = language.locale
             AND translated.kind = 'resource' AND translated.row_role = 'representation'
             AND word.key = label.value AND word.type = 'text' AND length(trim(word.value)) > 0)))`)
-    guardParams.push(JSON.stringify(siteNavigationLabels(updates.navigation ?? null).map(siteNavigationLabelKey)))
+    guardParams.push(JSON.stringify(siteNavigationLabels(updates.navigation === null ? null : parseSiteNavigation(updates.navigation)).map(siteNavigationLabelKey)))
   }
   if (updates.name !== undefined) {
     setParts.push('name = ?')
@@ -707,13 +707,15 @@ export async function updateOrganizationSettingsFields(
     }
     navigationRead = stored.navigation
     if (updates.navigation !== null) {
+      let navigation: ReturnType<typeof parseSiteNavigation>
       try {
-        updates = { ...updates, navigation: parseSiteNavigation(updates.navigation) }
+        navigation = parseSiteNavigation(updates.navigation)
+        updates = { ...updates, navigation }
       } catch (error) {
         return { status: 400, data: { error: (error as Error).message } }
       }
       const translations = JSON.parse(stored.published_translations) as Array<{ locale: string; navigation: unknown }>
-      const missing = translations.flatMap(translation => missingSiteNavigationTranslations(updates.navigation!, translation.navigation)
+      const missing = translations.flatMap(translation => missingSiteNavigationTranslations(navigation, translation.navigation)
         .map(key => `${translation.locale}: navigation.${key}`))
       if (missing.length) return { status: 409, data: { error: `Translate the new navigation labels in Brand translations before saving, or disable the affected languages while editing: ${missing.join(', ')}`, code: 'LOCALIZATION_VALIDATION_FAILED', missing } }
     }

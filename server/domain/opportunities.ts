@@ -1,8 +1,9 @@
+import { firstMenuProgress, firstMenuProgressSql } from '~/server/utils/first-menu-progress'
 import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { BOOKING_RECORDS_SQL, bookedRecordWindow } from '~/server/domain/requests'
-import { firstExperienceSetupPath, firstHomeSetupPath, firstPracticeAreaPath, guestConversationPath, locationEditorPath, productEditorPath } from '~/server/utils/dashboard-links'
+import { firstExperienceSetupPath, firstHomeSetupPath, firstMenuSectionSetupPath, firstPracticeAreaPath, guestConversationPath, locationEditorPath, productEditorPath } from '~/server/utils/dashboard-links'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { addLocalDays, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { productDetailFields, type ProductKind } from '~/shared/product-details'
@@ -46,7 +47,7 @@ const FIRST_OFFERING = {
 } as const
 const FIRST_KINDS = JSON.stringify(Object.fromEntries(Object.entries(FIRST_OFFERING).map(([vertical, offering]) => [vertical, offering.kind])))
 
-interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number }
+interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number; first_menu_progress: string }
 
 /**
  * Today's suggestions for the business: its unfinished setup (payments, a
@@ -74,7 +75,8 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
   return [
     { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status, s.status = 'ready' AND s.card_payments_status = 'active' AS payments_ready,
         EXISTS (SELECT 1 FROM products p WHERE p.organization_id = o.id AND p.active = 1 AND p.kind = json_extract(?, '$.' || o.vertical)) AS has_offering,
-        EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'social_post' AND d.row_role = 'root') AS has_post
+        EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'social_post' AND d.row_role = 'root') AS has_post,
+        ${firstMenuProgressSql('o.id')} AS first_menu_progress
       FROM organization o LEFT JOIN stripe_connected_accounts s ON s.organization_id = o.id WHERE o.id = ${organization.sql}`, params: [FIRST_KINDS, ...organization.params ?? []] },
     // An experience without a current one-time price cannot be booked here; one booked on another site (order_url) needs none.
     { query: `SELECT p.id, p.name FROM products p JOIN organization o ON o.id = p.organization_id AND o.vertical = 'experience'
@@ -111,15 +113,24 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
   if (!organization) return null
   const slug = organization.slug, organizationId = organization.id
   const items: OpportunityView[] = []
-  const offer = (id: string, statusLine: string, title: string, detail: string, path: string, icon: TodayIcon, native: string, query: Record<string, string>, productId: string | null = null, progress?: OpportunityView['progress']) =>
-    items.push({ ...(progress ? { progress } : {}), id, status_line: statusLine, title, detail, icon, path, destination: { native, title, query }, product_id: productId, location_id: input.locationId ?? null, conversation_id: null, message: null })
+  const offer = (id: string, statusLine: string, title: string, detail: string, path: string, icon: TodayIcon, native: string, query: Record<string, string>, productId: string | null = null, progress?: OpportunityView['progress'], locationId = input.locationId ?? null) =>
+    items.push({ ...(progress ? { progress } : {}), id, status_line: statusLine, title, detail, icon, path, destination: { native, title, query }, product_id: productId, location_id: locationId, conversation_id: null, message: null })
 
   // Stripe is reviewing an account that is waiting on it; there is nothing for the owner to do yet.
   if (!organization.payments_ready && organization.stripe_status !== 'pending_review') {
     offer(`payments.connect:${organizationId}`, 'Payments', organization.stripe_status ? 'Finish setting up payments' : 'Set up payments', 'Connect with Stripe.', `/dashboard/${encodeURIComponent(slug)}/payments/payout-method`, 'i-lucide-credit-card', 'payments', {}, null, { completed: 0, total: 1, label: 'Payments enabled' })
   }
   const first = FIRST_OFFERING[organization.vertical as keyof typeof FIRST_OFFERING]
-  if (first && !organization.has_offering) offer(`product.create:${organizationId}`, 'Catalog', first.title, first.detail, first.path(slug), 'i-lucide-list-checks', first.native, { kind: first.kind })
+  const menuProgress = firstMenuProgress(organization.first_menu_progress)
+  const menu = [...menuProgress].find(([id, value]) => input.locationId ? id === input.locationId : value.slug === 'main')
+  if (menu?.[1].step) {
+    const [menuLocation, progress] = menu
+    offer(`product.create:${organizationId}`, 'Catalog', 'Continue your menu', 'Finish your first dish.',
+      firstMenuSectionSetupPath(slug, menuLocation), 'i-lucide-list-checks', 'guided-offering',
+      { kind: 'dish', location_id: menuLocation }, progress.product_id, undefined, menuLocation)
+  } else if (first && !organization.has_offering) {
+    offer(`product.create:${organizationId}`, 'Catalog', first.title, first.detail, first.path(slug), 'i-lucide-list-checks', first.native, { kind: first.kind })
+  }
   for (const product of unpricedRows as Array<{ id: string; name: string }>) {
     offer(`product.readiness:${product.id}`, 'Catalog', `Set a booking price for “${product.name}”`, 'This experience needs a price before guests can book it on your site.', `${productEditorPath(slug, product.id)}/price`, 'i-lucide-list-checks', 'offering', { product_id: product.id, field: 'price' }, product.id)
   }

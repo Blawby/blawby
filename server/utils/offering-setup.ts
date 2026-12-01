@@ -1,3 +1,4 @@
+import { firstMenuProgress, firstMenuProgressSql } from '~/server/utils/first-menu-progress'
 import { HTTPError } from 'nitro'
 import type { OfferingSetupAnswer, OfferingSetupField, OfferingSetupResponse } from '~/shared/offering-setup'
 import type { DbClient } from '~/server/db'
@@ -94,6 +95,7 @@ export function prepareOfferingSetup() {
     mediaPlacementsQuery({ organizationId: organization, ownerType: 'business_location', owners: { sql: `SELECT id FROM business_locations WHERE organization_id=${BATCH_VIEWER.organization}` } }),
     { query: `SELECT DISTINCT product_id FROM product_sessions WHERE organization_id=${BATCH_VIEWER.organization} AND product_id IN (${ids.query})` },
     bookingScheduleScopesQuery(organization, ids), availabilityRulesQuery(organization, ids),
+    { query: `SELECT ${firstMenuProgressSql(BATCH_VIEWER.organization)} AS first_menu_progress` },
     { query: `SELECT organization_id,default_currency FROM viewer` },
   ]
   return { queries, read(rows: D1Result[]) {
@@ -113,7 +115,8 @@ export function prepareOfferingSetup() {
     const sessions = new Set((take(1)[0]!.results as { product_id: string }[]).map(row => row.product_id))
     const scopes = scheduleScopesFromRows(take(1)[0]!.results as { product_id: string; location_id: string | null }[])
     const rules = take(1)[0]!.results as unknown as ProductAvailabilityRule[]
-    return { products: offerings, locations: places, members: people, collections: sections, draft, photos, fullLocations, sessions, scopes, rules,
+    const menuProgress = firstMenuProgress((take(1)[0]!.results[0] as { first_menu_progress: string }).first_menu_progress)
+    return { menuProgress, products: offerings, locations: places, members: people, collections: sections, draft, photos, fullLocations, sessions, scopes, rules,
       currency: checkedOrganizationCurrency(currencyRow.organization_id, currencyRow.default_currency),
       creation(baseKey: string) {
         let key = baseKey

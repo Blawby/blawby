@@ -626,7 +626,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         event.context.dashboardPostScope = { organization_id: organization.id, location_id: saved.location_id }
         content.set('post-connections', presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) }, saved))
       }
-      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
+      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), organization.slug, newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
     }
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })

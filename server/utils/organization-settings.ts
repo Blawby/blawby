@@ -1,4 +1,5 @@
 import { HTTPError } from 'nitro'
+import { websiteContentEditors } from '~/config/cms-registry'
 import { isLodgingConfirmationMode, LODGING_BOOKING_CHOICES } from '~/shared/lodging-booking'
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
@@ -131,16 +132,27 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
   const pages = prepareTenantPages(organizationId)
   return {
     queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId)],
-    async read(rows: D1Result[], newsletterSummary?: { contacts: number | null }) {
+    async read(rows: D1Result[], slug: string, newsletterSummary?: { contacts: number | null }) {
       const saved = settings.read(rows.slice(0, settings.queries.length))
       const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -3), saved.id)
-      const newsletter = rows.at(-1)!.results[0] as NewsletterOrganization
+      const articles = recentArticleCards(rows.at(-3)!.results)
+      const posts = rows.at(-2)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
+      const newsletter = newsletterSummary ?? { contacts: await newsletterIndexCount(env, rows.at(-1)!.results[0] as NewsletterOrganization) }
+      const titles = (items: Record<string, unknown>[], empty: string) =>
+        items.map(item => item.title).filter(title => typeof title === 'string' && title.length > 0).slice(0, 3).join(' · ') || empty
+      const summaries = {
+        pages: titles(pageRows, 'No pages yet'), blog: titles(articles, 'No articles published yet'),
+        newsletter: newsletter.contacts === null ? 'Not set up' : `${newsletter.contacts} newsletter contacts`,
+        posts: titles(posts, 'No social posts published yet'), qa: 'Questions and answers on your website',
+      }
       return {
         success: true, settings: saved,
         pages: pageRows, tasks: pageTasks(pageRows),
         source_locale,
-        articles: recentArticleCards(rows.at(-3)!.results), posts: rows.at(-2)!.results,
-        newsletter: newsletterSummary ?? { contacts: await newsletterIndexCount(env, newsletter) },
+        articles, posts, newsletter,
+        content_editors: websiteContentEditors.map(({ id, label, route }) => ({
+          id, label, summary: summaries[id], to: `/dashboard/${encodeURIComponent(slug)}/website/${route}`,
+        })),
       }
     },
   }

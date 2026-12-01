@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, middleware: ['authored-page'] })
 
 const { site } = useTenantOrganization().organization
 const homePath = site.pageDocuments.recipes.home

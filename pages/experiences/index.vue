@@ -7,7 +7,7 @@
 
 <script setup lang="ts">
 import TenantCatalog from '~/components/products/TenantCatalog.vue'
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, middleware: ['authored-page'], authoredPagePlatformOnly: true })
 
 const { site } = useTenantOrganization().organization
 const isPlatform = site.slug === 'platform'

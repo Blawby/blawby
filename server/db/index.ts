@@ -177,18 +177,14 @@ export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
  * once. D1 plans a CTE's definition again at every reference, so the set is
  * read once into a JSON array and each part, a column of the one row, reads
  * MERGED_SET. Each part's rows come back as a JSON array and read back as that
- * part's result. Requiring the set skips every part and returns no row when empty.
+ * part's result.
  */
-export function mergeStatements(set: BatchQuery, parts: BatchQuery[], requireSet = false) {
-  const hasRows = 'json_array_length(merged_set.ids) > 0'
-  const columns = parts.map((part, index) => {
-    const rows = `(SELECT json_group_array(json_object(${selectedColumnNames(part.query)
-      .map(name => `'${name}', "${name}"`).join(', ')})) FROM (${part.query}))`
-    return `${requireSet ? `CASE WHEN ${hasRows} THEN ${rows} END` : rows} AS part_${index}`
-  })
+export function mergeStatements(set: BatchQuery, parts: BatchQuery[]) {
+  const columns = parts.map((part, index) => `(SELECT json_group_array(json_object(${selectedColumnNames(part.query)
+    .map(name => `'${name}', "${name}"`).join(', ')})) FROM (${part.query})) AS part_${index}`)
   return {
     query: {
-      query: `WITH merged_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM (${set.query})) SELECT ${columns.join(', ')} FROM merged_set${requireSet ? ` WHERE ${hasRows}` : ''}`,
+      query: `WITH merged_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM (${set.query})) SELECT ${columns.join(', ')} FROM merged_set`,
       params: [...set.params ?? [], ...parts.flatMap(part => part.params ?? [])],
     },
     read(result: D1Result): D1Result[] {

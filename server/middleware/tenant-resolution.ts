@@ -30,7 +30,7 @@ import { resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { parseSiteRecipe } from '~/shared/site-recipe'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION, parseLogoPresentation, type SiteLogo } from '~/shared/media-placement-contract'
-import { publicTenantPageSql } from '~/server/utils/content/pages'
+import { prepareTenantPageAtPath, publicTenantPageSql } from '~/server/utils/content/pages'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
@@ -295,19 +295,24 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const privateCheckout = /^\/(?:pay\/[^/]+|bookings\/(?:confirmed|stay))$/.test(sourcePath)
   const authoredApi = path === '/api/public/pages'
   const apiPath = authoredApi ? event.url.searchParams.get('path') : null
-  const authoredPath = apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizedPath(apiPath)
-    : authoredDocumentPath(sourcePath)
+  const authoredPath = authoredApi ? apiPath?.startsWith('/') && !apiPath.startsWith('//') ? apiPath : null
+    : path.startsWith('/api/') ? null : sourcePath
   if (!collectionKind && !includeReviews && !locationRoute && !privateCheckout && !authoredPath) {
     return queryFirst<TenantRow>(db, host.query, host.params)
   }
 
-  // The host row first. A cached page, a page tenant-routing redirects to its canonical host and a
-  // site without one source language read no page statements; the page's statements read the
-  // organization the host row names, which D1 plans far faster than the host lookup in each.
+  // Read the canonical page identity beside its tenant, retaining a separate D1 result.
+  // Companions use this row only after the tenant and cache checks pass.
   const document = servedHere && !path.startsWith('/api/')
     ? { query: `${read.query}, ${canonicalDomain} AS canonical_domain, ${servedHere.sql} AS served_here ${selection} LIMIT 1`, params: [...read.params, ...servedHere.params, ...parameters] }
     : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
-  const tenant = await queryFirst<TenantRow & { served_here: number }>(db, document.query, document.params)
+  const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
+  const identityLocale = documentLocale || { sql: '(SELECT locale FROM organization_locales WHERE organization_id = (SELECT id FROM viewer) AND is_source = 1)' }
+  const identityPlan = authoredPath ? prepareTenantPageAtPath({ sql: '(SELECT id FROM viewer)' }, authoredPath, identityLocale) : null
+  const [hostRows, identity] = await executeBatch(db, [document, ...identityPlan ? [withViewer(authorized, identityPlan.statement)] : []], {
+    operation: 'Read public tenant and page identity',
+  })
+  const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
   if (tenant?.status !== 'active' || tenant.onboarding_status !== 'active' || !tenant.served_here) return tenant ?? null
   const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
   if (source.length !== 1) return tenant
@@ -317,24 +322,24 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const viewer = { query: 'SELECT ? AS id', params: [tenant.id] }
   const organization = { sql: '(SELECT id FROM viewer)' }
   const locale = { sql: `(SELECT locale FROM organization_locales WHERE organization_id = ${organization.sql} AND is_source = 1)` }
-  const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
-  const plan = authoredApi ? null : preparePublicShellRows(organization, requestedLocale || locale, { collectionKind, includeReviews, previewMenu: false })
-  const localizations = documentLocale ? [publicLocalizationsQuery(organization, documentLocale)] : []
+  const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale, false, identity) : null
+  const hasPage = Boolean(identity?.results.length)
+  const supportingDocument = collectionKind || includeReviews || locationRoute || privateCheckout
+  const plan = authoredApi || (!hasPage && !supportingDocument) ? null : preparePublicShellRows(organization, requestedLocale || locale, { collectionKind, includeReviews, previewMenu: false })
+  const localizations = documentLocale && (hasPage || supportingDocument) ? [publicLocalizationsQuery(organization, documentLocale)] : []
   const location = locationRoute ? preparePublicLocationDocument(organization, {
     slug: locationRoute[1]!, page: locationRoute[2]!, locale: requestedLocale || undefined,
   }) : null
-  const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale) : null
-  const inquiry = !authoredApi && authoredPath === '/contact' ? preparePublicInquiryForm(organization, documentLocale || locale) : null
+  const inquiry = hasPage && !authoredApi && authoredPath === '/contact' ? preparePublicInquiryForm(organization, documentLocale || locale) : null
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
     ? await preparePaymentReturn(tenantScope, returningId, claim) : null
-  const results = await executeBatch(db, [
+  const queries = [
     ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...authored?.queries ?? [], ...inquiry ? [inquiry.statement] : []]
       .map(query => withViewer(viewer, query)),
     ...(returnPlan ? [returnPlan] : []),
-  ], {
-    operation: 'Read the public tenant document',
-  })
+  ]
+  const results = queries.length ? await executeBatch(db, queries, { operation: 'Read the public tenant document' }) : []
   const shellLength = plan?.queries.length ?? 0
   const locationStart = shellLength + localizations.length
   const authoredStart = locationStart + (location?.queries.length ?? 0)
@@ -342,7 +347,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
     results: results.slice(0, shellLength),
   } satisfies PublicDocumentShell
-  if (documentLocale) event.context.publicDocumentLocalizations = {
+  if (localizations.length) event.context.publicDocumentLocalizations = {
     organizationId: tenant.id, locale: documentLocale,
     rows: results[shellLength]!.results as StoredPublicLocalizationRow[],
   }
@@ -379,9 +384,14 @@ function platformTenantQuery() {
     `, params: [...PLATFORM_THEME_IDS] }
 }
 
-async function resolvePlatformTenant(db: DbClient): Promise<TenantRow | null> {
-  const { query, params } = platformTenantQuery()
-  return queryFirst<TenantRow>(db, query, params)
+async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<TenantRow | null> {
+  return readTenantFromHost(event, db, 'canonical.domain', `
+    FROM organization o
+    LEFT JOIN organization_domains canonical
+      ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
+    WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
+      AND o.status = 'active' AND o.onboarding_status = 'active'
+  `, [...PLATFORM_THEME_IDS])
 }
 
 async function resolveDashboardTenant(event: H3Event, slug: string, panel: string) {
@@ -866,7 +876,7 @@ export default defineHandler(async (event) => {
   const tenant = workspaceDocument ? workspaceTenant
     : requestedSlug !== null
       ? env.db && /^[a-z0-9-]+$/.test(requestedSlug) ? await resolveRegisteredSubdomainTenant(event, env.db, requestedSlug) : null
-      : isPlatformRequest ? env.db ? await resolvePlatformTenant(env.db) : null : await resolveTenant(host, event)
+      : isPlatformRequest ? env.db ? await resolvePlatformTenant(event, env.db) : null : await resolveTenant(host, event)
 
   // The return route carries the live host predicate into its settlement batch.
   if (event.context.authorizedPaymentReturn) return

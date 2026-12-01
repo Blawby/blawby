@@ -261,28 +261,25 @@ export interface TenantPageScope {
 function pageRepresentationQuery(
   target: string | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
   organization?: string | { sql: string }, editor = false,
-) {
+): BatchQuery {
   const scope = typeof organization === 'string' ? '?' : organization?.sql
-  const fields = {
-    id: 'v.id', page_id: 'COALESCE(v.root_id, v.id)', organization_id: 'v.organization_id', locale: 'v.locale', path: 'v.path', source_path: 'p.path',
-    title: 'v.title', summary: 'v.summary', product_id: 'p.product_id', kind: 'v.kind', row_role: 'v.row_role', root_id: 'v.root_id', created_at: 'v.created_at',
-    page_type: "json_extract(p.metadata_json, '$.page_type')", recipe: "json_extract(p.metadata_json, '$.recipe')", sort_order: 'p.sort_order', updated_at: 'v.updated_at',
-    ...(editor ? { public_path: `CASE WHEN ${publicTenantPageSql('p')} AND EXISTS (SELECT 1 FROM organization_locales l
+  const publication = editor ? `,
+    CASE WHEN ${publicTenantPageSql('p')} AND EXISTS (SELECT 1 FROM organization_locales l
       WHERE l.organization_id = v.organization_id AND l.locale = v.locale
         AND (v.row_role = 'root' OR l.status = 'published'))
-      THEN v.path END` } : {}),
-  }
+      THEN v.path END AS public_path` : ''
   const where = typeof target === 'string' ? 'v.id = ?'
     : `${'product_id' in target ? 'p.product_id' : 'v.path'} = ? AND v.locale = ${typeof target.locale === 'string' ? '?' : target.locale.sql}
         ${target.preview ? '' : `AND ${publicTenantPageSql('p')}`}`
   return {
-    query: `SELECT ${Object.entries(fields).map(([name, expression]) => `${expression} AS ${name}`).join(', ')}
+    query: `SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, v.path, p.path AS source_path,
+      v.title, v.summary, p.product_id, v.kind, v.row_role, v.root_id, v.created_at,
+      json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at${publication}
       FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id)
         AND p.row_role = 'root' AND p.kind = 'page' AND p.organization_id = v.organization_id
       WHERE v.row_role IN ('root','representation') AND v.kind = 'page' AND ${where} ${scope ? `AND v.organization_id = ${scope}` : ''} LIMIT 1`,
     params: [...(typeof target === 'string' ? [target] : ['product_id' in target ? target.product_id : target.path, ...(typeof target.locale === 'string' ? [target.locale] : target.locale.params ?? [])]),
       ...(typeof organization === 'string' ? [organization] : [])],
-    columns: Object.keys(fields),
   }
 }
 
@@ -517,12 +514,11 @@ export function prepareTenantPageEditorSnapshot(variantId: string, organization?
   return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor), editor)
 }
 
-export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, source?: string) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), false, source)
+export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, scope?: BatchQuery) {
+  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), false, scope)
 }
 
-function prepareTenantPageSnapshot(page: ReturnType<typeof pageRepresentationQuery>, editor: boolean, source?: string) {
-  const selectedPage = source ? { query: `SELECT ${page.columns.join(', ')} FROM ${source}`, params: [] } : page
+function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean, scope = page) {
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const pageWithFaq = { sql: `(SELECT path FROM page_scope WHERE EXISTS (
@@ -534,10 +530,10 @@ function prepareTenantPageSnapshot(page: ReturnType<typeof pageRepresentationQue
   return {
     statement: page,
     queries: [
-      selectedPage,
+      page,
       ...material.map(query => ({
-        query: `WITH page_scope AS (${selectedPage.query}) ${query.query}`,
-        params: [...selectedPage.params, ...(query.params ?? [])],
+        query: `WITH page_scope AS (${scope.query}) ${query.query}`,
+        params: [...(scope.params ?? []), ...(query.params ?? [])],
       })),
     ],
     // Public readers append their own statements to this batch, so only the editor's own FAQ read is read here.

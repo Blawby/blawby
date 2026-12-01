@@ -567,9 +567,14 @@ type AuthoredPageLocation = PublicLocationPrivacySource & {
 }
 
 export function preparePublicAuthoredPage(
-  organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false,
+  organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, identity?: D1Result,
 ) {
-  const page = prepareTenantPageAtPath(organization, path, locale, preview, 'authored_page')
+  const row = identity?.results[0] as { id: string; page_id: string; organization_id: string; locale: string; path: string } | undefined
+  const scope = row ? {
+    query: 'SELECT ? AS id, ? AS page_id, ? AS organization_id, ? AS locale, ? AS path',
+    params: [row.id, row.page_id, row.organization_id, row.locale, row.path],
+  } : undefined
+  const page = prepareTenantPageAtPath(organization, path, locale, preview, scope)
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const language = { sql: '(SELECT locale FROM page_scope)' }
@@ -603,22 +608,17 @@ export function preparePublicAuthoredPage(
   const feedOffset = catalog.queries.length
   const referenceOffset = feedOffset + feeds.queries.length
   const related: BatchQuery[] = [media, alternates, site, location, ...catalog.queries, ...feeds.queries, ...blockReferences.queries]
-  const packed = mergeStatements({ query: 'SELECT id FROM authored_page' }, [...page.queries, ...related.map(statement => {
-    const sql = statement.query.trimStart()
-    return {
-      query: `WITH page_scope AS (SELECT * FROM authored_page)${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
-      params: statement.params,
-    }
-  })], true)
   return {
-    queries: [{
-      query: `WITH authored_page AS MATERIALIZED (${page.statement.query}), ${packed.query.query.slice(5)}`,
-      params: [...page.statement.params, ...packed.query.params],
-    }],
+    identity,
+    queries: identity && !row ? [] : [...(identity ? page.queries.slice(1) : page.queries), ...related.map(statement => {
+      const sql = statement.query.trimStart()
+      return {
+        query: `WITH page_scope AS (${(scope ?? page.statement).query})${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
+        params: [...(scope ?? page.statement).params ?? [], ...statement.params ?? []],
+      }
+    })],
     read(results: D1Result[]) {
-      const result = results[0]!
-      if (!result.results.length) return null
-      const rows = packed.read(result)
+      const rows = identity ? [identity, ...results] : results
       const record = page.read(rows)
       if (!record) return null
       const [placements, candidates, configuration, locationRows, ...offerings] = rows.slice(page.queries.length)
@@ -657,6 +657,7 @@ export async function getPublicTenantPageForPath(
   const preloaded = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string;
     plan: ReturnType<typeof preparePublicAuthoredPage>; rows: D1Result[] } | undefined
   const reuse = !preview && preloaded?.organizationId === organizationId && preloaded.locale === locale && preloaded.path === path
+  if (reuse && preloaded.plan.identity?.results.length === 0) return null
   const stored = translated && !options.localizations && event ? preloadedPublicLocalizations(event, organizationId, locale) : undefined
   const plan = reuse ? preloaded.plan : preparePublicAuthoredPage(organizationId, path, locale, preview)
   const localizationRead = translated && !options.localizations && !stored ? publicLocalizationsQuery(organizationId, locale) : null

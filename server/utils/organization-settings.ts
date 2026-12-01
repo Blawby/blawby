@@ -138,12 +138,15 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
       const articles = recentArticleCards(rows.at(-3)!.results)
       const posts = rows.at(-2)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
       const newsletter = newsletterSummary ?? { contacts: await newsletterIndexCount(env, rows.at(-1)!.results[0] as NewsletterOrganization) }
-      const titles = (items: Record<string, unknown>[], empty: string) =>
-        items.map(item => item.title).filter(title => typeof title === 'string' && title.length > 0).slice(0, 3).join(' · ') || empty
+      const titles = (items: Record<string, unknown>[]) =>
+        items.map(item => item.title).filter(title => typeof title === 'string' && title.length > 0).slice(0, 3).join(' · ')
+      const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
       const summaries = {
-        pages: titles(pageRows, 'No pages yet'), blog: titles(articles, 'No articles published yet'),
-        newsletter: newsletter.contacts === null ? 'Not set up' : `${newsletter.contacts} newsletter contacts`,
-        posts: titles(posts, 'No social posts published yet'), qa: 'Questions and answers on your website',
+        pages: titles(pageRows) || 'No pages yet',
+        blog: titles(articles) || 'No articles published yet',
+        newsletter: newsletter.contacts === null ? 'Not set up' : countLabel(newsletter.contacts, 'newsletter contact'),
+        posts: titles(posts) || (posts[0] ? countLabel(posts[0].total, 'social post') : 'No social posts published yet'),
+        qa: 'Questions and answers on your website',
       }
       return {
         success: true, settings: saved,

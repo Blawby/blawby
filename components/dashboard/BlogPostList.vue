@@ -82,12 +82,15 @@ import type { BlogPost } from '~/lib/components/workspace/blog/types'
 import { blogCreatePath } from '~/server/utils/dashboard-links'
 import { getErrorMessage } from '~/utils/errors'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { formatTimestamp } from '~/utils/timezone'
 
 // The blog index. Rendered by `blog.vue`, which owns the frame.
 const dashboardApi = useDashboardApi()
 const route = useRoute()
 const router = useRouter()
 const organizationId = useDashboardOrganizationId()
+const { organization } = useDashboardOrganization()
+const { locale } = useI18n()
 const orgSlug = route.params.org_slug as string
 const level = useRouteLevel()
 
@@ -221,7 +224,9 @@ function authorLabel(post: BlogPost): string | null {
 
 function formatDate(iso: string | null | undefined) {
   if (!iso) return ''
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  const timezone = organization.value?.timezone
+  if (!timezone) throw createError({ statusCode: 503, statusMessage: 'Organization timezone is unavailable' })
+  return formatTimestamp(iso, locale.value, timezone, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 // ── Collection order ────────────────────────────────────

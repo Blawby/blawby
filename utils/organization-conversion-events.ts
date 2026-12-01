@@ -73,6 +73,10 @@ export const CONVERSION_EVENT_CATALOG = {
   // The universal announcement modal (organization-level, not tied to a page or product).
   announcement_view: interaction({ origin: 'public', stages: ['viewed'], entityType: null, ga4: { name: 'announcement_view' }, ga4Sender: 'browser', funnel: 'viewed' }),
   announcement_cta_click: interaction({ origin: 'public', stages: ['external_handoff'], entityType: null, ga4: { name: 'announcement_cta_click' }, ga4Sender: 'browser', funnel: 'intent' }),
+  // The site's header button, when it is not a legal practice's consultation (that is consultation_cta_click).
+  nav_cta_click: interaction({ origin: 'public', stages: ['external_handoff'], entityType: null, ga4: { name: 'nav_cta_click' }, ga4Sender: 'browser', funnel: 'intent' }),
+  // A navigation link to an outside address the owner put in the header or footer; only its host is kept.
+  outbound_click: interaction({ origin: 'public', stages: ['external_handoff'], entityType: null, ga4: { name: 'outbound_click' }, ga4Sender: 'browser' }),
   // A tap on one of the business's own phone numbers, whichever page and component drew the link.
   phone_click: interaction({ origin: 'public', stages: ['external_handoff'], entityType: null, ga4: { name: 'phone_click' }, ga4Sender: 'browser', funnel: 'intent' }),
   contact_submit: { kind: 'conversion', producer: 'server', origin: 'public', stages: ['submitted'], entityType: 'request', valueBasis: null, conversionType: 'contact', ga4: { name: 'generate_lead' }, ga4Sender: 'browser', outcome: true, funnel: 'submitted' },

@@ -1,6 +1,9 @@
 import { HTTPError, defineHandler  } from 'nitro';
 
 import { cloudflareEnv, textResponse } from '~/server/utils/api-response'
+import { executeBatch } from '~/server/db'
+import { publishedTenantPagePathsQuery } from '~/server/utils/content/pages'
+import { isNavigationGroup, parseSiteNavigation, resolveSiteNavigation } from '~/utils/site-navigation'
 import {
   buildLlmsTxt, buildTenantBlogLinkEntries, buildPlatformBlogLinkEntries, buildPlatformDocLinkEntries, listPublishedTenantBlogPostsForLlm, listPublishedPlatformBlogPostsForLlm, listPublishedDocsForLlm, resolvePublicOrigin, } from '~/server/utils/platform-llm'
 
@@ -19,7 +22,22 @@ export default defineHandler(async (event) => {
     const orgRecord = event.context.organization as { name?: string | null; vertical?: string | null } | undefined
     const vertical = orgRecord?.vertical
     const coreLinks: Array<{ title: string; path: string; description: string }> = []
-    if (vertical === 'restaurant') {
+    // The links an AI reader is given are the ones the owner put in the site's header.
+    const pagesQuery = publishedTenantPagePathsQuery(organizationId, { sql: '(SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 1)' })
+    const [navigationRows, pageRows] = await executeBatch(db, [
+      { query: "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", params: [organizationId] },
+      { query: pagesQuery.query, params: [organizationId, organizationId] },
+    ], { operation: 'Read llms.txt navigation' })
+    const navigationJson = (navigationRows!.results[0] as { navigation: string | null } | undefined)?.navigation ?? null
+    const ownerHeader = navigationJson ? parseSiteNavigation(JSON.parse(navigationJson)).header : null
+    if (ownerHeader) {
+      const pages = pageRows!.results as Array<{ id: string; path: string; title: string; summary: string | null }>
+      const resolved = resolveSiteNavigation({ header: ownerHeader, header_action: null, footer_columns: null }, { pageLinks: pages, automatic: { header: [], header_action: null, footer_columns: [] } })
+      const summaries = new Map(pages.map(page => [page.path, page.summary]))
+      for (const link of resolved.header.flatMap(item => isNavigationGroup(item) ? item.children : [item])) {
+        if (!link.external) coreLinks.push({ title: link.label, path: link.href, description: summaries.get(link.href) || '' })
+      }
+    } else if (vertical === 'restaurant') {
       coreLinks.push(
         { title: 'Menu', path: '/menu', description: 'Current food and drink menu, pricing, and dietary details.' },
         { title: 'Reservations', path: '/reservations', description: 'Table bookings and online reservation availability.' },

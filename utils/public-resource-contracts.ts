@@ -49,6 +49,7 @@ export interface PublicShellPayload {
   can_schedule?: boolean
   compliance?: import('~/types/public-site').PublicCompliance | null
   page_links?: import('~/types/public-site').PublicPageLink[]
+  navigation?: import('~/utils/site-navigation').StoredSiteNavigation | null
   search_console_verification?: string | null
 }
 
@@ -101,6 +102,7 @@ export const isPublicShellPayload = (value: unknown): value is PublicShellPayloa
   if (value.can_schedule !== undefined && typeof value.can_schedule !== 'boolean') return false
   if (value.compliance !== undefined && value.compliance !== null && !isRecord(value.compliance)) return false
   if (value.page_links !== undefined && !Array.isArray(value.page_links)) return false
+  if (value.navigation !== undefined && value.navigation !== null && !isRecord(value.navigation)) return false
   if (value.search_console_verification !== undefined && value.search_console_verification !== null && typeof value.search_console_verification !== 'string') return false
   return sectionFlags(value.sections, PUBLIC_SITE_SECTIONS)
 }

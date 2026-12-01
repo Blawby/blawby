@@ -15,21 +15,42 @@
         </SiteLogo>
       </NuxtLink>
 
-      <nav data-tenant-critical-nav class="hidden min-w-0 items-center justify-center-safe gap-1 overflow-x-auto whitespace-nowrap font-semibold uppercase lg:flex" :aria-label="navAriaLabel">
-        <NuxtLink
-          v-for="item in navItems"
-          :key="item.path"
-          :to="localePath(item.path)"
-          class="max-w-48 truncate rounded-full px-3 py-2 text-sm text-muted no-underline transition hover:bg-muted hover:text-default"
-          :title="item.title"
-        >
-          {{ item.title }}
-        </NuxtLink>
+      <nav data-tenant-critical-nav class="hidden min-w-0 items-center justify-center-safe gap-1 whitespace-nowrap font-semibold uppercase lg:flex" :class="{ 'overflow-x-auto': !hasGroups }" :aria-label="navAriaLabel">
+        <template v-for="item in navigation.header" :key="item.label">
+          <div v-if="isNavigationGroup(item)" class="group relative">
+            <button type="button" class="flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold uppercase text-muted transition hover:bg-muted hover:text-default focus-visible:bg-muted" aria-haspopup="true">
+              {{ item.label }}
+              <UIcon name="i-lucide-chevron-down" class="size-3.5 transition-transform group-hover:rotate-180 group-focus-within:rotate-180" aria-hidden="true" />
+            </button>
+            <!-- Always in the HTML, so every link is crawlable; shown on hover or keyboard focus. -->
+            <div class="invisible absolute left-1/2 top-full z-50 -translate-x-1/2 pt-2 opacity-0 transition group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+              <div class="flex min-w-56 flex-col gap-0.5 rounded-2xl border border-default bg-elevated p-2 normal-case shadow-xl">
+                <NuxtLink v-for="link in item.children" :key="link.href" v-bind="linkAttributes(link)" class="rounded-xl px-3 py-2 text-sm font-medium text-muted no-underline transition hover:bg-muted hover:text-default">
+                  {{ link.label }}
+                </NuxtLink>
+              </div>
+            </div>
+          </div>
+          <NuxtLink
+            v-else
+            v-bind="linkAttributes(item)"
+            class="max-w-48 truncate rounded-full px-3 py-2 text-sm text-muted no-underline transition hover:bg-muted hover:text-default"
+            :title="item.label"
+          >
+            {{ item.label }}
+          </NuxtLink>
+        </template>
       </nav>
 
       <div class="flex items-center justify-end gap-2">
-        <TenantButton v-if="primaryAction" :to="localePath(primaryAction.path)" :data-public-consultation="primaryAction.consultation ? consultation?.schedule_path : undefined" size="sm" @click="primaryAction.consultation && trackConsultation()">
-          {{ primaryAction.label }}
+        <TenantButton
+          v-if="action"
+          :to="action.external ? action.href : localePath(action.href)"
+          :data-public-consultation="action.consultation ? action.href : undefined"
+          :data-public-nav-action="action.consultation ? undefined : ''"
+          size="sm"
+        >
+          {{ action.label }}
         </TenantButton>
         <NuxtLink
           v-if="cart.count.value"
@@ -63,9 +84,22 @@
             />
             <ArticleSidebar v-if="articleNav" :nav="articleNav" class="mb-3 border-b border-default pb-3" @navigate="closeMobileNav" />
             <nav class="grid gap-1" :aria-label="t('site.header.mobile_nav_aria')">
-              <NuxtLink v-for="item in navItems" :key="item.path" :to="localePath(item.path)" class="rounded-full px-4 py-2.5 text-sm font-semibold text-default hover:bg-muted" @click="closeMobileNav">
-                {{ item.title }}
-              </NuxtLink>
+              <template v-for="item in navigation.header" :key="item.label">
+                <details v-if="isNavigationGroup(item)" class="group/sub">
+                  <summary class="flex list-none items-center justify-between rounded-full px-4 py-2.5 text-sm font-semibold text-default hover:bg-muted [&::-webkit-details-marker]:hidden">
+                    {{ item.label }}
+                    <UIcon name="i-lucide-chevron-down" class="size-4 transition-transform group-open/sub:rotate-180" aria-hidden="true" />
+                  </summary>
+                  <div class="grid gap-1 pb-1 pl-4">
+                    <NuxtLink v-for="link in item.children" :key="link.href" v-bind="linkAttributes(link)" class="rounded-full px-4 py-2 text-sm text-muted hover:bg-muted hover:text-default" @click="closeMobileNav">
+                      {{ link.label }}
+                    </NuxtLink>
+                  </div>
+                </details>
+                <NuxtLink v-else v-bind="linkAttributes(item)" class="rounded-full px-4 py-2.5 text-sm font-semibold text-default hover:bg-muted" @click="closeMobileNav">
+                  {{ item.label }}
+                </NuxtLink>
+              </template>
             </nav>
           </div>
         </details>
@@ -76,12 +110,8 @@
 
 <script setup lang="ts">
 import { defineAsyncComponent, shallowRef } from 'vue'
-import type { PublicPageLink, PublicConsultationSettings } from '~/types/public-site'
 import { articleNavKey } from '~/composables/useArticleNav'
-import { catalogNavigation } from '~/utils/product-presentation'
-import { getVerticalCopy } from '~/utils/vertical-copy'
-import { hasPublicLocationPages, isLegalPractice } from '~/utils/site-routing'
-import type { PublicShellPayload } from '~/utils/public-resource-contracts'
+import { isNavigationGroup, type NavigationLink, type SiteNavigation } from '~/utils/site-navigation'
 
 const ArticleSidebar = defineAsyncComponent(() => import('~/components/blog/ArticleSidebar.vue'))
 const PlatformCommandSearchTrigger = defineAsyncComponent(() => import('~/components/platform/search/PlatformCommandSearchTrigger.vue'))
@@ -89,25 +119,15 @@ const PlatformCommandSearchTrigger = defineAsyncComponent(() => import('~/compon
 const props = withDefaults(defineProps<{
   organization: ApiRecord | null
   locations?: ApiRecord[]
-  sections?: PublicShellPayload['sections'] | null
-  consultation?: PublicConsultationSettings | null
-  canSchedule?: boolean
-  pageLinks?: PublicPageLink[]
+  navigation: SiteNavigation
 }>(), {
   locations: () => [],
-  sections: null,
-  consultation: null,
-  canSchedule: false,
-  pageLinks: () => [],
 })
 
-const route = useRoute()
-const { locale, localePath, t } = useI18n()
+const { localePath, t } = useI18n()
 const navAriaLabel = computed(() => t('site.header.nav_aria'))
 // The buyer's cart on this business's site, shown once it holds something. The site's organization, not the shell's display copy (which carries no id).
 const cart = useCart(useTenantOrganization().organization.id)
-
-const { trackConsultationClick } = useOrganizationConversionTracking()
 
 const brandName = computed(() => (props.organization?.name as string)?.trim() || '')
 const phone = computed(() => {
@@ -144,54 +164,20 @@ onUnmounted(() => {
   window.removeEventListener('resize', syncHeaderHeight)
 })
 
-// Navigation & Actions
-const verticalCopy = computed(() => (props.organization?.vertical
-  ? getVerticalCopy(props.organization.vertical as string, locale.value)
-  : { ctaRoute: '', reserveCta: '' }))
-// The site's own pages, in the order a visitor reads a practice or venue by.
-const headerOrder = ['/services', '/experiences', '/pricing', '/about', '/donate']
-const catalogLinks = computed(() => (props.organization?.vertical
-  ? catalogNavigation(props.organization.vertical as string, props.sections)
-  : []))
-// A legal practice's offices are listed on its contact page; it has no locations route.
-const showLocations = computed(() => hasPublicLocationPages(props.organization?.vertical as string | undefined) && !isLegalPractice(props.organization?.vertical as string | undefined) && props.locations.length > 1)
-const navItems = computed(() => {
-  // A published page names its own link; a catalog surface with no page of its own uses the catalog's word.
-  const byPath = new Map(props.pageLinks.map(item => [item.path, item]))
-  const items: Array<{ path: string; title: string }> = catalogLinks.value.map(item => ({ path: item.path, title: byPath.get(item.path)?.title ?? t(item.labelKey) }))
-  for (const path of headerOrder) {
-    const page = byPath.get(path)
-    if (page && !items.some(item => item.path === path)) items.push({ path, title: page.title })
-  }
-  if (props.sections?.blog) items.push({ path: '/blog', title: t('site.footer.blog') })
-  if (props.sections?.reservations) items.push({ path: '/reservations', title: t('site.header.reservations') })
-  if (showLocations.value) items.push({ path: '/locations', title: t('site.header.locations') })
-  items.push({ path: '/contact', title: props.pageLinks.find(page => page.path === '/contact')?.title || t('site.header.contact') })
-  return items
-})
+// A link on this site follows the visitor's language; an outside one opens beside it.
+function linkAttributes(link: NavigationLink) {
+  return link.external
+    ? { to: link.href, external: true, target: '_blank', rel: 'noopener', 'data-public-nav-outbound': '' }
+    : { to: localePath(link.href) }
+}
 
-// One action: a legal practice's consultation, or the venue's own next step.
-const primaryAction = computed(() => {
-  if (props.consultation) {
-    return props.canSchedule && props.consultation.schedule_path && props.consultation.cta_label
-      ? { path: props.consultation.schedule_path, label: props.consultation.cta_label, consultation: true }
-      : null
-  }
-  const path = verticalCopy.value.ctaRoute
-  const available = path === '/reservations' ? props.sections?.reservations : path === '/experiences' ? props.sections?.experiences : Boolean(path)
-  return available && verticalCopy.value.reserveCta ? { path, label: verticalCopy.value.reserveCta, consultation: false } : null
-})
+const hasGroups = computed(() => props.navigation.header.some(isNavigationGroup))
+const action = computed(() => props.navigation.header_action)
 
 const articleNav = inject(articleNavKey, null)
 const articleSearchLabel = computed(() => articleNav ? t('site.search.dialog_title', { surface: articleNav.value.indexLabel }) : '')
 const mobileNavDetails = ref<HTMLDetailsElement | null>(null)
 function closeMobileNav() {
   if (mobileNavDetails.value) mobileNavDetails.value.open = false
-}
-
-function trackConsultation() {
-  if (props.consultation?.schedule_path) {
-    trackConsultationClick('header', route.path, props.consultation.schedule_path)
-  }
 }
 </script>

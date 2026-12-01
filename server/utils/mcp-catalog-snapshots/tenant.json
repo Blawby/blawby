@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b11e5d645403776487f64a8d7d5adbf3f4e2d921679ad947b28a62a00f1ae510",
-  "documentationFingerprint": "sha256:9a24be2a99d04c3ccc14176a23ec3e431e2a53bf72e8688090370d71256bf83f",
+  "fingerprint": "sha256:4d42ad31b1649134f9368b289bb3fbd3e1ceeb81edda62f399f4df7ab04059d8",
+  "documentationFingerprint": "sha256:af2bd44d216bb42c0f8ed81452b717936eaba701ecec4d67d3032c43440402cd",
   "tools": [
     {
       "name": "add_organization_language",
@@ -55178,6 +55178,210 @@
                   "string",
                   "null"
                 ]
+              },
+              "navigation": {
+                "additionalProperties": false,
+                "description": "The owner's navigation; null when the site uses its automatic links.",
+                "properties": {
+                  "footer_columns": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "links": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                                "properties": {
+                                  "page_id": {
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "target"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 12,
+                          "type": "array"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "links"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "header": {
+                    "description": "Header links in order. An item with children is a dropdown (one level, up to 12 links).",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": {
+                              "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "target": {
+                              "additionalProperties": false,
+                              "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                              "properties": {
+                                "page_id": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "target"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "children": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "target": {
+                                    "additionalProperties": false,
+                                    "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                                    "properties": {
+                                      "page_id": {
+                                        "type": "string"
+                                      },
+                                      "path": {
+                                        "type": "string"
+                                      },
+                                      "url": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "target"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 12,
+                              "type": "array"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "children"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "maxItems": 8,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "header_action": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "target": {
+                            "additionalProperties": false,
+                            "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                            "properties": {
+                              "page_id": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "target"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The header button."
+                  }
+                },
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "navigation_revision": {
+                "description": "Send as expected_navigation_revision when replacing navigation.",
+                "type": "string"
               },
               "organization_id": {
                 "type": "string"
@@ -123582,7 +123786,7 @@
     {
       "name": "update_organization_settings",
       "title": "Update organization settings",
-      "description": "Change the selected site’s brand, description, website font, colors, button and heading styling, contact email, default currency, visitor announcement banner/popup, inquiry form questions or Live/Draft status. Only supplied settings change. An announcement replaces all its fields, and null removes it. Logos and announcement images are separate media placements; this tool does not change them. Returns the updated settings. Published website settings change immediately; this does not create a short post, blog article or social publication.",
+      "description": "Change the selected site’s brand, description, website font, colors, button and heading styling, contact email, default currency, visitor announcement banner/popup, header and footer navigation, inquiry form questions or Live/Draft status. Only supplied settings change. An announcement or the navigation replaces all its fields, and null removes it. Logos and announcement images are separate media placements; this tool does not change them. Returns the updated settings. Published website settings change immediately; this does not create a short post, blog article or social publication.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -123698,6 +123902,10 @@
             "description": "inquiry_questions_revision from get_organization_settings; required with inquiry_questions.",
             "type": "string"
           },
+          "expected_navigation_revision": {
+            "description": "navigation_revision from get_organization_settings; required with navigation.",
+            "type": "string"
+          },
           "font_preset": {
             "description": "Website heading and body fonts, on every template: default (Default), mali (Mali), sarabun (Sarabun), prompt (Prompt), kanit (Kanit with Sarabun), ibm-plex-sans-thai (IBM Plex Sans Thai), noto-serif-thai (Noto Serif Thai with Noto Sans Thai), inter (Inter), dm-sans (DM Sans), montserrat (Montserrat), lora (Lora), playfair-display (Playfair Display with Inter), cormorant-garamond (Cormorant Garamond with Inter), marcellus (Marcellus with Inter). Thai, Vietnamese and Japanese text renders in every choice.",
             "enum": [
@@ -123799,6 +124007,206 @@
           },
           "name": {
             "type": "string"
+          },
+          "navigation": {
+            "additionalProperties": false,
+            "description": "The website's header links, header button and footer link columns, the same on every page. Each part left null uses the site's own automatic links; null for the whole value returns everything to automatic. Privacy, terms and cookie links are always in the footer.",
+            "properties": {
+              "footer_columns": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "links": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "target": {
+                            "additionalProperties": false,
+                            "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                            "properties": {
+                              "page_id": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "target"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 12,
+                      "type": "array"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "links"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "header": {
+                "description": "Header links in order. An item with children is a dropdown (one level, up to 12 links).",
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "target": {
+                          "additionalProperties": false,
+                          "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                          "properties": {
+                            "page_id": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "target"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "children": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                                "properties": {
+                                  "page_id": {
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "target"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 12,
+                          "type": "array"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "children"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 8,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "header_action": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "target": {
+                        "additionalProperties": false,
+                        "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                        "properties": {
+                          "page_id": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "target"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The header button."
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "organization_id": {
             "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
@@ -124526,6 +124934,210 @@
                   "string",
                   "null"
                 ]
+              },
+              "navigation": {
+                "additionalProperties": false,
+                "description": "The owner's navigation; null when the site uses its automatic links.",
+                "properties": {
+                  "footer_columns": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "links": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                                "properties": {
+                                  "page_id": {
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "target"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 12,
+                          "type": "array"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "links"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "header": {
+                    "description": "Header links in order. An item with children is a dropdown (one level, up to 12 links).",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": {
+                              "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "target": {
+                              "additionalProperties": false,
+                              "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                              "properties": {
+                                "page_id": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "target"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "children": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "target": {
+                                    "additionalProperties": false,
+                                    "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                                    "properties": {
+                                      "page_id": {
+                                        "type": "string"
+                                      },
+                                      "path": {
+                                        "type": "string"
+                                      },
+                                      "url": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "target"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 12,
+                              "type": "array"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "children"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "maxItems": 8,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "header_action": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "description": "What the link says, up to 40 characters. A page link may leave it out to use the page's own title; a path or url link needs it.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "target": {
+                            "additionalProperties": false,
+                            "description": "Exactly one of page_id (a page from list_site_pages; follows renames and drops out while the page is unpublished), path (a route on this site such as /blog or /contact) or url (an outside https address).",
+                            "properties": {
+                              "page_id": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "target"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The header button."
+                  }
+                },
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "navigation_revision": {
+                "description": "Send as expected_navigation_revision when replacing navigation.",
+                "type": "string"
               },
               "organization_id": {
                 "type": "string"
@@ -139784,7 +140396,7 @@
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_organization_settings": "sha256:4f1a62735af2470e974d07b775594aa2a76f8526128c444ee7ad240783d50f13",
+        "update_organization_settings": "sha256:91efc611120132c8065edcf370926fa65e9eb280bdda5461ef1da278faae19db",
         "update_site_page": "sha256:1f215b553fbce6dc6b5b3165c4578365de1daa35ba9f3a205efbf20de1d3160b"
       }
     },

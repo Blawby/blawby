@@ -44,11 +44,20 @@
       </div>
 
       <div class="grid grid-cols-2 gap-x-6 gap-y-10 border-b border-default py-10 sm:py-12 md:grid-cols-4">
-        <div v-for="group in footerGroups" :key="group.label">
-          <h3 class="tenant-eyebrow mb-5 text-dimmed">{{ group.label }}</h3>
+        <div v-for="column in columns" :key="column.title">
+          <h3 class="tenant-eyebrow mb-5 text-dimmed">{{ column.title }}</h3>
           <ul class="space-y-3 text-sm" role="list">
-            <li v-for="item in group.items" :key="item.path">
-              <NuxtLink :to="localePath(item.path)" class="text-muted no-underline transition hover:text-highlighted">{{ item.title }}</NuxtLink>
+            <li v-for="link in column.links" :key="link.href">
+              <NuxtLink
+                v-if="link.external"
+                :to="link.href"
+                external
+                target="_blank"
+                rel="noopener"
+                data-public-nav-outbound
+                class="text-muted no-underline transition hover:text-highlighted"
+              >{{ link.label }} <span aria-hidden="true">↗</span></NuxtLink>
+              <NuxtLink v-else :to="localePath(link.href)" class="text-muted no-underline transition hover:text-highlighted">{{ link.label }}</NuxtLink>
             </li>
           </ul>
         </div>
@@ -62,8 +71,8 @@
 <script setup lang="ts">
 import { formatPhone } from '~/utils/phone'
 import type { PublicPageLink, PublicCompliance } from '~/types/public-site'
-import type { PublicShellPayload } from '~/utils/public-resource-contracts'
-import { catalogNavigation, publicLocationPath } from '~/utils/product-presentation'
+import { publicLocationPath } from '~/utils/product-presentation'
+import type { FooterColumn, SiteNavigation } from '~/utils/site-navigation'
 import { getActiveSpecialClosure } from '~/utils/formatters'
 import { getTodayHoursLabel, type OpeningHours, type SpecialHours } from '~/shared/reservation-hours'
 import { formatPostalAddress, type PostalAddress } from '~/utils/postal-address'
@@ -73,12 +82,11 @@ const props = withDefaults(defineProps<{
   organization: ApiRecord | null
   locations?: ApiRecord[]
   error?: unknown
-  sections?: PublicShellPayload['sections'] | null
   compliance?: PublicCompliance | null
   pageLinks?: PublicPageLink[]
+  navigation: SiteNavigation
 }>(), {
   locations: () => [],
-  sections: null,
   compliance: null,
   pageLinks: () => [],
 })
@@ -94,59 +102,16 @@ const isLodging = computed(() => props.organization?.vertical === 'lodging')
 // A legal practice shows its office addresses only when it chose to; stay locations are private homes; other venues show them.
 const showAddresses = computed(() => !isLodging.value && (!legalPractice.value || props.compliance?.address_visibility === 'visible'))
 
-const catalogLinks = computed(() => (props.organization?.vertical
-  ? catalogNavigation(props.organization.vertical as string, props.sections)
-  : []))
-
-function linksFor(paths: string[]) {
+// The site's columns, then its legal pages, which every site's footer carries whatever the owner chose.
+const legalLinks = computed(() => {
   const byPath = new Map(props.pageLinks.map(item => [item.path, item]))
-  return paths.flatMap(path => {
-    const item = byPath.get(path)
-    return item ? [{ path, title: item.title }] : []
-  })
-}
-
-function sectionLinks(entries: Array<{ section: keyof PublicShellPayload['sections']; path: string; labelKey: string }>) {
-  return entries.filter(entry => props.sections?.[entry.section] === true).map(entry => ({ path: entry.path, title: t(entry.labelKey) }))
-}
-
-const NAMED_ELSEWHERE = new Set(['/', '/about', '/schedule', '/contact', '/pricing', '/donate', '/blog', '/reviews', '/posts', '/qa', '/photos', '/reservations', '/locations', '/experiences', '/third-party-notices'])
-const ownPages = computed(() => props.pageLinks
-  .filter(item => !NAMED_ELSEWHERE.has(item.path) && !item.path.startsWith('/policies/') && !item.path.startsWith('/services/'))
-  .map(item => ({ path: item.path, title: item.title })))
-
-const footerGroups = computed(() => [
-  {
-    label: legalPractice.value ? t('site.footer.services') : t('site.footer.heading_experience'),
-    items: [
-      ...catalogLinks.value.map(item => ({ path: item.path, title: t(item.labelKey) })),
-      ...props.pageLinks.filter(item => item.path.startsWith('/services/')).map(item => ({ path: item.path, title: item.title })),
-      ...sectionLinks([{ section: 'reservations', path: '/reservations', labelKey: 'site.header.reservations' }, { section: 'photos', path: '/photos', labelKey: 'site.footer.gallery' }]),
-    ],
-  },
-  {
-    label: t('site.footer.heading_discover'),
-    items: [
-      ...linksFor(['/pricing', '/donate']),
-      // The pages the owner wrote themselves, which no other group names.
-      ...ownPages.value,
-      ...sectionLinks([
-        { section: 'blog', path: '/blog', labelKey: 'site.footer.blog' },
-        { section: 'reviews', path: '/reviews', labelKey: 'site.footer.reviews' },
-        { section: 'posts', path: '/posts', labelKey: 'site.footer.latest_updates' },
-        { section: 'qa', path: '/qa', labelKey: 'site.footer.qa' },
-      ]),
-    ].filter((item, index, all) => all.findIndex(other => other.path === item.path) === index),
-  },
-  {
-    label: t('site.footer.heading_connect'),
-    items: [
-      ...linksFor(['/about', '/schedule', '/contact']),
-      ...(!legalPractice.value && venueLocations.value.length > 1 ? [{ path: '/locations', title: t('site.footer.all_locations') }] : []),
-    ],
-  },
-  { label: t('site.footer.legal'), items: linksFor(['/third-party-notices', '/policies/privacy', '/policies/terms', '/policies/acceptable-use']) },
-].filter(group => group.items.length))
+  return ['/third-party-notices', '/policies/privacy', '/policies/terms', '/policies/acceptable-use']
+    .flatMap(path => byPath.get(path) ? [{ label: byPath.get(path)!.title, href: path, external: false }] : [])
+})
+const columns = computed<FooterColumn[]>(() => [
+  ...props.navigation.footer_columns,
+  ...(legalLinks.value.length ? [{ title: t('site.footer.legal'), links: legalLinks.value }] : []),
+])
 
 const venueLocations = computed(() => hasPublicLocationPages(props.organization?.vertical as string | undefined) ? props.locations : [])
 

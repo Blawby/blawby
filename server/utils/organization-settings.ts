@@ -26,6 +26,7 @@ import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { pageTasks, prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
 import { recentPostCardsQuery } from '~/server/utils/post-management'
+import { parseSiteNavigation, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, getVerticalLabel, type OrganizationVertical } from '~/utils/vertical-copy'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
@@ -48,6 +49,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
   timezone: string
   brand_description: string | null
   announcement_json: string | null
+  navigation_json: string | null
   consultation_settings_json: string | null
   address_visibility: string | null
   questions: string | null
@@ -150,6 +152,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
            (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url, COALESCE((SELECT status FROM organization_domains WHERE organization_id = o.id AND type = 'custom' AND status <> 'disabled' ORDER BY role = 'canonical' DESC, created_at, id LIMIT 1), 'none') AS custom_domain_status, default_currency, timezone,
            name, brand_description,
            json_extract(o.settings_json, '$.config.announcement') AS announcement_json,
+           json_extract(o.settings_json, '$.config.navigation') AS navigation_json,
            ${CONFIG_COLUMNS},
            ${LODGING_BOOKING_POLICY_COLUMNS},
            json_extract(o.settings_json, '$.inquiry.questions') AS questions,
@@ -183,6 +186,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     if (isLegal && !consultation) throw new HTTPError({ statusCode: 500, statusMessage: 'Legal consultation settings are missing', data: { code: 'CONSULTATION_SETTINGS_MISSING', field: 'consultation_mode' } })
     const media = groupMediaPlacements(placements!.results).get(id) ?? []
     const questions = updatedOrganization.questions === null ? [] : parseStoredFormQuestions(updatedOrganization.questions)
+    const navigation = updatedOrganization.navigation_json === null ? null : parseSiteNavigation(JSON.parse(updatedOrganization.navigation_json))
     const status_label = ({ active: 'Published', inactive: 'Draft', suspended: 'Suspended' } as Record<string, string>)[updatedOrganization.status]
     if (!status_label) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
@@ -253,6 +257,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       // The inquiry form's own questions, and the revision a write or a form names.
       inquiry_questions: questions,
       inquiry_questions_revision: formQuestionsRevision(questions),
+      // The owner's navigation (null: the site's own), and the revision a write names.
+      navigation,
+      navigation_revision: siteNavigationRevision(navigation),
       integrations: connections.read(integrationRows),
       vertical: updatedOrganization.vertical,
       reviews_count: Number(updatedOrganization.reviews_count || 0),
@@ -381,6 +388,18 @@ async function attemptOrganizationUpdate(
     guards.push("COALESCE(json_extract(settings_json, '$.inquiry.questions'), '[]') = json(?)")
     guardParams.push(JSON.stringify(current))
   }
+  // The navigation is replaced whole, and only over the version the caller read.
+  if (updates.navigation !== undefined) {
+    const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
+    const current = stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null
+    if (updates.expected_navigation_revision !== siteNavigationRevision(current)) {
+      return { status: 409, data: { error: 'The navigation changed since it was read. Read it again.', code: 'navigation_changed' } }
+    }
+    // A merge patch would merge a new link into the old one; the patch clears it and json_set below stores the whole value.
+    settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), navigation: null }
+    guards.push("json_extract(settings_json, '$.config.navigation') IS ?")
+    guardParams.push(stored?.navigation ?? null)
+  }
   if (updates.name !== undefined) {
     setParts.push('name = ?')
     params.push(updates.name.trim())
@@ -414,8 +433,14 @@ async function attemptOrganizationUpdate(
     // A newly created compliance object requires its two collection containers.
     const settingsJson = updates.address_visibility === undefined ? 'settings_json'
       : `CASE WHEN json_type(settings_json, '$.compliance') IS NULL THEN json_set(settings_json, '$.compliance', json('{"same_as":[],"contact_points":[]}')) ELSE settings_json END`
-    setParts.push(`settings_json = json_patch(${settingsJson}, json(?))`)
+    const patched = `json_patch(${settingsJson}, json(?))`
     params.push(JSON.stringify(settingsPatch))
+    if (updates.navigation) {
+      setParts.push(`settings_json = json_set(${patched}, '$.config.navigation', json(?))`)
+      params.push(JSON.stringify(updates.navigation))
+    } else {
+      setParts.push(`settings_json = ${patched}`)
+    }
   }
   if (updates.contact_email !== undefined) {
     if (updates.contact_email !== null && updates.contact_email !== '') {
@@ -564,6 +589,7 @@ async function attemptOrganizationUpdate(
     updates.font_preset !== undefined ||
     updates.palette !== undefined ||
     updates.announcement !== undefined ||
+    updates.navigation !== undefined ||
     SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
   ) {
     if (!env.ORGANIZATION_CACHE) throw new Error('ORGANIZATION_CACHE is not bound; site caches cannot be purged')
@@ -660,6 +686,17 @@ export async function updateOrganizationSettingsFields(
       const current = resolveSitePalette((await getConfig(db, organizationId)).palette)
       try {
         updates = { ...updates, palette: applySitePalettePatch(current, updates.palette) }
+      } catch (error) {
+        return { status: 400, data: { error: (error as Error).message } }
+      }
+    }
+  }
+
+  if (updates.navigation !== undefined) {
+    if (typeof updates.expected_navigation_revision !== 'string') return { status: 400, data: { error: 'expected_navigation_revision is required with navigation; read the settings first' } }
+    if (updates.navigation !== null) {
+      try {
+        updates = { ...updates, navigation: parseSiteNavigation(updates.navigation) }
       } catch (error) {
         return { status: 400, data: { error: (error as Error).message } }
       }

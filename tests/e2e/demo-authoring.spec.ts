@@ -72,8 +72,17 @@ test('a native dashboard link signs a fresh browser into the explicit workspace 
     const anonymous = await browser.get('/api/auth/get-session')
     expect(anonymous.status()).toBe(200)
     expect(await anonymous.json()).toBeNull()
-    const paths = ['pages', 'blog', 'posts', 'qa', 'preferences/localization'].map(section => `/dashboard/${tenant.slug}/website/${section}`)
-    paths.push(`/dashboard/${tenant.slug}?tab=overview`, `/dashboard/${tenant.slug}#overview`)
+    const website = await native.get('/api/dashboard/settings', { params: { org: tenant.slug, view: 'website' } })
+    expect(website.status(), await website.text()).toBe(200)
+    const { content_editors } = await website.json() as { content_editors: { id: string; label: string; summary: string; to: string }[] }
+    const editors = new Map(content_editors.map(editor => [editor.id, editor]))
+    for (const id of ['pages', 'blog', 'posts', 'qa', 'newsletter']) {
+      expect(editors.get(id)).toMatchObject({
+        label: expect.stringMatching(/\S/), summary: expect.stringMatching(/\S/), to: `/dashboard/${tenant.slug}/website/${id}`,
+      })
+    }
+    const paths = content_editors.map(editor => editor.to)
+    paths.push(`/dashboard/${tenant.slug}/website/preferences/localization`, `/dashboard/${tenant.slug}?tab=overview`, `/dashboard/${tenant.slug}#overview`)
     for (const path of paths) {
       const started = await native.post('/api/dashboard/web-authorization', { data: { path } })
       expect(started.status(), await started.text()).toBe(200)

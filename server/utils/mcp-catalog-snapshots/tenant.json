@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d9cabf503095ae04f360e7b37d5a01f0f4e1e653c57f449b919246a598881271",
-  "documentationFingerprint": "sha256:dfc03669fa495a59dc36359dfbf94229cbfb44c461f4e1bfa15453a29a05c1be",
+  "fingerprint": "sha256:37c51c0d585c619b6f18ddf3e0060c21dfc0d4b01385ddeb98db21fbfbccb4ff",
+  "documentationFingerprint": "sha256:51a96061726e17e0727ae27297324ac4bf33ec43a827d6e1f7cab25169717bf5",
   "tools": [
     {
       "name": "add_organization_language",
@@ -1829,6 +1829,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -3251,6 +3283,51 @@
                 ]
               },
               "data": {
+                "$ref": "#/$defs/content_subscribe"
+              },
+              "document_id": {
+                "description": "The blog post id or site page variant id.",
+                "type": "string"
+              },
+              "level": {
+                "description": "Heading blocks only.",
+                "maximum": 6,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "media": {
+                "description": "Required on image blocks: one item, the picture. Send a block's media as a read returned it.",
+                "items": {
+                  "$ref": "#/$defs/content_block_media"
+                },
+                "type": "array"
+              },
+              "type": {
+                "const": "subscribe",
+                "type": "string"
+              }
+            },
+            "required": [
+              "document_id",
+              "type",
+              "data"
+            ],
+            "title": "subscribe",
+            "type": "object"
+          },
+          {
+            "properties": {
+              "after_block_id": {
+                "description": "The block this one follows. Omit to append at the end.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
                 "$ref": "#/$defs/content_team_grid"
               },
               "document_id": {
@@ -3754,6 +3831,10 @@
                 "title": "contact_form"
               },
               {
+                "$ref": "#/$defs/content_subscribe",
+                "title": "subscribe"
+              },
+              {
                 "$ref": "#/$defs/content_team_grid",
                 "title": "team_grid"
               },
@@ -3843,6 +3924,7 @@
               "video_feature",
               "media_text",
               "contact_form",
+              "subscribe",
               "team_grid",
               "testimonial_grid",
               "donation_choices",
@@ -5568,6 +5650,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -7275,6 +7389,63 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "parent_block_id",
+                    "type",
+                    "level",
+                    "data",
+                    "media",
+                    "updated_at"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_team_grid"
                     },
                     "id": {
@@ -7845,6 +8016,7 @@
                     "video_feature",
                     "media_text",
                     "contact_form",
+                    "subscribe",
                     "team_grid",
                     "testimonial_grid",
                     "donation_choices",
@@ -15860,6 +16032,38 @@
             ],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
@@ -16492,6 +16696,59 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "description": "Required on image blocks: one item, the picture. A block read back keeps its media by sending it as read.",
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_callout"
                     },
                     "id": {
@@ -16639,6 +16896,10 @@
                       "title": "cta"
                     },
                     {
+                      "$ref": "#/$defs/content_subscribe",
+                      "title": "subscribe"
+                    },
+                    {
                       "$ref": "#/$defs/content_callout",
                       "title": "callout"
                     },
@@ -16688,6 +16949,7 @@
                     "divider",
                     "ai_assistance",
                     "cta",
+                    "subscribe",
                     "callout",
                     "transcript"
                   ],
@@ -18463,6 +18725,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -20208,6 +20502,63 @@
                       "additionalProperties": false,
                       "properties": {
                         "data": {
+                          "$ref": "#/$defs/content_subscribe"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "subscribe",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "subscribe",
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
                           "$ref": "#/$defs/content_team_grid"
                         },
                         "id": {
@@ -20778,6 +21129,7 @@
                         "video_feature",
                         "media_text",
                         "contact_form",
+                        "subscribe",
                         "team_grid",
                         "testimonial_grid",
                         "donation_choices",
@@ -24454,6 +24806,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -26831,6 +27215,60 @@
                       "additionalProperties": false,
                       "properties": {
                         "data": {
+                          "$ref": "#/$defs/content_subscribe"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "maximum": 6,
+                          "minimum": 1,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "subscribe",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "As read. Ignored on a whole-document write.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "data"
+                      ],
+                      "title": "subscribe",
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
                           "$ref": "#/$defs/content_team_grid"
                         },
                         "id": {
@@ -27306,6 +27744,10 @@
                           "title": "contact_form"
                         },
                         {
+                          "$ref": "#/$defs/content_subscribe",
+                          "title": "subscribe"
+                        },
+                        {
                           "$ref": "#/$defs/content_team_grid",
                           "title": "team_grid"
                         },
@@ -27390,6 +27832,7 @@
                         "video_feature",
                         "media_text",
                         "contact_form",
+                        "subscribe",
                         "team_grid",
                         "testimonial_grid",
                         "donation_choices",
@@ -33361,6 +33804,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -34976,6 +35451,60 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "maximum": 6,
+                      "minimum": 1,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_team_grid"
                     },
                     "id": {
@@ -35451,6 +35980,10 @@
                       "title": "contact_form"
                     },
                     {
+                      "$ref": "#/$defs/content_subscribe",
+                      "title": "subscribe"
+                    },
+                    {
                       "$ref": "#/$defs/content_team_grid",
                       "title": "team_grid"
                     },
@@ -35535,6 +36068,7 @@
                     "video_feature",
                     "media_text",
                     "contact_form",
+                    "subscribe",
                     "team_grid",
                     "testimonial_grid",
                     "donation_choices",
@@ -37337,6 +37871,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -39050,6 +39616,63 @@
                       "additionalProperties": false,
                       "properties": {
                         "data": {
+                          "$ref": "#/$defs/content_subscribe"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "subscribe",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "subscribe",
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
                           "$ref": "#/$defs/content_team_grid"
                         },
                         "id": {
@@ -39620,6 +40243,7 @@
                         "video_feature",
                         "media_text",
                         "contact_form",
+                        "subscribe",
                         "team_grid",
                         "testimonial_grid",
                         "donation_choices",
@@ -42434,6 +43058,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -44141,6 +44797,63 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "parent_block_id",
+                    "type",
+                    "level",
+                    "data",
+                    "media",
+                    "updated_at"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_team_grid"
                     },
                     "id": {
@@ -44711,6 +45424,7 @@
                     "video_feature",
                     "media_text",
                     "contact_form",
+                    "subscribe",
                     "team_grid",
                     "testimonial_grid",
                     "donation_choices",
@@ -47986,6 +48700,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -49731,6 +50477,63 @@
                       "additionalProperties": false,
                       "properties": {
                         "data": {
+                          "$ref": "#/$defs/content_subscribe"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "subscribe",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "subscribe",
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
                           "$ref": "#/$defs/content_team_grid"
                         },
                         "id": {
@@ -50301,6 +51104,7 @@
                         "video_feature",
                         "media_text",
                         "contact_form",
+                        "subscribe",
                         "team_grid",
                         "testimonial_grid",
                         "donation_choices",
@@ -54796,6 +55600,14 @@
                   "null"
                 ]
               },
+              "chrome_tone": {
+                "description": "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section). Absent when the site uses the Default.",
+                "enum": [
+                  "light",
+                  "dark"
+                ],
+                "type": "string"
+              },
               "contact_email": {
                 "type": [
                   "string",
@@ -54844,6 +55656,22 @@
                 "enum": [
                   "uppercase",
                   "none"
+                ],
+                "type": "string"
+              },
+              "heading_color": {
+                "description": "Heading and name color: action (the palette's action color) or text (the palette's text color). Absent when the site uses the Default.",
+                "enum": [
+                  "action",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "heading_weight": {
+                "description": "Display heading weight: regular (light and open) or bold (heavy and tight). Absent when the site uses the Default.",
+                "enum": [
+                  "regular",
+                  "bold"
                 ],
                 "type": "string"
               },
@@ -63136,6 +63964,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -65455,6 +66315,63 @@
                           "additionalProperties": false,
                           "properties": {
                             "data": {
+                              "$ref": "#/$defs/content_subscribe"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "media": {
+                              "items": {
+                                "$ref": "#/$defs/content_block_media"
+                              },
+                              "type": "array"
+                            },
+                            "parent_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "position": {
+                              "type": "integer"
+                            },
+                            "source_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "type": {
+                              "const": "subscribe",
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "parent_block_id",
+                            "type",
+                            "level",
+                            "data",
+                            "media",
+                            "updated_at"
+                          ],
+                          "title": "subscribe",
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "data": {
                               "$ref": "#/$defs/content_team_grid"
                             },
                             "id": {
@@ -66025,6 +66942,7 @@
                             "video_feature",
                             "media_text",
                             "contact_form",
+                            "subscribe",
                             "team_grid",
                             "testimonial_grid",
                             "donation_choices",
@@ -67895,6 +68813,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -69608,6 +70558,63 @@
                       "additionalProperties": false,
                       "properties": {
                         "data": {
+                          "$ref": "#/$defs/content_subscribe"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "subscribe",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "subscribe",
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
                           "$ref": "#/$defs/content_team_grid"
                         },
                         "id": {
@@ -70178,6 +71185,7 @@
                         "video_feature",
                         "media_text",
                         "contact_form",
+                        "subscribe",
                         "team_grid",
                         "testimonial_grid",
                         "donation_choices",
@@ -82925,6 +83933,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -85238,6 +86278,60 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "maximum": 6,
+                      "minimum": 1,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_team_grid"
                     },
                     "id": {
@@ -85821,6 +86915,10 @@
                       "title": "contact_form"
                     },
                     {
+                      "$ref": "#/$defs/content_subscribe",
+                      "title": "subscribe"
+                    },
+                    {
                       "$ref": "#/$defs/content_team_grid",
                       "title": "team_grid"
                     },
@@ -85913,6 +87011,7 @@
                     "video_feature",
                     "media_text",
                     "contact_form",
+                    "subscribe",
                     "team_grid",
                     "testimonial_grid",
                     "donation_choices",
@@ -88165,6 +89264,38 @@
               }
             },
             "required": [],
+            "type": "object"
+          },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
             "type": "object"
           },
           "content_team_grid": {
@@ -90551,6 +91682,63 @@
                           "additionalProperties": false,
                           "properties": {
                             "data": {
+                              "$ref": "#/$defs/content_subscribe"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "media": {
+                              "items": {
+                                "$ref": "#/$defs/content_block_media"
+                              },
+                              "type": "array"
+                            },
+                            "parent_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "position": {
+                              "type": "integer"
+                            },
+                            "source_block_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "type": {
+                              "const": "subscribe",
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "parent_block_id",
+                            "type",
+                            "level",
+                            "data",
+                            "media",
+                            "updated_at"
+                          ],
+                          "title": "subscribe",
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "data": {
                               "$ref": "#/$defs/content_team_grid"
                             },
                             "id": {
@@ -91121,6 +92309,7 @@
                             "video_feature",
                             "media_text",
                             "contact_form",
+                            "subscribe",
                             "team_grid",
                             "testimonial_grid",
                             "donation_choices",
@@ -100853,6 +102042,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -101282,6 +102503,10 @@
               {
                 "$ref": "#/$defs/content_contact_form",
                 "title": "contact_form"
+              },
+              {
+                "$ref": "#/$defs/content_subscribe",
+                "title": "subscribe"
               },
               {
                 "$ref": "#/$defs/content_team_grid",
@@ -103052,6 +104277,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -104759,6 +106016,63 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "parent_block_id",
+                    "type",
+                    "level",
+                    "data",
+                    "media",
+                    "updated_at"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_team_grid"
                     },
                     "id": {
@@ -105329,6 +106643,7 @@
                     "video_feature",
                     "media_text",
                     "contact_form",
+                    "subscribe",
                     "team_grid",
                     "testimonial_grid",
                     "donation_choices",
@@ -108530,7 +109845,7 @@
     {
       "name": "send_article_broadcast",
       "title": "Send article broadcast",
-      "description": "Email one published, listed article of the Blawby platform organization to everyone subscribed to Blawby news (the Resend Product News list), as a Resend Broadcast with Resend's unsubscribe link. Only the platform organization can use it, and each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
+      "description": "Email one published, listed article to this business’s own newsletter contacts who opted in, as a Resend Broadcast with its unsubscribe link. Requires a verified sending domain; Blawby’s platform organization uses its Product News audience. Each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -114447,6 +115762,38 @@
             ],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_transcript": {
             "additionalProperties": false,
             "properties": {
@@ -115130,6 +116477,59 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "description": "Required on image blocks: one item, the picture. A block read back keeps its media by sending it as read.",
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_callout"
                     },
                     "id": {
@@ -115277,6 +116677,10 @@
                       "title": "cta"
                     },
                     {
+                      "$ref": "#/$defs/content_subscribe",
+                      "title": "subscribe"
+                    },
+                    {
                       "$ref": "#/$defs/content_callout",
                       "title": "callout"
                     },
@@ -115326,6 +116730,7 @@
                     "divider",
                     "ai_assistance",
                     "cta",
+                    "subscribe",
                     "callout",
                     "transcript"
                   ],
@@ -117094,6 +118499,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -118843,6 +120280,63 @@
                       "additionalProperties": false,
                       "properties": {
                         "data": {
+                          "$ref": "#/$defs/content_subscribe"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "subscribe",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "subscribe",
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
                           "$ref": "#/$defs/content_team_grid"
                         },
                         "id": {
@@ -119413,6 +120907,7 @@
                         "video_feature",
                         "media_text",
                         "contact_form",
+                        "subscribe",
                         "team_grid",
                         "testimonial_grid",
                         "donation_choices",
@@ -123956,6 +125451,14 @@
           "catering_email": {
             "type": "string"
           },
+          "chrome_tone": {
+            "description": "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section).",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          },
           "contact_email": {
             "description": "Public contact email shown to guests. Pass null to clear it.",
             "type": [
@@ -124001,6 +125504,22 @@
             "enum": [
               "uppercase",
               "none"
+            ],
+            "type": "string"
+          },
+          "heading_color": {
+            "description": "Heading and name color: action (the palette's action color) or text (the palette's text color).",
+            "enum": [
+              "action",
+              "text"
+            ],
+            "type": "string"
+          },
+          "heading_weight": {
+            "description": "Display heading weight: regular (light and open) or bold (heavy and tight).",
+            "enum": [
+              "regular",
+              "bold"
             ],
             "type": "string"
           },
@@ -124614,6 +126133,14 @@
                   "null"
                 ]
               },
+              "chrome_tone": {
+                "description": "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section). Absent when the site uses the Default.",
+                "enum": [
+                  "light",
+                  "dark"
+                ],
+                "type": "string"
+              },
               "contact_email": {
                 "type": [
                   "string",
@@ -124662,6 +126189,22 @@
                 "enum": [
                   "uppercase",
                   "none"
+                ],
+                "type": "string"
+              },
+              "heading_color": {
+                "description": "Heading and name color: action (the palette's action color) or text (the palette's text color). Absent when the site uses the Default.",
+                "enum": [
+                  "action",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "heading_weight": {
+                "description": "Display heading weight: regular (light and open) or bold (heavy and tight). Absent when the site uses the Default.",
+                "enum": [
+                  "regular",
+                  "bold"
                 ],
                 "type": "string"
               },
@@ -132997,6 +134540,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -134612,6 +136187,60 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
+                      "$ref": "#/$defs/content_subscribe"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "maximum": 6,
+                      "minimum": 1,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "media": {
+                      "items": {
+                        "$ref": "#/$defs/content_block_media"
+                      },
+                      "type": "array"
+                    },
+                    "parent_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_block_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "const": "subscribe",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "As read. Ignored on a whole-document write.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "title": "subscribe",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
                       "$ref": "#/$defs/content_team_grid"
                     },
                     "id": {
@@ -135087,6 +136716,10 @@
                       "title": "contact_form"
                     },
                     {
+                      "$ref": "#/$defs/content_subscribe",
+                      "title": "subscribe"
+                    },
+                    {
                       "$ref": "#/$defs/content_team_grid",
                       "title": "team_grid"
                     },
@@ -135171,6 +136804,7 @@
                     "video_feature",
                     "media_text",
                     "contact_form",
+                    "subscribe",
                     "team_grid",
                     "testimonial_grid",
                     "donation_choices",
@@ -136977,6 +138611,38 @@
             "required": [],
             "type": "object"
           },
+          "content_subscribe": {
+            "additionalProperties": false,
+            "properties": {
+              "confirmation": {
+                "description": "Ask the visitor to open the confirmation email. They are subscribed only after confirming.",
+                "type": "string"
+              },
+              "consent": {
+                "description": "Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "consent",
+              "label",
+              "confirmation"
+            ],
+            "type": "object"
+          },
           "content_team_grid": {
             "additionalProperties": false,
             "properties": {
@@ -138690,6 +140356,63 @@
                       "additionalProperties": false,
                       "properties": {
                         "data": {
+                          "$ref": "#/$defs/content_subscribe"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "level": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "media": {
+                          "items": {
+                            "$ref": "#/$defs/content_block_media"
+                          },
+                          "type": "array"
+                        },
+                        "parent_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer"
+                        },
+                        "source_block_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "const": "subscribe",
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "description": "The block's own concurrency token, for replace_content_block and delete_content_block.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent_block_id",
+                        "type",
+                        "level",
+                        "data",
+                        "media",
+                        "updated_at"
+                      ],
+                      "title": "subscribe",
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
                           "$ref": "#/$defs/content_team_grid"
                         },
                         "id": {
@@ -139260,6 +140983,7 @@
                         "video_feature",
                         "media_text",
                         "contact_form",
+                        "subscribe",
                         "team_grid",
                         "testimonial_grid",
                         "donation_choices",
@@ -140315,7 +142039,7 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:3f33a215b23e2a0b0fd57ba746af5324c9a703952801096825cd34d8d0bb531e",
+        "create_product": "sha256:21b689d6ea204e0968ac24e527ffb8958b6f78c962c5b2d1e972aa2b908b742a",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
@@ -140370,7 +142094,7 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
-        "create_product": "sha256:3f33a215b23e2a0b0fd57ba746af5324c9a703952801096825cd34d8d0bb531e",
+        "create_product": "sha256:21b689d6ea204e0968ac24e527ffb8958b6f78c962c5b2d1e972aa2b908b742a",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
@@ -140416,14 +142140,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
-        "get_site_page": "sha256:0f5fce4669763805cd83f2ca92e2040331ccbf8a871cc50880ec34171f3adb69",
+        "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "remove_media": "sha256:23168bee1b144a987235a664e4d2859b8223fb6fe25090e567f63b521420a00a",
         "reorder_media": "sha256:1215c6898d27f602f9ee80ab5955e70bffddc054e114ce684a8ae8c66c616a3e",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_site_page": "sha256:1f215b553fbce6dc6b5b3165c4578365de1daa35ba9f3a205efbf20de1d3160b"
+        "update_site_page": "sha256:d501900024ca84fe925b63ff2faac00082fe6beb8e1772fcc4dc628662abb9cf"
       }
     },
     {
@@ -140439,7 +142163,7 @@
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
-        "get_site_page": "sha256:0f5fce4669763805cd83f2ca92e2040331ccbf8a871cc50880ec34171f3adb69",
+        "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:581349b04a2ee323a26d5feecc121e0e401a5929f98c1e57f3ed1f2eaf80a7f0",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee"
@@ -140454,9 +142178,9 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:3f33a215b23e2a0b0fd57ba746af5324c9a703952801096825cd34d8d0bb531e",
+        "create_product": "sha256:21b689d6ea204e0968ac24e527ffb8958b6f78c962c5b2d1e972aa2b908b742a",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
-        "get_site_page": "sha256:0f5fce4669763805cd83f2ca92e2040331ccbf8a871cc50880ec34171f3adb69",
+        "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
@@ -140466,8 +142190,8 @@
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_organization_settings": "sha256:91efc611120132c8065edcf370926fa65e9eb280bdda5461ef1da278faae19db",
-        "update_site_page": "sha256:1f215b553fbce6dc6b5b3165c4578365de1daa35ba9f3a205efbf20de1d3160b"
+        "update_organization_settings": "sha256:775fcb911657f82a7f9157afdc4a71f1532b10f8732a07e8c496f44b21fdcb78",
+        "update_site_page": "sha256:d501900024ca84fe925b63ff2faac00082fe6beb8e1772fcc4dc628662abb9cf"
       }
     },
     {
@@ -140500,14 +142224,14 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
-        "get_site_page": "sha256:0f5fce4669763805cd83f2ca92e2040331ccbf8a871cc50880ec34171f3adb69",
+        "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
         "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63",
-        "update_site_page": "sha256:1f215b553fbce6dc6b5b3165c4578365de1daa35ba9f3a205efbf20de1d3160b"
+        "update_site_page": "sha256:d501900024ca84fe925b63ff2faac00082fe6beb8e1772fcc4dc628662abb9cf"
       }
     },
     {

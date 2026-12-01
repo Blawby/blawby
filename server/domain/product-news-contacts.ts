@@ -1,6 +1,7 @@
 import type { Resend, Response as ResendResponse } from 'resend'
+import { HTTPError } from 'nitro'
 import { queryAll, queryFirst, type DbClient } from '~/server/db'
-import { disableCategoryEmail, wantsCategoryEmailSql, wantsNotification } from '~/server/domain/notification-preferences'
+import { setCategoryEmail, wantsCategoryEmailSql, wantsNotification } from '~/server/domain/notification-preferences'
 import { isReservedTestDomain, shouldSendRealEmail } from '~/server/utils/email-delivery'
 import { getResendClient, resendData, type ResendEnv } from '~/server/utils/resend'
 
@@ -16,8 +17,8 @@ import { getResendClient, resendData, type ResendEnv } from '~/server/utils/rese
  *
  * An opt-out wins from either side. A person who turns Product News off here
  * unsubscribes the Topic; a person who unsubscribes through Resend turns the
- * local preference off. Only an explicit opt-in in Blawby's settings turns
- * a Contact back on — background reconciliation never re-subscribes anyone.
+ * local preference off. A category opt-in never lifts a global opt-out, which would change every
+ * business’s marketing preferences at that address.
  */
 
 export interface ProductNewsEnv extends ResendEnv {
@@ -30,7 +31,6 @@ export type ProductNewsSyncReason = 'user_opt_in' | 'user_opt_out' | 'reconcile'
 
 export interface ProductNewsSyncCounts {
   created: number
-  resubscribed: number
   segment_added: number
   segment_removed: number
   topic_subscribed: number
@@ -54,19 +54,18 @@ interface ProductNewsUser {
 }
 
 function zeroCounts(): ProductNewsSyncCounts {
-  return { created: 0, resubscribed: 0, segment_added: 0, segment_removed: 0, topic_subscribed: 0, topic_unsubscribed: 0, local_opted_out: 0 }
+  return { created: 0, segment_added: 0, segment_removed: 0, topic_subscribed: 0, topic_unsubscribed: 0, local_opted_out: 0 }
 }
 
-function productNewsProvider(env: ProductNewsEnv): ProductNewsProvider {
+export function productNewsProvider(env: ProductNewsEnv): ProductNewsProvider {
   const segmentId = env.RESEND_PRODUCT_NEWS_SEGMENT_ID?.trim()
   const topicId = env.RESEND_PRODUCT_NEWS_TOPIC_ID?.trim()
-  if (!segmentId) throw new Error('RESEND_PRODUCT_NEWS_SEGMENT_ID is not configured')
-  if (!topicId) throw new Error('RESEND_PRODUCT_NEWS_TOPIC_ID is not configured')
+  if (!segmentId || !topicId) throw new HTTPError({ statusCode: 503, message: 'The platform Product News audience is not configured', data: { code: 'PRODUCT_NEWS_CONFIGURATION_REQUIRED' } })
   return { resend: getResendClient(env), segmentId, topicId }
 }
 
 /**
- * Who may be in the Product News Segment: a verified, registered, unbanned
+ * Account-managed Product News membership: a verified, registered, unbanned
  * person at an address that can receive mail. The RFC 2606 test domains are
  * excluded for the same reason sendEmail refuses them — seeded fixture
  * addresses must never become provider Contacts.
@@ -74,11 +73,15 @@ function productNewsProvider(env: ProductNewsEnv): ProductNewsProvider {
 /** The user columns isEligible reads; a write that changes none of them cannot change eligibility. */
 export const PRODUCT_NEWS_ELIGIBILITY_FIELDS = ['email', 'emailVerified', 'isAnonymous', 'banned'] as const
 
-function isEligible(user: ProductNewsUser): boolean {
-  return user.emailVerified === 1
-    && user.isAnonymous === 0
-    && user.banned === 0
+export function isProductNewsRecipient(user: { email: string; emailVerified: boolean; isAnonymous: boolean; banned: boolean | null }): boolean {
+  return user.emailVerified
+    && !user.isAnonymous
+    && !user.banned
     && !isReservedTestDomain(user.email)
+}
+
+function isEligible(user: ProductNewsUser): boolean {
+  return isProductNewsRecipient({ email: user.email, emailVerified: user.emailVerified === 1, isAnonymous: user.isAnonymous !== 0, banned: user.banned !== 0 })
 }
 
 function userSelectSql(where: string): { sql: string; params: unknown[] } {
@@ -150,7 +153,7 @@ async function syncUser(
     return
   }
 
-  let wants = user.wants_product_news === 1
+  const wants = user.wants_product_news === 1
 
   if (!contact) {
     const subscription = wants ? 'opt_in' : 'opt_out'
@@ -167,18 +170,12 @@ async function syncUser(
   }
 
   if (contact.unsubscribed) {
-    if (reason === 'user_opt_in') {
-      // The one path that may lift a global unsubscribe: the person turned
-      // Product News on in Blawby's settings just now.
-      await resendData('contacts.update', () => resend.contacts.update({ email, unsubscribed: false }))
-      counts.resubscribed += 1
-    } else if (wants) {
-      // Globally unsubscribed in Resend means Product News cannot reach them;
-      // the local preference follows rather than contradicting the provider.
-      await disableCategoryEmail(db, user.id, 'product_news', { origin: 'provider' })
+    if (wants) {
+      await setCategoryEmail(db, user.id, 'product_news', false, { origin: 'provider' })
       counts.local_opted_out += 1
-      wants = false
     }
+    if (reason === 'user_opt_in') throw new HTTPError({ statusCode: 409, message: 'You previously unsubscribed from all marketing emails. Product News remains paused.', data: { code: 'GLOBAL_MARKETING_UNSUBSCRIBED' } })
+    return
   }
 
   if (!(await contactSegmentIds(provider, email)).has(segmentId)) {
@@ -191,7 +188,7 @@ async function syncUser(
     // The Topic was unsubscribed in Resend (its unsubscribe page) and the
     // contact.updated webhook for it has not been applied yet. The opt-out
     // stands; reconciliation does not re-subscribe.
-    await disableCategoryEmail(db, user.id, 'product_news', { origin: 'provider' })
+    await setCategoryEmail(db, user.id, 'product_news', false, { origin: 'provider' })
     counts.local_opted_out += 1
     return
   }
@@ -247,9 +244,9 @@ export interface ProductNewsReconciliation {
 }
 
 /**
- * Reconciles every Better Auth user, then removes Segment members who are no
- * longer an eligible local user — deleted accounts and changed addresses
- * leave nothing behind in D1 to reconcile from.
+ * Reconciles every Better Auth user. Visitors can also confirm a newsletter
+ * subscription without an account; membership is not proof of a local user.
+ * Account deletion and changed addresses leave through the auth hooks.
  *
  * Each person is attempted even if another fails, and every failure is
  * returned: the caller decides, and a Broadcast is never sent over a Segment
@@ -268,21 +265,6 @@ export async function reconcileProductNewsContacts(db: DbClient, env: ProductNew
       await syncUser(db, provider, user, 'reconcile', counts)
     } catch (error) {
       failures.push({ target: `user ${user.id}`, error: error instanceof Error ? error.message : String(error) })
-    }
-  }
-
-  const eligibleEmails = new Set(users.filter(isEligible).map(user => user.email.toLowerCase()))
-  const members = await collectPages<{ id: string; email: string }>(
-    'contacts.list',
-    after => provider.resend.contacts.list({ segmentId: provider.segmentId, limit: 100, ...(after ? { after } : {}) }),
-  )
-  for (const member of members) {
-    if (eligibleEmails.has(member.email.toLowerCase())) continue
-    try {
-      await resendData('contacts.segments.remove', () => provider.resend.contacts.segments.remove({ contactId: member.id, segmentId: provider.segmentId }))
-      counts.segment_removed += 1
-    } catch (error) {
-      failures.push({ target: `contact ${member.id}`, error: error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -310,11 +292,11 @@ export async function reconcileProductNewsFromProvider(db: DbClient, env: Produc
   if (!contact) return 'no_contact'
   if (!(await wantsNotification(db, user.id, 'product_news', 'email'))) return 'already_off'
   if (contact.unsubscribed) {
-    await disableCategoryEmail(db, user.id, 'product_news', { origin: 'provider' })
+    await setCategoryEmail(db, user.id, 'product_news', false, { origin: 'provider' })
     return 'opted_out_globally'
   }
   if ((await contactTopicSubscription(provider, email)) === 'opt_out') {
-    await disableCategoryEmail(db, user.id, 'product_news', { origin: 'provider' })
+    await setCategoryEmail(db, user.id, 'product_news', false, { origin: 'provider' })
     return 'opted_out_topic'
   }
   return 'unchanged'

@@ -2,7 +2,7 @@ import { defineHandler } from 'nitro'
 import { getQuery, readBody } from 'nitro/h3'
 import { cleanString, cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { execute } from '~/server/db'
-import { disableCategoryEmail } from '~/server/domain/notification-preferences'
+import { setCategoryEmail } from '~/server/domain/notification-preferences'
 import { getReviewRequestByToken, revokeReviewRequestQuery } from '~/server/utils/review-requests'
 
 export default defineHandler(async (event) => {
@@ -24,7 +24,7 @@ export default defineHandler(async (event) => {
   if (!result) return jsonResponse({ error: 'Review request not found or expired' }, { status: 404 })
 
   if (result.context.user_id) {
-    await disableCategoryEmail(db, result.context.user_id, 'review_requests', { origin: 'user', env })
+    await setCategoryEmail(db, result.context.user_id, 'review_requests', false, { origin: 'user', env })
   } else {
     const now = new Date().toISOString()
     const revoke = revokeReviewRequestQuery({ query: 'id = ? AND expires_at > ?', params: [result.request.id, now] }, now)

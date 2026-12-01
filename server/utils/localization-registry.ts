@@ -1,3 +1,4 @@
+import { missingSiteNavigationTranslations, type StoredSiteNavigation } from '~/utils/site-navigation'
 import { localizationError } from './localization-errors.ts'
 import { validateProductDetails, assertProductKind, ProductDetailError, productDetailsSchema, type ProductKind } from '../../shared/product-details.ts'
 
@@ -129,7 +130,7 @@ export function validateLocalizedValues(
   resourceType: LocalizedResourceType,
   input: unknown,
   kind?: ProductKind,
-  context?: { publishedLegalPractice?: boolean },
+  context?: { publishedLegalPractice?: boolean; navigation?: StoredSiteNavigation | null },
 ): LocalizedValues {
   if (!isRecord(input)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'values must be an object')
   const definition = RESOURCE_LOCALIZATION_REGISTRY[resourceType]
@@ -147,6 +148,10 @@ export function validateLocalizedValues(
       localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', `${field} must be a string`, { field })
     }
     validateShape(field, value, shape, kind)
+  }
+  if (resourceType === 'organization' && context?.navigation) {
+    const missing = missingSiteNavigationTranslations(context.navigation, input.navigation)
+    if (missing.length) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translate the current navigation labels before publishing this language or saving its organization translation', { missing: missing.map(key => `navigation.${key}`) })
   }
   const requiredFields = context?.publishedLegalPractice ? definition.publishedLegalPracticeFields : undefined
   const missing = requiredFields?.filter((field) => {

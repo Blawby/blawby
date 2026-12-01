@@ -648,8 +648,9 @@ export async function getPublicTenantPageForPath(
   if (translated) await (event ? readPublicOrganizationLanguage(event, db, organizationId, locale, source)
     : assertPublicOrganizationLanguage(db, organizationId, locale, source))
   const preloaded = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string;
-    plan: ReturnType<typeof preparePublicAuthoredPage>; rows: D1Result[] } | undefined
+    exists: boolean; plan: ReturnType<typeof preparePublicAuthoredPage>; rows: D1Result[] } | undefined
   const reuse = !preview && preloaded?.organizationId === organizationId && preloaded.locale === locale && preloaded.path === path
+  if (reuse && preloaded.exists === false) return null
   const stored = translated && !options.localizations && event ? preloadedPublicLocalizations(event, organizationId, locale) : undefined
   const plan = reuse ? preloaded.plan : preparePublicAuthoredPage(organizationId, path, locale, preview)
   const localizationRead = translated && !options.localizations && !stored ? publicLocalizationsQuery(organizationId, locale) : null

@@ -7,5 +7,5 @@
 <script setup lang="ts">
 const { site } = useTenantOrganization().organization
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, middleware: ['authored-page'] })
 </script>

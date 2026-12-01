@@ -1,4 +1,5 @@
 import { HTTPError } from 'nitro'
+import { websiteContentEditors } from '~/config/cms-registry'
 import { isLodgingConfirmationMode, LODGING_BOOKING_CHOICES } from '~/shared/lodging-booking'
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
@@ -26,8 +27,9 @@ import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { pageTasks, prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
 import { recentPostCardsQuery } from '~/server/utils/post-management'
-import { parseSiteNavigation, siteNavigationRevision } from '~/utils/site-navigation'
+import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, getVerticalLabel, type OrganizationVertical } from '~/utils/vertical-copy'
+import { newsletterOrganizationQuery, newsletterIndexCount, type NewsletterOrganization } from '~/server/domain/newsletter'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
 
@@ -129,15 +131,31 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
   const settings = prepareSettingsPayload(organizationId, env)
   const pages = prepareTenantPages(organizationId)
   return {
-    queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId)],
-    read(rows: D1Result[]) {
+    queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId)],
+    async read(rows: D1Result[], slug: string, newsletterSummary?: { contacts: number | null }) {
       const saved = settings.read(rows.slice(0, settings.queries.length))
-      const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -2), saved.id)
+      const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -3), saved.id)
+      const articles = recentArticleCards(rows.at(-3)!.results)
+      const posts = rows.at(-2)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
+      const newsletter = newsletterSummary ?? { contacts: await newsletterIndexCount(env, rows.at(-1)!.results[0] as NewsletterOrganization) }
+      const titles = (items: Record<string, unknown>[]) =>
+        items.map(item => item.title).filter(title => typeof title === 'string' && title.length > 0).slice(0, 3).join(' · ')
+      const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
+      const summaries = {
+        pages: titles(pageRows) || 'No pages yet',
+        blog: titles(articles) || 'No articles published yet',
+        newsletter: newsletter.contacts === null ? 'Not set up' : countLabel(newsletter.contacts, 'newsletter contact'),
+        posts: titles(posts) || (posts[0] ? countLabel(posts[0].total, 'social post') : 'No social posts published yet'),
+        qa: 'Questions and answers on your website',
+      }
       return {
         success: true, settings: saved,
         pages: pageRows, tasks: pageTasks(pageRows),
         source_locale,
-        articles: recentArticleCards(rows.at(-2)!.results), posts: rows.at(-1)!.results,
+        articles, posts, newsletter,
+        content_editors: websiteContentEditors.map(({ id, label, route }) => ({
+          id, label, summary: summaries[id], to: `/dashboard/${encodeURIComponent(slug)}/website/${route}`,
+        })),
       }
     },
   }
@@ -387,6 +405,15 @@ async function attemptOrganizationUpdate(
     settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), navigation: null }
     guards.push("json_extract(settings_json, '$.config.navigation') IS ?")
     guardParams.push(navigationRead)
+    guards.push(`NOT EXISTS (SELECT 1 FROM organization_locales language
+      WHERE language.organization_id = organization.id AND language.status = 'published' AND language.is_source = 0
+        AND EXISTS (SELECT 1 FROM json_each(?) label WHERE NOT EXISTS (
+          SELECT 1 FROM content_documents translated, json_each(json_extract(translated.metadata_json, '$.navigation')) word
+          WHERE translated.organization_id = language.organization_id AND translated.resource_type = 'organization'
+            AND translated.resource_id = language.organization_id AND translated.locale = language.locale
+            AND translated.kind = 'resource' AND translated.row_role = 'representation'
+            AND word.key = label.value AND word.type = 'text' AND length(trim(word.value)) > 0)))`)
+    guardParams.push(JSON.stringify(siteNavigationLabels(updates.navigation === null ? null : parseSiteNavigation(updates.navigation)).map(siteNavigationLabelKey)))
   }
   if (updates.name !== undefined) {
     setParts.push('name = ?')
@@ -684,17 +711,31 @@ export async function updateOrganizationSettingsFields(
   if (updates.navigation !== undefined) {
     if (typeof updates.expected_navigation_revision !== 'string') return { status: 400, data: { error: 'expected_navigation_revision is required with navigation; read the settings first' } }
     // Checked before anything is written, so a stale save changes nothing; the write is guarded on this read.
-    const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
+    const stored = await queryFirst<{ navigation: string | null; published_translations: string }>(db, `
+      SELECT json_extract(o.settings_json, '$.config.navigation') AS navigation,
+        (SELECT json_group_array(json_object('locale', l.locale, 'navigation', json_extract(d.metadata_json, '$.navigation')))
+          FROM organization_locales l LEFT JOIN content_documents d
+            ON d.organization_id = l.organization_id AND d.resource_type = 'organization' AND d.resource_id = l.organization_id
+              AND d.locale = l.locale AND d.kind = 'resource' AND d.row_role = 'representation'
+          WHERE l.organization_id = o.id AND l.status = 'published' AND l.is_source = 0) AS published_translations
+      FROM organization o WHERE o.id = ?`, [organizationId])
+    if (!stored) return { status: 404, data: { error: 'Organization not found' } }
     if (updates.expected_navigation_revision !== siteNavigationRevision(stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null)) {
       return { status: 409, data: { error: 'The navigation changed since it was read. Read it again.', code: 'navigation_changed' } }
     }
-    navigationRead = stored?.navigation ?? null
+    navigationRead = stored.navigation
     if (updates.navigation !== null) {
+      let navigation: ReturnType<typeof parseSiteNavigation>
       try {
-        updates = { ...updates, navigation: parseSiteNavigation(updates.navigation) }
+        navigation = parseSiteNavigation(updates.navigation)
+        updates = { ...updates, navigation }
       } catch (error) {
         return { status: 400, data: { error: (error as Error).message } }
       }
+      const translations = JSON.parse(stored.published_translations) as Array<{ locale: string; navigation: unknown }>
+      const missing = translations.flatMap(translation => missingSiteNavigationTranslations(navigation, translation.navigation)
+        .map(key => `${translation.locale}: navigation.${key}`))
+      if (missing.length) return { status: 409, data: { error: `Translate the new navigation labels in Brand translations before saving, or disable the affected languages while editing: ${missing.join(', ')}`, code: 'LOCALIZATION_VALIDATION_FAILED', missing } }
     }
   }
 

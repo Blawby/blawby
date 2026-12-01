@@ -1,9 +1,9 @@
 import { prepareDashboardLocationOverview } from '~/server/utils/dashboard-editor-resources'
-import { dashboardOrgQueryParam, prepareOrganizationLocations, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { readOrganizationLocationIndex, dashboardOrgQueryParam, prepareOrganizationLocations, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
-import { BATCH_VIEWER, roleAllows, assertRoleAllows } from '~/server/utils/member-access'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { listDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 
 export default defineHandler(async (event) => {
@@ -23,10 +23,7 @@ export default defineHandler(async (event) => {
     if (!organizationSlug) throw new HTTPError({ statusCode: 400, message: 'A workspace slug is required' })
     const plan = prepareOrganizationLocations(BATCH_VIEWER, query.status === 'all')
     const { rows, organization } = await readDashboardMemberResources(event, { slug: organizationSlug }, plan.queries)
-    const managesCatalog = await roleAllows({ ...organization, permissions: { products: ['read'] } })
-    if (!managesCatalog) await assertRoleAllows({ ...organization, permissions: { products: ['assigned'] } })
-    const { locations } = plan.read(rows, organization.id)
-    return jsonResponse({ success: true as const, locations })
+    return jsonResponse(await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations))
   }
 
   return jsonResponse(await listDashboardLocationsResource(event))

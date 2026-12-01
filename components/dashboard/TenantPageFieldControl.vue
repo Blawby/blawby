@@ -149,7 +149,7 @@ const props = defineProps<{
   referenceOptions?: { label: string; value: string }[]
 }>()
 
-defineEmits<{ splitInsert: [{ after: string; blockType: 'image' | 'faq' | 'how_to'; editorMode: 'rich' | 'source' }] }>()
+defineEmits<{ splitInsert: [{ after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe'; editorMode: 'rich' | 'source' }] }>()
 
 const block = useTenantPageBlock(props.organizationId, props.pageId, () => props.blockId)
 const dashboard = useDashboardOrganization()

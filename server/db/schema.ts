@@ -300,7 +300,7 @@ export const guest_thread_deliveries = sqliteTable("guest_thread_deliveries", {
 	index("guest_thread_deliveries_message_status_idx").on(table.message_id, table.status),
 	index("guest_thread_deliveries_activity_idx").on(table.activity_entry_id),
 	index("guest_thread_deliveries_task_idx").on(table.task_id),
-	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel = 'push' AND provider IN ('apns', 'web_push'))`),
+	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))`),
 ]);
 
 export const invitation = sqliteTable("invitation", {
@@ -2344,12 +2344,12 @@ export const session = sqliteTable("session", {
 	index("session_userId_idx").on(table.userId),
 ]);
 
-// One push destination per row. An `apns` row is an Apple device token (hex)
-// with its APNs environment; a `web` row is a browser's push subscription: the
-// token is its endpoint and p256dh/auth are the keys its payloads are encrypted to.
+// APNs and browser subscriptions use token. Firebase publishes fid. Each address is independently unique.
+// Epoch transfers identify the registration by the pair, with the unused address NULL.
 export const device_tokens = sqliteTable("device_tokens", {
-	token: text().primaryKey(),
-	kind: text().$type<'apns' | 'web'>().notNull(),
+	token: text().unique(),
+	fid: text().unique(),
+	kind: text().$type<'apns' | 'web' | 'fcm'>().notNull(),
 	user_id: text().notNull().references(() => user.id, { onDelete: "cascade" }),
 	session_id: text().notNull().references(() => session.id, { onDelete: "cascade" }),
 	environment: text().$type<'sandbox' | 'production'>(),
@@ -2358,9 +2358,10 @@ export const device_tokens = sqliteTable("device_tokens", {
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [
+	primaryKey({ columns: [table.token, table.fid] }),
 	index("device_tokens_user_idx").on(table.user_id),
 	index("device_tokens_session_idx").on(table.session_id),
-	check("device_tokens_kind_check", sql`((kind = 'apns' AND length(token) > 0 AND length(token) % 2 = 0 AND token NOT GLOB '*[^0123456789abcdef]*' AND environment IN ('sandbox', 'production') AND p256dh IS NULL AND auth IS NULL) OR (kind = 'web' AND token LIKE 'https://%' AND environment IS NULL AND length(p256dh) > 0 AND length(auth) > 0)) IS TRUE`),
+	check("device_tokens_kind_check", sql`((kind = 'apns' AND fid IS NULL AND length(token) > 0 AND length(token) % 2 = 0 AND token NOT GLOB '*[^0123456789abcdef]*' AND environment IN ('sandbox', 'production') AND p256dh IS NULL AND auth IS NULL) OR (kind = 'fcm' AND token IS NULL AND length(fid) = 22 AND fid GLOB '[c-f]*' AND fid NOT GLOB '*[^A-Za-z0-9_-]*' AND environment IS NULL AND p256dh IS NULL AND auth IS NULL) OR (kind = 'web' AND fid IS NULL AND token LIKE 'https://%' AND environment IS NULL AND length(p256dh) > 0 AND length(auth) > 0)) IS TRUE`),
 	check("device_tokens_created_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at`),
 	check("device_tokens_updated_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
 ]);

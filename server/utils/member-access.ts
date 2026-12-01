@@ -1,5 +1,5 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
+import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -116,9 +116,7 @@ export async function findLocation(
 export const organizationOwnerSql = (organizationSql: string) =>
   `(SELECT owner.id FROM member owner WHERE owner.organizationId = ${organizationSql} AND ${roleMatchesSql('owner.role', ['owner'])} ORDER BY owner.createdAt, owner.id LIMIT 1)`
 
-export function isOrganizationWideRole(role: string): boolean {
-  return role.split(',').some(value => workspaceManagementRoles.some(management => management === value.trim()))
-}
+export { isOrganizationWideRole } from '~/utils/organization-access'
 
 /**
  * What a role may do, answered by Better Auth.

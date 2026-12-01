@@ -38,19 +38,19 @@
       </div>
 
       <!-- Airbnb Parity: Featured Pages card with 3-image fan stack (white card with shadow, no border) -->
-      <div v-if="surface === 'settings'" class="mb-6">
+      <div v-if="surface === 'settings' && pagesEditor" class="mb-6">
         <div
           class="group block w-full text-left rounded-3xl p-5 sm:p-6 bg-white dark:bg-neutral-900 shadow-[0_4px_24px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_24px_rgba(0,0,0,0.3)] hover:shadow-[0_6px_28px_rgba(0,0,0,0.09)] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           tabindex="0"
           role="link"
-          :aria-current="isPagesActive ? 'page' : undefined"
+          :aria-current="route.path.startsWith(pagesEditor.to) ? 'page' : undefined"
           data-testid="website-pages-featured-card"
-          @click="navigateTo(pagesPath)"
-          @keydown.enter="navigateTo(pagesPath)"
+          @click="navigateTo(pagesEditor.to)"
+          @keydown.enter="navigateTo(pagesEditor.to)"
         >
           <div>
-            <h2 class="text-base font-semibold text-highlighted">Pages</h2>
-            <p class="mt-0.5 text-sm text-muted">{{ pagesSummary }}</p>
+            <h2 class="text-base font-semibold text-highlighted">{{ pagesEditor.label }}</h2>
+            <p class="mt-0.5 text-sm text-muted">{{ pagesEditor.summary }}</p>
           </div>
 
           <!-- Image Fan Stack (always renders 3 fanned cards) -->
@@ -120,18 +120,18 @@
       </div>
 
       <!-- Airbnb Parity: Featured Blog Card -->
-      <div v-if="surface === 'settings'" class="mb-4">
+      <div v-if="surface === 'settings' && blogEditor" class="mb-4">
         <div
           class="group block w-full text-left rounded-3xl p-5 sm:p-6 bg-white dark:bg-neutral-900 shadow-[0_4px_24px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_24px_rgba(0,0,0,0.3)] hover:shadow-[0_6px_28px_rgba(0,0,0,0.09)] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           tabindex="0"
           role="link"
-          :aria-current="isBlogActive ? 'page' : undefined"
+          :aria-current="route.path.startsWith(blogEditor.to) ? 'page' : undefined"
           data-testid="website-blog-featured-card"
-          @click="navigateTo(blogPath)"
-          @keydown.enter="navigateTo(blogPath)"
+          @click="navigateTo(blogEditor.to)"
+          @keydown.enter="navigateTo(blogEditor.to)"
         >
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-semibold text-highlighted">Blog</h2>
+            <h2 class="text-base font-semibold text-highlighted">{{ blogEditor.label }}</h2>
             <UIcon name="i-lucide-chevron-right" class="size-4 text-muted group-hover:text-highlighted transition" />
           </div>
 
@@ -169,24 +169,24 @@
             <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#F7F7F7] dark:bg-neutral-800">
               <UIcon name="i-lucide-newspaper" class="size-5 opacity-50" />
             </span>
-            <p class="text-sm">No articles published yet</p>
+            <p class="text-sm">{{ blogEditor.summary }}</p>
           </div>
         </div>
       </div>
 
       <!-- Airbnb Parity: Featured Posts Card -->
-      <div v-if="surface === 'settings'" class="mb-6">
+      <div v-if="surface === 'settings' && postsEditor" class="mb-6">
         <div
           class="group block w-full text-left rounded-3xl p-5 sm:p-6 bg-white dark:bg-neutral-900 shadow-[0_4px_24px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_24px_rgba(0,0,0,0.3)] hover:shadow-[0_6px_28px_rgba(0,0,0,0.09)] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           tabindex="0"
           role="link"
-          :aria-current="isPostsActive ? 'page' : undefined"
+          :aria-current="route.path.startsWith(postsEditor.to) ? 'page' : undefined"
           data-testid="website-posts-featured-card"
-          @click="navigateTo(postsPath)"
-          @keydown.enter="navigateTo(postsPath)"
+          @click="navigateTo(postsEditor.to)"
+          @keydown.enter="navigateTo(postsEditor.to)"
         >
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-semibold text-highlighted">Posts</h2>
+            <h2 class="text-base font-semibold text-highlighted">{{ postsEditor.label }}</h2>
             <UIcon name="i-lucide-chevron-right" class="size-4 text-muted group-hover:text-highlighted transition" />
           </div>
 
@@ -216,7 +216,7 @@
             <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#F7F7F7] dark:bg-neutral-800">
               <UIcon name="i-lucide-megaphone" class="size-5 opacity-50" />
             </span>
-            <p class="text-sm">No social posts published yet</p>
+            <p class="text-sm">{{ postsEditor.summary }}</p>
           </div>
         </div>
       </div>
@@ -573,6 +573,7 @@ export const organizationSettingsEditorKey = Symbol('organization-settings-edito
 </script>
 
 <script setup lang="ts">
+import type { CatalogRow } from '~/shared/catalog-screen'
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
 import EditorNavigationList, { type EditorNavigationItem } from '~/components/dashboard/EditorNavigationList.vue'
 import { isLodgingConfirmationMode, type LodgingBookingChoice, type LodgingBookingPolicy, type LodgingConfirmationMode } from '~/shared/lodging-booking'
@@ -625,6 +626,8 @@ interface ContentCard {
   category?: { name: string } | null
 }
 
+type WebsiteContentEditor = Required<Pick<CatalogRow, 'id' | 'label' | 'summary' | 'to'>>
+
 interface SettingsPageResource {
   success: boolean
   settings: OrganizationSettingsResponse
@@ -633,6 +636,7 @@ interface SettingsPageResource {
   articles: ContentCard[]
   posts: ContentCard[]
   source_locale: string
+  content_editors: WebsiteContentEditor[]
 }
 
 const isSettingsResponse = (value: unknown): value is { success: boolean; settings: OrganizationSettingsResponse } =>
@@ -750,7 +754,6 @@ const brandItems = computed<EditorNavigationItem[]>(() => [
 // Pages is featured above with its 3-image fan stack;
 // preferences (status, languages, domains, currency) live behind the header's settings cog.
 const settingsPath = computed(() => `${organizationDashboardPath.value}/website`)
-const pagesPath = computed(() => dashboard.organizationPaths.value?.pages ?? `${organizationDashboardPath.value}/website/pages`)
 const isBookingActive = computed(() => route.path.startsWith(`${settingsPath.value}/booking`) || route.path.startsWith(`${settingsPath.value}/inquiry-form`))
 
 const pageTasksModalOpen = ref(false)
@@ -767,9 +770,6 @@ function dismissPageTask(taskId: string) {
 }
 
 const pagesCount = computed(() => pagesList.value.length)
-const pagesSummary = computed(() => {
-  return pagesList.value.map(p => p.title).filter(Boolean).join(' · ')
-})
 
 const previewImages = computed(() => {
   const images: string[] = []
@@ -785,12 +785,10 @@ const pagesTaskText = computed(() => {
   return 'All pages ready'
 })
 
-const blogPath = computed(() => dashboard.organizationPaths.value?.blog ?? `${organizationDashboardPath.value}/website/blog`)
-const postsPath = computed(() => dashboard.organizationPaths.value?.posts ?? `${organizationDashboardPath.value}/website/posts`)
-
-const isPagesActive = computed(() => route.path.startsWith(pagesPath.value))
-const isBlogActive = computed(() => route.path.startsWith(blogPath.value))
-const isPostsActive = computed(() => route.path.startsWith(postsPath.value))
+const editors = computed(() => settingsResource.value?.content_editors ?? [])
+const pagesEditor = computed(() => editors.value.find(editor => editor.id === 'pages'))
+const blogEditor = computed(() => editors.value.find(editor => editor.id === 'blog'))
+const postsEditor = computed(() => editors.value.find(editor => editor.id === 'posts'))
 
 const blogPreviewItems = computed(() => settingsResource.value?.articles ?? [])
 const blogRemainingCount = computed(() => Math.max(0, (blogPreviewItems.value[0]?.total ?? 0) - 3))
@@ -807,7 +805,9 @@ function contentSubtitle(card: ContentCard) {
   return [card.status === 'draft' ? 'Draft' : 'Published', date, card.category?.name].filter(Boolean).join(' · ')
 }
 
-const settingsItems = computed<EditorNavigationItem[]>(() => [])
+const settingsItems = computed(() => editors.value
+  .filter(editor => !['pages', 'blog', 'posts'].includes(editor.id))
+  .map(editor => ({ ...editor, icon: editor.id === 'newsletter' ? 'i-lucide-mail-plus' : undefined })))
 
 const bookingCardTitle = computed(() => loadedSettings.value?.display.booking_title)
 const bookingCardSubtitle = computed(() => loadedSettings.value?.display.booking_summary)
@@ -856,7 +856,7 @@ const navigationGroups = computed(() => {
 
 const autoOpenDestination = computed(() => {
   if (surface.value === 'settings') {
-    return pagesPath.value
+    return pagesEditor.value?.to ?? null
   }
   return navigationGroups.value[0]?.items.find(item => item.to)?.to ?? null
 })
@@ -966,6 +966,9 @@ const { data: settingsResource, error: settingsResourceError, status: settingsRe
     query: { view: 'website' },
     validate: (value): value is SettingsPageResource => isSettingsResponse(value) && isTenantPageListResponse(value)
       && 'articles' in value && Array.isArray(value.articles) && 'posts' in value && Array.isArray(value.posts)
+      && 'content_editors' in value && Array.isArray(value.content_editors) && value.content_editors.every(editor =>
+        isRecord(editor) && typeof editor.id === 'string' && typeof editor.label === 'string' && typeof editor.summary === 'string'
+        && typeof editor.to === 'string' && editor.to.startsWith(`${settingsPath.value}/`))
       && 'source_locale' in value && typeof value.source_locale === 'string',
   }), { enabled: readsSettings })
 const loadedSettings = computed(() => settingsResource.value?.settings ?? null)

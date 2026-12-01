@@ -2,16 +2,12 @@ import { HTTPError } from 'nitro'
 import { queryFirst, type DbClient } from '~/server/db'
 import { resolveOrganizationFontPreset, type OrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, type SitePalette } from '~/shared/site-palette'
-import { parseSiteRecipe, type SiteRecipe } from '~/shared/site-recipe'
+import { parseSiteRecipe, SITE_RECIPE_KEYS, type SiteRecipe } from '~/shared/site-recipe'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 
-export interface OrganizationConfig {
+export interface OrganizationConfig extends SiteRecipe {
   palette?: SitePalette
   font_preset?: OrganizationFontPreset
-  button_shape?: SiteRecipe['button_shape']
-  button_casing?: SiteRecipe['button_casing']
-  button_color?: SiteRecipe['button_color']
-  heading_casing?: SiteRecipe['heading_casing']
   press_email?: string
   partnerships_email?: string
   catering_email?: string
@@ -28,10 +24,7 @@ export const CONFIG_COLUMNS = `
   json_extract(o.settings_json, '$.config.palette') AS palette,
   json_extract(o.settings_json, '$.config.font_preset') AS font_preset,
   json_type(o.settings_json, '$.config.font_preset') AS font_preset_type,
-  json_extract(o.settings_json, '$.config.button_shape') AS button_shape,
-  json_extract(o.settings_json, '$.config.button_casing') AS button_casing,
-  json_extract(o.settings_json, '$.config.button_color') AS button_color,
-  json_extract(o.settings_json, '$.config.heading_casing') AS heading_casing,
+${SITE_RECIPE_KEYS.map(key => `  json_extract(o.settings_json, '$.config.${key}') AS ${key},`).join('\n')}
   json_extract(o.settings_json, '$.config.press_email') AS press_email,
   json_extract(o.settings_json, '$.config.partnerships_email') AS partnerships_email,
   json_extract(o.settings_json, '$.config.catering_email') AS catering_email,

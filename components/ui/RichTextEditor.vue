@@ -28,6 +28,7 @@
       <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-image" @click="splitAtCursorAndInsert('image')">Image</UButton>
       <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-circle-help" @click="splitAtCursorAndInsert('faq')">FAQ</UButton>
       <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-ordered" @click="splitAtCursorAndInsert('how_to')">How-To</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-mail-plus" @click="splitAtCursorAndInsert('subscribe')">Newsletter signup</UButton>
     </div>
     <textarea
       ref="textarea"
@@ -61,7 +62,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
-  'split-insert': [payload: { after: string; blockType: 'image' | 'faq' | 'how_to'; editorMode: 'rich' | 'source' }]
+  'split-insert': [payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe'; editorMode: 'rich' | 'source' }]
 }>()
 const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 
@@ -103,14 +104,14 @@ function prefixLines(prefix: string) {
   })
 }
 
-function splitAtCursorAndInsert(blockType: 'image' | 'faq' | 'how_to') {
+function splitAtCursorAndInsert(blockType: 'image' | 'faq' | 'how_to' | 'subscribe') {
   const { start } = selection()
   const { before, after } = splitMarkdownAt(props.modelValue, start)
   emit('update:modelValue', before)
   emit('split-insert', { after, blockType, editorMode: 'source' })
 }
 
-function splitRichTextAtCursor(editor: Editor, blockType: 'image' | 'faq' | 'how_to') {
+function splitRichTextAtCursor(editor: Editor, blockType: 'image' | 'faq' | 'how_to' | 'subscribe') {
   const { state } = editor
   const beforeNode = state.doc.cut(0, state.selection.from)
   const afterNode = state.doc.cut(state.selection.from, state.doc.content.size)
@@ -134,7 +135,7 @@ const toolbarItems: EditorToolbarItem[][] = [[
 const customHandlers = {
   insertStructuralBlock: {
     canExecute: () => true,
-    execute: (editor: Editor, item?: { blockType?: 'image' | 'faq' | 'how_to' }) => {
+    execute: (editor: Editor, item?: { blockType?: 'image' | 'faq' | 'how_to' | 'subscribe' }) => {
       splitRichTextAtCursor(editor, item?.blockType ?? 'image')
       return editor.chain().focus()
     },
@@ -152,5 +153,6 @@ const suggestionItems: EditorSuggestionMenuItem<typeof customHandlers>[] = [
   { kind: 'insertStructuralBlock', blockType: 'image', label: 'Image', icon: 'i-lucide-image' },
   { kind: 'insertStructuralBlock', blockType: 'faq', label: 'FAQ', icon: 'i-lucide-circle-help' },
   { kind: 'insertStructuralBlock', blockType: 'how_to', label: 'How-To', icon: 'i-lucide-list-ordered' },
+  { kind: 'insertStructuralBlock', blockType: 'subscribe', label: 'Newsletter signup', icon: 'i-lucide-mail-plus' },
 ]
 </script>

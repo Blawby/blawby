@@ -21,7 +21,10 @@ import { setNotificationPreference } from '../../server/domain/notification-pref
 import { registerDevice } from '../../server/domain/devices.ts'
 import { guestPaymentMessage, ownerPaymentMessage } from '../../server/notifications/payment-events.ts'
 import { addLocalDays, formatCalendarDate, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import type { CloudflareEnv } from '../../server/utils/auth.ts'
+import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { hashPassword } from 'better-auth/crypto'
+import { H3 } from 'nitro/h3'
+import bookingChangeRoute from '../../server/api/public/booking-changes/[conversation_id]/[message_id].ts'
 import { applySchema } from './support/schema.ts'
 
 async function guestUnread(db: Parameters<typeof readGuestInbox>[0], userId: string) {
@@ -103,7 +106,32 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
       assert(requestId)
       return { threadId: 'change-proof', requestId, token: createHmac('sha256', env.EMAIL_REPLY_SECRET).update(`booking-change:v1:change-proof:${requestId}`).digest('hex'), decision: 'accept' as const }
     }
+    const auth = createAuth(env)
+    const password = 'LocalGuestChange123!'
+    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES('guest-proof','guest-proof','credential','guest-proof',?)").bind(await hashPassword(password)).run()
+    const signed = await auth.api.signInEmail({ body: { email: 'guest@proof.example', password }, returnHeaders: true })
+    const bearer = signed.headers.get('set-auth-token')
+    assert(bearer)
+    const cookie = signed.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    const other = await auth.api.signInAnonymous({ headers: new Headers(), returnHeaders: true })
+    const otherBearer = other.headers.get('set-auth-token')
+    assert(otherBearer)
+    const app = new H3()
+    app.get('/api/public/booking-changes/:conversation_id/:message_id', bookingChangeRoute)
+    app.post('/api/public/booking-changes/:conversation_id/:message_id', bookingChangeRoute)
+    const route = (requestId: string, headers: Record<string, string>, decision?: 'accept' | 'decline') => app.request(Object.assign(new Request(`https://proof.example/api/public/booking-changes/change-proof/${requestId}`, {
+      method: decision ? 'POST' : 'GET', headers: { ...headers, 'content-type': 'application/json' }, ...(decision ? { body: JSON.stringify({ decision }) } : {}),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const proposal = await propose('first-change', 2)
+    assert.equal((await route(proposal.requestId, { authorization: `Bearer ${otherBearer}` })).status, 404)
+    assert.equal((await route(proposal.requestId, { cookie })).status, 403)
+    assert.equal((await route(proposal.requestId, { cookie, origin: 'https://other.example' }, 'accept')).status, 403)
+    assert.equal((await route(proposal.requestId, { authorization: 'Bearer invalid-link' })).status, 404)
+    for (const headers of [{ authorization: `Bearer ${bearer}` }, { cookie, origin: 'https://proof.example' }, { authorization: `Bearer ${proposal.token}` }] as Record<string, string>[]) {
+      const response = await route(proposal.requestId, headers)
+      assert.equal(response.status, 200, await response.clone().text())
+      assert.equal((await response.json() as { status: string }).status, 'pending')
+    }
     // The proposal is Blawby's message in the guest's conversation, unread to them until they open it.
     assert.equal(await guestUnread(db, 'guest-proof'), 1)
     const proposalEmail = await db.prepare('SELECT status,email_json FROM guest_thread_deliveries WHERE message_id = ? AND purpose=\'status_update\'').bind(proposal.requestId).first<{status:string;email_json:string}>()
@@ -122,8 +150,15 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     }, 'first-change')
     // The original request may finish while the guest answers it. A late
     // proposal projection must not reopen the completed conversation.
-    const [accepted] = await Promise.all([respondToBookingChange(db, env, proposal), replayProposal()])
+    const [answer] = await Promise.all([route(proposal.requestId, { authorization: `Bearer ${bearer}` }, 'accept'), replayProposal()])
+    assert.equal(answer.status, 200, await answer.clone().text())
+    const accepted = await answer.json() as { status: string }
     assert.equal(accepted.status, 'accepted')
+    for (const headers of [{ authorization: `Bearer ${proposal.token}` }, { cookie, origin: 'https://proof.example' }] as Record<string, string>[]) {
+      const replay = await route(proposal.requestId, headers, 'accept')
+      assert.equal(replay.status, 200, await replay.clone().text())
+      assert.equal((await replay.json() as { status: string }).status, 'accepted')
+    }
     await queue.drain(env, 'booking.change')
     const acceptedThread = await getGuestRequest(db, 'change-proof')
     const acceptedDeliveries = (await db.prepare('SELECT d.* FROM guest_thread_deliveries d JOIN messages e ON e.id = d.message_id WHERE e.conversation_id = ? ORDER BY d.id').bind('change-proof').all()).results
@@ -137,6 +172,11 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     assert.equal(await db.prepare("SELECT party_size FROM bookings WHERE id=(SELECT booking_id FROM conversations WHERE id='change-proof')").first('party_size'), 2)
     assert.equal(await db.prepare("SELECT count(*) AS count FROM messages WHERE conversation_id = 'change-proof' AND event_name='booking_change.accepted'").first('count'), 1)
 
+    const declined = await propose('declined-change', 3)
+    const decline = await route(declined.requestId, { authorization: `Bearer ${bearer}` }, 'decline')
+    assert.equal(decline.status, 200, await decline.clone().text())
+    assert.equal((await decline.json() as { status: string }).status, 'declined')
+    assert.equal(await db.prepare("SELECT party_size FROM bookings WHERE id=(SELECT booking_id FROM conversations WHERE id='change-proof')").first('party_size'), 2)
     const stale = await propose('stale-change', 3)
     // Anything that moves the record makes the open proposal stale. What moved
     // it is not the subject; that it moved is.
@@ -370,7 +410,24 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
   } }] })
   const emails: Array<{ to: string[]; subject: string; text: string; html: string }> = []
   const pushes: Array<{ url: string; body: Record<string, unknown> }> = []
-  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+  const fid = 'c'.padEnd(22, 'A')
+  const expiredFid = fid.toLowerCase()
+  const fcm: Array<{ fid: string; data: Record<string, string>; android: Record<string, string> }> = []
+  t.mock.method(globalThis, 'fetch', async (input: string | URL, init: RequestInit) => {
+    const url = String(input)
+    if (url === 'https://oauth2.googleapis.com/token') {
+      assert.ok(new URLSearchParams(String(init.body)).get('assertion'))
+      return Response.json({ access_token: 'local-sender', expires_in: 3600, token_type: 'Bearer' })
+    }
+    if (url === 'https://fcm.googleapis.com/v1/projects/local-proof/messages:send') {
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer local-sender')
+      const { message } = JSON.parse(String(init.body))
+      fcm.push(message)
+      if (message.fid === expiredFid) return Response.json({ error: { status: 'NOT_FOUND', details: [
+        { '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' },
+      ] } }, { status: 404 })
+      return Response.json({ name: 'projects/local-proof/messages/accepted' })
+    }
     if (url.startsWith('https://api.sandbox.push.apple.com/')) {
       pushes.push({ url, body: JSON.parse(String(init.body)) })
       return new Response(null, { status: 200 })
@@ -383,10 +440,13 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     const db = await runtime.getD1Database('DB')
     const signingKey = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
     const pem = `-----BEGIN PRIVATE KEY-----\n${Buffer.from(await crypto.subtle.exportKey('pkcs8', signingKey.privateKey)).toString('base64')}\n-----END PRIVATE KEY-----\n`
+    const rsa = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])
+    const fcmKey = `-----BEGIN PRIVATE KEY-----\n${Buffer.from(await crypto.subtle.exportKey('pkcs8', rsa.privateKey)).toString('base64')}\n-----END PRIVATE KEY-----`
     const queue = captureEvents()
     const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: queue.binding, BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example',
       NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof', EMAIL_DELIVERY_MODE: 'provider', WHATSAPP_DELIVERY_MODE: 'log_only',
       STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', RESEND_API_KEY: 'controlled-provider-only', EMAIL_FROM: 'Blawby <hello@blawby.com>',
+      FCM_SERVICE_ACCOUNT: JSON.stringify({ type: 'service_account', project_id: 'local-proof', client_email: 'sender@local-proof.iam.gserviceaccount.com', private_key: fcmKey }),
       APNS_KEY_ID: 'PROOFKEY01', APNS_TEAM_ID: 'PROOFTEAM1', APNS_BUNDLE_ID: 'com.krabiclaw.app', APNS_PRIVATE_KEY: pem }
     await applySchema(db)
     for (const statement of [
@@ -400,6 +460,10 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     const deviceToken = 'cd'.repeat(32)
     await registerDevice(db, { kind: 'apns', token: deviceToken, environment: 'sandbox', userId: 'cleaner-turnover', sessionId: 'session-cleaner' })
     await registerDevice(db, { kind: 'apns', token: 'ef'.repeat(32), environment: 'sandbox', userId: 'unassigned-turnover', sessionId: 'session-unassigned' })
+    for (const installation of [fid, expiredFid]) {
+      await registerDevice(db, { kind: 'fcm', fid: installation, userId: 'cleaner-turnover', sessionId: 'session-cleaner' })
+    }
+    await registerDevice(db, { kind: 'fcm', fid: 'd'.repeat(22), userId: 'unassigned-turnover', sessionId: 'session-unassigned' })
     const access = { organizationId: 'org-turnover', actorId: 'owner-turnover', manage: true as const }
     const home = await createProduct(db, { env, organizationId: access.organizationId, actor: { actorId: access.actorId }, product: {
       kind: 'stay', name: 'Turnover Cabin', variants: [{ name: 'Turnover Cabin', prices: [{ unit_amount: 15000, currency: 'USD' }] }],
@@ -431,6 +495,18 @@ test('a guest-cancelled stay alerts owners with the whole stay and the member lo
     for (const secret of ['Silva', 'guest@provider-proof.com', '$123.45', 'Door code']) {
       assert(!memberEmail!.text.includes(secret) && !memberEmail!.html.includes(secret), `the member's alert leaves out ${secret}`)
     }
+    const androidMessage = {
+      fid,
+      data: { organization_id: access.organizationId, user_id: 'cleaner-turnover', kind: 'guest', conversation_id: stay.conversation_id,
+        title: 'Blawby', body: 'You have new activity in your workspace.' },
+      android: { priority: 'HIGH', restricted_package_name: 'com.blawby.app' },
+    }
+    assert.deepEqual(fcm.sort((a, b) => Number(a.fid !== fid) - Number(b.fid !== fid)), [androidMessage, { ...androidMessage, fid: expiredFid }])
+    assert.deepEqual((await db.prepare("SELECT fid FROM device_tokens WHERE kind = 'fcm' ORDER BY fid").all()).results.map(row => row.fid), [fid, 'd'.repeat(22)])
+    assert.deepEqual((await db.prepare("SELECT provider_message_id, status, error FROM guest_thread_deliveries WHERE provider = 'fcm' ORDER BY status").all()).results, [
+      { provider_message_id: null, status: 'failed', error: 'FCM 404 UNREGISTERED; device removed' },
+      { provider_message_id: 'projects/local-proof/messages/accepted', status: 'sent', error: null },
+    ])
     // The assigned member's phone opens the guest conversation.
     assert.equal(pushes.length, 1)
     assert.equal(pushes[0]!.url, `https://api.sandbox.push.apple.com/3/device/${deviceToken}`)

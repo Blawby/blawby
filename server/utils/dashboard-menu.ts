@@ -5,6 +5,7 @@ import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
+import { locationIndexTitle } from '~/utils/workspace-description'
 import type { DashboardOrganizationRow } from '~/server/utils/dashboard-context'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
 import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
@@ -63,7 +64,7 @@ export function prepareDashboardMenu(native = false) {
   const navigation = [
     ...(await roleAllows({ ...principal, permissions: { content: ['read'] } }) ? [destination('website', 'Website', 'i-lucide-panels-top-left', 'website')] : []),
     ...(await roleAllows({ ...principal, permissions: { locations: ['read'] } }) || await roleAllows({ ...principal, permissions: { locations: ['assigned'] } })
-      ? [destination('locations', organization.vertical === 'service' ? 'Offices' : 'Locations', 'i-lucide-map-pin', 'business-locations')] : []),
+      ? [destination('locations', locationIndexTitle(organization.vertical), 'i-lucide-map-pin', 'business-locations')] : []),
     ...(permissions.team ? [destination('team', 'Team', 'i-lucide-users', 'team')] : []),
     ...(await roleAllows({ ...principal, permissions: { integrations: ['read'] } }) ? [destination('integrations', 'Connections', 'i-lucide-plug', 'connections')] : []),
     ...(permissions.billing ? [destination('billing', 'Plan and billing', 'i-lucide-receipt', 'billing')] : []),

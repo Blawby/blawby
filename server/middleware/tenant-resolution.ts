@@ -30,7 +30,8 @@ import { resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { parseSiteRecipe } from '~/shared/site-recipe'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION, parseLogoPresentation, type SiteLogo } from '~/shared/media-placement-contract'
-import { publicTenantPageSql } from '~/server/utils/content/pages'
+import { prepareTenantPageAtPath, publicTenantPageSql } from '~/server/utils/content/pages'
+import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
@@ -45,6 +46,7 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows, readCalendarSettingsDocument } from '~/server/utils/google-calendar'
 import { prepareTenantPageEditor, websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
+import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
 import { prepareConnectionSummary, prepareWebsiteSettings } from '~/server/utils/organization-settings'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
@@ -109,10 +111,6 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   font_preset: unknown;
   font_preset_type: string | null;
   palette: string | null;
-  button_shape: string | null;
-  button_casing: string | null;
-  button_color: string | null;
-  heading_casing: string | null;
   source_locale_rows: string;
   published_locales: string;
   has_payment_account: number;
@@ -295,19 +293,24 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const privateCheckout = /^\/(?:pay\/[^/]+|bookings\/(?:confirmed|stay))$/.test(sourcePath)
   const authoredApi = path === '/api/public/pages'
   const apiPath = authoredApi ? event.url.searchParams.get('path') : null
-  const authoredPath = apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizedPath(apiPath)
-    : authoredDocumentPath(sourcePath)
+  const authoredPath = authoredApi ? apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizeTenantPagePath(apiPath) : null
+    : path.startsWith('/api/') ? null : normalizeTenantPagePath(sourcePath)
   if (!collectionKind && !includeReviews && !locationRoute && !privateCheckout && !authoredPath) {
     return queryFirst<TenantRow>(db, host.query, host.params)
   }
 
-  // The host row first. A cached page, a page tenant-routing redirects to its canonical host and a
-  // site without one source language read no page statements; the page's statements read the
-  // organization the host row names, which D1 plans far faster than the host lookup in each.
+  // Check public existence beside the tenant. Hits read the representation and its
+  // content together in the ordinary document batch, including publication predicates.
   const document = servedHere && !path.startsWith('/api/')
     ? { query: `${read.query}, ${canonicalDomain} AS canonical_domain, ${servedHere.sql} AS served_here ${selection} LIMIT 1`, params: [...read.params, ...servedHere.params, ...parameters] }
     : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
-  const tenant = await queryFirst<TenantRow & { served_here: number }>(db, document.query, document.params)
+  const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
+  const presenceLocale = documentLocale || { sql: '(SELECT locale FROM organization_locales WHERE organization_id = (SELECT id FROM viewer) AND is_source = 1)' }
+  const presencePlan = authoredPath ? prepareTenantPageAtPath({ sql: '(SELECT id FROM viewer)' }, authoredPath, presenceLocale) : null
+  const [hostRows, presence] = await executeBatch(db, [document, ...presencePlan ? [withViewer(authorized, { query: `SELECT 1 FROM (${presencePlan.statement.query})`, params: presencePlan.statement.params })] : []], {
+    operation: 'Read public tenant and page existence',
+  })
+  const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
   if (tenant?.status !== 'active' || tenant.onboarding_status !== 'active' || !tenant.served_here) return tenant ?? null
   const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
   if (source.length !== 1) return tenant
@@ -317,24 +320,24 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const viewer = { query: 'SELECT ? AS id', params: [tenant.id] }
   const organization = { sql: '(SELECT id FROM viewer)' }
   const locale = { sql: `(SELECT locale FROM organization_locales WHERE organization_id = ${organization.sql} AND is_source = 1)` }
-  const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
-  const plan = authoredApi ? null : preparePublicShellRows(organization, requestedLocale || locale, { collectionKind, includeReviews, previewMenu: false })
-  const localizations = documentLocale ? [publicLocalizationsQuery(organization, documentLocale)] : []
+  const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale) : null
+  const hasPage = Boolean(presence?.results.length)
+  const supportingDocument = collectionKind || includeReviews || locationRoute || privateCheckout
+  const plan = authoredApi || (!hasPage && !supportingDocument) ? null : preparePublicShellRows(organization, requestedLocale || locale, { collectionKind, includeReviews, previewMenu: false })
+  const localizations = documentLocale && (hasPage || supportingDocument) ? [publicLocalizationsQuery(organization, documentLocale)] : []
   const location = locationRoute ? preparePublicLocationDocument(organization, {
     slug: locationRoute[1]!, page: locationRoute[2]!, locale: requestedLocale || undefined,
   }) : null
-  const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale) : null
-  const inquiry = !authoredApi && authoredPath === '/contact' ? preparePublicInquiryForm(organization, documentLocale || locale) : null
+  const inquiry = hasPage && !authoredApi && authoredPath === '/contact' ? preparePublicInquiryForm(organization, documentLocale || locale) : null
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
     ? await preparePaymentReturn(tenantScope, returningId, claim) : null
-  const results = await executeBatch(db, [
-    ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...authored?.queries ?? [], ...inquiry ? [inquiry.statement] : []]
+  const queries = [
+    ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...(hasPage ? authored?.queries ?? [] : []), ...inquiry ? [inquiry.statement] : []]
       .map(query => withViewer(viewer, query)),
     ...(returnPlan ? [returnPlan] : []),
-  ], {
-    operation: 'Read the public tenant document',
-  })
+  ]
+  const results = queries.length ? await executeBatch(db, queries, { operation: 'Read the public tenant document' }) : []
   const shellLength = plan?.queries.length ?? 0
   const locationStart = shellLength + localizations.length
   const authoredStart = locationStart + (location?.queries.length ?? 0)
@@ -342,14 +345,14 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
     results: results.slice(0, shellLength),
   } satisfies PublicDocumentShell
-  if (documentLocale) event.context.publicDocumentLocalizations = {
+  if (localizations.length) event.context.publicDocumentLocalizations = {
     organizationId: tenant.id, locale: documentLocale,
     rows: results[shellLength]!.results as StoredPublicLocalizationRow[],
   }
   if (location) event.context.publicLocationDocument = location.read(results.slice(locationStart, authoredStart), tenant.id)
   if (authored) event.context.publicAuthoredPage = {
-    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, plan: authored,
-    rows: results.slice(authoredStart, authoredStart + authored.queries.length),
+    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, exists: hasPage, plan: authored,
+    rows: hasPage ? results.slice(authoredStart, authoredStart + authored.queries.length) : [],
   }
   if (inquiry) event.context.publicInquiryForm = {
     organizationId: tenant.id, locale: documentLocale || source[0]!.locale,
@@ -379,9 +382,14 @@ function platformTenantQuery() {
     `, params: [...PLATFORM_THEME_IDS] }
 }
 
-async function resolvePlatformTenant(db: DbClient): Promise<TenantRow | null> {
-  const { query, params } = platformTenantQuery()
-  return queryFirst<TenantRow>(db, query, params)
+async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<TenantRow | null> {
+  return readTenantFromHost(event, db, 'canonical.domain', `
+    FROM organization o
+    LEFT JOIN organization_domains canonical
+      ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
+    WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
+      AND o.status = 'active' AND o.onboarding_status = 'active'
+  `, [...PLATFORM_THEME_IDS])
 }
 
 async function resolveDashboardTenant(event: H3Event, slug: string, panel: string) {
@@ -432,6 +440,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   if (product && query.location_id !== undefined && typeof query.location_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Invalid location scope' })
   const websiteDocument = rendersWebsiteDocument(panel, query)
   const website = websiteDocument && needsWebsiteSettings(panel) ? prepareWebsiteSettings(managedOrg, env) : null
+  const newsletter = /^\/website\/newsletter\/?$/.test(panel) ? prepareNewsletterDashboard(managedOrg, env, event) : null
   const locales = panel === '/website/preferences/localization' ? prepareOrganizationLanguageSettings(managedOrg, true) : null
   const domains = panel === '/website/preferences/domains' ? prepareOrganizationDomains(managedOrg) : null
   const websitePanel = websiteDocument ? panel.split('/')[2] : undefined
@@ -524,6 +533,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(insightsDetail?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(bookingValue?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(website?.queries.map(query => withViewer(membership, query)) ?? []),
+    ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteList?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(article?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -553,7 +563,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     if (catalog) await readDashboardCatalogDocument(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
     if (locales && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardLocales = { organization_id: organization.id, resource: locales.read(panelRows.slice(website?.queries.length ?? 0), organization.id, organization.slug) }
     if (domains && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardDomains = { organization_id: organization.id, resource: await organizationDomainsDashboardPayload(domains.read(panelRows.slice(website?.queries.length ?? 0)), organization, env, access.effective_plan) }
-    if (locationList) event.context.dashboardLocations = { organization_id: organization.id, include_inactive: productCreation || menuDocument, resource: { success: true, locations: locationList.read(panelRows.slice(catalog?.queries.length ?? 0, (catalog?.queries.length ?? 0) + locationList.queries.length), organization.id).locations } }
+    if (locationList) event.context.dashboardLocations = { organization_id: organization.id, include_inactive: productCreation || menuDocument, locations: locationList.read(panelRows.slice(catalog?.queries.length ?? 0, (catalog?.queries.length ?? 0) + locationList.queries.length), organization.id).locations }
     if (location) event.context.dashboardLocation = { organization_id: organization.id, resource: location.read(panelRows.slice(locationList?.queries.length ?? 0), organization) }
     if (editorCatalogs.length) {
       const resources = new Map<string, unknown>()
@@ -594,7 +604,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {
       const content = new Map<string, unknown>()
-      let offset = website?.queries.length ?? 0
+      const newsletterValue = newsletter ? await newsletter.read(panelRows.slice(website?.queries.length ?? 0), organization) : null
+      let offset = (website?.queries.length ?? 0) + (newsletter?.queries.length ?? 0)
       if (websiteList) {
         const list = websiteList.read(panelRows.slice(offset, offset + websiteList.queries.length), organization.id)
         content.set(list.endpoint, list.value)
@@ -614,7 +625,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         offset += post.queries.length
       }
       if (postLocations) {
-        content.set('post-locations', { success: true, locations: postLocations.read(panelRows.slice(offset, offset + postLocations.queries.length), organization.id).locations })
+        content.set('post-locations', postLocations.read(panelRows.slice(offset, offset + postLocations.queries.length), organization.id).locations)
         offset += postLocations.queries.length
       }
       if (postConnections) {
@@ -622,7 +633,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         event.context.dashboardPostScope = { organization_id: organization.id, location_id: saved.location_id }
         content.set('post-connections', presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) }, saved))
       }
-      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? website.read(panelRows.slice(0, website.queries.length)) : null, content }
+      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), organization.slug, newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
     }
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })
@@ -822,7 +833,7 @@ export default defineHandler(async (event) => {
 
   const url = event.url;
   // Domain verification belongs to the request host and does not read a site.
-  if (url.pathname === '/.well-known/openai-apps-challenge') return;
+  if (url.pathname === '/.well-known/openai-apps-challenge' || url.pathname === '/.well-known/assetlinks.json') return;
   const tenantPath = normalizedPath(url.pathname);
   // Diagnostics must still reach operational logs when tenant/D1 resolution fails.
   if (tenantPath === BROWSER_ERROR_PATH) return;
@@ -866,7 +877,7 @@ export default defineHandler(async (event) => {
   const tenant = workspaceDocument ? workspaceTenant
     : requestedSlug !== null
       ? env.db && /^[a-z0-9-]+$/.test(requestedSlug) ? await resolveRegisteredSubdomainTenant(event, env.db, requestedSlug) : null
-      : isPlatformRequest ? env.db ? await resolvePlatformTenant(env.db) : null : await resolveTenant(host, event)
+      : isPlatformRequest ? env.db ? await resolvePlatformTenant(event, env.db) : null : await resolveTenant(host, event)
 
   // The return route carries the live host predicate into its settlement batch.
   if (event.context.authorizedPaymentReturn) return

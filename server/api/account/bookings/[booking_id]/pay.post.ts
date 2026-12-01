@@ -5,14 +5,14 @@ import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
 import { readApprovedStayCheckout } from '~/server/domain/stays'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
-import { requireFinancialBrowserOrigin } from '~/server/utils/financial-browser'
+import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { resolvePublicTenantOrigin } from '~/server/utils/public-base'
 
 export default defineHandler(async event => {
   const env = cloudflareEnv(event)
   const session = await getAuthSession(event, env)
   if (!session) throw new HTTPError({ statusCode: 401, message: 'Sign in to pay for your stay' })
-  requireFinancialBrowserOrigin(event)
+  requireFinancialBrowserOrAppRequest(event)
   const bookingId = getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
   const buyerUserId = session.user.id

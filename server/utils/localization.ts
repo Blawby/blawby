@@ -1,3 +1,4 @@
+import { parseSiteNavigation, siteNavigationLabels } from '~/utils/site-navigation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { HTTPError, type H3Event } from 'nitro'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -299,7 +300,7 @@ export async function getOrganizationVertical(db: DbClient, organizationId: stri
 function canonicalResourceQuery(resourceType: LocalizedResourceType, scope: 'one' | 'all'): string {
   const { table, tenantScope } = RESOURCE_LOCALIZATION_REGISTRY[resourceType]
   const one = scope === 'one'
-  if (tenantScope === 'self') return `SELECT id, theme_id, vertical FROM ${table} WHERE id = ?${one ? ' AND id = ?' : ''}`
+  if (tenantScope === 'self') return `SELECT id, theme_id, vertical, json_extract(settings_json, '$.config.navigation') AS navigation_json FROM ${table} WHERE id = ?${one ? ' AND id = ?' : ''}`
   if (resourceType === 'business_location') return `SELECT l.id, l.slug, o.vertical FROM ${table} l
     JOIN organization o ON o.id = l.organization_id WHERE l.organization_id = ?${one ? ' AND l.id = ?' : ''}`
   return `SELECT id${resourceType === 'product' ? ', kind' : ''} FROM ${table} WHERE organization_id = ?${one ? ' AND id = ?' : ''}`
@@ -561,7 +562,25 @@ function resourceLocalizationWriteQueries(input: {
   prior?: PriorLocalization | null
   now: string
   expectedResourceUpdatedAt?: string | null
+  expectedNavigation?: string | null
+  expectedLocaleStatus?: string | null
 }): BatchQuery[] {
+  const revisionChecks: string[] = []
+  const revisionParams: unknown[] = []
+  if (input.expectedResourceUpdatedAt !== undefined) {
+    revisionChecks.push(`(SELECT updated_at FROM content_documents
+      WHERE organization_id = ? AND resource_type = ? AND resource_id = ? AND locale = ?) IS ?`)
+    revisionParams.push(input.organizationId, input.resourceType, input.resourceId, input.locale, input.expectedResourceUpdatedAt)
+  }
+  if (input.expectedNavigation !== undefined) {
+    revisionChecks.push("(SELECT json_extract(settings_json, '$.config.navigation') FROM organization WHERE id = ?) IS ?")
+    revisionParams.push(input.organizationId, input.expectedNavigation)
+  }
+  if (input.expectedLocaleStatus !== undefined) {
+    revisionChecks.push('(SELECT status FROM organization_locales WHERE organization_id = ? AND locale = ?) IS ?')
+    revisionParams.push(input.organizationId, input.locale, input.expectedLocaleStatus)
+  }
+  const updatedAt = revisionChecks.length ? `CASE WHEN ${revisionChecks.join(' AND ')} THEN ? ELSE NULL END` : '?'
   const statements: BatchQuery[] = []
   statements.push({
     // A failed revision uses the required timestamp constraint to roll back the
@@ -569,17 +588,14 @@ function resourceLocalizationWriteQueries(input: {
     query: `INSERT INTO content_documents
       (id, organization_id, kind, row_role, resource_type, resource_id, locale, metadata_json, path,
        created_at, created_by, updated_at, updated_by)
-      VALUES (?, ?, 'resource', 'representation', ?, ?, ?, ?, ?, ?, ?, ${input.expectedResourceUpdatedAt === undefined ? '?' : `CASE WHEN (
-        SELECT updated_at FROM content_documents
-        WHERE organization_id = ? AND resource_type = ? AND resource_id = ? AND locale = ?
-      ) IS ? THEN ? ELSE NULL END`}, ?)
+      VALUES (?, ?, 'resource', 'representation', ?, ?, ?, ?, ?, ?, ?, ${updatedAt}, ?)
       ON CONFLICT(organization_id, resource_type, resource_id, locale) DO UPDATE SET
         metadata_json = excluded.metadata_json, path = excluded.path,
         updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     params: [input.id, input.organizationId, input.resourceType, input.resourceId, input.locale,
       JSON.stringify(input.values), input.routePath,
       input.prior?.created_at ?? input.now, input.prior?.created_by_user_id ?? input.userId,
-      ...(input.expectedResourceUpdatedAt === undefined ? [] : [input.organizationId, input.resourceType, input.resourceId, input.locale, input.expectedResourceUpdatedAt]),
+      ...revisionParams,
       input.now, input.userId],
   })
   statements.push(canonicalResourceGuard(input.organizationId, input.resourceType, input.resourceId))
@@ -616,10 +632,10 @@ export async function putResourceLocalization(
   const resourceType = parseLocalizedResourceType(input.resourceType)
   const { locale, source, status } = await assertOrganizationLanguage(db, input.organizationId, input.locale)
   if (source) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'English source content must be edited through its canonical resource')
-  const canonical = await queryFirst<{ id: string; kind?: string; slug?: string; theme_id?: string; vertical?: string }>(db, canonicalResourceQuery(resourceType, 'one'), [input.organizationId, input.resourceId])
+  const canonical = await queryFirst<{ id: string; kind?: string; slug?: string; theme_id?: string; vertical?: string; navigation_json?: string | null }>(db, canonicalResourceQuery(resourceType, 'one'), [input.organizationId, input.resourceId])
   if (!canonical) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Canonical resource was not found', { resource_type: resourceType, resource_id: input.resourceId })
   const values = validateLocalizedValues(resourceType, input.values, resourceType === 'product' ? assertProductKind(canonical.kind) : undefined,
-    status === 'published' && resourceType === 'organization' ? { publishedLegalPractice: isLegalPracticeSite({ themeId: canonical.theme_id, vertical: canonical.vertical }) } : undefined)
+    status === 'published' && resourceType === 'organization' ? { publishedLegalPractice: isLegalPracticeSite({ themeId: canonical.theme_id, vertical: canonical.vertical }), navigation: canonical.navigation_json == null ? null : parseSiteNavigation(JSON.parse(canonical.navigation_json)) } : undefined)
   if (resourceType === 'product' && canonical.kind === 'stay' && isRecord(values.details) && STAY_ALARM_AMENITIES.some(code => Object.hasOwn(values.details as object, STAY_ALARM_DETAIL_KEYS[code]))) {
     const source = await queryFirst<{ amenities: string; details_json: string }>(db, 'SELECT c.amenities, p.details_json FROM products p JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id WHERE p.organization_id = ? AND p.id = ?', [input.organizationId, input.resourceId])
     if (!source) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source home is no longer available', { field: 'details' })
@@ -640,13 +656,15 @@ export async function putResourceLocalization(
   const statements: BatchQuery[] = resourceLocalizationWriteQueries({
     organizationId: input.organizationId, resourceType, resourceId: input.resourceId,
     locale, values, routePath, userId: input.userId, id, prior: existing, now, expectedResourceUpdatedAt: input.expectedResourceUpdatedAt,
+    expectedNavigation: resourceType === 'organization' && status === 'published' ? canonical.navigation_json : undefined,
+    expectedLocaleStatus: resourceType === 'organization' ? status : undefined,
   })
   statements.push(publicResourceCacheInvalidationQuery(input.organizationId, 'resource-localization-put'))
   try {
     await executeBatch(db, statements, { operation: 'replace resource localization' })
   } catch (error) {
-    if (input.expectedResourceUpdatedAt !== undefined && error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) {
-      localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'This translation changed. Reopen it before saving.')
+    if (error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) {
+      localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'This translation, its source navigation, or the language publication changed. Reopen it before saving.')
     }
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.metadata_json/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source alarm details changed while translating; read the home again before saving', { field: 'details' })
     if (error instanceof Error && /content_documents_route_unique|UNIQUE constraint failed: content_documents\.organization_id, content_documents\.locale, content_documents\.path/.test(error.message)) {
@@ -793,23 +811,32 @@ export async function deleteLocalization(
   const resourceType = parseLocalizedResourceType(input.resourceType)
   const { locale, source, status } = await assertOrganizationLanguage(db, input.organizationId, input.locale)
   if (source) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'English source content cannot be deleted through localization')
-  const row = await queryFirst<{ id: string }>(db, `
-    SELECT id FROM ${RESOURCE_LOCALIZATIONS_SQL}
-     WHERE organization_id = ?  AND resource_type = ? AND resource_id = ? AND locale = ? LIMIT 1
+  const row = await queryFirst<{ id: string; theme_id: string; vertical: string; navigation_json: string | null }>(db, `
+    SELECT rl.id, o.theme_id, o.vertical, json_extract(o.settings_json, '$.config.navigation') AS navigation_json
+      FROM ${RESOURCE_LOCALIZATIONS_SQL} rl JOIN organization o ON o.id = rl.organization_id
+     WHERE rl.organization_id = ? AND rl.resource_type = ? AND rl.resource_id = ? AND rl.locale = ?
+       AND (rl.resource_type <> 'organization' OR rl.resource_id = o.id) LIMIT 1
   `, [input.organizationId, resourceType, input.resourceId, locale])
   if (!row) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized representation was not found', { resource_type: resourceType, resource_id: input.resourceId, locale })
-  if (status === 'published' && resourceType === 'organization') {
-    const canonical = await queryFirst<{ theme_id: string; vertical: string }>(db, canonicalResourceQuery(resourceType, 'one'), [input.organizationId, input.resourceId])
-    if (!canonical) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Canonical organization was not found', { organization_id: input.organizationId })
-    if (isLegalPracticeSite({ themeId: canonical.theme_id, vertical: canonical.vertical })) {
+  const deletionScope: BatchQuery = { query: `SELECT resource_id FROM ${RESOURCE_LOCALIZATIONS_SQL} WHERE id = ?`, params: [row.id] }
+  if (resourceType === 'organization') {
+    if (status === 'published' && (isLegalPracticeSite({ themeId: row.theme_id, vertical: row.vertical })
+      || (row.navigation_json !== null && siteNavigationLabels(parseSiteNavigation(JSON.parse(row.navigation_json))).length > 0))) {
       localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'Disable the language before deleting its organization translation', { locale })
     }
+    deletionScope.query += ` AND (SELECT status FROM organization_locales WHERE organization_id = ? AND locale = ?) IS ?
+      AND (SELECT json_extract(settings_json, '$.config.navigation') FROM organization WHERE id = ?) IS ?`
+    deletionScope.params!.push(input.organizationId, locale, status, input.organizationId, row.navigation_json)
   }
-  const statements = resourceLocalizationDeletionQueries(resourceType, {
-    query: `SELECT resource_id FROM ${RESOURCE_LOCALIZATIONS_SQL} WHERE id = ?`, params: [row.id],
-  }, locale)
+  const statements = resourceLocalizationDeletionQueries(resourceType, deletionScope, locale)
+  if (resourceType === 'organization') statements.push({ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'LOCALIZATION_SOURCE_CHANGED') END" })
   statements.push(publicResourceCacheInvalidationQuery(input.organizationId, 'resource-localization-delete'))
-  await executeBatch(db, statements, { operation: 'delete resource localization' })
+  try {
+    await executeBatch(db, statements, { operation: 'delete resource localization' })
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('LOCALIZATION_SOURCE_CHANGED')) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The language or source navigation changed. Read it again before deleting the translation.')
+    throw error
+  }
   return { deleted: true, resource_type: resourceType, resource_id: input.resourceId, locale }
 }
 
@@ -894,7 +921,7 @@ export async function replaceResourceLocalizations(
   if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 250) {
     localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'items must contain 1 to 250 localizations')
   }
-  const canonical = await queryAll<{ id: string; kind?: ProductKind; slug?: string; theme_id?: string; vertical?: string }>(db, canonicalResourceQuery(resourceType, 'all'), [input.organizationId])
+  const canonical = await queryAll<{ id: string; kind?: ProductKind; slug?: string; theme_id?: string; vertical?: string; navigation_json?: string | null }>(db, canonicalResourceQuery(resourceType, 'all'), [input.organizationId])
   const canonicalById = new Map(canonical.map(row => [row.id, row]))
   const parsed = input.items.map((value, index) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -925,8 +952,10 @@ export async function replaceResourceLocalizations(
     const resource = canonicalById.get(item.resourceId)!
     return {
       resourceId: item.resourceId,
+      expectedNavigation: resourceType === 'organization' && status === 'published' ? resource.navigation_json : undefined,
+      expectedLocaleStatus: resourceType === 'organization' ? status : undefined,
       values: validateLocalizedValues(resourceType, item.values, resource.kind,
-        status === 'published' && resourceType === 'organization' ? { publishedLegalPractice: isLegalPracticeSite({ themeId: resource.theme_id, vertical: resource.vertical }) } : undefined),
+        status === 'published' && resourceType === 'organization' ? { publishedLegalPractice: isLegalPracticeSite({ themeId: resource.theme_id, vertical: resource.vertical }), navigation: resource.navigation_json == null ? null : parseSiteNavigation(JSON.parse(resource.navigation_json)) } : undefined),
       routePath: validateLocalizedRoutePath(resourceType, locale, item.routePath, resource.slug, byResource.get(item.resourceId)?.route_path, resource.vertical),
     }
   })
@@ -937,13 +966,14 @@ export async function replaceResourceLocalizations(
     statements.push(...resourceLocalizationWriteQueries({
       organizationId: input.organizationId, resourceType, resourceId: item.resourceId,
       locale, values: item.values, routePath: item.routePath, userId: input.userId,
-      id: prior?.id ?? crypto.randomUUID(), prior, now,
+      id: prior?.id ?? crypto.randomUUID(), prior, now, expectedNavigation: item.expectedNavigation, expectedLocaleStatus: item.expectedLocaleStatus,
     }))
   }
   statements.push(publicResourceCacheInvalidationQuery(input.organizationId, 'resource-localizations-replace'))
   try {
     await executeBatch(db, statements, { operation: 'replace resource localizations' })
   } catch (error) {
+    if (error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source navigation or language publication changed. Read it again before saving its translations.', { field: 'navigation' })
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.metadata_json/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source alarm details changed while translating; read the home again before saving', { field: 'details' })
     if (error instanceof Error && /content_documents_route_unique|UNIQUE constraint failed: content_documents\.organization_id, content_documents\.locale, content_documents\.path/.test(error.message)) {
       localizationError(409, 'LOCALIZED_ROUTE_CONFLICT', 'A localized route path is already owned by another resource')

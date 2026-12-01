@@ -57,7 +57,7 @@ export function preparePublicTenantOrigin(organizationId: string | { sql: string
       FROM organization o
       JOIN organization_domains d ON d.organization_id = o.id AND d.role = 'canonical' AND d.status = 'active'
       WHERE o.id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND ${publicTenantVisibilitySql('o', false)} LIMIT 1`, params: typeof organizationId === 'string' ? [organizationId] : [] }],
-    read(rows: D1Result[], env: CloudflareEnv): string | null {
+    read(rows: D1Result[], env: Pick<CloudflareEnv, 'NUXT_PUBLIC_PLATFORM_DOMAIN' | 'NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN'>): string | null {
       const organization = rows[0]!.results[0] as { subdomain: string; canonical_domain: string } | undefined
       if (!organization) return null
       return tenantOrganizationOrigin({

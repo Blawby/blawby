@@ -5,7 +5,7 @@ import { createDb } from '~/server/db'
 import { respondToBookingChange } from '~/server/domain/guest-threads/booking-changes'
 import { readBearerToken } from '~/server/utils/reservation-cancel-token'
 import { getAuthSession } from '~/server/utils/auth'
-import { requireFinancialBrowserOrigin } from '~/server/utils/financial-browser'
+import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { conversationIdParam } from '~/server/utils/conversation-request'
 
 /**
@@ -20,14 +20,17 @@ export default defineHandler(async (event) => {
   const requestId = getRouterParam(event, 'message_id')
   if (!threadId || !requestId) throw new HTTPError({ statusCode: 400, message: 'Change request link is required' })
   const env = cloudflareEnv(event)
-  const token = readBearerToken(event.req.headers.get('authorization'))
+  // Better Auth resolves its own session bearer before the emailed capability.
+  // A cookie-free app request keeps the same buyer ownership checks as the web.
+  const session = await getAuthSession(event, env)
   let caller: { token: string } | { buyerUserId: string }
-  if (token) caller = { token }
-  else {
-    const session = await getAuthSession(event, env)
-    if (!session) throw new HTTPError({ statusCode: 401, message: 'Sign in or open the link you were emailed to answer this change' })
-    requireFinancialBrowserOrigin(event)
+  if (session) {
+    requireFinancialBrowserOrAppRequest(event)
     caller = { buyerUserId: session.user.id }
+  } else {
+    const token = readBearerToken(event.req.headers.get('authorization'))
+    if (!token) throw new HTTPError({ statusCode: 401, message: 'Sign in or open the link you were emailed to answer this change' })
+    caller = { token }
   }
   const body = method === 'POST' ? await readBody<{ decision?: unknown }>(event) : null
   if (method === 'POST' && body?.decision !== 'accept' && body?.decision !== 'decline') throw new HTTPError({ statusCode: 400, message: 'Choose accept or decline' })

@@ -1,4 +1,5 @@
 import { publicCacheRevision } from '~/server/utils/edge-cache'
+import { translateSiteNavigation } from '~/utils/site-navigation'
 import { HTTPError } from 'nitro';
 import { oncePerRequest } from '~/server/utils/request-scope'
 
@@ -9,7 +10,7 @@ import { queryAll } from '~/server/db'
 import { buildPublicShellCacheKey, getPublicResourceCache, putPublicResourceCache } from '~/server/utils/public-resource-cache'
 import { loadPublicBase } from '~/server/utils/public-base'
 import { buildPublicShellPayload, readPublicShellRows } from '~/server/utils/public-shell-query'
-import { listOrganizationProducts } from '~/server/utils/product-management'
+import { hasBookableConsultation } from '~/server/utils/product-management'
 import { getOptionalPublicConsultationSettings, getPublicCompliance } from '~/server/utils/professional-services'
 import { platformLocale } from '~/shared/platform-locales'
 import { previewSecretOf, resolvePreviewAuthorization } from '~/server/utils/preview-token'
@@ -88,14 +89,20 @@ export async function loadPublicShellSource(
   const [
     language,
     { results: shellResults, indexes: shellIndexes, experiences },
-    sourceConsultation,
+    { consultation: sourceConsultation, can_schedule },
     sourceCompliance,
     localizedRows,
   ] = await Promise.all([
     resolvedLanguage,
     resolvedLanguage.then(language => readPublicShellRows(event, db, organization, language.locale, previewAuthorized && organization.vertical === 'restaurant')),
     // Only a legal practice books consultations; a venue's site has no schedule page.
-    isLegalPracticeSite({ themeId: organization.theme_id, vertical: organization.vertical }) ? getOptionalPublicConsultationSettings(db, organization.id) : null,
+    isLegalPracticeSite({ themeId: organization.theme_id, vertical: organization.vertical })
+      ? getOptionalPublicConsultationSettings(db, organization.id).then(async consultation => ({
+        consultation,
+        can_schedule: consultation?.mode === 'native'
+          ? await hasBookableConsultation(db, env, organization.id, organization.default_currency)
+          : consultation?.mode === 'external_url' && Boolean(consultation.external_url),
+      })) : { consultation: null, can_schedule: false },
     organization.has_compliance === 0 ? null : getPublicCompliance(db, organization.id),
     locale && locale !== sourceLocale ? resolvedLanguage.then(async () => {
       const stored = preloadedPublicLocalizations(event, organization.id, locale)
@@ -105,14 +112,6 @@ export async function loadPublicShellSource(
     }) : [],
   ])
   options.signal?.throwIfAborted()
-
-  let can_schedule = false
-  if (sourceConsultation?.mode === 'native') {
-    const services = await listOrganizationProducts(db, { organizationId: organization.id, kind: 'service', publishedOnly: true, bookableOnly: true, env })
-    can_schedule = services.length > 0
-  } else if (sourceConsultation?.mode === 'external_url') {
-    can_schedule = Boolean(sourceConsultation.external_url)
-  }
 
   const publishedPages = shellResults[shellIndexes.pageLinks!]!.results as { id: string; path: string; title: string }[]
   const page_links = publishedPages
@@ -177,6 +176,9 @@ export async function loadPublicShellSource(
           cta_label: consultationValues.cta_label,
         }
       }
+    }
+    if (payload.navigation) {
+      payload.navigation = translateSiteNavigation(payload.navigation, organizationLocalization?.values.navigation)
     }
     if (organizationLocalization?.values.compliance && payload.compliance) {
       const complianceValues = organizationLocalization.values.compliance as {

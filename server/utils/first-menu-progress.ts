@@ -17,7 +17,7 @@ export function firstMenuResumeStep(input: {
 /** Only the requested location, or onboarding's main location, within Today's existing facts read. */
 export function firstMenuProgressSql(organization: string, locationId?: string) {
   return {
-    sql: `(SELECT json_object('organization_id', d.organization_id, 'payload_json', d.payload_json, 'currency', o.default_currency, 'location_id', l.id,
+    sql: `(SELECT json_object('organization_id', d.organization_id, 'payload_json', d.payload_json, 'currency', menu_organization.default_currency, 'location_id', l.id,
       'section_ids', (SELECT json_group_array(c.id) FROM collections c WHERE c.organization_id = d.organization_id AND (c.location_id = l.id OR c.location_id IS NULL)),
       'product_count', (SELECT count(*) FROM products other JOIN product_locations pl ON pl.organization_id = other.organization_id AND pl.product_id = other.id
         WHERE other.organization_id = d.organization_id AND other.kind = 'dish' AND pl.location_id = l.id),
@@ -36,7 +36,7 @@ export function firstMenuProgressSql(organization: string, locationId?: string) 
         FROM activity_entries e LEFT JOIN products p ON p.organization_id = d.organization_id AND p.id = json_extract(e.payload_json, '$.entityId') AND p.kind = 'dish'
         WHERE e.organization_id = d.organization_id AND (e.dedupe_key = 'create:product:' || d.organization_id || ':first-menu-setup:' || l.id
           OR substr(e.dedupe_key, 1, length('create:product:' || d.organization_id || ':first-menu-setup:' || l.id || ':after:')) = 'create:product:' || d.organization_id || ':first-menu-setup:' || l.id || ':after:')))
-      FROM onboarding_drafts d JOIN organization o ON o.id = d.organization_id AND o.vertical = 'restaurant'
+      FROM onboarding_drafts d JOIN organization menu_organization ON menu_organization.id = d.organization_id AND menu_organization.vertical = 'restaurant'
         JOIN business_locations l ON l.organization_id = d.organization_id AND l.status = 'active' AND ${locationId ? 'l.id = ?' : "l.slug = 'main'"}
       WHERE d.organization_id = ${organization} AND d.status = 'committed' AND json_array_length(d.payload_json, '$.preview.products') = 0)`,
     params: locationId ? [locationId] : [],

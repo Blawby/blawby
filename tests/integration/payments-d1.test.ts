@@ -7,7 +7,6 @@ import { captureEvents } from './support/events.ts'
 import test, { type TestContext } from 'node:test'
 import Stripe from 'stripe'
 import { HTTPError } from 'nitro'
-import { symmetricEncrypt } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { claimSessionCapacity, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
@@ -29,7 +28,7 @@ import { retainPaymentsForTenantDeletion } from '../../server/domain/payments/re
 import { deliverPaymentsUsage } from '../../server/domain/payments/usage.ts'
 import { storeIntegration, readIntegration } from '../../server/utils/organization-integrations.ts'
 import { releaseIntegration } from '../../server/utils/integration-release.ts'
-import { hashPassword } from 'better-auth/crypto'
+import { hashPassword, symmetricEncrypt } from 'better-auth/crypto'
 import { H3 } from 'nitro/h3'
 import { createAuth } from '../../server/utils/auth.ts'
 import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/cancel.post.ts'
@@ -1815,7 +1814,9 @@ test('Apple account deletion uses the owned web or native grant, and absence nev
     const auth = createAuth(env)
     const login = await auth.api.signInEmail({ body: { email: 'verified@example.com', password }, asResponse: true })
     assert.equal(login.status, 200)
-    const headers = new Headers({ authorization: `Bearer ${login.headers.get('set-auth-token')}` })
+    const token = login.headers.get('set-auth-token')
+    assert(token)
+    const headers = new Headers({ authorization: `Bearer ${token}` })
     if (scenario === 'native' || scenario === 'wrong-apple') headers.set('x-apple-authorization-code', 'local-native-code')
     if (scenario === 'stale') t.mock.timers.setTime(Date.now() + 25 * 60 * 60 * 1000)
     const body = scenario === 'absent' || scenario === 'stale' ? {} : { password: scenario === 'wrong-password' ? 'IncorrectPassword' : password }

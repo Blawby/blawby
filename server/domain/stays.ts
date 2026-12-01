@@ -1394,8 +1394,9 @@ export async function getStay<A extends StayAccess>(db: DbClient, access: A, sta
 }
 
 /** The price of an inventory date is the dated price of its home's variant. */
-const STAY_NIGHT_PRICE_SQL = `(SELECT pr.unit_amount FROM product_variants v JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
-  WHERE v.organization_id = n.organization_id AND v.product_id = n.product_id AND pr.stay_date = n.date)`
+const STAY_NIGHT_PRICE_SQL = `(SELECT pr.unit_amount FROM prices pr
+  WHERE pr.organization_id = n.organization_id AND pr.stay_date = n.date
+    AND pr.product_variant_id = (SELECT v.id FROM product_variants v WHERE v.organization_id = n.organization_id AND v.product_id = n.product_id))`
 
 /**
  * The homes calendar for a caller with a resolved stay access: one home's

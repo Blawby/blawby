@@ -12,7 +12,7 @@
         :items="listItems"
         :error="loadError"
         empty-title="No categories yet"
-        empty-illustration="/images/empty-states/documents.webp"
+        empty-illustration="/images/empty-states/collections.webp"
         add-label="Add a category"
         reorderable
         :removing-id="removingId"

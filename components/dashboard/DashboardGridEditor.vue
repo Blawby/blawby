@@ -33,10 +33,9 @@
       <slot name="filters" />
     </div>
 
-    <UAlert
+    <DashboardEmptyState
       v-if="error && !selecting"
-      color="error"
-      variant="soft"
+      :failure="error"
       :title="`${title || 'This list'} could not be loaded`"
       :description="error"
     />

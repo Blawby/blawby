@@ -21,7 +21,7 @@
 
       <UAlert v-if="error" class="mt-6" color="error" :description="error.message" />
       <template v-else-if="data">
-        <DashboardEmptyState v-if="!rows.length && status === 'success'" illustration="/images/offers/card.webp" title="No transactions in this period." />
+        <DashboardEmptyState v-if="!rows.length && status === 'success'" illustration="/images/empty-states/payments.webp" title="No transactions in this period." />
         <div v-else class="mt-6 space-y-6">
           <NuxtLink v-for="row in rows" :key="row.id" :to="row.to" class="flex items-center gap-4" :data-testid="`transaction-${row.id}`">
             <span class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-elevated">

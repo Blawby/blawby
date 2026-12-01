@@ -21,7 +21,7 @@
     </button>
 
     <!-- Empty State -->
-    <DashboardEmptyState v-if="!listItems.length && editor.status.value === 'success' && !editor.editorError.value" illustration="/images/empty-states/documents.webp" title="No pages yet" description="Create your first page to start customizing your storefront.">
+    <DashboardEmptyState v-if="!listItems.length && editor.status.value === 'success' && !editor.editorError.value" illustration="/images/empty-states/pages.webp" title="No pages yet" description="Create your first page to start customizing your storefront.">
       <template #actions><UButton icon="i-lucide-plus" color="neutral" label="Add a page" :to="`${level.path.value}/new`" /></template>
     </DashboardEmptyState>
 

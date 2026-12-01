@@ -58,12 +58,12 @@ const PICTURES: Record<CheckoutStateKey, { image: string | null; tone: keyof typ
   processing: { image: '/images/offers/checkout-processing.webp', tone: 'neutral' },
   bank_verification: { image: '/images/offers/checkout-bank.webp', tone: 'neutral' },
   confirmed: { image: null, tone: 'good' },
-  order_confirmed: { image: '/images/offers/checkout-order.webp', tone: 'good' },
-  membership_active: { image: '/images/offers/checkout-membership.webp', tone: 'good' },
-  already_paid: { image: '/images/offers/card.webp', tone: 'good' },
+  order_confirmed: { image: '/images/empty-states/orders.webp', tone: 'good' },
+  membership_active: { image: '/images/empty-states/memberships.webp', tone: 'good' },
+  already_paid: { image: '/images/empty-states/payments.webp', tone: 'good' },
   not_completed: { image: '/images/offers/checkout-not-completed.webp', tone: 'warn' },
   expired: { image: '/images/offers/checkout-expired.webp', tone: 'warn' },
-  taken: { image: '/images/offers/calendar.webp', tone: 'warn' },
+  taken: { image: '/images/empty-states/calendar.webp', tone: 'warn' },
   unavailable: { image: '/images/offers/checkout-unavailable.webp', tone: 'neutral' },
 }
 </script>

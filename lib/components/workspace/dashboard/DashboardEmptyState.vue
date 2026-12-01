@@ -1,7 +1,7 @@
 <template>
-  <UEmpty>
-    <template v-if="illustration" #leading>
-      <img :src="illustration" alt="" aria-hidden="true" width="112" height="112" class="size-28 object-contain" decoding="async">
+  <UEmpty :role="failure ? 'alert' : undefined">
+    <template v-if="art" #leading>
+      <img :src="art" alt="" aria-hidden="true" width="112" height="112" class="size-28 object-contain" decoding="async">
     </template>
     <template v-if="$slots.actions" #actions><slot name="actions" /></template>
     <template v-if="$slots.body" #body><slot name="body" /></template>
@@ -10,6 +10,8 @@
 </template>
 
 <script setup lang="ts">
-// The owning screen chooses the concept; an empty search or failed read has no art.
-defineProps<{ illustration?: string }>()
+import { getErrorIllustration } from '~/utils/errors'
+
+const props = defineProps<{ illustration?: string, failure?: unknown }>()
+const art = computed(() => props.illustration ?? (props.failure ? getErrorIllustration(props.failure) : undefined))
 </script>

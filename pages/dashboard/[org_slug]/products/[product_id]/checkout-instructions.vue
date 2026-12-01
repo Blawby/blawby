@@ -11,7 +11,7 @@
         :items="instructions"
         title="Checkout instructions"
         empty-title="No checkout instructions added yet"
-        empty-illustration="/images/empty-states/documents.webp"
+        empty-illustration="/images/empty-states/tasks.webp"
         add-label="Add instructions"
         :add-to="p.sectionPath('checkout-instructions/add')"
         :addable="!editing && instructions.length < taskCount"
@@ -29,7 +29,7 @@
           </div>
         </template>
       </DashboardListEditor>
-      <DashboardEmptyState v-else illustration="/images/empty-states/documents.webp" title="No checkout instructions added yet.">
+      <DashboardEmptyState v-else illustration="/images/empty-states/tasks.webp" title="No checkout instructions added yet.">
         <template v-if="p.arrivalManage.value" #actions><UButton :to="p.sectionPath('checkout-instructions/add')" label="Add instructions" icon="i-lucide-plus" color="neutral" variant="outline" /></template>
       </DashboardEmptyState>
     </template>

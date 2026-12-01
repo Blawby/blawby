@@ -5,7 +5,7 @@
     owner says which record they edit and how it is written.
   -->
   <DashboardIndexPanel id="form-questions" :title="owner.title" :lead="editing ? 'Move questions up or down. The new order is saved when you tap Done.' : owner.lead">
-    <UAlert v-if="owner.error.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="owner.error.value" />
+    <DashboardEmptyState v-if="owner.error.value" :failure="owner.error.value" title="Questions could not be loaded" :description="owner.error.value" />
     <template v-else-if="owner.questions.value">
       <UAlert v-if="saveError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="saveError" />
       <DashboardListEditor
@@ -13,7 +13,7 @@
         :items="rows"
         title="Questions"
         empty-title="No questions yet"
-        empty-illustration="/images/empty-states/messages.webp"
+        empty-illustration="/images/empty-states/questions.webp"
         add-label="Add a question"
         :add-to="`${level.path.value}/new`"
         :addable="!editing && owner.questions.value.length < FORM_QUESTION_LIMITS.questions"

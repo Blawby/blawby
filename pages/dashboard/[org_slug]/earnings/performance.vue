@@ -49,7 +49,7 @@
             </span>
           </div>
         </div>
-        <DashboardEmptyState v-else-if="status === 'success'" illustration="/images/offers/chart.webp" :title="`Nothing was earned in ${monthTitle}.`" />
+        <DashboardEmptyState v-else-if="status === 'success'" illustration="/images/empty-states/reports.webp" :title="`Nothing was earned in ${monthTitle}.`" />
         <p class="mt-4 text-xs text-muted">Stripe payments captured in the selected period, less refunds; channel reservation amounts are separate.</p>
       </section>
 

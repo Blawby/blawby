@@ -13,7 +13,7 @@
           <UCheckbox :model-value="selected.includes(member.id)" :label="member.name" :description="member.email" :disabled="saving" class="min-w-0 flex-1" :ui="{ root: 'flex-row-reverse justify-between', wrapper: 'min-w-0 flex-1' }" @update:model-value="toggle(member.id, $event === true)" />
         </div>
       </div>
-      <DashboardEmptyState v-if="!visibleMembers.length" :illustration="search ? undefined : '/images/empty-states/team.webp'" :title="search ? 'No teammates match your search.' : 'You’re the only person on this team.'" />
+      <DashboardEmptyState v-if="!visibleMembers.length" :illustration="search ? '/images/empty-states/search-empty.webp' : '/images/empty-states/team.webp'" :title="search ? 'No teammates match your search.' : 'You’re the only person on this team.'" />
       <UButton v-if="!teammates.length && permissions?.invite" label="Invite a teammate" :to="`/dashboard/${route.params.org_slug}/team/invite`" color="neutral" variant="soft" />
       <p v-else-if="!teammates.length" class="text-sm text-muted">Ask the business owner to invite a teammate.</p>
       <p v-if="location" class="mt-8 text-base text-muted">About {{ location.title }}</p>

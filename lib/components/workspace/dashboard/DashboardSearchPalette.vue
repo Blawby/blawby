@@ -12,8 +12,11 @@
     :loading="loading || navigation.pending.value"
     :color-mode="false"
   >
+    <template v-if="searchTerm.trim()" #empty="{ searchTerm: query }">
+      <DashboardEmptyState v-if="!error && !loading && !navigation.pending.value" illustration="/images/empty-states/search-empty.webp" :title="`No results for “${query}”`" />
+    </template>
     <template v-if="error" #footer>
-      <p class="text-sm text-error" role="alert" data-testid="dashboard-search-error">{{ error }}</p>
+      <DashboardEmptyState :failure="navigation.error.value || requestError" title="Search could not be completed" :description="error" data-testid="dashboard-search-error" />
     </template>
   </UDashboardSearch>
 </template>
@@ -22,6 +25,7 @@
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import type { PublicSearchResult } from '~/server/utils/public-search'
 import { dashboardFetch } from '~/composables/dashboardFetch'
+import { normalizeApiError, type ApiClientError } from '~/utils/api-clients'
 
 interface SearchResponse {
   results: PublicSearchResult[]
@@ -54,8 +58,10 @@ const navigation = useOrganizationSettingsNavigation(menu.organization, menu.sco
 const searchTerm = ref('')
 const loading = ref(false)
 /** Why the last search failed; the palette shows it in place of results. */
-const requestError = ref<string | null>(null)
-const error = computed(() => navigation.error.value ? getErrorMessage(navigation.error.value, 'The Menu could not be loaded.') : requestError.value)
+const requestError = shallowRef<ApiClientError | null>(null)
+const error = computed(() => navigation.error.value
+  ? getErrorMessage(navigation.error.value, 'The Menu could not be loaded.')
+  : requestError.value?.message ?? null)
 const results = shallowRef<PaletteGroup[]>([])
 
 // The Menu's rows, for the palette's own filter to work through.
@@ -133,23 +139,21 @@ async function runSearch() {
     // A search the next keystroke cancelled was replaced, not failed.
     if (requestId !== requestSequence || controller.signal.aborted || menu.organization.value?.id !== organization.id) return
     results.value = []
-    requestError.value = getErrorMessage(failure, 'Search failed')
+    requestError.value = normalizeApiError(failure, 'Search failed')
   } finally {
     if (activeController === controller) activeController = null
     if (requestId === requestSequence) loading.value = false
   }
 }
 
-watch([searchTerm, () => menu.organization.value?.id], ([_term, organizationId], [_previousTerm, previousOrganizationId]) => {
+watch([searchTerm, () => menu.organization.value?.id], ([term, organizationId]) => {
   if (debounceHandle) clearTimeout(debounceHandle)
   activeController?.abort()
   requestSequence += 1
-  if (organizationId !== previousOrganizationId) {
-    results.value = []
-    requestError.value = null
-    loading.value = false
-  }
-  debounceHandle = setTimeout(() => { void runSearch() }, 120)
+  results.value = []
+  requestError.value = null
+  loading.value = Boolean(term.trim() && organizationId)
+  if (loading.value) debounceHandle = setTimeout(() => { void runSearch() }, 120)
 })
 
 onBeforeUnmount(() => {

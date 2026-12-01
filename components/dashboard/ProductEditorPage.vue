@@ -80,11 +80,9 @@
       />
     </template>
 
-    <UAlert
+    <DashboardEmptyState
       v-if="loadError"
-      color="error"
-      variant="soft"
-      icon="i-lucide-triangle-alert"
+      :failure="loadFailure || loadError"
       :title="`${itemLabel} could not be loaded`"
       :description="loadError"
     />
@@ -202,7 +200,7 @@
         <UAlert v-if="locationsError" color="error" :description="getErrorMessage(locationsError, 'Locations could not be loaded')" />
         <DashboardContentLoading v-else-if="locationsPending" label="Loading locations" />
         <EditorNavigationList v-else-if="previewLocationChoices[0]?.items.length" :groups="previewLocationChoices" />
-        <DashboardEmptyState v-else illustration="/images/offers/mappin.webp" title="This dish has no locations" description="Add the dish to a location to preview its menu page." :actions="[{ label: 'Locations', to: sectionPath('locations'), color: 'neutral' }]" />
+        <DashboardEmptyState v-else illustration="/images/empty-states/locations.webp" title="This dish has no locations" description="Add the dish to a location to preview its menu page." :actions="[{ label: 'Locations', to: sectionPath('locations'), color: 'neutral' }]" />
       </div>
     </template>
   </DashboardContentPreview>
@@ -373,6 +371,7 @@ export interface ProductEditor {
   sectionPath: (section: string) => string
   definitions: Ref<ProductDetailField[]>
   isNew: ComputedRef<boolean>
+  loadPending: Ref<boolean>
   /** Why the product this route names could not be read; a leaf shows it and offers nothing to edit. */
   loadError: ComputedRef<string | null>
   sectionLabels: Record<SectionKey, string>
@@ -626,7 +625,7 @@ const isMutation = (value: unknown): value is { success: true; product: ProductM
 type ProductEditorRead = { collections: Collection[]; product: Product; previewToken: string | null; previewUrl: string | null; publicUrl: string | null; publicUrls: Record<string, string>; hostProfilePublished: boolean | null; offering: CatalogScreen | null; locations: DashboardLocation[]; assignedMemberName: string | null; agreementTemplate: AgreementTemplateRead | null } | null
 const readsAgreement = computed(() => /\/products\/[^/]+\/agreement(?:\/|$)/.test(route.path))
 const productReadKey = computed(() => `dashboard-product:${organizationId}:${locationScope.value ?? 'organization'}:${productId.value}:${readsAgreement.value ? 'agreement' : ''}`)
-const { data: loaded, error: loadFailure, refresh } = await useWebsiteIndexData<ProductEditorRead>(
+const { data: loaded, error: loadFailure, pending: loadPending, refresh } = await useWebsiteIndexData<ProductEditorRead>(
   productReadKey,
   async (signal): Promise<ProductEditorRead> => {
     if (isNew.value) return null
@@ -2340,6 +2339,7 @@ provide(productEditorKey, {
   sectionPath,
   definitions: computed(() => definitions.value.filter(field => !(STAY_HOUSE_RULE_DETAIL_KEYS as readonly string[]).includes(field.key) && !(STAY_SAFETY_DETAIL_KEYS as readonly string[]).includes(field.key))),
   isNew,
+  loadPending,
   loadError,
   sectionLabels,
   saving,

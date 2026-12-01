@@ -46,7 +46,7 @@
       </button>
     </div>
 
-    <DashboardEmptyState v-else-if="!listError" illustration="/images/offers/home.webp" title="This account belongs to no organization yet." />
+    <DashboardEmptyState v-else-if="!listError" illustration="/images/empty-states/homes.webp" title="This account belongs to no organization yet." />
   </div>
 </template>
 

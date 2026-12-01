@@ -16,7 +16,7 @@
         :to="preferencesPath"
       />
     </template>
-    <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Settings could not be loaded" :description="loadError" />
     <template v-else>
       <!-- Status card (Airbnb parity: flat #F7F7F7 background, no hover, no border, no shadow) -->
       <div v-if="surface === 'settings'" class="mb-4">

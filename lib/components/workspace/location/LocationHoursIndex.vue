@@ -6,7 +6,7 @@
     same index over the same field.
   -->
   <DashboardIndexPanel :id="id" title="Hours" :auto-open="groups[0]?.items[0]?.to ?? null">
-    <UAlert v-if="editor.error.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="editor.error.value" />
+    <DashboardEmptyState v-if="editor.error.value" :failure="editor.error.value" title="Hours could not be loaded" :description="editor.error.value" />
     <EditorNavigationList v-else :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
 </template>

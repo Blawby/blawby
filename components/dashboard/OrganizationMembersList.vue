@@ -3,7 +3,7 @@
     <UButton icon="i-lucide-user-plus" color="neutral" variant="soft" square aria-label="Invite a team member" :to="level.path.value + '/invite'" />
   </Teleport>
   <DashboardContentLoading v-if="status === 'pending' && !data" label="Loading team" />
-  <UAlert v-else-if="loadError" color="error" variant="soft" title="The team could not be loaded" :description="getErrorMessage(loadError, 'Members request failed')" :actions="[{ label: 'Retry', onClick: () => refresh() }]" />
+  <DashboardEmptyState v-else-if="loadError" :failure="loadError" title="The team could not be loaded" :description="getErrorMessage(loadError, 'Members request failed')" :actions="[{ label: 'Retry', onClick: () => refresh() }]" />
   <div v-else-if="data" class="space-y-6">
     <section aria-labelledby="team-members">
       <h2 id="team-members" class="text-sm font-semibold text-highlighted">Members</h2>

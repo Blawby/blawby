@@ -64,7 +64,7 @@
       </div>
 
       <DashboardContentLoading v-if="itemsLoading" :label="`Finding your ${definition.items.plural}`" />
-      <UAlert v-else-if="itemsError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="itemsError" />
+      <DashboardEmptyState v-else-if="itemsError" :failure="itemsError" title="Connection could not be loaded" :description="itemsError" />
       <p v-else-if="!items.length" class="text-sm text-muted">{{ itemsEmpty }}</p>
 
       <!-- Rows that each act on their own (a Vrbo home): no choice, a button per row. -->

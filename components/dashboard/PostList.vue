@@ -8,7 +8,7 @@
       :loading="status === 'pending'"
       :error="loadError"
       empty-title="No posts yet"
-      empty-illustration="/images/offers/social.webp"
+      empty-illustration="/images/empty-states/articles.webp"
       add-label="Write a post"
       :removing-id="removingId"
       @add="openNew"
@@ -19,7 +19,7 @@
       </template>
 
       <template #empty>
-        <DashboardEmptyState illustration="/images/offers/social.webp" data-testid="posts-empty" :title="activeTab === 'all' ? 'No posts yet' : activeTab === 'draft' ? 'No drafts' : 'No live posts'" description="Write a post to share news, photos, or an upcoming event.">
+        <DashboardEmptyState illustration="/images/empty-states/articles.webp" data-testid="posts-empty" :title="activeTab === 'all' ? 'No posts yet' : activeTab === 'draft' ? 'No drafts' : 'No live posts'" description="Write a post to share news, photos, or an upcoming event.">
           <template #actions>
             <UButton label="Write a post" color="neutral" @click="openNew" />
           </template>

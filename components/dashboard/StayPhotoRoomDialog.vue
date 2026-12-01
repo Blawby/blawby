@@ -21,7 +21,9 @@
         <span class="mt-3 block font-medium"><span v-if="moving" class="sr-only">Add new </span>{{ item.label }}</span>
       </template>
     </URadioGroup>
-    <p v-if="!types.length" role="status" class="text-muted">No matching rooms or spaces.</p>
+    <div v-if="!types.length" role="status">
+      <DashboardEmptyState illustration="/images/empty-states/search-empty.webp" title="No matching rooms or spaces." />
+    </div>
     <template #actions><UButton label="Cancel" color="neutral" variant="ghost" :disabled="p.saving.value" @click="open = false" /></template>
   </DashboardListItemDialog>
 </template>

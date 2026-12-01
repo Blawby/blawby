@@ -14,7 +14,7 @@
       title="Organizations"
       :items="items"
       empty-title="No organizations yet"
-      empty-illustration="/images/offers/home.webp"
+      empty-illustration="/images/empty-states/homes.webp"
       :add-label="createAction?.label"
       :addable="Boolean(createAction && !resumeAction)"
       :add-to="createAction?.to"

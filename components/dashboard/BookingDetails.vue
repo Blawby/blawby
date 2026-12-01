@@ -385,7 +385,7 @@
                 </a>
               </template>
             </template>
-            <p v-else-if="booking?.payments?.length === 0" class="mt-4 text-sm text-muted">No payments recorded.</p>
+            <DashboardEmptyState v-else-if="booking?.payments?.length === 0" illustration="/images/empty-states/payments.webp" title="No payments recorded." />
             <PaymentDetails v-for="entry in booking?.payments" :key="entry.payment.id" :payment="entry.payment" :refunds="entry.refunds">
               <template v-if="!personalScope && entry.payment.captured_amount > entry.payment.refunded_amount" #actions>
                 <NuxtLink :to="{ path: `${editorPath}/refund`, query: { ...route.query, payment: entry.payment.id } }" :class="rowClass">

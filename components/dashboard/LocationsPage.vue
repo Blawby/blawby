@@ -11,9 +11,9 @@
         :aria-label="`Add ${locationNoun}`"
       />
     </template>
-    <UAlert v-if="locationsError" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Could not load locations" :description="getErrorMessage(locationsError, 'Locations could not be loaded')" />
+    <DashboardEmptyState v-if="locationsError" :failure="locationsError" title="Could not load locations" :description="getErrorMessage(locationsError, 'Locations could not be loaded')" />
     <DashboardContentLoading v-else-if="locationsPending && !locations.length" :label="`Loading ${locationsLabel.toLowerCase()}`" />
-    <DashboardEmptyState illustration="/images/offers/mappin.webp"
+    <DashboardEmptyState illustration="/images/empty-states/locations.webp"
       v-else-if="!locations.length"
       icon="i-lucide-map-pin"
       :title="`No ${locationsLabel.toLowerCase()} yet`"

@@ -4,7 +4,7 @@
     setting, each a leaf below. Languages is a row that opens the sheet.
   -->
   <DashboardIndexPanel id="location-settings" title="Settings" :auto-open="editor.navigationGroups.value[0]?.items.find(item => item.to)?.to ?? null">
-    <UAlert v-if="editor.error.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="editor.error.value" />
+    <DashboardEmptyState v-if="editor.error.value" :failure="editor.error.value" title="Location settings could not be loaded" :description="editor.error.value" />
     <EditorNavigationList v-else-if="editor.location.value" :groups="editor.navigationGroups.value" :active-item="level.child.value" />
   </DashboardIndexPanel>
 

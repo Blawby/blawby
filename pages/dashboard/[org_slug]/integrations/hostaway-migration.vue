@@ -1,6 +1,6 @@
 <template>
   <DashboardIndexPanel id="hostaway-migration" title="Migrate from Hostaway" :create="context ? walk.firstStep.value : null" lead="Move existing stays and blocked dates, then check your connected calendars.">
-    <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(loadError, 'Could not load your homes.')" class="mb-6" />
+    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Homes could not be loaded" :description="getErrorMessage(loadError, 'Could not load your homes.')" class="mb-6" />
     <template v-else-if="context">
       <p class="mb-6 text-base text-muted">This is a one-time move using your export. Your Hostaway account stays private.</p>
       <EditorNavigationList :groups="[{ id: 'migration', items: stepItems }]" :active-item="openKey" :inert="busy" />

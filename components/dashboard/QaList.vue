@@ -12,7 +12,7 @@
     :loading="status === 'pending'"
     :error="qaError ? getErrorMessage(qaError, 'Q&A request failed') : null"
     :empty-title="locationScope ? 'No Q&A yet' : 'No site Q&A yet'"
-    empty-illustration="/images/empty-states/messages.webp"
+    empty-illustration="/images/empty-states/questions.webp"
     add-label="Add a question"
     reorderable
     :removing-id="removingId"

@@ -26,7 +26,7 @@
       :items="selectedAmenities"
       title="Amenities"
       empty-title="No amenities added yet"
-      empty-illustration="/images/offers/home.webp"
+      empty-illustration="/images/empty-states/homes.webp"
       add-label="Add amenity"
       :add-to="p.sectionPath('amenities/add')"
       :addable="!editing"

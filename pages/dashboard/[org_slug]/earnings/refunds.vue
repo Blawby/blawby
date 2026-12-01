@@ -6,12 +6,12 @@
     <template v-else-if="refunds && disputes">
       <section>
         <h2 class="text-base font-semibold text-highlighted">Refunds</h2>
-        <DashboardEmptyState v-if="!refunds.rows.length && status === 'success'" illustration="/images/offers/card.webp" title="No refunds yet." />
+        <DashboardEmptyState v-if="!refunds.rows.length && status === 'success'" illustration="/images/empty-states/payments.webp" title="No refunds yet." />
         <EditorNavigationList v-else class="mt-2" :groups="[{ id: 'refunds', items: refunds.rows.map(row => item(row, 'refund')) }]" />
       </section>
       <section class="mt-8 border-t border-default pt-6">
         <h2 class="text-base font-semibold text-highlighted">Disputes</h2>
-        <DashboardEmptyState v-if="!disputes.rows.length && status === 'success'" illustration="/images/offers/card.webp" title="No disputes." />
+        <DashboardEmptyState v-if="!disputes.rows.length && status === 'success'" illustration="/images/empty-states/payments.webp" title="No disputes." />
         <EditorNavigationList v-else class="mt-2" :groups="[{ id: 'disputes', items: disputes.rows.map(row => item(row, 'dispute')) }]" />
       </section>
     </template>

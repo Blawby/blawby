@@ -21,9 +21,9 @@
             <UButton icon="i-lucide-chevrons-right" color="neutral" variant="ghost" square class="hidden size-10 justify-center rounded-full sm:inline-flex" aria-label="Next month" @click="step(30)" />
           </div>
         </header>
-        <UAlert v-if="error" color="error" variant="soft" :title="words.loadError" :description="getErrorMessage(error, 'Calendar request failed')" :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => refresh() }]" />
+        <DashboardEmptyState v-if="error" :failure="error" :title="words.loadError" :description="getErrorMessage(error, 'Calendar request failed')" :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => refresh() }]" />
         <DashboardContentLoading v-else-if="status === 'pending' && !windowData" label="Loading calendar" />
-        <DashboardEmptyState v-else-if="windowData && !rows.length && status === 'success' && hasRequestedWindow" :illustration="search ? undefined : homesView ? '/images/offers/home.webp' : '/images/offers/mappin.webp'" :title="search ? `No results for “${search}”` : words.none" />
+        <DashboardEmptyState v-else-if="windowData && !rows.length && status === 'success' && hasRequestedWindow" :illustration="search ? '/images/empty-states/search-empty.webp' : homesView ? '/images/empty-states/homes.webp' : '/images/empty-states/locations.webp'" :title="search ? `No results for “${search}”` : words.none" />
         <!-- The grid is its own scroller on both axes, edge to edge like Airbnb's multi-calendar: the day header pins to its top and the home column to its left, the corner over both. -->
         <div v-else-if="windowData" class="-mx-4 min-h-0 overflow-auto overscroll-contain border-y border-default sm:-mx-6" :aria-busy="status === 'pending'" :inert="!hasRequestedWindow" :data-testid="`${words.testId}-grid`">
           <div

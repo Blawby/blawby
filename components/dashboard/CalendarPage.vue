@@ -58,9 +58,9 @@
       </div>
       <!-- A booking search reads every date (#2103): a booking found outside this month opens its day, and the calendar moves there. -->
       <section v-if="bookingSearch" class="mb-6" aria-label="Bookings found" data-testid="calendar-booking-search">
-        <UAlert v-if="foundError" color="error" variant="soft" title="Bookings could not be searched" :description="getErrorMessage(foundError, 'Booking search failed')" />
+        <DashboardEmptyState v-if="foundError" :failure="foundError" title="Bookings could not be searched" :description="getErrorMessage(foundError, 'Booking search failed')" />
         <DashboardContentLoading v-else-if="finding && !foundBookings.length" label="Searching bookings" />
-        <p v-else-if="!foundBookings.length" class="py-4 text-center text-sm text-muted">No results for “{{ bookingSearch }}”</p>
+        <DashboardEmptyState v-else-if="!foundBookings.length" illustration="/images/empty-states/search-empty.webp" :title="`No results for “${bookingSearch}”`" />
         <ul v-else class="divide-y divide-default overflow-hidden rounded-xl ring ring-default">
           <li v-for="booking in foundBookings" :key="booking.booking_id">
             <NuxtLink :to="bookingEditorPath(String(route.params.org_slug), booking.booking_id)" @click="openFoundBooking(booking, $event)" class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-elevated/60" :data-booking-result="booking.booking_id">
@@ -178,7 +178,7 @@
         </div>
 
         <!-- List: the days of the month that have something, Airbnb's agenda, with the rows the day leaf draws. -->
-        <DashboardEmptyState v-else-if="!scheduledDays.length" illustration="/images/offers/calendar.webp" :title="`Nothing scheduled in ${periodLabel}.`" />
+        <DashboardEmptyState v-else-if="!scheduledDays.length" illustration="/images/empty-states/calendar.webp" :title="`Nothing scheduled in ${periodLabel}.`" />
         <div v-else class="divide-y divide-default border-y border-default">
           <div v-for="dayKey in scheduledDays" :key="dayKey" class="grid grid-cols-[3.5rem_1fr] gap-3 py-3" :data-day="dayKey">
             <NuxtLink :to="dayTo(dayKey)" class="pt-1 text-center">

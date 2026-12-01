@@ -88,7 +88,7 @@
     >
       <ProductBookingSteps
         :controller="bookingController"
-        :confirmation-mode="activeTable.booking!.confirmation_mode"
+        :submit-text="activeTable.booking!.confirmation_mode === 'review' ? t('booking.request_appointment') : t('site.experience_detail.confirm_booking')"
         phone-required
       />
     </BookingModal>

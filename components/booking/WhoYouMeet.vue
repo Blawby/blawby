@@ -1,7 +1,6 @@
 <template>
-  <!-- Airbnb's host card: who runs it, in their own published words. -->
-  <section v-if="status !== 'success' || hosts.length" class="border-t border-default py-10" :aria-label="t('booking.provider_title')">
-    <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('booking.provider_title') }}</h2>
+  <section v-if="status !== 'success' || hosts.length" class="border-t border-default py-10" :aria-label="heading">
+    <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ heading }}</h2>
     <div v-if="error" class="mt-4 space-y-3">
       <UAlert color="error" :title="t('booking.provider_failed')" :description="getErrorMessage(error, '') || undefined" />
       <UButton color="neutral" variant="soft" @click="refresh()">{{ t('booking.provider_retry') }}</UButton>
@@ -16,13 +15,14 @@
         </div>
       </li>
     </ul>
-    <TenantButton v-if="contactTo && status === 'success' && hosts.length" variant="outline" class="mt-6" :to="contactTo">{{ t('booking.message_host') }}</TenantButton>
+    <TenantButton v-if="contactTo && status === 'success' && hosts.length" variant="outline" class="mt-6" :to="contactTo">{{ vertical === 'service' ? t('contact.send') : t('booking.message_host') }}</TenantButton>
   </section>
 </template>
 <script setup lang="ts">
 import { useProductHosts } from '~/composables/useProductHosts'
-const props = defineProps<{ organizationId: string; productId: string; slug: string; sessionId?: string; /** Where a guest writes to the host about this offering. */ contactTo?: string }>()
+const props = defineProps<{ organizationId: string; productId: string; slug: string; vertical: string; sessionId?: string; contactTo?: string }>()
 const { t } = useI18n()
+const heading = computed(() => t(props.vertical === 'service' ? 'vertical.service.assignee' : 'booking.provider_title'))
 const { data, error, status, refresh } = await useProductHosts(() => props)
 const hosts = computed(() => data.value?.hosts ?? [])
 </script>

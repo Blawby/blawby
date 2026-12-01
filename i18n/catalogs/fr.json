@@ -1,5 +1,4 @@
 {
-  "booking.book_appointment": "Réserver un rendez-vous",
   "booking.change_accept": "Accepter les modifications",
   "booking.change_accepted": "Modifications acceptées",
   "booking.change_before": "Avant",
@@ -35,7 +34,7 @@
   "booking.confirmed_message": "Votre réservation est confirmée.",
   "booking.free": "Gratuit",
   "booking.hosted_by": "Organisé par {name}",
-  "booking.instant_notice": "Votre rendez-vous est confirmé lors de la réservation.",
+  "booking.instant_notice": "Votre consultation est confirmée automatiquement.",
   "booking.invalid_phone": "Entrez un numéro valide et choisissez son pays, ou incluez le code d'appel international.",
   "booking.manage": "Gérer",
   "booking.manage_account": "Gérer dans votre compte",
@@ -61,7 +60,7 @@
   "booking.request_change": "Envoyer une demande de modification",
   "booking.request_declined": "Demande de réservation refusée",
   "booking.request_received": "Demande reçue",
-  "booking.review_notice": "Votre demande est examinée avant que votre rendez-vous soit confirmé.",
+  "booking.review_notice": "Votre demande est examinée avant que votre consultation soit confirmée.",
   "booking.search_phone_countries": "Rechercher des pays",
   "booking.search_timezones": "Rechercher des fuseaux horaires",
   "booking.service": "Service",

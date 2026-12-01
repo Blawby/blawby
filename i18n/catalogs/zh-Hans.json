@@ -1,5 +1,4 @@
 {
-  "booking.book_appointment": "预约咨询",
   "booking.change_accept": "接受变更",
   "booking.change_accepted": "变更已接受",
   "booking.change_before": "之前",
@@ -35,7 +34,7 @@
   "booking.confirmed_message": "您的预约已被确认。",
   "booking.free": "免费",
   "booking.hosted_by": "由 {name} 主持",
-  "booking.instant_notice": "您的预约在您预约时即被确认。",
+  "booking.instant_notice": "您的法律咨询会自动确认。",
   "booking.invalid_phone": "请输入有效的电话号码并选择其国家，或包括国际呼叫代码。",
   "booking.manage": "管理",
   "booking.manage_account": "在您的账户中管理",
@@ -61,7 +60,7 @@
   "booking.request_change": "发送更改请求",
   "booking.request_declined": "预订请求被拒绝",
   "booking.request_received": "请求已收到",
-  "booking.review_notice": "您的请求将在预约确认之前被审查。",
+  "booking.review_notice": "您的请求将在法律咨询确认前接受审核。",
   "booking.search_phone_countries": "搜索国家",
   "booking.search_timezones": "搜索时区",
   "booking.service": "服务",

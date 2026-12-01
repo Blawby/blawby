@@ -1,5 +1,4 @@
 {
-  "booking.book_appointment": "Termin buchen",
   "booking.change_accept": "Änderungen akzeptieren",
   "booking.change_accepted": "Änderungen akzeptiert",
   "booking.change_before": "Vor",
@@ -35,7 +34,7 @@
   "booking.confirmed_message": "Ihre Buchung ist bestätigt.",
   "booking.free": "Kostenlos",
   "booking.hosted_by": "Veranstaltet von {name}",
-  "booking.instant_notice": "Ihr Termin ist bestätigt, wenn Sie buchen.",
+  "booking.instant_notice": "Ihre Rechtsberatung wird automatisch bestätigt.",
   "booking.invalid_phone": "Geben Sie eine gültige Nummer ein und wählen Sie deren Land oder fügen Sie den internationalen Vorwahlcode hinzu.",
   "booking.manage": "Verwalten",
   "booking.manage_account": "In Ihrem Konto verwalten",
@@ -61,7 +60,7 @@
   "booking.request_change": "Änderungsanfrage senden",
   "booking.request_declined": "Buchungsanfrage abgelehnt",
   "booking.request_received": "Anfrage erhalten",
-  "booking.review_notice": "Ihre Anfrage wird überprüft, bevor Ihr Termin bestätigt wird.",
+  "booking.review_notice": "Ihre Anfrage wird geprüft, bevor Ihre Rechtsberatung bestätigt wird.",
   "booking.search_phone_countries": "Länder suchen",
   "booking.search_timezones": "Zeitzonen suchen",
   "booking.service": "Dienstleistung",

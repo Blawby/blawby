@@ -59,7 +59,7 @@
             :default-country="defaultPhoneCountry"
             :phone-required="phoneRequired"
             :loading="submitting"
-            :submit-text="timedQuote?.payment_required ? t('payment.continue_to_pay') : confirmationMode === 'review' ? t('booking.request_appointment') : t('site.experience_detail.confirm_booking')"
+            :submit-text="timedQuote?.payment_required ? t('payment.continue_to_pay') : submitText"
             @submit="submitBooking"
           />
         </div>
@@ -73,7 +73,7 @@ import BookingTimezoneSelect from '~/components/booking/BookingTimezoneSelect.vu
 import type { SessionBookingController } from '~/composables/useSessionBooking'
 import { formatTime } from '~/utils/timezone'
 // A paid booking is not confirmed in the dialog: the guest goes on to pay, so the button says so.
-const props = defineProps<{ controller: SessionBookingController; confirmationMode: 'instant' | 'review'; phoneRequired?: boolean }>()
+const props = defineProps<{ controller: SessionBookingController; submitText: string; phoneRequired?: boolean }>()
 const { bookingStep, contactForm, formQuestions, defaultPhoneCountry, sellableVariants, selectedVariantId, variantPriceLabel, sessionsPending,
   availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, timeSelection, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, guestsMin, guestsMax, bookingError, bookingTaken, loadSessions, submitting, timedQuote, quotePending, reviewSelection, submitBooking } = props.controller
 const { t, locale } = useI18n()

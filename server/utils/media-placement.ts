@@ -474,9 +474,12 @@ export function productPhotosFromPlacements(placements: Map<string, MediaPlaceme
 
 export function prepareStayHomeAccessibility(organizationId: string | { sql: string }, ids: BatchQuery) {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
-  const params = [...(typeof organizationId === 'string' ? [organizationId] : []), ...ids.params ?? []]
+  const organizationParams = typeof organizationId === 'string' ? [organizationId] : []
+  // Evidence needs an answer: a business with none reads nothing, before the homes are listed.
+  const answered = `SELECT * FROM (${ids.query}) WHERE EXISTS (SELECT 1 FROM product_stay_accessibility answered WHERE answered.organization_id = ${organization})`
+  const params = [...organizationParams, ...ids.params ?? [], ...organizationParams]
   const queries = [{
-    query: `SELECT product_id, feature_code, available FROM product_stay_accessibility WHERE organization_id = ${organization} AND product_id IN (${ids.query})`, params,
+    query: `SELECT product_id, feature_code, available FROM product_stay_accessibility WHERE organization_id = ${organization} AND product_id IN (${answered})`, params,
   }, {
     query: `SELECT e.owner_id AS product_id, e.slot AS feature_code, e.asset_id,
       EXISTS (SELECT 1 FROM media_assets ma WHERE ma.organization_id = e.organization_id AND ma.id = e.asset_id
@@ -484,7 +487,7 @@ export function prepareStayHomeAccessibility(organizationId: string | { sql: str
       FROM media_placements e LEFT JOIN media_placements mp
         ON mp.organization_id = e.organization_id AND mp.owner_type = 'product' AND mp.owner_id = e.owner_id
         AND mp.asset_id = e.asset_id AND mp.slot IN ('image', 'gallery') AND mp.status = 'active'
-      WHERE e.organization_id = ${organization} AND e.owner_type = 'stay_home_accessibility' AND e.owner_id IN (${ids.query})
+      WHERE e.organization_id = ${organization} AND e.owner_type = 'stay_home_accessibility' AND e.owner_id IN (${answered})
       ORDER BY CASE mp.slot WHEN 'image' THEN 0 ELSE 1 END, mp.sort_order, e.asset_id`, params,
   }]
   return { queries, read }
@@ -511,24 +514,27 @@ export function prepareStayHomeAccessibility(organizationId: string | { sql: str
 
 export function prepareStayPhotoRooms(organizationId: string | { sql: string }, ids: BatchQuery) {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
-  const params = [...(typeof organizationId === 'string' ? [organizationId] : []), ...ids.params ?? []]
+  const organizationParams = typeof organizationId === 'string' ? [organizationId] : []
+  // Every read here is of a room: a business with none reads nothing, before the homes are listed.
+  const roomed = `SELECT * FROM (${ids.query}) WHERE EXISTS (SELECT 1 FROM product_stay_photo_rooms roomed WHERE roomed.organization_id = ${organization})`
+  const params = [...organizationParams, ...ids.params ?? [], ...organizationParams]
   const queries = [
     { query: `SELECT id, product_id, type, details_version, sleeping_arrangements, private_attached_bathroom FROM product_stay_photo_rooms
-        WHERE organization_id = ${organization} AND product_id IN (${ids.query}) ORDER BY type, sort_order, id`, params },
+        WHERE organization_id = ${organization} AND product_id IN (${roomed}) ORDER BY type, sort_order, id`, params },
     { query: `SELECT r.product_id, r.id AS room_id, room_photo.asset_id
         FROM product_stay_photo_rooms r JOIN media_placements room_photo
           ON room_photo.organization_id = r.organization_id AND room_photo.owner_type = 'stay_photo_room' AND room_photo.owner_id = r.id
         JOIN media_placements mp ON mp.organization_id = r.organization_id AND mp.owner_type = 'product'
           AND mp.owner_id = r.product_id AND mp.asset_id = room_photo.asset_id AND mp.slot IN ('image', 'gallery') AND mp.status = 'active'
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
-        WHERE r.organization_id = ${organization} AND r.product_id IN (${ids.query}) AND room_photo.status = 'active'
+        WHERE r.organization_id = ${organization} AND r.product_id IN (${roomed}) AND room_photo.status = 'active'
         ORDER BY CASE mp.slot WHEN 'image' THEN 0 ELSE 1 END, mp.sort_order, mp.asset_id`, params },
     { query: `SELECT a.room_id, a.amenity_code,
         EXISTS (SELECT 1 FROM json_each(c.amenities) WHERE value ->> '$.code' = a.amenity_code AND value ->> '$.available' = 1) AS on_listing
         FROM product_stay_photo_room_amenities a JOIN product_stay_configs c ON c.organization_id = a.organization_id AND c.product_id = a.product_id
-        WHERE a.organization_id = ${organization} AND a.product_id IN (${ids.query})`, params },
+        WHERE a.organization_id = ${organization} AND a.product_id IN (${roomed})`, params },
     { query: `SELECT room_id, feature_code, available FROM product_stay_room_accessibility
-        WHERE organization_id = ${organization} AND product_id IN (${ids.query})`, params },
+        WHERE organization_id = ${organization} AND product_id IN (${roomed})`, params },
     { query: `SELECT r.id AS room_id, e.slot AS feature_code, e.asset_id,
         EXISTS (SELECT 1 FROM media_assets ma WHERE ma.organization_id = e.organization_id AND ma.id = e.asset_id
           AND ma.status = 'active' AND ma.kind = 'image' AND ma.generation_key IS NULL AND length(trim(ma.public_url)) > 0 AND mp.id IS NOT NULL) AS valid
@@ -537,7 +543,7 @@ export function prepareStayPhotoRooms(organizationId: string | { sql: string }, 
         LEFT JOIN media_placements mp
           ON mp.organization_id = r.organization_id AND mp.owner_type = 'product' AND mp.owner_id = r.product_id
           AND mp.asset_id = e.asset_id AND mp.slot IN ('image', 'gallery') AND mp.status = 'active'
-        WHERE r.organization_id = ${organization} AND r.product_id IN (${ids.query})
+        WHERE r.organization_id = ${organization} AND r.product_id IN (${roomed})
         ORDER BY CASE mp.slot WHEN 'image' THEN 0 ELSE 1 END, mp.sort_order, e.asset_id`, params },
   ]
   return { queries, read }

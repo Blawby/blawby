@@ -173,19 +173,18 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
       AND cp.collection_id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections})))
     OR (p.kind='service' AND (SELECT path FROM page_scope)='/services' AND (SELECT COUNT(*) FROM (${block}))=1
       AND EXISTS (SELECT 1 FROM (${block}) hero WHERE hero.type='hero'))
-  `)
+  `, organization)
   const collections = { query: `SELECT id, location_id FROM collections
     WHERE organization_id = ${org} AND id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections}))` }
   // A card shows the product's cover, else its first gallery photo, and a recently viewed variant its own picture.
-  const covers = `SELECT image.id FROM media_placements image
-      WHERE image.organization_id = ${org} AND image.owner_type = 'product' AND image.owner_id IN (SELECT id FROM catalog_ids) AND image.slot = 'image'
-    UNION SELECT (SELECT g.id FROM media_placements g
+  // Each part starts from the page's offerings: joined the other way the planner walks every product photo on the platform.
+  const covers = `SELECT g.id FROM catalog_ids owner CROSS JOIN media_placements g ON g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'image'
+    UNION ALL SELECT (SELECT g.id FROM media_placements g
         JOIN media_assets ga ON ga.id = g.asset_id AND ga.organization_id = g.organization_id AND ga.status = 'active'
-        WHERE g.organization_id = ${org} AND g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'gallery' AND g.status = 'active'
+        WHERE g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'gallery' AND g.status = 'active'
         ORDER BY g.sort_order LIMIT 1) FROM catalog_ids owner
-    UNION SELECT g.id FROM product_variants v JOIN media_placements g ON g.organization_id = v.organization_id
-        AND g.owner_type = 'product' AND g.owner_id = v.product_id AND g.asset_id = v.media_asset_id
-      WHERE v.organization_id = ${org} AND v.product_id IN (SELECT id FROM catalog_ids) AND v.media_asset_id IS NOT NULL`
+    UNION ALL SELECT g.id FROM catalog_ids owner CROSS JOIN product_variants v ON v.organization_id = ${org} AND v.product_id = owner.id
+      CROSS JOIN media_placements g ON g.organization_id = v.organization_id AND g.owner_type = 'product' AND g.owner_id = v.product_id AND g.asset_id = v.media_asset_id`
   const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
     owners: { sql: 'SELECT id FROM catalog_ids' }, slot: ['image', 'gallery'], placementIds: { sql: covers } })
   const paths = { query: `SELECT root.product_id, rep.path

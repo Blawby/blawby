@@ -627,7 +627,7 @@ function preparePublicPostProjection(records: BatchQuery) {
       AND channel IN ('facebook', 'instagram') AND post_id IN (SELECT id FROM post_scope) ORDER BY channel` }
   return {
     queries: [records, ...[postOriginsQuery(organization), media, publications, integrationsQuery(organization)].map(statement => ({
-      query: `WITH post_scope AS (${records.query}) ${statement.query}`,
+      query: `WITH post_scope AS MATERIALIZED (${records.query}) ${statement.query}`,
       params: [...records.params ?? [], ...statement.params ?? []],
     }))],
     read([records, domains, media, publications, integrations]: D1Result[], context: {

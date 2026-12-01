@@ -185,7 +185,7 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
   // From the page's own product pages to their translation: joined the other way production's planner walks every translation on the platform.
   const paths = { query: `SELECT root.product_id, rep.path
     FROM content_documents root CROSS JOIN content_documents rep ON rep.root_id=root.id AND rep.row_role='representation' AND rep.locale=${locale.sql}
-    WHERE root.organization_id=${org} AND root.kind='page' AND rep.path IS NOT NULL
+    WHERE root.organization_id=${org} AND root.kind='page' AND root.row_role='root' AND rep.path IS NOT NULL
       AND root.product_id IN (SELECT id FROM ${MERGED_SET}) AND ${publicTenantPageSql('root')}`, params: locale.params }
   // One statement selects the page's offerings once; every part reads that set.
   const catalog = mergeStatements(offerings.ids, [...offerings.queries, collections, media, paths])

@@ -59,7 +59,7 @@ async function save() {
   try {
     const backTo = level.to.value
     if (!backTo) throw new Error('The reservation is no longer available')
-    await b.stayGuest.save({ guest_name: draft.value.name.trim(), guest_email: draft.value.email.trim() || null, guest_phone: draft.value.phone.trim() || null })
+    await b.stayGuest.save({ version: snapshot.version, guest_name: draft.value.name.trim(), guest_email: draft.value.email.trim() || null, guest_phone: draft.value.phone.trim() || null })
     await navigateTo(backTo, { replace: true })
   } catch (cause) {
     failure.value = getErrorMessage(cause, 'The guest could not be saved')

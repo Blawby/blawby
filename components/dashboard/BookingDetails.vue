@@ -550,7 +550,7 @@ export interface BookingEditor {
   /** A stay's Change reservation step: what it is now, and the write. */
   stayChange: { stay: ComputedRef<{ check_in_date: string; check_out_date: string; adults: number; children: number } | null>; save: (input: { check_in_date: string; check_out_date: string; adults: number; children: number }) => Promise<void> }
   /** A stay the business recorded: its guest as the Guest leaf edits them. Null for any other record. */
-  stayGuest: { guest: ComputedRef<{ name: string; email: string | null; phone: string | null } | null>; save: (input: { guest_name: string; guest_email: string | null; guest_phone: string | null }) => Promise<void> }
+  stayGuest: { guest: ComputedRef<{ version: number; name: string; email: string | null; phone: string | null } | null>; save: (input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) => Promise<void> }
 }
 
 export const bookingEditorKey = Symbol('booking-editor') as InjectionKey<BookingEditor>
@@ -1315,13 +1315,14 @@ async function changeStay(input: { check_in_date: string; check_out_date: string
 // A stay the business recorded names its guest here; a channel's guest is the channel's.
 const stayGuest = computed(() => {
   const value = managedStay.value?.booking
-  return value && value.channel === 'direct' && value.status !== 'cancelled' ? { name: value.guest_name ?? '', email: value.guest_email, phone: value.guest_phone } : null
+  return value && value.channel === 'direct' && value.status !== 'cancelled' ? { version: value.version, name: value.guest_name ?? '', email: value.guest_email, phone: value.guest_phone } : null
 })
 
-async function saveStayGuest(input: { guest_name: string; guest_email: string | null; guest_phone: string | null }) {
+/** Saved against the version the Guest leaf opened, so a newer edit is refused rather than overwritten. */
+async function saveStayGuest(input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) {
   const value = detail.value
   if (!value || !stayGuest.value) throw new Error('The stay is not loaded')
-  await dashboardApi(dashboardBookingPath(value.booking_id), { method: 'PATCH', validate: isNightBooking, body: { ...input, version: value.version } })
+  await dashboardApi(dashboardBookingPath(value.booking_id), { method: 'PATCH', validate: isNightBooking, body: input })
   // Whether the guest can be messaged is decided by the server from the saved contact.
   await refreshDetails()
 }

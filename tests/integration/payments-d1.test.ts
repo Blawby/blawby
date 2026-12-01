@@ -1,6 +1,7 @@
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
 import { OPEN_TERMS, OPEN_TERMS_JSON } from './support/booking-terms.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
+import { BILLING_METER_KEYS, BILLING_METERS } from '../../shared/billing-model.ts'
 import assert from 'node:assert/strict'
 import { nameConversationBooking } from './support/booking-state.ts'
 import { captureEvents } from './support/events.ts'
@@ -1808,13 +1809,14 @@ test('the Stripe renewal closes the old meter before delivering usage held for i
    const catalog = publishedCatalogResponse(url, 'legacy')
    if (catalog) {
     const list = await catalog.json() as { data: Array<{ id: string; event_name?: string; recurring?: { meter: string } }> }
+    const migrates = (id: string, prefix: string) => BILLING_METER_KEYS.some(key => id === `${prefix}${key}` && BILLING_METERS[key].eventName !== BILLING_METERS[key].replacementEventName)
     const additional = url.pathname === '/v1/prices'
-     ? list.data.map(price => ({ ...price, id: `replacement-${price.id}`, tax_behavior: 'unspecified', recurring: { ...price.recurring, meter: `replacement-${price.recurring!.meter}` } }))
+     ? list.data.filter(price => migrates(price.id, 'price-')).map(price => ({ ...price, id: `replacement-${price.id}`, tax_behavior: 'unspecified', recurring: { ...price.recurring, meter: `replacement-${price.recurring!.meter}` } }))
      : url.pathname === '/v1/billing/meters'
-      ? list.data.map(meter => ({ ...meter, id: `replacement-${meter.id}`, event_name: meter.event_name!.replace('krabiclaw_', 'blawby_') }))
+      ? list.data.filter(meter => migrates(meter.id, 'mtr-')).map(meter => ({ ...meter, id: `replacement-${meter.id}`, event_name: meter.event_name!.replace('krabiclaw_', 'blawby_') }))
       : []
     const entries = url.pathname === '/v1/products'
-    ? list.data.map(product => ({ ...product, metadata: { product_family: product.id.slice(5), monthly_price_id: `replacement-price-${product.id.slice(5)}` } }))
+    ? list.data.map(product => ({ ...product, metadata: { product_family: product.id.slice(5), monthly_price_id: `${migrates(product.id, 'prod-') ? 'replacement-' : ''}price-${product.id.slice(5)}` } }))
     : list.data
    return Response.json({ ...list, data: [...entries, ...additional] })
    }

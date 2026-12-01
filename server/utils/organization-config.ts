@@ -1,8 +1,8 @@
 import { HTTPError } from 'nitro'
-import { execute, queryFirst, type DbClient } from '~/server/db'
-import { isOrganizationFontPreset, resolveOrganizationFontPreset, type OrganizationFontPreset } from '~/shared/organization-fonts'
+import { queryFirst, type DbClient } from '~/server/db'
+import { resolveOrganizationFontPreset, type OrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, type SitePalette } from '~/shared/site-palette'
-import { isSiteRecipeKey, isSiteRecipeValue, parseSiteRecipe, type SiteRecipe } from '~/shared/site-recipe'
+import { parseSiteRecipe, type SiteRecipe } from '~/shared/site-recipe'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 
 export interface OrganizationConfig {
@@ -18,18 +18,11 @@ export interface OrganizationConfig {
   careers_email?: string
   /**
    * Read-only here. It is the Google Analytics integration's measurement id,
-   * and choosing a GA4 property is the one thing that writes it — which is why
-   * it is absent from WritableOrganizationConfigKey below.
+   * and choosing a GA4 property is the one thing that writes it.
    */
   google_analytics_measurement_id?: string
 }
 
-/**
- * The single-value settings a caller may set. `google_analytics_measurement_id`
- * is not one; the palette is an object and is written whole by
- * updateOrganizationSettingsFields.
- */
-export type WritableOrganizationConfigKey = Exclude<keyof OrganizationConfig, 'google_analytics_measurement_id' | 'palette'>
 
 export const CONFIG_COLUMNS = `
   json_extract(o.settings_json, '$.config.palette') AS palette,
@@ -67,39 +60,6 @@ export function parseConfig(row: ConfigRow): OrganizationConfig {
   config.font_preset = resolveOrganizationFontPreset(row.font_preset_type === null ? undefined : row.font_preset)
   if (row.palette != null) config.palette = parseSitePalette(JSON.parse(String(row.palette)))
   return config
-}
-
-export const setConfig = async (
-  db: DbClient,
-  organizationId: string,
-  key: WritableOrganizationConfigKey,
-  value: string
-) => {
-  if (key === 'font_preset' && !isOrganizationFontPreset(value)) throw new HTTPError({ statusCode: 422, statusMessage: 'Unsupported organization font preset' })
-  if (isSiteRecipeKey(key) && !isSiteRecipeValue(key, value)) throw new HTTPError({ statusCode: 422, statusMessage: `Unsupported ${key.replace('_', ' ')}` })
-  const result = await execute(
-    db,
-    `UPDATE organization SET settings_json = json_set(settings_json, ?, ?),
-       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-     WHERE id = ?`,
-    ['$.config.' + key, value, organizationId],
-  )
-  if (result.meta?.changes !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Organization ownership changed. Reload before saving.' })
-}
-
-export const deleteConfig = async (
-  db: DbClient,
-  organizationId: string,
-  key: WritableOrganizationConfigKey
-) => {
-  const result = await execute(
-    db,
-    `UPDATE organization SET settings_json = json_remove(settings_json, ?),
-       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-     WHERE id = ?`,
-    ['$.config.' + key, organizationId],
-  )
-  if (result.meta?.changes !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Organization ownership changed. Reload before saving.' })
 }
 
 export const PUBLIC_CONFIG_COLUMNS = `${CONFIG_COLUMNS},

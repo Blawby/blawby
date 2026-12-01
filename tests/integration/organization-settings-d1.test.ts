@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
-import { getConfig, setConfig } from '../../server/utils/organization-config.ts'
+import { getConfig } from '../../server/utils/organization-config.ts'
 import { deleteIntegration, readIntegration, storeIntegration } from '../../server/utils/organization-integrations.ts'
 import { isLastWhatsAppInbound, recordWhatsAppInbound, whatsAppServiceWindowOpen, getMcpWorkspacePreference, upsertMcpWorkspacePreference } from '../../server/utils/mcp-context.ts'
 import { applySchema } from './support/schema.ts'
@@ -18,7 +18,7 @@ test('organization settings and workspace patches preserve independent owners an
     await applySchema(db)
     await db.prepare("INSERT INTO organization(id,name,slug,subdomain, default_currency, timezone) VALUES('org','Org','org','org', 'USD', 'UTC')").run()
     await db.prepare("INSERT INTO user(id,name,email) VALUES('user','User','user@example.test')").run()
-    await setConfig(db, 'org', 'press_email', 'press@example.test')
+    await db.prepare("UPDATE organization SET settings_json = json_set(settings_json, '$.config.press_email', 'press@example.test') WHERE id = 'org'").run()
     assert.equal((await getConfig(db, 'org')).press_email, 'press@example.test')
     // The measurement id is the Analytics integration's, and choosing a GA4
     // property is the only thing that writes it — so it is readable here and
@@ -26,7 +26,6 @@ test('organization settings and workspace patches preserve independent owners an
     await storeIntegration(db, 'org', 'google_analytics', { account_id: 'google-account', target_id: '100', target_name: 'OAuth', measurement_id: 'G-OAUTH' })
     assert.equal((await getConfig(db, 'org')).google_analytics_measurement_id, 'G-OAUTH')
     await assert.rejects(db.prepare("UPDATE organization SET consultation_settings_json=json('{}') WHERE id='org'").run(), /organization_consultation_settings_check/)
-    await assert.rejects(setConfig(db, 'other', 'press_email', 'other@example.test'))
     assert.equal(await deleteIntegration(db, 'org', 'google_analytics'), true)
     const selection = { account_id: 'google-account', target_id: '123', target_name: 'Site', measurement_id: 'G-SELECTED' }
     // Two selections landing together: the revision guard means one wins.
@@ -44,7 +43,6 @@ test('organization settings and workspace patches preserve independent owners an
     assert.equal((await readIntegration(db, 'org', 'google_analytics'))?.measurement_id, 'G-SELECTED')
     assert.equal(await deleteIntegration(db, 'org', 'google_analytics', { revision: stored!.revision }), true)
     assert.equal(await readIntegration(db, 'org', 'google_analytics'), null)
-    await setConfig(db, 'org', 'press_email', 'desk@example.test')
 
     // A member's WhatsApp message and their MCP workspace share a row; neither write clobbers the other.
     const sentAt = new Date().toISOString()

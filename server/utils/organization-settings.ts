@@ -3,7 +3,7 @@ import { isLodgingConfirmationMode, LODGING_BOOKING_CHOICES } from '~/shared/lod
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
 import { publicConsultationChoices, publicConsultationFromJson } from '~/server/utils/professional-services'
-import { CONFIG_COLUMNS, deleteConfig, getConfig, parseConfig, setConfig, type ConfigRow } from '~/server/utils/organization-config'
+import { CONFIG_COLUMNS, getConfig, parseConfig, type ConfigRow } from '~/server/utils/organization-config'
 import { createSystemSubdomain, isSystemSubdomainSpent } from '~/server/utils/domains'
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -317,13 +317,11 @@ function integrationsSummary(
   }
 }
 
-async function updateNonOrganizationConfigFields(
-  db: D1Database,
-  organizationId: string,
-  updates: UpdateOrganizationSettingsRequest
-): Promise<OrganizationSettingsUpdateResult | null> {
+const CONFIG_EMAIL_KEYS = ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const
+
+function invalidConfigEmail(updates: UpdateOrganizationSettingsRequest): OrganizationSettingsUpdateResult | null {
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-  for (const key of ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const) {
+  for (const key of CONFIG_EMAIL_KEYS) {
     if (updates[key] !== undefined && updates[key] !== null) {
       const emailVal = String(updates[key]).trim()
       if (emailVal !== '' && !emailPattern.test(emailVal)) {
@@ -331,17 +329,6 @@ async function updateNonOrganizationConfigFields(
           status: 400,
           data: { error: `Invalid email address for ${key.replace('_', ' ')}` },
         }
-      }
-    }
-  }
-
-  for (const key of ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const) {
-    if (updates[key] !== undefined) {
-      const value = updates[key]
-      if (value) {
-        await setConfig(db, organizationId, key, value)
-      } else {
-        await deleteConfig(db, organizationId, key)
       }
     }
   }
@@ -356,7 +343,9 @@ async function attemptOrganizationUpdate(
   organizationId: string,
   updates: UpdateOrganizationSettingsRequest,
   userId: string,
-  subdomain: string | null
+  subdomain: string | null,
+  /** The stored navigation the caller's revision was checked against: the guard holds the write to it. */
+  navigationRead: string | null,
 ): Promise<OrganizationSettingsUpdateResult> {
   const setParts: string[] = []
   const params: Array<string | null> = []
@@ -378,6 +367,10 @@ async function attemptOrganizationUpdate(
   // Resolved to a whole palette by updateOrganizationSettingsFields; null removes
   // it (json_patch deletes a key patched with null), returning to the site's.
   if (updates.palette !== undefined) settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), palette: updates.palette }
+  // Written in the same UPDATE as everything else, so a refused save leaves them as they were.
+  for (const key of CONFIG_EMAIL_KEYS) {
+    if (updates[key] !== undefined) settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), [key]: updates[key]?.trim() || null }
+  }
   if (updates.address_visibility !== undefined) settingsPatch.compliance = { address_visibility: updates.address_visibility }
   // The inquiry questions are replaced whole, and only over the list the caller read.
   let inquiryQuestions: FormQuestion[] | null = null
@@ -390,11 +383,10 @@ async function attemptOrganizationUpdate(
   }
   // The navigation is replaced whole, and only over the version the caller read.
   if (updates.navigation !== undefined) {
-    const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
     // A merge patch would merge a new link into the old one; the patch clears it and json_set below stores the whole value.
     settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), navigation: null }
     guards.push("json_extract(settings_json, '$.config.navigation') IS ?")
-    guardParams.push(stored?.navigation ?? null)
+    guardParams.push(navigationRead)
   }
   if (updates.name !== undefined) {
     setParts.push('name = ?')
@@ -688,13 +680,15 @@ export async function updateOrganizationSettingsFields(
     }
   }
 
+  let navigationRead: string | null = null
   if (updates.navigation !== undefined) {
     if (typeof updates.expected_navigation_revision !== 'string') return { status: 400, data: { error: 'expected_navigation_revision is required with navigation; read the settings first' } }
-    // Checked before anything is written, so a stale save changes nothing.
+    // Checked before anything is written, so a stale save changes nothing; the write is guarded on this read.
     const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
     if (updates.expected_navigation_revision !== siteNavigationRevision(stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null)) {
       return { status: 409, data: { error: 'The navigation changed since it was read. Read it again.', code: 'navigation_changed' } }
     }
+    navigationRead = stored?.navigation ?? null
     if (updates.navigation !== null) {
       try {
         updates = { ...updates, navigation: parseSiteNavigation(updates.navigation) }
@@ -777,7 +771,7 @@ export async function updateOrganizationSettingsFields(
     return { status: 409, data: { error: BUSINESS_CURRENCY_FIXED, code: 'CURRENCY_FIXED' } }
   }
 
-  const configError = await updateNonOrganizationConfigFields(db, organizationId, updates)
+  const configError = invalidConfigEmail(updates)
   if (configError) return configError
   if (updates.name !== undefined) {
     const baseSlug = updates.name.trim() === organization.name && organization.subdomain ? organization.subdomain : buildSlug(updates.name)
@@ -791,7 +785,7 @@ export async function updateOrganizationSettingsFields(
     // The platform hostname is deployment configuration. Its stored alias
     // remains routable across a display name change.
     if (isPlatformSite({ themeId: organization.theme_id })) {
-      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null)
+      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead)
     }
 
     for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
@@ -807,7 +801,7 @@ export async function updateOrganizationSettingsFields(
       if (await isSystemSubdomainSpent(env, db, subdomain)) continue
 
       try {
-        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain)
+        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (/UNIQUE constraint failed/i.test(message)) continue
@@ -828,6 +822,7 @@ export async function updateOrganizationSettingsFields(
     organizationId,
     updates,
     userId,
-    null
+    null,
+    navigationRead,
   )
 }

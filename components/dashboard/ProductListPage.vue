@@ -13,7 +13,7 @@
       </div>
     </template>
 
-    <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Catalog could not be loaded" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="catalogError" title="Catalog could not be loaded" :description="loadError" />
     <template v-else>
       <DashboardFilterPills id="catalog-kind" v-model="kind" label="Kind" :items="kindFilters" class="mb-8" />
       <UButton v-if="kind === 'stay' && setup?.resume_home_setup && !firstHomeSetup" :to="setup.resume_home_setup.to" color="neutral" variant="outline" class="mb-6" :label="setup.resume_home_setup.label" />
@@ -51,7 +51,7 @@
         missing-image-hint="Add one in this item’s photo editor."
         data-testid="catalog-grid"
       />
-      <DashboardEmptyState v-else-if="catalogStatus === 'success' && !readonlyRows.length" :illustration="kind === 'stay' ? '/images/offers/home.webp' : '/images/empty-states/documents.webp'" :title="`No ${activeFilterLabel.toLowerCase()} yet`" />
+      <DashboardEmptyState v-else-if="catalogStatus === 'success' && !readonlyRows.length" :illustration="emptyIllustration" :title="`No ${activeFilterLabel.toLowerCase()} yet`" />
     </template>
   </DashboardIndexPanel>
 </template>
@@ -114,6 +114,19 @@ const loadError = computed(() => catalogError.value ? getErrorMessage(catalogErr
 const kindFilters = computed(() => catalog.value?.filters ?? [])
 const canCreate = computed(() => catalog.value?.can_create === true)
 const newProductTo = computed(() => router.resolve({ path: `${level.path.value}/new`, query: kind.value === 'all' ? {} : { kind: kind.value === 'menu' ? 'dish' : kind.value } }).fullPath)
+const emptyIllustration = computed(() => {
+  switch (catalog.value?.kind) {
+    case 'stay': return '/images/empty-states/homes.webp'
+    case 'service': return '/images/empty-states/practice-areas.webp'
+    case 'menu':
+    case 'dish':
+    case 'table': return '/images/empty-states/menu.webp'
+    case 'experience':
+    case 'class': return '/images/empty-states/calendar.webp'
+    case 'membership': return '/images/empty-states/memberships.webp'
+    default: return '/images/empty-states/collections.webp'
+  }
+})
 const activeFilterLabel = computed(() => catalog.value?.filters.find(item => item.value === catalog.value?.kind)?.label ?? 'offerings')
 const readonlyRows = computed(() => (catalog.value?.screen.rows ?? []).filter(row => !row.to && !row.native))
 const items = computed<OrganizationLocationSelectorItem[]>(() => (catalog.value?.screen.rows ?? []).filter(row => row.to || row.native).map(row => {

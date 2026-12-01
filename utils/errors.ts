@@ -57,6 +57,15 @@ export function isNotFoundError(error: unknown): boolean {
   return candidate.statusCode === 404 || candidate.status === 404
 }
 
+export function getErrorIllustration(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const { statusCode, status } = error as { statusCode?: unknown, status?: unknown }
+    if (statusCode === 403 || status === 403) return '/images/empty-states/locked.webp'
+    if (isNotFoundError(error) || statusCode === 410 || status === 410) return '/images/empty-states/not-found.webp'
+  }
+  return '/images/empty-states/error.webp'
+}
+
 /**
  * Answers the canonical not-found for a record that is absent.
  *

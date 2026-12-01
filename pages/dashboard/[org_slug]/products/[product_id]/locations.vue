@@ -6,7 +6,7 @@
     relationship to it.
   -->
   <DashboardIndexPanel id="product-locations" :title="p.sectionLabels['locations']">
-    <UAlert v-if="p.organizationLocationsError.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="p.organizationLocationsError.value" />
+    <DashboardEmptyState v-if="p.organizationLocationsError.value" :failure="p.organizationLocationsError.value" title="Locations could not be loaded" :description="p.organizationLocationsError.value" />
     <EditorNavigationList v-else :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
 </template>

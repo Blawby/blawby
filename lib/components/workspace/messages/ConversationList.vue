@@ -9,8 +9,14 @@
     </header>
 
     <div class="min-h-0 flex-1 overflow-y-auto" :class="dashboardGutterClass">
+      <DashboardEmptyState
+        v-if="threadsError && !threads.length"
+        :failure="threadsError"
+        title="Messages could not be loaded"
+        :description="getErrorMessage(threadsError, 'Guest thread request failed')"
+      />
       <UAlert
-        v-if="threadsError || nextPageError || readAheadError"
+        v-else-if="threadsError || nextPageError || readAheadError"
         color="error"
         variant="soft"
         class="mb-3"
@@ -65,7 +71,7 @@
         <UButton color="neutral" variant="ghost" :loading="loadingMore" :disabled="pending" @click="loadMore">Load more conversations</UButton>
       </div>
 
-      <DashboardEmptyState v-if="page && threads.length === 0 && !pending && !threadsError && !nextPageError && !readAheadError" :illustration="search || kind || unreadOnly ? undefined : '/images/empty-states/messages.webp'" :title="emptyTitle" :description="emptyDescription" />
+      <DashboardEmptyState v-if="page && threads.length === 0 && !pending && !threadsError && !nextPageError && !readAheadError" :illustration="search || kind || unreadOnly ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'" :title="emptyTitle" :description="emptyDescription" />
 
       <!-- Airbnb's own: a full-bleed row at the foot of the list. Past conversations are a place you go to. -->
       <!-- A search reads Current and Past together, so it has no other mailbox to go to. -->

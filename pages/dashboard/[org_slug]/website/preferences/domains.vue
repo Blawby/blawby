@@ -66,7 +66,7 @@
           <!-- Empty state when no custom domains connected -->
           <DashboardEmptyState
             v-if="domainSettings && !loadError && !domainGroups?.length"
-            illustration="/images/empty-states/documents.webp"
+            illustration="/images/empty-states/domains.webp"
             :title="domainSettings.empty_title"
           >
             <template #actions>

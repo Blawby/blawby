@@ -9,7 +9,7 @@
     :read-only="readOnly"
     :disabled="catalog.pending.value || Boolean(removingId) || savingOrder || Boolean(loadError) || Boolean(orderError)"
     empty-title="No sections yet"
-    empty-illustration="/images/empty-states/documents.webp"
+    empty-illustration="/images/empty-states/menu.webp"
     add-label="Add section"
     reorderable
     :removing-id="removingId"

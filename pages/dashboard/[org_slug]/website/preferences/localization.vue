@@ -4,7 +4,7 @@
     title="Languages"
   >
     <UAlert v-if="actionError" class="mb-6" color="error" variant="soft" :description="actionError" />
-    <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Languages could not be loaded" :description="loadError" />
 
     <template v-else-if="settings">
       <div class="w-full py-2">

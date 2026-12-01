@@ -6,7 +6,7 @@
     :loading="status === 'pending'"
     :error="error ? getErrorMessage(error, 'Reviews request failed') : null"
     empty-title="No reviews yet"
-    empty-illustration="/images/empty-states/messages.webp"
+    empty-illustration="/images/empty-states/reviews.webp"
   >
     <template #item="{ item }">
       <div class="flex flex-wrap items-center gap-2">

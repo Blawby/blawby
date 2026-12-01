@@ -280,7 +280,7 @@ const laterPayments = computed(() => handoff.value?.stay?.installments?.slice(1)
 const stayTotal = computed(() => handoff.value?.stay?.nightly.reduce((sum, price) => sum + price, 0) ?? 0)
 function confirmedPicture(kind: string | null) {
   switch (kind) {
-    case 'stay': return '/images/offers/home.webp'
+    case 'stay': return '/images/empty-states/homes.webp'
     case 'service': return '/images/offers/briefcase.webp'
     case 'table': return '/images/offers/checkout-table.webp'
     case 'experience': return '/images/offers/checkout-class.webp'

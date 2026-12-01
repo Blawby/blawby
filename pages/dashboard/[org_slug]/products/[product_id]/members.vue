@@ -5,8 +5,8 @@
     of its latest payment, where it can be cancelled.
   -->
   <DashboardIndexPanel id="product-members" title="Members">
-    <UAlert v-if="error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(error, 'Members could not be loaded')" />
-    <DashboardEmptyState v-else-if="data && !data.memberships.length" illustration="/images/empty-states/team.webp" title="No members yet" description="Members appear here once Stripe takes their first payment." />
+    <DashboardEmptyState v-if="error" :failure="error" title="Members could not be loaded" :description="getErrorMessage(error, 'Members could not be loaded')" />
+    <DashboardEmptyState v-else-if="data && !data.memberships.length" illustration="/images/empty-states/memberships.webp" title="No members yet" description="Members appear here once Stripe takes their first payment." />
     <EditorNavigationList v-else :groups="groups" />
   </DashboardIndexPanel>
 </template>

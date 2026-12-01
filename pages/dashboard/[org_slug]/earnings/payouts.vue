@@ -15,7 +15,7 @@
       <UAlert v-if="exportError" color="error" title="Export could not be completed" :description="exportError" class="mb-4" />
       <UAlert v-if="error" color="error" :description="error.message" />
       <template v-else-if="data">
-        <DashboardEmptyState v-if="data.configured === false && status === 'success'" illustration="/images/offers/card.webp" title="Payouts start once your business is connected to Stripe.">
+        <DashboardEmptyState v-if="data.configured === false && status === 'success'" illustration="/images/empty-states/payments.webp" title="Payouts start once your business is connected to Stripe.">
           <template #actions><UButton label="Add payout method" :to="`/dashboard/${route.params.org_slug}/payments`" /></template>
         </DashboardEmptyState>
         <template v-else>
@@ -46,7 +46,7 @@
               <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" />
             </NuxtLink>
           </div>
-          <DashboardEmptyState v-else-if="status === 'success' && !loaded.length" illustration="/images/offers/card.webp" title="No matching payouts on this page." />
+          <DashboardEmptyState v-else-if="status === 'success' && !loaded.length" illustration="/images/empty-states/search-empty.webp" title="No matching payouts on this page." />
           <section v-if="other.length" class="mt-8">
             <h2 class="text-base font-semibold text-highlighted">Failed and cancelled</h2>
             <div class="divide-y divide-default">

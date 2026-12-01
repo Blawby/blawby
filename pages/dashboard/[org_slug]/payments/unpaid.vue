@@ -5,9 +5,9 @@
     conversation, where the host asks; nothing here sends a reminder.
   -->
   <DashboardLeafPanel id="organization-unpaid" title="Payments to collect" lead="Rent past its due day, stays that began unpaid, and deposits or retainers not received. Airbnb and other channels collect their own." :footer="false">
-    <UAlert v-if="unpaidError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(unpaidError, 'Unpaid bookings could not be loaded')" />
+    <DashboardEmptyState v-if="unpaidError" :failure="unpaidError" title="Unpaid bookings could not be loaded" :description="getErrorMessage(unpaidError, 'Unpaid bookings request failed')" />
     <DashboardContentLoading v-else-if="unpaidPending" label="Loading" />
-    <DashboardEmptyState v-else-if="!unpaid?.length" illustration="/images/offers/card.webp" icon="i-lucide-circle-check" title="No overdue payments" description="A booking appears here once a payment it owes is overdue." />
+    <DashboardEmptyState v-else-if="!unpaid?.length" illustration="/images/empty-states/payments.webp" icon="i-lucide-circle-check" title="No overdue payments" description="A booking appears here once a payment it owes is overdue." />
     <div v-else class="space-y-6" data-testid="unpaid-bookings">
       <NuxtLink v-for="row in unpaid" :key="row.booking_id" :to="bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id)" class="flex items-center gap-4" :data-testid="`unpaid-${row.booking_id}`">
         <span class="flex size-12 shrink-0 items-center justify-center rounded-full bg-elevated">

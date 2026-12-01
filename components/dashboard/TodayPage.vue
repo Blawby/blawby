@@ -15,21 +15,21 @@
 
     <div class="mx-auto w-full" :class="personalScope ? 'max-w-[640px]' : 'max-w-[1200px]'">
       <UAlert v-if="doneError" class="mb-6" color="error" variant="soft" title="The task could not be updated" :description="getErrorMessage(doneError, 'The request failed')" />
-      <UAlert v-if="loadError" class="mb-6" color="error" variant="soft" :title="`${range === 'today' ? 'Today' : 'Upcoming'} could not be loaded`" :description="getErrorMessage(loadError, 'The request failed')">
+      <DashboardEmptyState v-if="loadError" :failure="loadError" class="mb-6" :title="`${range === 'today' ? 'Today' : 'Upcoming'} could not be loaded`" :description="getErrorMessage(loadError, 'The request failed')">
         <template #actions><UButton color="error" variant="soft" size="xs" @click="() => refresh()">Retry</UButton></template>
-      </UAlert>
+      </DashboardEmptyState>
 
       <!-- A guest account's own visits. -->
       <template v-if="personalScope">
         <ul v-if="visits.length" class="space-y-4" role="list" data-testid="today-list">
           <li v-for="item in visits" :key="item.id"><TodayAgendaCard :item="item" /></li>
         </ul>
-        <DashboardEmptyState v-else-if="!pending && !loadError" illustration="/images/offers/calendar.webp" :title="range === 'today' ? 'No bookings today' : 'No upcoming bookings'" />
+        <DashboardEmptyState v-else-if="!pending && !loadError" illustration="/images/empty-states/calendar.webp" :title="range === 'today' ? 'No bookings today' : 'No upcoming bookings'" />
       </template>
 
       <!-- The business's one list for the person looking. -->
       <template v-else-if="business">
-        <DashboardEmptyState v-if="!business.cards.length && !business.website && !pending && !loadError" illustration="/images/offers/calendar.webp" :title="business.title" data-testid="today-title" />
+        <DashboardEmptyState v-if="!business.cards.length && !business.website && !pending && !loadError" illustration="/images/empty-states/tasks.webp" :title="business.title" data-testid="today-title" />
         <h2 v-else class="wtitle" data-testid="today-title">{{ business.title }}</h2>
         <ul v-if="business.cards.length" class="wgrid" role="list" data-testid="today-list">
           <li v-for="item in business.cards" :key="item.id"><TodayItemCard :item="item" :busy="closing === item.id" @done="markDone" /></li>

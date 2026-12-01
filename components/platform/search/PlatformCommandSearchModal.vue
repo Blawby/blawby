@@ -42,8 +42,11 @@
         </div>
 
         <div class="min-h-0 overflow-y-auto">
-          <p v-if="searchError" role="alert" class="px-5 py-4 text-sm">{{ searchError }}</p>
-          <div v-if="query.trim() && loading" class="px-5 py-10 text-sm" :class="mutedTextClass">
+          <div v-if="searchError" role="alert" class="flex flex-col items-center gap-3 px-5 py-6 text-center text-sm">
+            <img src="/images/empty-states/error.webp" width="112" height="112" alt="" class="size-28 object-contain">
+            <p>{{ searchError }}</p>
+          </div>
+          <div v-else-if="query.trim() && loading" class="px-5 py-10 text-sm" :class="mutedTextClass">
             {{ searchingLabel }}
           </div>
 
@@ -52,7 +55,8 @@
             <p class="mt-2 text-sm leading-6" :class="mutedTextClass">{{ emptyStateHint }}</p>
           </div>
 
-          <div v-else-if="!searchError && results.length === 0" class="px-5 py-10">
+          <div v-else-if="results.length === 0" class="flex flex-col items-center px-5 py-6 text-center">
+            <img src="/images/empty-states/search-empty.webp" width="112" height="112" alt="" class="mb-3 size-28 object-contain">
             <p class="text-sm font-medium" :class="defaultTextClass">{{ noResultsLabel }}</p>
             <p class="mt-2 text-sm leading-6" :class="mutedTextClass">{{ noResultsHint }}</p>
           </div>
@@ -382,11 +386,14 @@ async function runSearch() {
   }
 }
 
-watch(query, () => {
+watch(query, (term) => {
   if (debounceHandle) clearTimeout(debounceHandle)
-  debounceHandle = setTimeout(() => {
-    void runSearch()
-  }, 120)
+  requestSequence += 1
+  results.value = []
+  selectedIndex.value = 0
+  searchError.value = null
+  loading.value = Boolean(term.trim())
+  if (loading.value) debounceHandle = setTimeout(() => { void runSearch() }, 120)
 })
 
 watch(selectedIndex, async () => {

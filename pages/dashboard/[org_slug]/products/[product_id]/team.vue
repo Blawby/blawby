@@ -33,7 +33,7 @@
     <section v-if="cleaning" class="mt-8 space-y-4 border-t border-default pt-6" aria-labelledby="home-cleaning" data-testid="home-cleaning">
       <h2 id="home-cleaning" class="font-semibold text-highlighted">Cleaning</h2>
       <UAlert v-if="cleaningError" color="error" variant="soft" :description="cleaningError" />
-      <p v-if="!cleaning.cleaner_ids.length" class="text-sm text-muted">No cleaner on this home’s team yet: cleans go to {{ cleaning.host.name }}. Give a member with the Cleaner role Tasks access above.</p>
+      <DashboardEmptyState v-if="!cleaning.cleaner_ids.length" illustration="/images/empty-states/team.webp" title="No cleaner on this home’s team yet" :description="`Cleans go to ${cleaning.host.name}. Give a member with the Cleaner role Tasks access above.`" />
       <template v-else>
         <ol class="divide-y divide-default">
           <li v-for="(id, index) in cleaning.cleaner_ids" :key="id" class="flex items-center gap-3 py-3">

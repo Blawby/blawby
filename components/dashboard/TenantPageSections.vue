@@ -11,7 +11,7 @@
       title="Sections"
       :items="listItems"
       empty-title="No sections yet"
-      empty-illustration="/images/empty-states/documents.webp"
+      empty-illustration="/images/empty-states/pages.webp"
       add-label="Add a section"
       reorderable
       @add="navigateTo(`${level.path.value}/new`)"

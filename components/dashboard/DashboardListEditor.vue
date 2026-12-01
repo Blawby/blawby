@@ -50,10 +50,9 @@
       <slot name="filters" />
     </div>
 
-    <UAlert
+    <DashboardEmptyState
       v-if="error"
-      color="error"
-      variant="soft"
+      :failure="error"
       :title="`${title} could not be loaded`"
       :description="error"
     />

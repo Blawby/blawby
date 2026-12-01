@@ -54,7 +54,7 @@
         </button>
       </li>
     </ul>
-    <UEmpty v-else title="No amenities found" icon="i-lucide-search" />
+    <DashboardEmptyState v-else title="No amenities found" illustration="/images/empty-states/search-empty.webp" />
   </div>
 </template>
 

@@ -12,7 +12,7 @@
       :disabled="busy || Boolean(loadError)"
       :addable="!editing"
       :empty-title="`No items in this ${noun} yet`"
-      empty-illustration="/images/empty-states/documents.webp"
+      empty-illustration="/images/empty-states/collections.webp"
       :add-label="menuSection ? 'Add dish' : 'Add item'"
       reorderable
       selectable

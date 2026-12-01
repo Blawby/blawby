@@ -8,7 +8,7 @@
       :loading="status === 'pending'"
       :error="loadError"
       empty-title="No posts yet"
-      empty-illustration="/images/empty-states/documents.webp"
+      empty-illustration="/images/empty-states/articles.webp"
       add-label="Write a post"
       :removing-id="removingId"
       :reorderable="orderedCollection !== null"

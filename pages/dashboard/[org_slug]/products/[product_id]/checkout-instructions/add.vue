@@ -1,6 +1,6 @@
 <template>
   <DashboardIndexPanel id="product-checkout-instruction-choices" title="Choose an instruction" column="leaf">
-    <UAlert v-if="p.arrivalError.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="p.arrivalError.value" />
+    <DashboardEmptyState v-if="p.arrivalError.value" :failure="p.arrivalError.value" title="Instructions could not be loaded" :description="p.arrivalError.value" />
     <div v-if="p.arrivalHome.value && !p.arrivalError.value" class="space-y-4">
       <UButton v-for="task in choices" :key="task.value" :to="p.sectionPath(`checkout-instructions/${task.value}`)" :icon="task.icon" :label="task.label" :disabled="p.saving.value || !p.arrivalManage.value" color="neutral" variant="outline" class="w-full justify-start gap-6 rounded-xl px-6 py-6 text-base" :ui="{ leadingIcon: 'size-7' }" />
       <p v-if="!choices.length" class="text-base text-muted">All checkout instructions have been added.</p>

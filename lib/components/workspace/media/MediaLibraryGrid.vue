@@ -28,7 +28,7 @@
 
     <!-- Error -->
     <UAlert v-if="uploadError" color="error" variant="soft" :description="uploadError" icon="i-lucide-triangle-alert" />
-    <UAlert v-if="mediaError" color="error" variant="soft" :description="getErrorMessage(mediaError, 'Failed to load media')" icon="i-lucide-triangle-alert" />
+    <DashboardEmptyState v-if="mediaError" :failure="mediaError" title="Media could not be loaded" :description="getErrorMessage(mediaError, 'Failed to load media')" />
 
     <!-- Filters -->
     <div class="flex items-center gap-2">
@@ -46,7 +46,7 @@
     <!-- Grid -->
     <DashboardContentLoading v-if="mediaStatus === 'pending' && !media?.media.length" label="Loading media" />
 
-    <DashboardEmptyState v-else-if="!mediaError && media?.media.length === 0" :illustration="kindFilter === 'image' ? '/images/empty-states/photos.webp' : undefined" :title="kindFilter === 'image' ? 'No photos yet. Upload your first photo.' : 'No matching media.'" />
+    <DashboardEmptyState v-else-if="!mediaError && media?.media.length === 0" :illustration="kindFilter === 'image' ? '/images/empty-states/photos.webp' : '/images/empty-states/search-empty.webp'" :title="kindFilter === 'image' ? 'No photos yet. Upload your first photo.' : 'No matching media.'" />
 
     <div v-else class="grid grid-cols-4 gap-2 sm:grid-cols-5 lg:grid-cols-6 overflow-y-auto max-h-80">
       <button

@@ -40,7 +40,11 @@
 
       <section>
         <h2 class="text-lg font-semibold text-highlighted">Device history</h2>
-        <UAlert v-if="account.sessionsError.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="account.sessionsError.value" class="mt-3" />
+        <UAlert v-if="account.sessionsError.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="account.sessionsError.value" class="mt-3">
+          <template v-if="account.sessionsRequireSignIn.value" #actions>
+            <UButton color="neutral" variant="outline" label="Sign in again" :loading="account.signingInAgain.value" @click="account.signInAgain" />
+          </template>
+        </UAlert>
         <div v-else class="mt-2 divide-y divide-default">
           <div v-for="device in account.sessions.value" :key="device.token" class="flex items-start justify-between gap-4 py-4">
             <div class="min-w-0">

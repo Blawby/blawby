@@ -1,7 +1,7 @@
 import { parseHomesAdding } from '~/server/utils/billing'
 import { stayAccessFor } from '~/server/domain/stays'
 import { memberAccessPrincipal, roleAllows, assertRoleAllows, assertOrganizationWideAccess } from '~/server/utils/member-access'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { getDashboardMemberContext, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
 import { readDashboardAgenda } from '~/server/utils/dashboard-agenda-reader'
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { readDashboardBookingValue, readDashboardEarnings, readDashboardEarningsOverview, readDashboardPayoutsDocument } from '~/server/utils/dashboard-earnings'
@@ -122,13 +122,13 @@ export default defineHandler(event => {
               if (location?.organization_id !== organization.id || location.resource.location.location.slug !== query.location_slug) throw new HTTPError({ statusCode: 404, message: 'Location was not read for this document' })
               return location.resource
             }
-            const index = event.context.dashboardLocations as { organization_id: string; include_inactive: boolean; resource: unknown } | undefined
-            if (query.organization === 'true' && (query.status === 'all') === index?.include_inactive && index?.organization_id === organization.id) return index.resource
+            const index = event.context.dashboardLocations as { organization_id: string; include_inactive: boolean; locations: unknown[] } | undefined
+            if (query.organization === 'true' && (query.status === 'all') === index?.include_inactive && index?.organization_id === organization.id) return readOrganizationLocationIndex(organization, index.locations)
             const product = event.context.dashboardProduct as { organization_id: string; resource: { locations: unknown[] } } | undefined
-            if (query.organization === 'true' && query.status === 'all' && product?.organization_id === organization.id) return { success: true, locations: product.resource.locations }
-            const locations = query.organization === 'true' ? website?.content.get('post-locations') : null
-            if (!locations) throw new HTTPError({ statusCode: 404, message: 'Locations were not read for this document' })
-            return locations
+            if (query.organization === 'true' && query.status === 'all' && product?.organization_id === organization.id) return readOrganizationLocationIndex(organization, product.resource.locations)
+            const locations = query.organization === 'true' && query.status !== 'all' ? website?.content.get('post-locations') : null
+            if (!Array.isArray(locations)) throw new HTTPError({ statusCode: 404, message: 'Locations were not read for this document' })
+            return readOrganizationLocationIndex(organization, locations)
           }
           case '/api/dashboard/newsletter': {
             const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })

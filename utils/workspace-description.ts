@@ -1,5 +1,7 @@
 import { z } from 'zod'
-import { rolesAllowing } from '~/utils/organization-access'
+import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
+import { isLegalPractice } from '~/utils/site-routing'
+import { isOrganizationWideRole, rolesAllowing } from '~/utils/organization-access'
 import { getVerticalLabel } from '~/utils/vertical-copy'
 
 /**
@@ -36,6 +38,17 @@ const kitchenRoles = new Set<string>(rolesAllowing({ menu: ['read'] }))
 export function catalogAccess(role: string): 'products' | 'menu' | 'none' {
   const roles = role.split(',').map(value => value.trim())
   return roles.some(value => productRoles.has(value)) ? 'products' : roles.some(value => kitchenRoles.has(value)) ? 'menu' : 'none'
+}
+
+export function locationIndexTitle(vertical: string | null) {
+  return isLegalPractice(vertical) ? 'Offices' : 'Locations'
+}
+
+export function organizationLocationIndex<T>(organization: { vertical: string | null; role: string; onboarding_status: string }, locations: T[]) {
+  return {
+    success: true as const, title: locationIndexTitle(organization.vertical),
+    can_create: isOrganizationWideRole(organization.role) && hasCompletedWebsiteSetup(organization), locations,
+  }
 }
 
 export function describeWorkspace(organization: { vertical: string | null; role: string }): WorkspaceDescription {

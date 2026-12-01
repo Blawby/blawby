@@ -1,3 +1,4 @@
+import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { slugifyTitle } from '~/utils/post-slugs'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { coordinatesFailure, parseMapUrl } from '~/utils/location-map'
@@ -250,7 +251,7 @@ export async function createLocation(
 
   const organization = await queryFirst<{ onboarding_status: string }>(db, 'SELECT onboarding_status FROM organization WHERE id = ?', [organizationId]);
   if (!organization) return { status: 404, data: { error: 'Organization not found.', code: 'ORGANIZATION_NOT_FOUND', field: 'organization_id' } };
-  if (organization.onboarding_status !== 'active') {
+  if (!hasCompletedWebsiteSetup(organization)) {
     return { status: 409, data: { error: 'Finish website setup before adding another location.', code: 'ONBOARDING_INCOMPLETE' } };
   }
   const title = input.title.trim();

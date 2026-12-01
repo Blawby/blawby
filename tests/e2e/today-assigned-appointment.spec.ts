@@ -115,6 +115,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     // Organization-wide surfaces conceal what a member's role cannot reach with 404.
     const deniedAnalytics = await memberContext.request.get('/api/dashboard/analytics', { params: { org: SLUG } })
     expect(deniedAnalytics.status(), await deniedAnalytics.text()).toBe(404)
+    const officeIndex = await body(await memberContext.request.get('/api/dashboard/locations', { params: { org: SLUG, organization: 'true', status: 'all' } }), 200)
+    expect(officeIndex).toMatchObject({ title: 'Offices', can_create: false, locations: [] })
     const assignedRead = await body<{ booking: DashboardBookingDetails }>(
       await memberContext.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(assignedRead.booking).toMatchObject({ conversation_id: requestId, assigned_member_id: actor.id })
@@ -134,6 +136,11 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const memberPage = await memberContext.newPage()
     await dismissPreviewToolbar(memberPage)
     await memberPage.setViewportSize({ width: 1440, height: 900 })
+    expect((await memberPage.goto(new URL(`${DASHBOARD}/locations`, baseURL!).href))?.status()).toBe(200)
+    const offices = memberPage.locator('#dashboard-panel-locations')
+    await expect(offices.getByRole('heading', { name: 'Offices', exact: true })).toBeVisible()
+    await expect(offices.getByText('No offices yet', { exact: true })).toBeVisible()
+    await expect(offices.getByRole('link', { name: /^Add (office|your first office)$/ })).toHaveCount(0)
     const productPath = `${DASHBOARD}/products/${product.id}`
     expect((await memberPage.goto(new URL(`${productPath}/description`, baseURL!).toString()))?.status()).toBe(200)
     await waitForNuxtHydration(memberPage)

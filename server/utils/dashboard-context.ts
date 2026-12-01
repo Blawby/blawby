@@ -1,3 +1,4 @@
+import { organizationLocationIndex } from '~/utils/workspace-description'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import type { LocationRecord } from '~/server/utils/location-management'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -10,7 +11,7 @@ import type { H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { assertOrganizationWideAccess, assignedOfferingCondition, BATCH_VIEWER, withViewer, locationAccessSql, type ViewerTerms, joinedMembership, memberAccessPrincipal, membershipByIdQuery, membershipBySlugQuery, resolveUserOrganization, type OfferingReadScope, type ResolvedMembership } from '~/server/utils/member-access'
+import { assertOrganizationWideAccess, assertRoleAllows, roleAllows, assignedOfferingCondition, BATCH_VIEWER, withViewer, locationAccessSql, type ViewerTerms, joinedMembership, memberAccessPrincipal, membershipByIdQuery, membershipBySlugQuery, resolveUserOrganization, type OfferingReadScope, type ResolvedMembership } from '~/server/utils/member-access'
 
 import { parsePostalAddress } from '~/utils/postal-address'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -298,6 +299,13 @@ export async function getDashboardLocationContext(event: H3Event, locationId: st
   const location = context.rows[0]!.results[0] as DashboardLocationContextRow | undefined
   if (!location) throw new HTTPError({ statusCode: 404, message: 'Location not found or access denied' })
   return { ...context, location }
+}
+
+export async function readOrganizationLocationIndex<T>(organization: DashboardOrganizationRow, locations: T[]) {
+  if (!await roleAllows({ ...organization, permissions: { products: ['read'] } })) {
+    await assertRoleAllows({ ...organization, permissions: { products: ['assigned'] } })
+  }
+  return organizationLocationIndex(organization, locations)
 }
 
 /** The organization location list uses the same catalog scope on every surface. */

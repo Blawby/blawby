@@ -318,7 +318,9 @@ test.describe('dashboard pane hierarchy', () => {
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)
-      const office = (await officesRead.json() as { locations: DashboardLocation[] }).locations.find(location => location.status === 'active')
+      const officeIndexRead = await officesRead.json()
+      expect(officeIndexRead).toMatchObject({ title: 'Offices', can_create: true })
+      const office = (officeIndexRead.locations as DashboardLocation[]).find(location => location.status === 'active')
       expect(office, 'the firm has an authored active office').toBeDefined()
       await open(page, `${services}/products/${productId}/name`)
       await page.locator('#dashboard-panel-product').getByRole('button', { name: 'Add detail', exact: true }).click()
@@ -343,7 +345,10 @@ test.describe('dashboard pane hierarchy', () => {
       const officeProducts = (await catalogRead.json() as { products: Product[] }).products.filter(product => product.locations.some(location => location.location_id === office!.id))
       expect(officeProducts.some(product => product.id === productId)).toBe(true)
       const overviewPath = '/api/dashboard/locations'
-      await open(page, `${services}/locations/${office!.slug}`)
+      await open(page, `${services}/locations`)
+      const offices = page.locator('#dashboard-panel-locations')
+      await expect(offices.getByRole('link', { name: 'Add office', exact: true })).toHaveAttribute('href', `${services}/locations/new`)
+      await offices.getByRole('link', { name: office!.title, exact: true }).click()
       const overviewResponse = await page.request.get(overviewPath, { params: { org: seededTenant('legal').slug, view: 'editor', location_slug: office!.slug } })
       expect(overviewResponse.status(), await overviewResponse.text()).toBe(200)
       expect((await overviewResponse.json() as { catalog: CatalogCounts }).catalog).toEqual(countCatalog(officeProducts))

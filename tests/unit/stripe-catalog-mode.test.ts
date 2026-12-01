@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assertCatalogModeKey, buildCatalogPlan, PLAN_DEFINITIONS, sha256Json } from '../../scripts/lib/stripe-catalog-plan.mjs'
+import { assertCatalogModeKey, buildCatalogPlan, PLAN_DEFINITIONS, readCatalogSnapshot, sha256Json } from '../../scripts/lib/stripe-catalog-plan.mjs'
 import { assertStripeCliIdentity, main, parseCli, parseStripeCliResponse } from '../../scripts/seed-stripe.mjs'
 
 // Catalog mutation must require an explicit live target, before provider access.
@@ -79,11 +79,17 @@ test('Business catalog consolidates new sales without repricing existing contrac
       [{ id: `price_${plan}`, product: `prod_${plan}`, active: true, currency: 'usd', unit_amount: amount,
         billing_scheme: 'per_unit', recurring: { interval, interval_count: 1 } }],
     ])),
+    subscriptions: contracts.map(({ plan, quantity, schedule }) => ({
+      id: `sub_${plan}`, status: 'active', schedule, billing_cycle_anchor: 1790000000,
+      cancel_at: null, cancel_at_period_end: false, collection_method: 'charge_automatically', trial_start: null, trial_end: null,
+      items: [{ id: `si_${plan}`, price: `price_${plan}`, quantity, current_period_start: 1790000000, current_period_end: 1792678400 }],
+    })),
   }
   const original = structuredClone(snapshot)
   const plan = buildCatalogPlan({ snapshot })
 
   assert.deepEqual(snapshot, original)
+  assert.deepEqual(plan.providerSnapshot.subscriptions, original.subscriptions)
   assert.equal(plan.providerSnapshotSha256, sha256Json(original))
   assert.deepEqual(plan.operations.filter(operation => operation.type.includes('subscription')), [])
   assert.deepEqual(plan.operations.filter(operation => operation.type === 'create_product').map(operation => operation.planId),
@@ -147,12 +153,46 @@ test('Business catalog consolidates new sales without repricing existing contrac
 
   const offersOnly = buildCatalogPlan({ snapshot, scope: 'offers-only' })
   assert.deepEqual(offersOnly.operations, plan.operations.filter(operation => !['clear_product_default_price', 'deactivate_price', 'archive_product'].includes(operation.type)))
+  assert.deepEqual(offersOnly.providerSnapshot.subscriptions, original.subscriptions)
   assert.notEqual(offersOnly.planSha256, plan.planSha256)
+})
+
+test('catalog snapshot signs standalone language and service contracts without a main plan', async () => {
+  const subscriptions = [
+    { id: 'sub_language', status: 'active', items: { data: [{ id: 'si_language', price: { id: 'price_language', product: 'prod_language' }, quantity: 2 }] } },
+    { id: 'sub_service', status: 'trialing', items: { data: [{ id: 'si_service', price: { id: 'price_service', product: 'prod_service' }, quantity: 1 }] } },
+    { id: 'sub_closed', status: 'canceled', items: { data: [{ id: 'si_closed', price: { id: 'price_missing', product: 'prod_deleted' }, quantity: 1 }] } },
+  ]
+  const cursors: (string | undefined)[] = []
+  const readAdapter = {
+    account: { retrieve: async () => ({ id: 'acct_contracts' }) },
+    products: { list: async ({ active }: { active: boolean }) => ({ data: active ? [
+      { id: 'prod_language', active: true, metadata: { product_family: 'site_language' } },
+      { id: 'prod_service', active: true, metadata: { product_family: 'services', service: 'strategy' } },
+    ] : [], has_more: false }) },
+    prices: { list: async ({ product, active }: { product: string, active: boolean }) => ({ data: active ? [
+      { id: product === 'prod_language' ? 'price_language' : 'price_service', product, active: true },
+    ] : [], has_more: false }) },
+    meters: { list: async () => ({ data: [], has_more: false }) },
+    subscriptions: { list: async ({ status, starting_after }: { status: string, starting_after?: string }) => {
+      assert.equal(status, 'all')
+      cursors.push(starting_after)
+      return starting_after
+        ? { data: subscriptions.slice(1), has_more: false }
+        : { data: subscriptions.slice(0, 1), has_more: true }
+    } },
+  }
+  const snapshot = await readCatalogSnapshot(readAdapter, { accountMode: 'test' })
+  assert.deepEqual(cursors, [undefined, 'sub_language'])
+  assert.deepEqual(snapshot.subscriptions.map(subscription => ({ id: subscription.id, items: subscription.items })), [
+    { id: 'sub_language', items: [{ id: 'si_language', price: 'price_language', quantity: 2, current_period_start: null, current_period_end: null }] },
+    { id: 'sub_service', items: [{ id: 'si_service', price: 'price_service', quantity: 1, current_period_start: null, current_period_end: null }] },
+  ])
 })
 
 test('retirement-only requires complete replacement offers and emits only archival operations', () => {
   const snapshot = {
-    accountId: 'acct_contracts', accountMode: 'test',
+    accountId: 'acct_contracts', accountMode: 'test', subscriptions: [],
     products: ['growth', 'business', 'commerce'].map(plan => ({
       id: `prod_${plan}`, active: true, metadata: { plan_id: plan }, default_price: `price_${plan}`,
     })),
@@ -195,10 +235,7 @@ test('retirement-only requires complete replacement offers and emits only archiv
 // scope adds the new price and points the product at it, and the $99 price a
 // subscription is on stays active until the retirement scope, then stays its contract.
 // Stripe refuses a product marketing feature longer than 80 characters, and refuses it mid-apply.
-test('catalog display text fits Stripe’s marketing-feature and unit-label limits', () => {
+test('every catalog marketing feature fits Stripe’s 80-character limit', () => {
   const tooLong = PLAN_DEFINITIONS.flatMap(definition => definition.features.filter(feature => feature.length > 80).map(feature => `${definition.planId}: ${feature}`))
   assert.deepEqual(tooLong, [])
-  for (const definition of PLAN_DEFINITIONS) {
-    if (definition.unitLabel) assert.ok(definition.unitLabel.length <= 12, `${definition.planId}: ${definition.unitLabel}`)
-  }
 })

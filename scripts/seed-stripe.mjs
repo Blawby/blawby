@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { execFile } from 'node:child_process'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseArgs, parseEnv, promisify } from 'node:util'
+import { parseArgs, promisify } from 'node:util'
 import Stripe from 'stripe'
 import {
   OFFERED_PLAN_IDS,
@@ -38,9 +38,27 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(SCRIPT_DIR, '..')
 const execFileAsync = promisify(execFile)
 
+function loadEnv() {
+  try {
+    const raw = readFileSync(resolve(process.cwd(), '.env'), 'utf-8')
+    const env = {}
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('#')) continue
+      const eq = trimmed.indexOf('=')
+      if (eq === -1) continue
+      const key = trimmed.slice(0, eq).trim()
+      const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '')
+      env[key] = val
+    }
+    return env
+  } catch {
+    return {}
+  }
+}
+
 function secretKeyFromEnv() {
-  const path = resolve(process.cwd(), '.env')
-  const env = existsSync(path) ? parseEnv(readFileSync(path, 'utf-8')) : {}
+  const env = loadEnv()
   return process.env.STRIPE_SECRET_KEY || env.STRIPE_SECRET_KEY || ''
 }
 
@@ -50,6 +68,7 @@ function stripeReadAdapter(stripe, assertMode) {
     account: { retrieve: () => stripe.accounts.retrieve(null) },
     products: stripe.products,
     prices: stripe.prices,
+    subscriptions: stripe.subscriptions,
     meters: stripe.billing.meters,
   }
 }

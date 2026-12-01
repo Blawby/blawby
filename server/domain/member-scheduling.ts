@@ -78,14 +78,29 @@ function memberSchedulingSummary(row: MemberScheduling, linked: boolean) {
  }
 }
 
-/** The member's settings and live calendar conflicts, read when opening their availability. */
+/** Saved settings remain editable when the selected Google account needs reconnecting. */
+export function prepareMemberSchedulingSettings(organizationId: string, memberId: string) {
+ const query={query:`SELECT s.*,
+  EXISTS(SELECT 1 FROM account a JOIN member m ON m.userId=a.userId WHERE a.id=s.calendar_account_id AND a.providerId='google' AND m.id=s.member_id AND m.organizationId=s.organization_id) linked
+  FROM member_scheduling s WHERE s.organization_id=? AND s.member_id=?`,params:[organizationId,memberId]}
+ return {query,read(result:D1Result){
+  const row=result.results[0] as (MemberScheduling & {linked:number})|undefined
+  return row?memberSchedulingSummary(row,Boolean(row.linked)):null
+ }}
+}
+export async function readMemberSchedulingSettings(db: DbClient, organizationId: string, memberId: string) {
+ const plan=prepareMemberSchedulingSettings(organizationId,memberId)
+ const [result]=await executeBatch(db,[plan.query])
+ return plan.read(result!)
+}
+
+/** Live calendar conflicts fail visibly when Google availability cannot be read. */
 export async function readMemberScheduling(db: DbClient, env: CloudflareEnv, organizationId: string, memberId: string) {
- const row=await queryFirst<MemberScheduling>(db,'SELECT * FROM member_scheduling WHERE organization_id=? AND member_id=?',[organizationId,memberId])
- if (!row) return null
- const linked = row.calendar_account_id ? await queryFirst(db,"SELECT a.id FROM account a JOIN member m ON m.userId=a.userId WHERE a.id=? AND a.providerId='google' AND m.id=? AND m.organizationId=?",[row.calendar_account_id,memberId,organizationId]) : null
- const checking = Boolean(row.calendar_account_id) && (JSON.parse(row.calendar_ids_json) as string[]).length>0 && Boolean(linked)
+ const saved=await readMemberSchedulingSettings(db,organizationId,memberId)
+ if (!saved) return null
+ const checking = saved.calendar_status==='ready'
  const now = Date.now()
- const busy = checking ? await memberBusy(env, row, { from: new Date(now).toISOString(), until: new Date(now+BUSY_HORIZON_MS).toISOString() }) : []
+ const busy = checking ? await memberBusy(env, {organization_id:organizationId,calendar_account_id:saved.calendar_account_id,calendar_ids_json:JSON.stringify(saved.calendar_ids)}, { from: new Date(now).toISOString(), until: new Date(now+BUSY_HORIZON_MS).toISOString() }) : []
  const conflicts = checking ? await queryAll<{ session_id: string; starts_at: string; ends_at: string; booking_count: number; total: number }>(db, `
   SELECT s.id session_id,s.starts_at,s.ends_at,count(b.id) booking_count,count(*) OVER() total
   FROM bookings b JOIN product_sessions s ON s.id=b.product_session_id AND s.organization_id=b.organization_id
@@ -96,7 +111,7 @@ export async function readMemberScheduling(db: DbClient, env: CloudflareEnv, org
  return {
   calendar_conflict_count:conflicts[0]?.total??0,
   calendar_conflicts:conflicts.map(({total,...conflict})=>conflict),
-  ...memberSchedulingSummary(row, Boolean(linked)),
+  ...saved,
  }
 }
 export async function writeMemberScheduling(actor: SchedulingActor, memberId: string, input: {timezone?: string; weekly?: WorkingHours[]; time_off?: SchedulingInterval[]; updated_at: string | null; public_name?: string | null; public_photo_url?: string | null; public_bio?: string | null; public_approved?: boolean}) {
@@ -139,7 +154,7 @@ export async function writeMemberScheduling(actor: SchedulingActor, memberId: st
   if(error instanceof Error && /malformed JSON/.test(error.message))throw new HTTPError({statusCode:409,message:'Member settings changed; reload before saving',cause:error})
   throw error
  })
- const saved=await readMemberScheduling(db,actor.env,actor.organizationId,memberId)
+ const saved=await readMemberSchedulingSettings(db,actor.organizationId,memberId)
  if(!saved)throw new HTTPError({statusCode:500,message:'Saved member settings could not be read back'})
  return saved
 }

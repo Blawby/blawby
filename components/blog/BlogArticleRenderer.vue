@@ -54,7 +54,7 @@
           <div v-if="editable && showInserter(index, block)" class="mb-2 sm:absolute sm:right-full sm:top-0 sm:mb-0 sm:mr-2">
             <button
               class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/60 transition hover:border-current/60 hover:text-current"
-              :aria-label="inserterIndex === index ? 'Close the insert menu' : 'Insert an image, video, question list, how-to, call to action, divider, or transcript'"
+              :aria-label="inserterIndex === index ? 'Close the insert menu' : 'Insert an image, video, question list, how-to, call to action, newsletter signup, divider, or transcript'"
               :aria-expanded="inserterIndex === index"
               @click="toggleInserter(index)"
             >
@@ -257,7 +257,7 @@ const props = withDefaults(defineProps<{
   excerpt: null, publishedAt: null, updatedAt: null, authorName: null, authorImage: null, organizationName: null,
   editable: false, site: 'tenant', showHeader: true, showMeta: true,
 })
-const emit = defineEmits<{ 'update:title': [value: string]; 'update:block': [index: number, block: BlogEditorBlock]; 'insert-block': [index: number, cursorPosition: number]; 'insert-block-type': [index: number, type: string]; 'move-block': [index: number, delta: -1 | 1]; 'merge-block': [index: number, direction: 'back' | 'forward']; 'split-insert': [index: number, payload: { after: string; blockType: 'image' | 'faq' | 'how_to'; editorMode: 'rich' | 'source' }] }>()
+const emit = defineEmits<{ 'update:title': [value: string]; 'update:block': [index: number, block: BlogEditorBlock]; 'insert-block': [index: number, cursorPosition: number]; 'insert-block-type': [index: number, type: string]; 'move-block': [index: number, delta: -1 | 1]; 'merge-block': [index: number, direction: 'back' | 'forward']; 'split-insert': [index: number, payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe'; editorMode: 'rich' | 'source' }] }>()
 const authorInitials = computed(() => String(props.authorName || props.organizationName || 'A').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())
 provideMediaPreviews(ref(false))
 const reducedMotion = usePreferredReducedMotion()

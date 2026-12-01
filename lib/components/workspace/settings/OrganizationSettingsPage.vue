@@ -451,6 +451,7 @@ import type { SitePalette } from '~/shared/site-palette'
 import type { LogoPresentation } from '~/shared/media-placement-contract'
 import type { FormQuestion } from '~/shared/form-questions'
 import type { FormQuestionWrite } from '~/utils/form-question-editing'
+import type { StoredSiteNavigation } from '~/utils/site-navigation'
 
 export interface OrganizationSettingsForm {
   name: string
@@ -514,6 +515,9 @@ export interface OrganizationSettingsResponse {
   lodging_booking_choices?: LodgingBookingChoice[]
   inquiry_questions: FormQuestion[]
   inquiry_questions_revision: string
+  /** The owner's header and footer links, or null while the site uses its automatic ones. */
+  navigation: StoredSiteNavigation | null
+  navigation_revision: string
   vertical?: string
   reviews_count?: number
   average_rating?: number
@@ -557,6 +561,12 @@ export interface OrganizationSettingsEditor {
   inquiryQuestions: ComputedRef<FormQuestion[] | null>
   /** Replaces them over the revision last read, then keeps Website on the saved settings. Throws what the writer refused. */
   saveInquiryQuestions: (questions: readonly FormQuestionWrite[]) => Promise<void>
+  /** The site's header and footer links as saved, or null (automatic) until changed. */
+  navigation: ComputedRef<StoredSiteNavigation | null>
+  /** The site's pages a link can name. */
+  pages: ComputedRef<import('~/composables/useTenantPageDraft').TenantPageListRow[]>
+  /** Replaces the navigation over the revision last read; null returns to the automatic links. Throws what the writer refused. */
+  saveNavigation: (navigation: StoredSiteNavigation | null) => Promise<void>
 }
 
 export const organizationSettingsEditorKey = Symbol('organization-settings-editor') as InjectionKey<OrganizationSettingsEditor>
@@ -655,6 +665,7 @@ const isSettingsResponse = (value: unknown): value is { success: boolean; settin
   && (value.settings.consultation_mode === null || value.settings.consultation_mode === 'native' || value.settings.consultation_mode === 'external_url' || value.settings.consultation_mode === 'native_disabled')
   && isOrganizationStatus(value.settings.status)
   && Array.isArray(value.settings.inquiry_questions) && typeof value.settings.inquiry_questions_revision === 'string'
+  && (value.settings.navigation === null || isRecord(value.settings.navigation)) && typeof value.settings.navigation_revision === 'string'
 function isOrganizationStatus(value: unknown): value is OrganizationStatus {
   return value === 'active' || value === 'inactive' || value === 'suspended'
 }
@@ -709,6 +720,12 @@ const brandLocalizationFields = computed(() => [
   { key: 'name', label: 'Brand name', source: loadedSettings.value?.name },
   { key: 'brand_description', label: 'Description', source: loadedSettings.value?.brand_description, multiline: true, rows: 6 },
 ])
+const navigationSummary = computed(() => {
+  const navigation = loadedSettings.value?.navigation
+  if (!navigation) return 'Automatic'
+  const parts = [navigation.header ? `${navigation.header.length} header ${navigation.header.length === 1 ? 'link' : 'links'}` : null, navigation.footer_columns ? `${navigation.footer_columns.length} footer ${navigation.footer_columns.length === 1 ? 'column' : 'columns'}` : null, navigation.header_action ? 'button' : null].filter(Boolean)
+  return parts.join(' · ') || 'Automatic'
+})
 const nameCharactersRemaining = computed(() => 50 - form.name.length)
 const descriptionCharactersRemaining = computed(() => 500 - form.brand_description.length)
 
@@ -721,6 +738,7 @@ const brandItems = computed<EditorNavigationItem[]>(() => [
   // Every customer site has its colors; Blawby's own site keeps fixed ones.
   ...(loadedSettings.value?.palette ? [{ id: 'color', label: 'Colors', summary: paletteSource.value === 'custom' ? 'Your colors' : 'Default colors', icon: 'i-lucide-palette', to: `${brandPath.value}/color` }] : []),
   { id: 'font', label: 'Website font', summary: loadedSettings.value?.display.font_label, icon: 'i-lucide-type', to: `${brandPath.value}/font` },
+  { id: 'navigation', label: 'Navigation', summary: navigationSummary.value, icon: 'i-lucide-menu', to: `${brandPath.value}/navigation` },
   { id: 'favicon', label: 'Favicon', summary: loadedSettings.value?.media?.some(item => item.slot === 'favicon') ? 'Icon selected' : 'Not set', icon: 'i-lucide-globe', to: `${brandPath.value}/favicon` },
   { id: 'sharing-image', label: 'Social sharing image', summary: loadedSettings.value?.media?.some(item => item.slot === 'social_share') ? 'Image selected' : 'Not set', icon: 'i-lucide-share-2', to: `${brandPath.value}/sharing-image` },
   { id: 'translations', label: 'Translations', summary: 'Translate the brand name and description', icon: 'i-lucide-languages', to: `${brandPath.value}?editMode=translations` },
@@ -1078,6 +1096,10 @@ async function saveInquiryQuestions(questions: readonly FormQuestionWrite[]) {
   if (!loadedSettings.value) throw new Error('Read the website settings before editing the inquiry form.')
   await patchSettings({ inquiry_questions: questions, expected_inquiry_questions_revision: loadedSettings.value.inquiry_questions_revision })
 }
+async function saveNavigation(navigation: StoredSiteNavigation | null) {
+  if (!loadedSettings.value) throw new Error('Read the website settings before editing the navigation.')
+  await patchSettings({ navigation, expected_navigation_revision: loadedSettings.value.navigation_revision })
+}
 provide(organizationSettingsEditorKey, {
   form,
   organizationId,
@@ -1106,5 +1128,8 @@ provide(organizationSettingsEditorKey, {
   save: saveCurrentEditor,
   inquiryQuestions: computed(() => loadedSettings.value?.inquiry_questions ?? null),
   saveInquiryQuestions,
+  navigation: computed(() => loadedSettings.value?.navigation ?? null),
+  pages: computed(() => settingsResource.value?.pages ?? []),
+  saveNavigation,
 })
 </script>

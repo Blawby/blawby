@@ -53,6 +53,7 @@ export const useOrganizationShellState = () => {
   const can_schedule = computed(() => data.value?.can_schedule ?? false);
   const compliance = computed(() => data.value?.compliance ?? null);
   const page_links = computed(() => data.value?.page_links ?? []);
+  const navigation = computed(() => data.value?.navigation ?? null);
   const search_console_verification = computed(() => data.value?.search_console_verification ?? null);
   const platform_messages = useState<Record<string, string> | null>('platform-locale-messages', () => null)
   watch(
@@ -70,6 +71,7 @@ export const useOrganizationShellState = () => {
     can_schedule,
     compliance,
     page_links,
+    navigation,
     search_console_verification,
     data,
     pending,

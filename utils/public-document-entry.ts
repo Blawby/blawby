@@ -42,6 +42,9 @@ document.addEventListener('click', (event) => {
   if (phone) interaction('phone_click', 'external_handoff', { phone: phone.slice(4) })
   const consultation = event.target.closest<HTMLElement>('[data-public-consultation]')?.dataset.publicConsultation
   if (consultation) interaction('consultation_cta_click', /^https?:\/\//i.test(consultation) ? 'external_booking_handoff' : 'schedule_navigation', { page_type: 'header' })
+  if (event.target.closest('[data-public-nav-action]')) interaction('nav_cta_click', 'external_handoff', { page_type: 'header' })
+  const outbound = event.target.closest<HTMLAnchorElement>('a[data-public-nav-outbound]')?.href
+  if (outbound) interaction('outbound_click', 'external_handoff', { url: outbound })
 })
 const header = document.querySelector('[data-tenant-critical-header]')
 if (header) new ResizeObserver(() => {

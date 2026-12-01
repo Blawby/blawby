@@ -92,6 +92,10 @@ export interface UpdateOrganizationSettingsRequest {
   inquiry_questions?: unknown
   /** The inquiry questions revision the caller read; required with inquiry_questions. */
   expected_inquiry_questions_revision?: string
+  /** The site's whole navigation (utils/site-navigation.ts), or null to return to the automatic one. */
+  navigation?: unknown
+  /** The navigation revision the caller read; required with navigation. */
+  expected_navigation_revision?: string
 }
 
 export interface LaunchReadiness {

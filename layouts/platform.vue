@@ -18,6 +18,9 @@ import { formatPlatformTitle } from '~/utils/social-metadata'
 import '~/assets/css/platform-entry.css'
 
 const { fontPreset } = usePublicSiteBrand()
+// The header and footer render Blawby's navigation from the shell, so it is read before they render.
+const shell = useOrganizationShellState()
+if (import.meta.server) await shell.ready
 
 // The stable surface file is written by `nuxt build`; under `nuxt dev` Vite serves
 // the imported entry itself, so the link exists only in built output.

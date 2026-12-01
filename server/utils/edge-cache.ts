@@ -6,6 +6,7 @@ import { getEventContext, type HTTPEvent } from 'nitro/h3'
 import { useRuntimeConfig } from 'nitro/runtime-config'
 import { hostnameOf, isNonProductionHost } from '~/server/utils/tenant-hosts'
 import { isNonIndexableHost } from '~/server/utils/seo-policy'
+import { PREVIEW_COOKIE_NAME } from '~/server/utils/preview-token'
 
 export const PUBLIC_CACHE_REVISION_SQL = '(SELECT id FROM public_resource_cache_invalidations WHERE organization_id = o.id ORDER BY rowid DESC LIMIT 1)'
 
@@ -33,7 +34,7 @@ export function publicCacheRevision(event: H3Event | HTTPEvent, db: DbClient, or
  * Private non-production hosts use the same policy as public-html-cache: no
  * shared HTML entry may be read or written for them.
  */
-export async function buildHtmlCacheKey(event: H3Event | HTTPEvent): Promise<string | null> {
+export async function buildHtmlCacheKey(event: H3Event | HTTPEvent, organizationId: unknown = getEventContext(event).organizationId): Promise<string | null> {
 
   const request = event.req
   const cfRequest = request
@@ -47,12 +48,36 @@ export async function buildHtmlCacheKey(event: H3Event | HTTPEvent): Promise<str
   const buildId = useRuntimeConfig().app?.buildId
   if (!buildId) return null
   const path = 'path' in event ? event.path : new URL(request.url).pathname
-  const organizationId = getEventContext(event).organizationId
   if (typeof organizationId !== 'string' || !organizationId) return null
   const db = (request.runtime?.cloudflare?.env as { DB?: DbClient } | undefined)?.DB
   if (!db) throw new Error('DB is not bound; the public cache revision cannot be read')
   const revision = await publicCacheRevision(event, db, organizationId)
   return `html:${host}:${buildId}:${encodeURIComponent(revision ?? '')}:${path}`
+}
+
+const HTML_CACHE_SKIP_PREFIXES = ['/api/', '/dashboard', '/auth/', '/signup', '/login', '/_nuxt/', '/assets/', '/_ipx/']
+
+/**
+ * The cached HTML this request is served, read once per request. Tenant
+ * resolution asks first, so a hit reads no page statements; the edge-cache
+ * middleware then serves it.
+ *
+ * Never cached: non-GET requests, auth-gated paths, a signed-in visitor's
+ * request, an owner's preview, and paths with query strings.
+ */
+export function cachedHtml(event: H3Event | HTTPEvent, organizationId: string): Promise<string | null> {
+  return oncePerRequest(event, `cached-html:${organizationId}`, async () => {
+    if (event.req.method !== 'GET') return null
+    const url = new URL(event.req.url)
+    if (HTML_CACHE_SKIP_PREFIXES.some(prefix => url.pathname.startsWith(prefix)) || url.search) return null
+    const cookies = event.req.headers.get('cookie') ?? ''
+    if (cookies.includes('better-auth.session_token') || cookies.includes(`${PREVIEW_COOKIE_NAME}=`)) return null
+    const key = await buildHtmlCacheKey(event, organizationId)
+    if (!key) return null
+    const kv = (event.req.runtime?.cloudflare?.env as { ORGANIZATION_CACHE?: KVNamespace } | undefined)?.ORGANIZATION_CACHE
+    if (!kv) return null
+    return kv.get(key, 'text')
+  })
 }
 
 /**

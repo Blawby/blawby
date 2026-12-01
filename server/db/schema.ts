@@ -566,6 +566,7 @@ export const products = sqliteTable("products", {
 	check("products_instants_check", sql`(created_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at) AND (updated_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at)`),
 	unique("products_org_id_unique").on(table.organization_id, table.id),
 	unique("products_org_slug_unique").on(table.organization_id, table.slug),
+	index("products_org_kind_idx").on(table.organization_id, table.kind),
 	check("products_name_not_blank_check", sql`trim(name) <> ''`),
 	check("products_slug_check", sql`slug <> '' AND slug = lower(slug) AND slug NOT GLOB '*[^a-z0-9-]*' AND slug NOT LIKE '-%' AND slug NOT LIKE '%-' AND slug NOT LIKE '%--%'`),
 	check("products_active_check", sql`active IN (0, 1)`),

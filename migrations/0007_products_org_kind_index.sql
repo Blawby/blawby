@@ -1,0 +1,1 @@
+CREATE INDEX `products_org_kind_idx` ON `products` (`organization_id`,`kind`);

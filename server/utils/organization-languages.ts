@@ -1,3 +1,4 @@
+import { parseSiteNavigation } from '~/utils/site-navigation'
 import { prepareOrganizationLocalizationProgress } from '~/server/utils/organization-localization-opportunities'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { PLATFORM_LOCALES, platformLocale } from '~/shared/platform-locales'
@@ -57,24 +58,33 @@ export async function publishOrganizationLanguage(
     localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'Translate the homepage before publishing this language', { missing: ['homepage'] })
   }
 
-  const organization = await queryFirst<{ vertical: string; theme_id: string; values_json: string | null }>(db, `
-    SELECT o.vertical, o.theme_id, rl.values_json
+  const organization = await queryFirst<{ vertical: string; theme_id: string; navigation_json: string | null; values_json: string | null }>(db, `
+    SELECT o.vertical, o.theme_id, json_extract(o.settings_json, '$.config.navigation') AS navigation_json, rl.values_json
       FROM organization o
       LEFT JOIN ${RESOURCE_LOCALIZATIONS_SQL} rl ON rl.organization_id = o.id AND rl.resource_type = 'organization'
         AND rl.resource_id = o.id AND rl.locale = ?
      WHERE o.id = ?
   `, [locale, input.organizationId])
   if (!organization) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Organization was not found', { organization_id: input.organizationId })
-  if (isLegalPracticeSite({ vertical: organization.vertical, themeId: organization.theme_id })) {
-    validateLocalizedValues('organization', organization.values_json === null ? null : JSON.parse(organization.values_json), undefined, { publishedLegalPractice: true })
+  const legalPractice = isLegalPracticeSite({ vertical: organization.vertical, themeId: organization.theme_id })
+  if (legalPractice || organization.navigation_json !== null || organization.values_json !== null) {
+    validateLocalizedValues('organization', organization.values_json === null ? null : JSON.parse(organization.values_json), undefined, {
+      publishedLegalPractice: legalPractice,
+      navigation: organization.navigation_json === null ? null : parseSiteNavigation(JSON.parse(organization.navigation_json)),
+    })
   }
 
   const now = new Date().toISOString()
-  await execute(db, `
+  const published = await execute(db, `
     UPDATE organization_locales SET status = 'published',
       activated_at = COALESCE(activated_at, ?), disabled_at = NULL, updated_at = ?
      WHERE organization_id = ?  AND locale = ? AND is_source = 0
-  `, [now, now, input.organizationId, locale])
+       AND (SELECT json_extract(settings_json, '$.config.navigation') FROM organization WHERE id = ?) IS ?
+       AND (SELECT metadata_json FROM content_documents WHERE organization_id = ? AND resource_type = 'organization'
+         AND resource_id = ? AND locale = ? AND kind = 'resource' AND row_role = 'representation') IS ?
+  `, [now, now, input.organizationId, locale, input.organizationId, organization.navigation_json,
+    input.organizationId, input.organizationId, locale, organization.values_json])
+  if (published.meta.changes !== 1) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The navigation or its translation changed. Read it again before publishing the language.')
   return await loadLanguage(db, input.organizationId, locale)
 }
 

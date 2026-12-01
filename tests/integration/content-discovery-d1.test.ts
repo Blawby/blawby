@@ -1,3 +1,5 @@
+import { updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
+import { parseSiteNavigation, siteNavigationRevision } from '../../utils/site-navigation.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
@@ -9,7 +11,7 @@ import { getPublishedBlogPost, listPublishedArticles } from '../../server/utils/
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { createDb } from '../../server/db/index.ts'
 import { recordTenantPageview, resolvePublicPageIdentity } from '../../server/utils/pageview-tracking.ts'
-import { findResourceLocalization, putLocalizationForAuthoring, putResourceLocalization, resolveLocalizedPublicRoute } from '../../server/utils/localization.ts'
+import { deleteLocalization, findResourceLocalization, putLocalizationForAuthoring, putResourceLocalization, resolveLocalizedPublicRoute } from '../../server/utils/localization.ts'
 import { createTenantPage, getPublishedTenantPage } from '../../server/utils/content/pages.ts'
 import { createProduct, setProductLocation } from '../../server/utils/product-management.ts'
 import { addOrganizationLanguage, disableOrganizationLanguage, publishOrganizationLanguage } from '../../server/utils/organization-languages.ts'
@@ -121,7 +123,25 @@ test('public discovery resolves translations through current publication owners'
       },
     })
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: '/ja' }), null)
+    const navigation = parseSiteNavigation({ header: [{ label: 'Read & learn', target: { path: '/about' } }] })
+    const navigationUpdate = { navigation, expected_navigation_revision: siteNavigationRevision(null) }
+    assert.equal((await updateOrganizationSettingsFields(db, env, 'tenant', navigationUpdate, 'discovery-owner')).status, 409)
+    assert.equal(await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'), null)
+    await putResourceLocalization(env, createDb(db), { organizationId: 'tenant', resourceType: 'organization', resourceId: 'tenant', locale: 'th',
+      values: { navigation: { 'Read & learn': 'อ่านและเรียนรู้' } }, userId: 'discovery-owner' })
+    assert.equal((await updateOrganizationSettingsFields(db, env, 'tenant', navigationUpdate, 'discovery-owner')).status, 200)
+    assert.deepEqual(JSON.parse((await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'))!), navigation)
+    await assert.rejects(publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' }),
+      (error: unknown) => error instanceof HTTPError && error.data?.code === 'LOCALIZATION_VALIDATION_FAILED')
+    const organizationTranslation = { organizationId: 'tenant', resourceType: 'organization', resourceId: 'tenant', locale: 'ja', userId: 'discovery-owner' }
+    await putResourceLocalization(env, createDb(db), { ...organizationTranslation, values: { navigation: { 'Read & learn': '読む・学ぶ' } } })
     await publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' })
+    await assert.rejects(putResourceLocalization(env, createDb(db), { ...organizationTranslation, values: { name: 'Translated name' } }),
+      (error: unknown) => error instanceof HTTPError && error.statusCode === 422 && error.data?.code === 'LOCALIZATION_VALIDATION_FAILED')
+    await assert.rejects(deleteLocalization(env, createDb(db), organizationTranslation),
+      (error: unknown) => error instanceof HTTPError && error.statusCode === 409 && error.data?.code === 'LOCALIZATION_VALIDATION_FAILED')
+    assert.deepEqual((await findResourceLocalization(createDb(db), 'tenant', 'organization', 'tenant', 'ja'))?.values.navigation, { 'Read & learn': '読む・学ぶ' })
+
     assert.deepEqual(await db.prepare("SELECT status, is_source FROM organization_locales WHERE organization_id = 'tenant' AND locale = 'ja'").first(),
       { status: 'published', is_source: 0 })
     const publishedHome = await getPublishedTenantPage(createDb(db), 'tenant', '/', 'ja')

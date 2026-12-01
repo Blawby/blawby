@@ -179,8 +179,8 @@ export async function loadPublicShellSource(
         }
       }
     }
-    if (isRecord(organizationLocalization?.values.navigation) && payload.navigation) {
-      payload.navigation = translateSiteNavigation(payload.navigation, organizationLocalization.values.navigation)
+    if (payload.navigation) {
+      payload.navigation = translateSiteNavigation(payload.navigation, organizationLocalization?.values.navigation)
     }
     if (organizationLocalization?.values.compliance && payload.compliance) {
       const complianceValues = organizationLocalization.values.compliance as {

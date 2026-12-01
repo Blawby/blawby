@@ -26,7 +26,7 @@ import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { pageTasks, prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
 import { recentPostCardsQuery } from '~/server/utils/post-management'
-import { parseSiteNavigation, siteNavigationRevision } from '~/utils/site-navigation'
+import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, getVerticalLabel, type OrganizationVertical } from '~/utils/vertical-copy'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
@@ -387,6 +387,15 @@ async function attemptOrganizationUpdate(
     settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), navigation: null }
     guards.push("json_extract(settings_json, '$.config.navigation') IS ?")
     guardParams.push(navigationRead)
+    guards.push(`NOT EXISTS (SELECT 1 FROM organization_locales language
+      WHERE language.organization_id = organization.id AND language.status = 'published' AND language.is_source = 0
+        AND EXISTS (SELECT 1 FROM json_each(?) label WHERE NOT EXISTS (
+          SELECT 1 FROM content_documents translated, json_each(json_extract(translated.metadata_json, '$.navigation')) word
+          WHERE translated.organization_id = language.organization_id AND translated.resource_type = 'organization'
+            AND translated.resource_id = language.organization_id AND translated.locale = language.locale
+            AND translated.kind = 'resource' AND translated.row_role = 'representation'
+            AND word.key = label.value AND word.type = 'text' AND length(trim(word.value)) > 0)))`)
+    guardParams.push(JSON.stringify(siteNavigationLabels(updates.navigation ?? null).map(siteNavigationLabelKey)))
   }
   if (updates.name !== undefined) {
     setParts.push('name = ?')
@@ -684,17 +693,29 @@ export async function updateOrganizationSettingsFields(
   if (updates.navigation !== undefined) {
     if (typeof updates.expected_navigation_revision !== 'string') return { status: 400, data: { error: 'expected_navigation_revision is required with navigation; read the settings first' } }
     // Checked before anything is written, so a stale save changes nothing; the write is guarded on this read.
-    const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
+    const stored = await queryFirst<{ navigation: string | null; published_translations: string }>(db, `
+      SELECT json_extract(o.settings_json, '$.config.navigation') AS navigation,
+        (SELECT json_group_array(json_object('locale', l.locale, 'navigation', json_extract(d.metadata_json, '$.navigation')))
+          FROM organization_locales l LEFT JOIN content_documents d
+            ON d.organization_id = l.organization_id AND d.resource_type = 'organization' AND d.resource_id = l.organization_id
+              AND d.locale = l.locale AND d.kind = 'resource' AND d.row_role = 'representation'
+          WHERE l.organization_id = o.id AND l.status = 'published' AND l.is_source = 0) AS published_translations
+      FROM organization o WHERE o.id = ?`, [organizationId])
+    if (!stored) return { status: 404, data: { error: 'Organization not found' } }
     if (updates.expected_navigation_revision !== siteNavigationRevision(stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null)) {
       return { status: 409, data: { error: 'The navigation changed since it was read. Read it again.', code: 'navigation_changed' } }
     }
-    navigationRead = stored?.navigation ?? null
+    navigationRead = stored.navigation
     if (updates.navigation !== null) {
       try {
         updates = { ...updates, navigation: parseSiteNavigation(updates.navigation) }
       } catch (error) {
         return { status: 400, data: { error: (error as Error).message } }
       }
+      const translations = JSON.parse(stored.published_translations) as Array<{ locale: string; navigation: unknown }>
+      const missing = translations.flatMap(translation => missingSiteNavigationTranslations(updates.navigation!, translation.navigation)
+        .map(key => `${translation.locale}: navigation.${key}`))
+      if (missing.length) return { status: 409, data: { error: `Translate the new navigation labels in Brand translations before saving, or disable the affected languages while editing: ${missing.join(', ')}`, code: 'LOCALIZATION_VALIDATION_FAILED', missing } }
     }
   }
 

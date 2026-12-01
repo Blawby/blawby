@@ -124,12 +124,22 @@ export function siteNavigationLabels(value: StoredSiteNavigation | null): string
 /** A label's key in a translation: the label itself, with "." and "%" escaped so it is one path segment. */
 export const siteNavigationLabelKey = (label: string) => label.replace(/%/g, '%25').replace(/\./g, '%2E')
 
+/** The current source labels whose exact translations still need to be authored. */
+export function missingSiteNavigationTranslations(value: StoredSiteNavigation | null, translations: unknown): string[] {
+  const values = translations !== null && typeof translations === 'object' && !Array.isArray(translations)
+    ? translations as Record<string, unknown> : null
+  return siteNavigationLabels(value).map(siteNavigationLabelKey).filter(key =>
+    !values || !Object.hasOwn(values, key) || typeof values[key] !== 'string' || !values[key].trim(),
+  )
+}
+
 /** The navigation in another language: each typed label replaced by its translation where one exists. */
-export function translateSiteNavigation(value: StoredSiteNavigation, translations: Record<string, unknown>): StoredSiteNavigation {
+export function translateSiteNavigation(value: StoredSiteNavigation, translations: unknown): StoredSiteNavigation {
+  const missing = missingSiteNavigationTranslations(value, translations)
+  if (missing.length) throw new Error(`Navigation translations are missing: ${missing.join(', ')}`)
   const t = <T extends string | null | undefined>(label: T): T => {
     if (!label) return label
-    const translated = translations[siteNavigationLabelKey(label)]
-    return (typeof translated === 'string' && translated.trim() ? translated : label) as T
+    return (translations as Record<string, string>)[siteNavigationLabelKey(label)] as T
   }
   const link = (entry: StoredNavigationLink): StoredNavigationLink => ({ ...entry, label: t(entry.label) })
   return {

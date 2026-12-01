@@ -42,16 +42,18 @@ test('a path stays on this site', () => {
   assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '//example.org' } }] }), /path on this site/)
 })
 
-test('a translation replaces the typed labels it names and keeps the rest', () => {
+test('navigation requires exact translations for every typed label and preserves page-owned titles', () => {
   const stored = parseSiteNavigation({
     header: [{ label: 'Industries', children: [{ label: 'Legal Practices', target: { path: '/legal' } }, { target: { page_id: 'page_about' } }] }],
     header_action: { label: 'Contact Us', target: { path: '/contact' } },
     footer_columns: [{ title: 'Inc. work', links: [{ label: 'Blog', target: { path: '/blog' } }] }],
   })
   assert.deepEqual(siteNavigationLabels(stored), ['Industries', 'Legal Practices', 'Contact Us', 'Inc. work', 'Blog'])
-  const translated = translateSiteNavigation(stored, { Industries: 'Branchen', 'Contact Us': 'Kontakt', [siteNavigationLabelKey('Inc. work')]: 'Arbeit' })
+  assert.throws(() => translateSiteNavigation(stored, { Industries: 'Branchen' }), /Navigation translations are missing/)
+  assert.throws(() => translateSiteNavigation(stored, undefined), /Navigation translations are missing/)
+  const translated = translateSiteNavigation(stored, { Industries: 'Branchen', 'Legal Practices': 'Kanzleien', 'Contact Us': 'Kontakt', [siteNavigationLabelKey('Inc. work')]: 'Arbeit', Blog: 'Blog' })
   assert.deepEqual(resolveSiteNavigation(translated, { pageLinks, automatic }).header, [
-    { label: 'Branchen', children: [{ label: 'Legal Practices', href: '/legal', external: false }, { label: 'About & Reviews', href: '/about-us', external: false }] },
+    { label: 'Branchen', children: [{ label: 'Kanzleien', href: '/legal', external: false }, { label: 'About & Reviews', href: '/about-us', external: false }] },
   ])
   assert.equal(translated.header_action?.label, 'Kontakt')
   assert.equal(translated.footer_columns?.[0]?.title, 'Arbeit')

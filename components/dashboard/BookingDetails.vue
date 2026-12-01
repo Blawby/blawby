@@ -1312,10 +1312,10 @@ async function changeStay(input: { check_in_date: string; check_out_date: string
   }
 }
 
-// A stay the business recorded names its guest here; a channel's guest is the channel's.
+// A stay the business recorded names its guest here; a channel's guest is the channel's, and a request waiting on the guest is edited once they pay.
 const stayGuest = computed(() => {
   const value = managedStay.value?.booking
-  return value && value.channel === 'direct' && value.status !== 'cancelled' ? { version: value.version, name: value.guest_name ?? '', email: value.guest_email, phone: value.guest_phone } : null
+  return value && value.channel === 'direct' && value.status !== 'cancelled' && !(value.status === 'pending' && value.respond_by) ? { version: value.version, name: value.guest_name ?? '', email: value.guest_email, phone: value.guest_phone } : null
 })
 
 /** Saved against the version the Guest leaf opened, so a newer edit is refused rather than overwritten. */

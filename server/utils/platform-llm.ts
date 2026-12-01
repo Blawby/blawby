@@ -435,7 +435,7 @@ export function buildLlmsTxt(
     ...(options.coreLinks?.length
       ? [
           `## ${options.coreHeading || 'Overview & Services'}`,
-          ...options.coreLinks.map(link => `- [${link.title}](${absoluteUrl(origin, link.path)})${link.description ? `: ${link.description}` : ''}`),
+          ...options.coreLinks.map(link => `- [${link.title.replace(/[\\[\]]/g, '\\$&').replace(/\s+/g, ' ')}](${absoluteUrl(origin, link.path)})${link.description ? `: ${link.description}` : ''}`),
           '',
         ]
       : []),

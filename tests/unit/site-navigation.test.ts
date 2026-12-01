@@ -36,3 +36,8 @@ test('a path or address needs a label, and a dropdown holds links only', () => {
   assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { url: 'javascript:alert(1)' } }] }), /http or https/)
   assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', children: [{ label: 'y', children: [] }] }] }), /target/)
 })
+
+test('a path stays on this site', () => {
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '/\\example.org' } }] }), /path on this site/)
+  assert.throws(() => parseSiteNavigation({ header: [{ label: 'x', target: { path: '//example.org' } }] }), /path on this site/)
+})

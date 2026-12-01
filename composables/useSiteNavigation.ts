@@ -55,7 +55,7 @@ export function useSiteNavigation() {
     }
 
     const ownPages = pageLinks
-      .filter(item => !NAMED_ELSEWHERE.has(item.path) && !item.path.startsWith('/policies/') && !item.path.startsWith('/services/'))
+      .filter(item => !NAMED_ELSEWHERE.has(item.path) && !item.path.startsWith('/policies/') && !item.path.startsWith('/services/') && !catalog.some(entry => entry.path === item.path))
       .map(item => link(item.path, item.title))
     const footer_columns: FooterColumn[] = [
       {

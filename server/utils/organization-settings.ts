@@ -391,10 +391,6 @@ async function attemptOrganizationUpdate(
   // The navigation is replaced whole, and only over the version the caller read.
   if (updates.navigation !== undefined) {
     const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
-    const current = stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null
-    if (updates.expected_navigation_revision !== siteNavigationRevision(current)) {
-      return { status: 409, data: { error: 'The navigation changed since it was read. Read it again.', code: 'navigation_changed' } }
-    }
     // A merge patch would merge a new link into the old one; the patch clears it and json_set below stores the whole value.
     settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), navigation: null }
     guards.push("json_extract(settings_json, '$.config.navigation') IS ?")
@@ -694,6 +690,11 @@ export async function updateOrganizationSettingsFields(
 
   if (updates.navigation !== undefined) {
     if (typeof updates.expected_navigation_revision !== 'string') return { status: 400, data: { error: 'expected_navigation_revision is required with navigation; read the settings first' } }
+    // Checked before anything is written, so a stale save changes nothing.
+    const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
+    if (updates.expected_navigation_revision !== siteNavigationRevision(stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null)) {
+      return { status: 409, data: { error: 'The navigation changed since it was read. Read it again.', code: 'navigation_changed' } }
+    }
     if (updates.navigation !== null) {
       try {
         updates = { ...updates, navigation: parseSiteNavigation(updates.navigation) }

@@ -51,7 +51,7 @@ function target(value: unknown, field: string): SiteNavigationTarget {
   const value_ = raw.trim()
   if (key === 'page_id') return { page_id: value_ }
   if (key === 'path') {
-    if (!value_.startsWith('/') || value_.startsWith('//')) throw new Error(`${field}.path must be a path on this site, starting with /`)
+    if (!value_.startsWith('/') || value_.startsWith('//') || /[\\\s]/.test(value_)) throw new Error(`${field}.path must be a path on this site, starting with /`)
     return { path: value_ }
   }
   if (key === 'url') {

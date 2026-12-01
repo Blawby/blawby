@@ -21,7 +21,7 @@ test('public discovery resolves translations through current publication owners'
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'content-discovery-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
-    env: { DB: { type: 'd1' } },
+    env: { DB: { type: 'd1' }, ORGANIZATION_CACHE: { type: 'kv' } },
   } }] })
   try {
     const db = await runtime.getD1Database('DB')

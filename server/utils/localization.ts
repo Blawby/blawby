@@ -811,22 +811,22 @@ export async function deleteLocalization(
   const resourceType = parseLocalizedResourceType(input.resourceType)
   const { locale, source, status } = await assertOrganizationLanguage(db, input.organizationId, input.locale)
   if (source) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'English source content cannot be deleted through localization')
-  const row = await queryFirst<{ id: string }>(db, `
-    SELECT id FROM ${RESOURCE_LOCALIZATIONS_SQL}
-     WHERE organization_id = ?  AND resource_type = ? AND resource_id = ? AND locale = ? LIMIT 1
+  const row = await queryFirst<{ id: string; theme_id: string; vertical: string; navigation_json: string | null }>(db, `
+    SELECT rl.id, o.theme_id, o.vertical, json_extract(o.settings_json, '$.config.navigation') AS navigation_json
+      FROM ${RESOURCE_LOCALIZATIONS_SQL} rl JOIN organization o ON o.id = rl.organization_id
+     WHERE rl.organization_id = ? AND rl.resource_type = ? AND rl.resource_id = ? AND rl.locale = ?
+       AND (rl.resource_type <> 'organization' OR rl.resource_id = o.id) LIMIT 1
   `, [input.organizationId, resourceType, input.resourceId, locale])
   if (!row) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized representation was not found', { resource_type: resourceType, resource_id: input.resourceId, locale })
   const deletionScope: BatchQuery = { query: `SELECT resource_id FROM ${RESOURCE_LOCALIZATIONS_SQL} WHERE id = ?`, params: [row.id] }
   if (resourceType === 'organization') {
-    const canonical = await queryFirst<{ theme_id: string; vertical: string; navigation_json: string | null }>(db, canonicalResourceQuery(resourceType, 'one'), [input.organizationId, input.resourceId])
-    if (!canonical) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Canonical organization was not found', { organization_id: input.organizationId })
-    if (status === 'published' && (isLegalPracticeSite({ themeId: canonical.theme_id, vertical: canonical.vertical })
-      || (canonical.navigation_json !== null && siteNavigationLabels(parseSiteNavigation(JSON.parse(canonical.navigation_json))).length > 0))) {
+    if (status === 'published' && (isLegalPracticeSite({ themeId: row.theme_id, vertical: row.vertical })
+      || (row.navigation_json !== null && siteNavigationLabels(parseSiteNavigation(JSON.parse(row.navigation_json))).length > 0))) {
       localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'Disable the language before deleting its organization translation', { locale })
     }
     deletionScope.query += ` AND (SELECT status FROM organization_locales WHERE organization_id = ? AND locale = ?) IS ?
       AND (SELECT json_extract(settings_json, '$.config.navigation') FROM organization WHERE id = ?) IS ?`
-    deletionScope.params!.push(input.organizationId, locale, status, input.organizationId, canonical.navigation_json)
+    deletionScope.params!.push(input.organizationId, locale, status, input.organizationId, row.navigation_json)
   }
   const statements = resourceLocalizationDeletionQueries(resourceType, deletionScope, locale)
   if (resourceType === 'organization') statements.push({ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'LOCALIZATION_SOURCE_CHANGED') END" })

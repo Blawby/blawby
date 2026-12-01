@@ -36,7 +36,7 @@ export const OFFERS: readonly Offer[] = [
     id: 'calendar_sync', unlock: { entitlement: 'calendar_sync', plan: BUSINESS_PLAN_ID },
     name: 'Google Calendar sync', headline: 'Never get double-booked',
     line: 'Busy on your calendar? Booked out on your website. New bookings show up on your calendar.',
-    illustration: `${ILLUSTRATIONS}/calendar.webp`, path: 'integrations/google-calendar',
+    illustration: '/images/empty-states/calendar.webp', path: 'integrations/google-calendar',
     steps: [
       { icon: 'i-lucide-calendar', title: 'Connect your calendar', text: 'Each team member connects Google once. Only busy times are read, never what an event is.' },
       { icon: 'i-lucide-circle-check', title: 'Busy means booked out', text: 'Clients only see times when the right person is actually free.' },
@@ -47,7 +47,7 @@ export const OFFERS: readonly Offer[] = [
     id: 'airbnb_sync', unlock: { entitlement: 'channel_sync', plan: BUSINESS_PLAN_ID },
     name: 'Airbnb sync', headline: 'Your Airbnb homes, one calendar',
     line: 'Reservations, nightly rates and open dates stay in step with Airbnb, so no night is sold twice.',
-    illustration: `${ILLUSTRATIONS}/home.webp`, path: 'integrations/airbnb',
+    illustration: '/images/empty-states/homes.webp', path: 'integrations/airbnb',
     steps: [
       { icon: 'i-lucide-link', title: 'Connect your Airbnb account', text: 'Choose the listings to sync. Their photos, descriptions and house rules come across.' },
       { icon: 'i-lucide-calendar-days', title: 'One calendar for every channel', text: 'A night booked on Airbnb is closed on your website, and the other way round.' },
@@ -69,7 +69,7 @@ export const OFFERS: readonly Offer[] = [
     id: 'payments', unlock: { entitlement: 'payments', plan: BUSINESS_PLAN_ID },
     name: 'Online payments', headline: 'Get paid when clients book',
     line: 'Guests pay on your website when they book. Stays, bookings and one-time orders.',
-    illustration: `${ILLUSTRATIONS}/card.webp`, path: 'billing/payments',
+    illustration: '/images/empty-states/payments.webp', path: 'billing/payments',
     steps: [
       { icon: 'i-lucide-landmark', title: 'Set up your Stripe account', text: 'Payouts go to your bank. Stripe verifies the business once.' },
       { icon: 'i-lucide-credit-card', title: 'Guests pay as they book', text: 'Cards, wallets and local methods, with a receipt they can find again.' },
@@ -91,7 +91,7 @@ export const OFFERS: readonly Offer[] = [
     id: 'managed_ads', unlock: { service: 'managed_ads' },
     name: SERVICES.managed_ads.name, headline: 'Get more from this budget',
     line: 'Chris hand-manages your campaigns — budgets, creative direction and conversion rate — and meets with you weekly.',
-    illustration: `${ILLUSTRATIONS}/chart.webp`, banner: `${ILLUSTRATIONS}/managed-ads-service.webp`, path: 'billing/managed-ads',
+    illustration: '/images/empty-states/reports.webp', banner: `${ILLUSTRATIONS}/managed-ads-service.webp`, path: 'billing/managed-ads',
     steps: [
       { icon: 'i-lucide-link', title: 'Connect Google Ads', text: 'Chris works in the account you already advertise from.' },
       { icon: 'i-lucide-sliders-horizontal', title: 'Budgets, creative and conversion rate', text: 'Hand-managed against your real results, with a weekly meeting.' },

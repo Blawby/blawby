@@ -79,12 +79,19 @@ function memberSchedulingSummary(row: MemberScheduling, linked: boolean) {
 }
 
 /** Saved settings remain editable when the selected Google account needs reconnecting. */
-export async function readMemberSchedulingSettings(db: DbClient, organizationId: string, memberId: string) {
- const row=await queryFirst<MemberScheduling & {linked:number}>(db,`SELECT s.*,
+export function prepareMemberSchedulingSettings(organizationId: string, memberId: string) {
+ const query={query:`SELECT s.*,
   EXISTS(SELECT 1 FROM account a JOIN member m ON m.userId=a.userId WHERE a.id=s.calendar_account_id AND a.providerId='google' AND m.id=s.member_id AND m.organizationId=s.organization_id) linked
-  FROM member_scheduling s WHERE s.organization_id=? AND s.member_id=?`,[organizationId,memberId])
- if (!row) return null
- return memberSchedulingSummary(row,Boolean(row.linked))
+  FROM member_scheduling s WHERE s.organization_id=? AND s.member_id=?`,params:[organizationId,memberId]}
+ return {query,read(result:D1Result){
+  const row=result.results[0] as (MemberScheduling & {linked:number})|undefined
+  return row?memberSchedulingSummary(row,Boolean(row.linked)):null
+ }}
+}
+export async function readMemberSchedulingSettings(db: DbClient, organizationId: string, memberId: string) {
+ const plan=prepareMemberSchedulingSettings(organizationId,memberId)
+ const [result]=await executeBatch(db,[plan.query])
+ return plan.read(result!)
 }
 
 /** Live calendar conflicts fail visibly when Google availability cannot be read. */

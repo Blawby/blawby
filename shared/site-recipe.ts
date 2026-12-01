@@ -75,6 +75,8 @@ export function siteRecipeStyle(recipe?: SiteRecipe): Record<string, string> {
   if (recipe.button_color === 'accent') {
     style['--site-button-bg'] = 'var(--site-accent)'
     style['--site-button-text'] = 'var(--site-on-accent)'
+    style['--site-button-bg-dark'] = 'var(--site-accent-dark)'
+    style['--site-button-text-dark'] = 'var(--site-on-accent-dark)'
   } else if (recipe.button_color === 'action') {
     style['--site-button-bg'] = 'var(--site-action)'
     style['--site-button-text'] = 'var(--site-on-action)'

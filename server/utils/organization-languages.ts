@@ -68,7 +68,7 @@ export async function publishOrganizationLanguage(
   if (!organization) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Organization was not found', { organization_id: input.organizationId })
   const legalPractice = isLegalPracticeSite({ vertical: organization.vertical, themeId: organization.theme_id })
   if (legalPractice || organization.navigation_json !== null || organization.values_json !== null) {
-    validateLocalizedValues('organization', organization.values_json === null ? null : JSON.parse(organization.values_json), undefined, {
+    validateLocalizedValues('organization', organization.values_json === null ? {} : JSON.parse(organization.values_json), undefined, {
       publishedLegalPractice: legalPractice,
       navigation: organization.navigation_json === null ? null : parseSiteNavigation(JSON.parse(organization.navigation_json)),
     })

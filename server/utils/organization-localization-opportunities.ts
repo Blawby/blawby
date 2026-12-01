@@ -64,9 +64,12 @@ function progress(rows: readonly LocalizableRow[], fields: readonly string[]): {
   for (const row of rows) {
     const values = localizedValues(row)
     for (const field of fields) {
-      if (!meaningful(fieldValue(row, field))) continue
+      const hasValue = field.startsWith('navigation.')
+        ? (value: unknown) => typeof value === 'string' && value.trim().length > 0
+        : meaningful
+      if (!hasValue(fieldValue(row, field))) continue
       total += 1
-      if (meaningful(fieldValue(values, field))) completed += 1
+      if (hasValue(fieldValue(values, field))) completed += 1
       else if (!first) first = row
     }
   }

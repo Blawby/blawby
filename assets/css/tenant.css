@@ -71,6 +71,10 @@
 }
 
 .tenant-theme .tenant-band-dark {
+  --site-button-bg:         var(--site-button-bg-dark, var(--site-action));
+  --site-button-text:       var(--site-button-text-dark, var(--site-on-action));
+  --site-button-hover-bg:   color-mix(in oklab, var(--site-button-bg) 80%, white);
+  --site-button-ring:       var(--site-button-bg);
   --tenant-primary:         var(--site-text);
   --tenant-primary-100:     color-mix(in oklab, var(--site-surface) 60%, var(--site-ground));
   --tenant-accent-100:      color-mix(in oklab, var(--site-surface) 45%, var(--site-ground));
@@ -164,8 +168,8 @@
 .tenant-display-sm {
   font-family: var(--font-heading);
   font-size: clamp(28px, 3.5vw, 40px);
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-weight: var(--site-display-weight, 400);
+  letter-spacing: var(--site-display-tracking, -0.01em);
   line-height: 1.1;
   text-wrap: balance;
 }

@@ -125,7 +125,10 @@ test('public discovery resolves translations through current publication owners'
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: '/ja' }), null)
     const navigation = parseSiteNavigation({ header: [{ label: 'Read & learn', target: { path: '/about' } }] })
     const navigationUpdate = { navigation, expected_navigation_revision: siteNavigationRevision(null) }
-    assert.equal((await updateOrganizationSettingsFields(db, env, 'tenant', navigationUpdate, 'discovery-owner')).status, 409)
+    const rejectedNavigation = await updateOrganizationSettingsFields(db, env, 'tenant', navigationUpdate, 'discovery-owner')
+    assert.equal(rejectedNavigation.status, 409)
+    assert.equal(rejectedNavigation.data.code, 'LOCALIZATION_VALIDATION_FAILED')
+    assert.deepEqual(rejectedNavigation.data.missing, ['th: navigation.Read & learn'])
     assert.equal(await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'), null)
     await putResourceLocalization(env, createDb(db), { organizationId: 'tenant', resourceType: 'organization', resourceId: 'tenant', locale: 'th',
       values: { navigation: { 'Read & learn': 'อ่านและเรียนรู้' } }, userId: 'discovery-owner' })

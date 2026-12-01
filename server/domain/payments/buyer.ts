@@ -2,7 +2,8 @@ import {transferBookingGuestSeat} from '~/server/domain/conversation-participant
 import {HTTPError} from 'nitro'
 import {executeBatch,queryAll,queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {CURRENT_GUEST_SQL} from '~/server/domain/conversations'
-import {loadOwnerPictures} from '~/server/notifications/hero'
+import {loadOwnerPictures,ownerPicturesFromRows} from '~/server/notifications/hero'
+import {mediaPlacementsQuery} from '~/server/utils/media-asset-manager'
 import {accountActivityPath,isAccountActivityItem,isBuyerPaymentEntry,type AccountActivityItem,type AccountActivityKind,type AccountActivityResponse,type BuyerPaymentEntry} from '~/shared/account-activity'
 import type { Payment } from './index'
 
@@ -17,18 +18,24 @@ type ActivityRow = {
  kind: 'booking'|'stay'; id:string; conversation_id:string|null; booking_id:string; organization_id:string;
  organization_name:string; organization_slug:string; title:string; status:string;
  starts_at:string; ends_at:string; timezone:string; created_at:string; location_id:string|null;
- location_title:string|null; product_id:string|null; party_size:number
+ location_title:string|null; product_id:string; party_size:number
 }
 type BuyerPaymentRow = {id:string;organization_id:string;organization_name:string|null;organization_slug:string|null;currency:string;captured_amount:number;refunded_amount:number;subject_type:string;subject_id:string;price_snapshot_json:string;created_at:string;hold_conversation_id:string|null;hold_starts_at:string|null;hold_ends_at:string|null;hold_timezone:string|null}
-async function buyerActivityRows(db:DbClient,userId:string) {
+function prepareBuyerActivityRows(userId:string) {
  // Every booking the account made on a business's site, one row each: a stay's ends are its stored instants, or its days where its home had no time.
- const [visits,payments]=await Promise.all([
-  queryAll<ActivityRow>(db,`SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END kind,COALESCE(r.id,b.id) id,r.id conversation_id,b.id booking_id,b.organization_id,o.name organization_name,o.slug organization_slug,p.name title,b.status,b.starts_at,b.ends_at,b.timezone,b.created_at,b.location_id,l.title location_title,b.product_id,b.party_size
+ const queries=[
+  {query:`SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END kind,COALESCE(r.id,b.id) id,r.id conversation_id,b.id booking_id,b.organization_id,o.name organization_name,o.slug organization_slug,p.name title,b.status,b.starts_at,b.ends_at,b.timezone,b.created_at,b.location_id,l.title location_title,b.product_id,b.party_size
    FROM bookings b LEFT JOIN conversations r ON r.booking_id=b.id AND r.kind='booking' JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id LEFT JOIN business_locations l ON l.id=b.location_id AND l.organization_id=b.organization_id
-   WHERE b.user_id=? AND b.owner='app' AND (r.id IS NULL OR (r.organization_id=b.organization_id AND r.kind='booking' AND r.user_id=? AND ${CURRENT_GUEST_SQL('r')}))`,[userId,userId]),
-  queryAll<BuyerPaymentRow>(db,`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE p.buyer_user_id=? ORDER BY p.created_at DESC`,[userId]),
- ])
- return {visits,payments}
+   WHERE b.user_id=? AND b.owner='app' AND (r.id IS NULL OR (r.organization_id=b.organization_id AND r.kind='booking' AND r.user_id=? AND ${CURRENT_GUEST_SQL('r')}))`,params:[userId,userId]},
+  {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE p.buyer_user_id=? ORDER BY p.created_at DESC`,params:[userId]},
+ ]
+ return {queries,read([visits,payments]:D1Result[]) {
+  return {visits:visits!.results as ActivityRow[],payments:payments!.results as BuyerPaymentRow[]}
+ }}
+}
+async function buyerActivityRows(db:DbClient,userId:string) {
+ const plan=prepareBuyerActivityRows(userId)
+ return plan.read(await executeBatch(db,plan.queries,{operation:'Read buyer activity rows'}))
 }
 function visitActivity(row:ActivityRow):AccountActivityItem {
  return {kind:row.kind,id:row.id,conversation_id:row.conversation_id,booking_id:row.booking_id,payment_id:null,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:row.title,status:row.status,starts_at:row.starts_at,ends_at:row.ends_at,timezone:row.timezone,created_at:row.created_at,image_url:null,location_title:row.location_title,party_size:row.party_size}
@@ -47,26 +54,38 @@ function resolvePaymentActivity(rows:Awaited<ReturnType<typeof buyerActivityRows
  return visits[0]?visitActivity(visits[0]):paymentActivity(payment)
 }
 export async function buyerActivities(db:DbClient,userId:string):Promise<AccountActivityResponse> {
- const rows=await buyerActivityRows(db,userId)
- const activities=rows.visits.map(visitActivity)
+ const plan=prepareBuyerActivityRows(userId)
+ const visits=plan.queries[0]!
+ const media=mediaPlacementsQuery({
+  organizationId:{sql:'mp.organization_id'},ownerType:{sql:'mp.owner_type'},
+  owners:{placementIds:`SELECT picture.id FROM media_placements picture JOIN activity_picture_owners owner
+   ON picture.organization_id=owner.organization_id AND (
+    (picture.owner_type='product' AND picture.owner_id=owner.product_id)
+    OR (picture.owner_type='organization' AND picture.owner_id=owner.organization_id AND picture.slot='social_share'))`},
+ })
+ const results=await executeBatch(db,[...plan.queries,{
+  query:`WITH activity_picture_owners AS MATERIALIZED (
+   SELECT DISTINCT organization_id,product_id FROM (${visits.query}) WHERE product_id<>''
+  ) ${media.query}`,params:[...visits.params,...media.params??[]],
+ }],{operation:'Read buyer activities and pictures'})
+ const rows=plan.read(results)
+ const placements=results[2]!.results as Array<{organization_id:string}>
+ const pictures=new Map([...new Set(rows.visits.map(row=>row.organization_id))].map(organizationId=>[
+  organizationId,ownerPicturesFromRows(organizationId,'product',
+   [...new Set(rows.visits.filter(row=>row.organization_id===organizationId).map(row=>row.product_id))],
+   placements.filter(row=>row.organization_id===organizationId)),
+ ]))
+ const activities=rows.visits.map(row=>({...visitActivity(row),image_url:pictures.get(row.organization_id)!.get(row.product_id)?.imageUrl??null}))
  for(const payment of rows.payments){
   const item=resolvePaymentActivity(rows,payment)
   if(item.kind==='payment')activities.push(item)
  }
- for(const item of activities){
-  const visit=rows.visits.find(row=>row.kind===item.kind&&row.id===item.id)
-  if(visit){
-   const ownerType=visit.product_id?'product':'business_location',ownerId=visit.product_id??visit.location_id
-   if(ownerId)item.image_url=(await loadOwnerPictures(db,item.organization_id,ownerType,[ownerId])).get(ownerId)?.imageUrl??null
-  }
-  if(!isAccountActivityItem(item))throw new Error('Owned activity has invalid required state')
- }
+ for(const item of activities)if(!isAccountActivityItem(item))throw new Error('Owned activity has invalid required state')
  activities.sort((a,b)=>b.created_at.localeCompare(a.created_at)||a.id.localeCompare(b.id))
  return {activities}
 }
 /** The account’s payments and completed refunds, newest first. */
 export async function buyerPayments(db:DbClient,userId:string):Promise<{entries:BuyerPaymentEntry[]}> {
- // Three reads in parallel, then one picture read per business and kind of owner, also in parallel.
  const [rows,refunds]=await Promise.all([
   buyerActivityRows(db,userId),
   queryAll<{id:string;payment_id:string;amount:number;created_at:string}>(db,`SELECT f.id,f.payment_id,f.amount,f.created_at FROM payment_refunds f JOIN payments p ON p.id=f.payment_id WHERE f.status='succeeded' AND p.buyer_user_id=?`,[userId]),

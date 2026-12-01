@@ -1,5 +1,4 @@
 {
-  "booking.book_appointment": "예약하기",
   "booking.change_accept": "변경 수락",
   "booking.change_accepted": "변경 수락됨",
   "booking.change_before": "이전",
@@ -35,7 +34,7 @@
   "booking.confirmed_message": "예약이 확인되었습니다.",
   "booking.free": "무료",
   "booking.hosted_by": "{name}에서 호스팅",
-  "booking.instant_notice": "예약 시 즉시 확인됩니다.",
+  "booking.instant_notice": "법률 상담은 자동으로 확정됩니다.",
   "booking.invalid_phone": "유효한 번호를 입력하고 국가를 선택하거나 국제 통화 코드를 포함하세요.",
   "booking.manage": "관리",
   "booking.manage_account": "계정에서 관리",
@@ -61,7 +60,7 @@
   "booking.request_change": "변경 요청 보내기",
   "booking.request_declined": "예약 요청이 거절되었습니다.",
   "booking.request_received": "요청을 받았습니다.",
-  "booking.review_notice": "예약이 확인되기 전에 요청이 검토됩니다.",
+  "booking.review_notice": "법률 상담이 확정되기 전에 신청 내용을 검토합니다.",
   "booking.search_phone_countries": "국가 검색",
   "booking.search_timezones": "시간대 검색",
   "booking.service": "서비스",

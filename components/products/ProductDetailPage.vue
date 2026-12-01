@@ -61,7 +61,7 @@
           <p class="tenant-kicker mb-3">{{ collectionName }}</p>
           <h1 class="tenant-display-md text-3xl text-default sm:text-4xl lg:text-5xl">{{ displayTitle }}</h1>
           <p v-if="tagline" class="mx-auto mt-4 max-w-2xl text-base text-muted sm:text-lg">{{ tagline }}</p>
-          <HostedBy v-if="booking" class="mt-5 justify-center" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :session-id="bookingController.selectedSession.value?.id" />
+          <HostedBy v-if="booking" class="mt-5 justify-center" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" :session-id="bookingController.selectedSession.value?.id" />
           <ProductVariantPrices v-if="!booking && !isStay" :product="product" :location-ids="[location?.id ?? null]" :currency="currency" class="mx-auto mt-6 max-w-xl text-base" />
           <div class="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-muted">
               <template v-if="averageRating">
@@ -109,7 +109,7 @@
               {{ stayPropertyTypeLabel && stayPlaceName ? `${stayPropertyTypeLabel} in ${stayPlaceName}` : stayPropertyTypeLabel || displayTitle }}
             </h2>
             <p class="mt-1 text-default">{{ staySpecsSummary }}</p>
-            <HostedBy class="mt-6 border-t border-default pt-6" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" />
+            <HostedBy class="mt-6 border-t border-default pt-6" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" />
             <dl v-if="stayPropertyFacts.length" class="mt-5 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
               <div v-for="fact in stayPropertyFacts" :key="fact.label">
                 <dt class="text-muted">{{ fact.label }}</dt>
@@ -280,7 +280,7 @@
             </div>
           </section>
 
-          <WhoYouMeet v-if="booking || isStay" class="mt-10" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :session-id="bookingController.selectedSession.value?.id" :contact-to="enquiryPath" />
+          <WhoYouMeet v-if="booking || isStay" class="mt-10" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" :session-id="bookingController.selectedSession.value?.id" :contact-to="enquiryPath" />
 
           <section v-if="isStay ? guestSafety.length : thingsToKnow.length" id="things-to-know" class="mt-10 scroll-mt-24 border-t border-default pt-10">
             <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('site.experience_detail.things_to_know') }}</h2>
@@ -460,7 +460,7 @@
         :can-go-back="bookingStep > 1 && !submitting"
         @back="bookingStep = 1"
       >
-        <ProductBookingSteps :controller="bookingController" :confirmation-mode="booking.confirmation_mode" :phone-required="product.kind === 'table'" />
+        <ProductBookingSteps :controller="bookingController" :submit-text="bookingSubmitLabel" :phone-required="product.kind === 'table'" />
       </BookingModal>
       <BookingModal
         v-else-if="isStay && canBook && stayBooking.bookingStep.value === 2"
@@ -574,6 +574,8 @@ const props = defineProps<{
   stayCheckoutAvailable: boolean
   stayConfirmationMode: LodgingConfirmationMode | null
 }>()
+const { localePath, t, locale } = useI18n()
+const verticalCopy = computed(() => getVerticalCopy(props.vertical, locale.value))
 
 const displayTitle = computed(() => props.product.name)
 const { previewAuthorized } = useTenantOrganization()
@@ -595,8 +597,11 @@ const stayBooking = useStayBooking(() => ({ product: props.product, location: pr
 const bookingLabel = computed(() => isStay.value
   ? stayBooking.checkIn.value && stayBooking.checkOut.value ? stayBooking.actionLabel.value : t('stay.check_availability')
   : props.vertical === 'service'
-    ? props.booking?.confirmation_mode === 'review' ? t('booking.request_appointment') : t('booking.book_appointment')
+    ? verticalCopy.value.reservationRequestButton
     : t('site.experience_detail.book_now'))
+const bookingSubmitLabel = computed(() => props.vertical === 'service'
+  ? verticalCopy.value.reservationRequestButton
+  : props.booking?.confirmation_mode === 'review' ? t('booking.request_appointment') : t('site.experience_detail.confirm_booking'))
 
 const stayEnquiryTo = computed(() => isStay.value && stayBooking.quote.value && !props.stayCheckoutAvailable ? stayBooking.enquiryPath.value : undefined)
 
@@ -646,8 +651,6 @@ const stayAmenitiesList = computed(() => {
 })
 
 const { trackProductOrder, trackProductView } = useOrganizationConversionTracking()
-const { localePath, t, locale } = useI18n()
-const verticalCopy = computed(() => getVerticalCopy(props.vertical, locale.value))
 const collectionLabel = computed(() => {
   if (props.vertical === 'service' && (props.pageDocument || !props.location)) return t('site.footer.services')
   if (props.presentation.locationCollectionSegment === 'menu') return t('site.footer.menu')

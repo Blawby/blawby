@@ -1,5 +1,4 @@
 {
-  "booking.book_appointment": "預約會議",
   "booking.change_accept": "接受變更",
   "booking.change_accepted": "變更已接受",
   "booking.change_before": "變更前",
@@ -35,7 +34,7 @@
   "booking.confirmed_message": "您的預約已被確認。",
   "booking.free": "免費",
   "booking.hosted_by": "由 {name} 主持",
-  "booking.instant_notice": "您的預約在您預約時即被確認。",
+  "booking.instant_notice": "您的法律諮詢會自動確認。",
   "booking.invalid_phone": "請輸入有效的電話號碼並選擇其國家，或包含國際撥號碼。",
   "booking.manage": "管理",
   "booking.manage_account": "在您的帳戶中管理",
@@ -61,7 +60,7 @@
   "booking.request_change": "送出變更申請",
   "booking.request_declined": "預約申請被拒絕",
   "booking.request_received": "已收到申請",
-  "booking.review_notice": "您的申請將在預約確認前進行審核。",
+  "booking.review_notice": "您的申請將在法律諮詢確認前進行審核。",
   "booking.search_phone_countries": "搜尋國家",
   "booking.search_timezones": "搜尋時區",
   "booking.service": "服務",

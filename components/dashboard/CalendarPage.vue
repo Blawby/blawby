@@ -315,7 +315,6 @@ import { getErrorMessage } from '~/utils/errors'
 import { isSessionsResponse, sessionCalendarMonth } from '~/utils/session-contract'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { matchesSearch } from '~/shared/search'
-import { watchDebounced } from '@vueuse/core'
 
 useSeoMeta({ title: 'Calendar | Blawby', robots: 'noindex, nofollow' })
 
@@ -642,13 +641,15 @@ async function findBookings(q: string, offset: number): Promise<void> {
     if (q === bookingSearch.value) finding.value = false
   }
 }
-watchDebounced(bookingSearch, q => {
-  if (!q) foundBookings.value = []
+watch(bookingSearch, (q, _previous, onCleanup) => {
+  foundBookings.value = []
   foundNext.value = null
   foundError.value = null
-  finding.value = false
-  if (q) void findBookings(q, 0)
-}, { debounce: 250, immediate: true })
+  finding.value = Boolean(q)
+  if (!q || import.meta.server) return
+  const timer = setTimeout(() => { void findBookings(q, 0) }, 250)
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true })
 // A tile counts what is still happening; a cancelled booking is listed on its
 // day, marked, and not counted.
 function countFor(dayKey: string): number {

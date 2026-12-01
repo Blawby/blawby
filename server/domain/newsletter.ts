@@ -16,6 +16,9 @@ import { preparePublicTenantOrigin } from '~/server/utils/public-base'
 import { setCategoryEmail } from '~/server/domain/notification-preferences'
 import { documentOfRootSql } from '~/server/utils/content/documents'
 import { publicTenantPageSql } from '~/server/utils/content/pages'
+import { assertRoleAllows, roleAllows } from '~/server/utils/member-access'
+import { isDemoOrganization } from '~/shared/demo'
+import { hasPlatformEventPermission } from '~/server/utils/platform-admin-users'
 
 export interface NewsletterOrganization {
   id: string
@@ -32,14 +35,34 @@ export function newsletterOrganizationQuery(organizationId: string | { sql: stri
   params: typeof organizationId === 'string' ? [organizationId] : [] }
 }
 
-export async function readNewsletterOrganization(db: DbClient, organizationId: string, env: Pick<CloudflareEnv, 'NUXT_PUBLIC_PLATFORM_DOMAIN' | 'NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN'>): Promise<NewsletterOrganization> {
+export function prepareNewsletterOrganization(organizationId: string | { sql: string }) {
   const query = newsletterOrganizationQuery(organizationId)
   const plan = prepareOrganizationPlan(organizationId)
   const origin = preparePublicTenantOrigin(organizationId)
-  const [organizationRows, planRows, ...originRows] = await executeBatch(db, [query, plan.query, ...origin.queries])
-  const organization = organizationRows!.results[0] as Omit<NewsletterOrganization, 'plan' | 'public_url'> | undefined
-  if (!organization) throw new HTTPError({ statusCode: 404, message: 'Business not found', data: { code: 'ORGANIZATION_NOT_FOUND' } })
-  return { ...organization, plan: plan.read(planRows!, organizationId), public_url: origin.read(originRows, env) }
+  return {
+    queries: [query, plan.query, ...origin.queries],
+    read([organizationRows, planRows, ...originRows]: D1Result[], env: Pick<CloudflareEnv, 'NUXT_PUBLIC_PLATFORM_DOMAIN' | 'NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN'>): NewsletterOrganization {
+      const organization = organizationRows!.results[0] as Omit<NewsletterOrganization, 'plan' | 'public_url'> | undefined
+      if (!organization) throw new HTTPError({ statusCode: 404, message: 'Business not found', data: { code: 'ORGANIZATION_NOT_FOUND' } })
+      return { ...organization, plan: plan.read(planRows!, organization.id), public_url: origin.read(originRows, env) }
+    },
+  }
+}
+
+export async function readNewsletterOrganization(db: DbClient, organizationId: string, env: Pick<CloudflareEnv, 'NUXT_PUBLIC_PLATFORM_DOMAIN' | 'NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN'>): Promise<NewsletterOrganization> {
+  const plan = prepareNewsletterOrganization(organizationId)
+  return plan.read(await executeBatch(db, plan.queries), env)
+}
+
+export function prepareNewsletterDashboard(organizationId: string | { sql: string }, env: CloudflareEnv, event: H3Event) {
+  const plan = prepareNewsletterOrganization(organizationId)
+  return { queries: plan.queries, async read(rows: D1Result[], organization: { id: string; role: string; subdomain?: string | null }) {
+    await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['read'] } })
+    const saved = plan.read(rows, env)
+    const canConfigure = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['update'], billing: ['update'] } })
+      && (!isDemoOrganization(organization) || await hasPlatformEventPermission(event, env, { platform: ['access'] }))
+    return { plan: saved.plan, can_configure: canConfigure, ...await readNewsletterScreen(env, saved) }
+  } }
 }
 
 export function requireNewsletterAccess(organization: NewsletterOrganization, env: ProductNewsEnv) {

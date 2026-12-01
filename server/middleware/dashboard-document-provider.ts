@@ -41,6 +41,7 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
     || resource === '/api/dashboard/menu' || resource === '/api/dashboard/insights/overview'
     || /^\/api\/dashboard\/insights\/(?!marketing\/)[^/]+\/[^/]+$/.test(resource)
     || (resource === '/api/dashboard/payments' && ['overview', 'performance', 'payouts', 'booking_value'].includes(String(query.view)))
+    || (resource === '/api/dashboard/newsletter' && /\/website\/newsletter\/?$/.test(path))
     || (resource === '/api/dashboard/settings' && (query.connections === '1' || query.view === 'website'))
     || (/^\/api\/editor\/organizations\/[^/]+\/media$/.test(resource) && /^\/dashboard\/[^/]+\/locations\/[^/]+\/photos\/?$/.test(path))
     || (/^\/api\/editor\/organizations\/[^/]+\/(?:reviews|blog\/[^/]+|posts|qa|locations\/[^/]+\/qa|pages\/[^/]+)$/.test(resource)
@@ -57,7 +58,7 @@ export default defineHandler(event => {
       if (!readsDocument(event.url, resource, query, request.method ?? 'GET', request.body)) return undefined
       const key = JSON.stringify(Object.entries(query).sort(([left], [right]) => left.localeCompare(right)))
       return oncePerRequest(event, `dashboard-document:${orgSlug}:${resource}:${key}`, async () => {
-        const website = event.context.dashboardWebsite as { settings: unknown; content: Map<string, unknown> } | undefined
+        const website = event.context.dashboardWebsite as { settings: unknown; content: Map<string, unknown>; newsletter?: unknown } | undefined
         const homeId = /^\/api\/dashboard\/stay-homes\/([^/]+)$/.exec(resource)?.[1]
         if (homeId) {
           const { env, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
@@ -128,6 +129,12 @@ export default defineHandler(event => {
             const locations = query.organization === 'true' ? website?.content.get('post-locations') : null
             if (!locations) throw new HTTPError({ statusCode: 404, message: 'Locations were not read for this document' })
             return locations
+          }
+          case '/api/dashboard/newsletter': {
+            const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
+            await assertRoleAllows({ ...organization, permissions: { settings: ['read'] } })
+            if (!website?.newsletter) throw new HTTPError({ statusCode: 500, message: 'Newsletter settings were not read for this document' })
+            return website.newsletter
           }
           case '/api/dashboard/settings':
             if (query.view === 'website') {

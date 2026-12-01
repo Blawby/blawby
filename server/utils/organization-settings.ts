@@ -131,7 +131,7 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
   const pages = prepareTenantPages(organizationId)
   return {
     queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId)],
-    async read(rows: D1Result[]) {
+    async read(rows: D1Result[], newsletterSummary?: { contacts: number | null }) {
       const saved = settings.read(rows.slice(0, settings.queries.length))
       const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -3), saved.id)
       const newsletter = rows.at(-1)!.results[0] as NewsletterOrganization
@@ -140,7 +140,7 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
         pages: pageRows, tasks: pageTasks(pageRows),
         source_locale,
         articles: recentArticleCards(rows.at(-3)!.results), posts: rows.at(-2)!.results,
-        newsletter: { contacts: await newsletterIndexCount(env, newsletter) },
+        newsletter: newsletterSummary ?? { contacts: await newsletterIndexCount(env, newsletter) },
       }
     },
   }

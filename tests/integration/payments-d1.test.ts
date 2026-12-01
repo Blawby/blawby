@@ -1770,7 +1770,7 @@ test('Apple account deletion uses the owned web or native grant, and absence nev
   const { db, runtime, env: bootEnv } = await boot()
   try {
    const env = { ...bootEnv, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-apple-delete-proof-secret-long-enough', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
-    APPLE_APP_BUNDLE_ID: 'com.krabiclaw.app', APPLE_SERVICES_ID: 'com.krabiclaw.web', APPLE_TEAM_ID: 'LOCALTEAM', APPLE_KEY_ID: 'LOCALKEY', APPLE_PRIVATE_KEY: privateKey,
+    STRIPE_SECRET_KEY: 'sk_test_local_apple_deletion_boundary', APPLE_APP_BUNDLE_ID: 'com.krabiclaw.app', APPLE_SERVICES_ID: 'com.krabiclaw.web', APPLE_TEAM_ID: 'LOCALTEAM', APPLE_KEY_ID: 'LOCALKEY', APPLE_PRIVATE_KEY: privateKey,
     EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' }
    const password = 'AppleDeleteProof123!'
    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES('apple-delete-credential','verified','credential','verified',?)").bind(await hashPassword(password)).run()
@@ -1820,7 +1820,8 @@ test('Apple account deletion uses the owned web or native grant, and absence nev
     if (scenario === 'native' || scenario === 'wrong-apple') headers.set('x-apple-authorization-code', 'local-native-code')
     if (scenario === 'stale') t.mock.timers.setTime(Date.now() + 25 * 60 * 60 * 1000)
     const body = scenario === 'absent' || scenario === 'stale' ? {} : { password: scenario === 'wrong-password' ? 'IncorrectPassword' : password }
-    const result = await auth.api.deleteUser({ body, headers, asResponse: true })
+    headers.set('content-type', 'application/json')
+    const result = await auth.handler(new Request('https://proof.example/api/auth/delete-user', { method: 'POST', headers, body: JSON.stringify(body) }))
     const success = ['absent', 'web', 'refresh', 'native'].includes(scenario)
     assert.equal(result.status, success ? 200 : scenario === 'wrong-apple' ? 403 : scenario === 'revoke-failed' ? 502 : 400, await result.clone().text())
     if (success) assert.deepEqual(await result.json(), { success: true, message: 'User deleted' })
@@ -1831,7 +1832,7 @@ test('Apple account deletion uses the owned web or native grant, and absence nev
     if (scenario === 'web') assert.deepEqual(calls, ['/auth/revoke'])
     if (scenario === 'refresh' || scenario === 'native') assert.deepEqual(calls, ['/auth/token', '/auth/revoke'])
     if (scenario === 'refresh-failed' || scenario === 'wrong-apple') assert.deepEqual(calls, ['/auth/token'])
-   } finally { network.restore(); if (scenario === 'stale') t.mock.timers.reset() }
+   } finally { network.mock.restore(); if (scenario === 'stale') t.mock.timers.reset() }
   } finally { await runtime.dispose() }
  }
 })

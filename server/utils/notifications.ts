@@ -18,6 +18,7 @@ import { wantsNotification } from '~/server/domain/notification-preferences'
 import { listUserDevices, retireDevice, type UserDevice } from '~/server/domain/devices'
 import { sendApnsAlert, type ApnsAlert, type ApnsEnv } from '~/server/utils/apns'
 import { unreadBadge } from '~/server/domain/guest-threads/repository'
+import type { FcmEnv } from '~/server/utils/fcm'
 import { sendWebPush, type WebPushEnv } from '~/server/utils/web-push'
 import { isRecord } from '~/server/utils/type-guards'
 import { buildUnsubscribeUrls } from '~/server/utils/unsubscribe'
@@ -85,7 +86,7 @@ function contactSubjectLabel(subject: string, vertical: string, locale: string) 
   return platformLocale(locale)!.messages[`site.contact_page.${subject}`] ?? subject
 }
 
-interface NotificationEnv extends CloudflareEnv, ApnsEnv, WebPushEnv {
+interface NotificationEnv extends CloudflareEnv, ApnsEnv, WebPushEnv, FcmEnv {
   RESEND_API_KEY?: string
   WHATSAPP_PHONE_NUMBER_ID?: string
   WHATSAPP_ACCESS_TOKEN?: string
@@ -498,13 +499,16 @@ type PushDispatch =
   | { status: 'sent'; providerMessageId: string | null }
   | { status: 'failed'; error: string; deviceGone: boolean }
 
-/** The device's own push service: Apple for the app, the browser's push service for a subscription. */
 async function dispatchPush(env: NotificationEnv, db: DbClient, userId: string, device: UserDevice, alert: PushAlert): Promise<PushDispatch> {
   if (device.kind === 'apns') {
     const apnsId = crypto.randomUUID()
     // Read when it is sent, after the notification it announces was recorded, so the icon counts it.
     const result = await sendApnsAlert(env, { deviceToken: device.token, environment: device.environment, apnsId, alert: { title: alert.title, body: alert.body, threadId: alert.threadId, data: alert.data, badge: await unreadBadge(db, userId) } })
     return result.status === 'sent' ? { status: 'sent', providerMessageId: apnsId } : { status: 'failed', error: result.error, deviceGone: result.tokenRetired }
+  }
+  if (device.kind === 'fcm') {
+    const { sendFcm } = await import('~/server/utils/fcm')
+    return sendFcm(env, device.fid, alert.data)
   }
   const result = await sendWebPush(env, {
     subscription: { endpoint: device.token, p256dh: device.p256dh, auth: device.auth },
@@ -529,7 +533,7 @@ async function sendPushThreadNotification(
   const delivery = await createDeliveryReceipt(db, {
     subject: opts.delivery.subject,
     channel: 'push',
-    provider: opts.device.kind === 'apns' ? 'apns' : 'web_push',
+    provider: opts.device.kind === 'web' ? 'web_push' : opts.device.kind,
     purpose: opts.delivery.purpose,
     idempotencyKey: opts.delivery.idempotencyKey,
   })
@@ -635,7 +639,7 @@ function memberNotificationSends(
   }
   sends.push(...recipient.pushDevices.map(device => sendPushThreadNotification(env, db, {
     userId: recipient.userId, device,
-    delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.token, input.eventKey),
+    delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.kind === 'fcm' ? device : device.token, input.eventKey),
     alert: {
       title: input.message.title, body: input.message.preheader,
       image: input.message.quote?.photos[0]?.imageUrl ?? null,
@@ -673,25 +677,27 @@ async function auditAnchor(db: DbClient, input: { organizationId: string; eventK
   if (!entry) throw new Error(`The alert ${input.eventKey} has no audit row to record its deliveries on`)
   return { conversationId: null, subject: { activityEntryId: entry.id } }
 }
-function threadDelivery(context: DeliveryAnchor, purpose: GuestThreadDeliveryPurpose, channel: NotificationChannel, template: string, recipient: string, eventKey?: string): ThreadDeliveryContext
-function threadDelivery(context: DeliveryAnchor | null, purpose: GuestThreadDeliveryPurpose, channel: NotificationChannel, template: string, recipient: string, eventKey?: string): ThreadDeliveryContext | null
+function threadDelivery(context: DeliveryAnchor, purpose: GuestThreadDeliveryPurpose, channel: NotificationChannel, template: string, recipient: string | { fid: string }, eventKey?: string): ThreadDeliveryContext
+function threadDelivery(context: DeliveryAnchor | null, purpose: GuestThreadDeliveryPurpose, channel: NotificationChannel, template: string, recipient: string | { fid: string }, eventKey?: string): ThreadDeliveryContext | null
 function threadDelivery(
   context: DeliveryAnchor | null,
   purpose: GuestThreadDeliveryPurpose,
   channel: NotificationChannel,
   template: string,
-  recipient: string,
+  recipient: string | { fid: string },
   eventKey?: string,
 ): ThreadDeliveryContext | null {
   if (!context) return null
+  // Older deliveries use normalized addresses. FIDs are case-sensitive and have their own namespace.
+  const recipientHash = typeof recipient === 'string' ? hashEmail(recipient) : createHash('sha256').update(`fcm:${recipient.fid}`).digest('hex')
   return {
     conversationId: context.conversationId,
     subject: context.subject,
     publishWithMessage: context.publishWithMessage,
     purpose,
     idempotencyKey: eventKey
-      ? createHash('sha256').update(JSON.stringify([eventKey, purpose, channel, hashEmail(recipient)])).digest('hex')
-      : `${anchorId(context.subject)}:${purpose}:${channel}:${template}:${hashEmail(recipient)}`,
+      ? createHash('sha256').update(JSON.stringify([eventKey, purpose, channel, recipientHash])).digest('hex')
+      : `${anchorId(context.subject)}:${purpose}:${channel}:${template}:${recipientHash}`,
   }
 }
 

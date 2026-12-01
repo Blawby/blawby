@@ -6,7 +6,7 @@ import { Miniflare } from 'miniflare'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import registerRoute from '../../server/api/dashboard/devices/index.post.ts'
 import unregisterRoute from '../../server/api/dashboard/devices/index.delete.ts'
-import { registerDevice } from '../../server/domain/devices.ts'
+import { listUserDevices, registerDevice, retireDevice } from '../../server/domain/devices.ts'
 import { applySchema } from './support/schema.ts'
 
 const BASE = 'https://devices-proof.example'
@@ -71,6 +71,8 @@ test('device registration requires the current session and cascades with that se
       [{ ...registration, token: 'abc' }, 422, 'INVALID_DEVICE_TOKEN', 'token'],
       [{ ...registration, environment: null }, 400, 'INVALID_BODY_FIELD', 'environment'],
       [{ ...registration, environment: 'other' }, 422, 'INVALID_DEVICE_ENVIRONMENT', 'environment'],
+      [{ kind: 'unknown', token: registration.token }, 422, 'INVALID_DEVICE_KIND', 'kind'],
+      [{ kind: 'fcm', fid: 'invalid' }, 422, 'INVALID_DEVICE_FID', 'fid'],
     ] as const) {
       const refusal = await call('POST', bearer, body)
       assert.deepEqual({ status: refusal.status, ...refusal.body.data }, { status, code, field })
@@ -110,10 +112,26 @@ test('device registration requires the current session and cascades with that se
     assert.equal(revoked.status, 401)
     assert.equal(revoked.body.data?.code, 'UNAUTHORIZED')
 
+    const android = { kind: 'fcm', fid: 'cMiXeD9-ChArAcTeRs9_84' } as const
     const expiring = await signIn('first-user')
+    const expiringBearer = { authorization: `Bearer ${expiring.token}` }
+    assert.deepEqual(await call('POST', expiringBearer, android), { status: 200, body: { status: 'registered' } })
+    const [oldDevice] = await listUserDevices(db, 'first-user')
+    assert.ok(oldDevice?.kind === 'fcm')
+    assert.equal(oldDevice.fid, android.fid)
+    assert.equal(oldDevice.sessionId, expiring.sessionId)
     await db.prepare('UPDATE session SET expiresAt = unixepoch() - 1 WHERE id = ?').bind(expiring.sessionId).run()
-    await assert.rejects(registerDevice(db, { kind: 'apns', token: registration.token, environment: 'sandbox', userId: 'first-user', sessionId: expiring.sessionId }),
+    assert.deepEqual(await listUserDevices(db, 'first-user'), [])
+    await assert.rejects(registerDevice(db, { ...android, userId: 'first-user', sessionId: expiring.sessionId }),
       { status: 401, data: { code: 'UNAUTHORIZED', field: 'session' } })
+
+    const secondBearer = { authorization: `Bearer ${second.token}` }
+    assert.deepEqual(await call('POST', secondBearer, android), { status: 200, body: { status: 'registered' } })
+    await retireDevice(db, { userId: 'first-user', device: oldDevice })
+    assert.deepEqual(await db.prepare("SELECT token, fid, user_id, session_id, environment, p256dh, auth FROM device_tokens WHERE kind = 'fcm'").first(), {
+      token: null, fid: android.fid, user_id: 'second-user', session_id: second.sessionId, environment: null, p256dh: null, auth: null,
+    })
+    assert.deepEqual(await call('DELETE', secondBearer, android), { status: 200, body: { status: 'unregistered' } })
     assert.equal(await count(), 0)
 
     // A browser registers its push subscription with the dashboard's cookie session, and removes it by endpoint.
@@ -137,8 +155,13 @@ test('device registration requires the current session and cascades with that se
     assert.equal((await call('DELETE', { cookie: browser.cookie }, { endpoint: subscription.endpoint })).status, 200)
     assert.equal(await db.prepare("SELECT count(*) AS n FROM device_tokens WHERE kind = 'web'").first('n'), 0)
 
-    // Deleting the account also removes its remaining session-bound devices.
-    assert.equal((await call('POST', { authorization: `Bearer ${second.token}` }, registration)).status, 200)
+    // These two providers may use the same token text.
+    const hex = 'c123456789ab0123456789'
+    assert.equal((await call('POST', secondBearer, { ...registration, token: hex })).status, 200)
+    assert.equal((await call('POST', secondBearer, { kind: 'fcm', fid: hex })).status, 200)
+    const registered = await listUserDevices(db, 'second-user')
+    assert.deepEqual(registered.map(device => [device.kind, device.kind === 'fcm' ? device.fid : device.token]), [['apns', hex], ['fcm', hex]])
+    // Deleting the account removes both providers' devices.
     await db.prepare('DELETE FROM user WHERE id = ?').bind('second-user').run()
     assert.equal(await count(), 0)
     assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])

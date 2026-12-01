@@ -13,6 +13,7 @@
 </template>
 <script setup lang="ts">
 import { getErrorMessage } from '~/utils/errors'
+import { publicApiMutation, isRecord } from '~/utils/api-clients'
 const route = useRoute()
 definePageMeta({ layout: false })
 const { site } = useTenantOrganization().organization
@@ -24,7 +25,7 @@ async function confirm() {
   sending.value = true
   error.value = null
   try {
-    const result = await $fetch('/api/public/newsletter/confirm', { method: 'POST', body: { token: route.query.token } })
+    const result = await publicApiMutation('/api/public/newsletter/confirm', { method: 'POST', body: { token: route.query.token }, validate: (value): value is { confirmed: true; globally_unsubscribed: boolean } => isRecord(value) && value.confirmed === true && typeof value.globally_unsubscribed === 'boolean' })
     confirmed.value = result.confirmed
     globallyUnsubscribed.value = result.globally_unsubscribed
   } catch (cause) {

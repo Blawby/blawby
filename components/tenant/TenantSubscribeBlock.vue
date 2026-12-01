@@ -20,8 +20,10 @@
 
 <script setup lang="ts">
 import { getErrorMessage } from '~/utils/errors'
+import { publicApiMutation, isRecord } from '~/utils/api-clients'
+import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 
-const props = defineProps<{ block: { id?: string; data: Record<string, unknown> } }>()
+const props = defineProps<{ block: TenantPageBlock }>()
 const headingId = useId()
 const emailId = useId()
 const email = ref('')
@@ -33,7 +35,7 @@ async function subscribe() {
   sending.value = true
   error.value = null
   try {
-    await $fetch('/api/public/newsletter', { method: 'POST', body: { email: email.value, consent: consent.value, block_id: props.block.id } })
+    await publicApiMutation('/api/public/newsletter', { method: 'POST', body: { email: email.value, consent: consent.value, block_id: props.block.id }, validate: (value): value is { confirmation_required: true } => isRecord(value) && value.confirmation_required === true })
     submitted.value = true
   } catch (cause) {
     error.value = getErrorMessage(cause, 'Your confirmation email could not be sent.')

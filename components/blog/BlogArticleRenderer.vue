@@ -170,7 +170,7 @@
             <textarea :value="String(block.data[key] ?? '')" :required="field.required" class="w-full rounded border border-default bg-transparent p-2" @input="updateBlockData(index, key, ($event.target as HTMLTextAreaElement).value)" />
           </label>
         </div>
-        <TenantSubscribeBlock v-else-if="block.type === 'subscribe'" :block="block" />
+        <TenantSubscribeBlock v-else-if="block.type === 'subscribe'" :block="subscribeBlock(block)" />
         <ContentAiAssistanceSection v-else-if="block.type === 'ai_assistance' && aiAssistanceProps(block)" v-bind="aiAssistanceProps(block)!" />
         <aside v-else-if="block.type === 'callout'" class="rounded-xl border border-current/15 bg-current/5 p-5">
           <h3 v-if="block.data.title" class="mb-2 font-semibold">{{ block.data.title }}</h3>
@@ -233,7 +233,11 @@ import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
-import { TRANSCRIPT_DEFAULT_LABEL, transcriptLabel, TENANT_PAGE_BLOCK_REGISTRY, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+import { TRANSCRIPT_DEFAULT_LABEL, transcriptLabel, TENANT_PAGE_BLOCK_REGISTRY, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+function subscribeBlock(block: BlogEditorBlock) {
+  if (!block.id) throw new Error('A public newsletter signup requires its persisted block ID')
+  return normalizeTenantPageBlocks([block])[0]!
+}
 const subscribeFields = Object.entries(TENANT_PAGE_BLOCK_REGISTRY.subscribe.fields)
 
 const props = withDefaults(defineProps<{

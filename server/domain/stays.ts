@@ -2695,7 +2695,7 @@ export async function readStayReservationHome(db: DbClient, input: Parameters<ty
 export interface GuestStay {
   /** The business the stay is with: a business's site shows only its own. */
   organization_id: string
-  stay: Omit<StayDetail, 'readiness'> & { agreement: import('~/shared/agreements').BookingAgreement | null; deposit: import('~/shared/deposits').BookingDeposit | null }
+  stay: Omit<StayDetail, 'readiness'> & { agreement: import('~/shared/agreements').BookingAgreement | null; deposit: import('~/shared/deposits').BookingDeposit | null; available_actions: string[] }
   home: Omit<StayReservationHome, 'internal_name'>
   /** Null once the stay is cancelled, or for a stay not paid on the site. */
   cancellation: StayCancellationQuote | null
@@ -2739,7 +2739,16 @@ export async function readGuestStay(env: CloudflareEnv, viewer: { userId: string
     ? await ownedPaidStay(db, owned.organization_id, owned.id, buyerUserId) : null
   const cancellation = paidStay ? await guestStayCancellationQuote(db, paidStay.stay, paidStay.payments, now.toISOString()) : null
   const { agreement, deposit } = await bookingAgreementFromRows(env, agreementRows, { ...viewer, canManage: false, guest: true }, null)
-  return { organization_id: owned.organization_id, stay: { ...stay, agreement, deposit }, home, cancellation, payment_processing: owned.payment_processing === 1 }
+  const paymentProcessing = owned.payment_processing === 1
+  // Actions offered to this buyer at this read; each write still checks its own current state.
+  const availableActions = [
+    ...(showArrival ? ['request_change'] : []),
+    ...(!paymentProcessing && (showArrival || stay.request_status)
+      ? [stay.request_status ? 'withdraw' : cancellation ? 'cancel' : 'contact_host_cancel'] : []),
+    ...(stay.request_status === 'awaiting_payment' && (paymentProcessing || (stay.pay_by !== null && stay.pay_by > now.toISOString()))
+      ? [paymentProcessing ? 'view_payment' : 'pay'] : []),
+  ]
+  return { organization_id: owned.organization_id, stay: { ...stay, agreement, deposit, available_actions: availableActions }, home, cancellation, payment_processing: paymentProcessing }
 }
 
 /**

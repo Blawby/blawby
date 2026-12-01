@@ -632,6 +632,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.equal(account.headers.get('cache-control'), 'private, no-store')
     const accountBooking = await account.json() as GuestStayAccount
     assert.equal(accountBooking.booking.booking_id, stay.id)
+    assert.deepEqual(accountBooking.booking.available_actions, ['request_change', 'cancel'])
     assert.deepEqual(accountBooking.home.location, guestLocation)
     assert.equal((await accountRead(otherGuest.cookie)).status, 404)
     assert.equal((await accountRead()).status, 401)
@@ -649,12 +650,15 @@ test('a business’s site shows a guest the stay its signed link names, from any
     try {
       const beforeCheckout = await read(ORG, link)
       assert.equal(beforeCheckout.status, 200)
-      assert.deepEqual((await beforeCheckout.json() as GuestStay).home.arrival_guide, { product_id: cabin.id, ...guide })
+      const arriving = await beforeCheckout.json() as GuestStay
+      assert.deepEqual(arriving.home.arrival_guide, { product_id: cabin.id, ...guide })
+      assert.deepEqual(arriving.stay.available_actions, ['request_change', 'cancel'])
       context.mock.timers.setTime(Date.parse('2026-11-04T17:00:00.000Z'))
       const afterCheckout = await read(ORG, link)
       assert.equal(afterCheckout.status, 200)
       const departed = await afterCheckout.json() as GuestStay
       assert.equal(departed.stay.status, 'confirmed')
+      assert.deepEqual(departed.stay.available_actions, [])
       assert.equal(departed.home.arrival_guide, null)
       assert(!JSON.stringify(departed).includes(guide.wifi_password))
       assert(!JSON.stringify(departed).includes(guide.check_in_instructions))
@@ -919,6 +923,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
         const paying = await activityRead.json() as GuestStayAccount
         assert.equal(paying.booking.status, 'pending')
         assert.equal(paying.payment_processing, true)
+        assert.deepEqual(paying.booking.available_actions, ['view_payment'])
         assert.deepEqual(requestActions(await getThreadOperationalRecord(db, activity), new Date().toISOString()), [])
         const withdraw = await call(`/api/account/bookings/${bookingId}/cancel`, { version: paying.booking.version })
         assert.equal(withdraw.status, 409)
@@ -964,7 +969,9 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     }
 
     assert.equal(await db.prepare('SELECT user_id FROM bookings WHERE id=?').bind(bookingId).first('user_id'), anonymous.response!.user.id)
-    assert.equal((await read()).booking.request_status, 'awaiting_approval')
+    const awaitingApproval = await read()
+    assert.equal(awaitingApproval.booking.request_status, 'awaiting_approval')
+    assert.deepEqual(awaitingApproval.booking.available_actions, ['withdraw'])
     assert.equal(await scheduledReservationMessage(), null)
     assert.equal(await db.prepare('SELECT user_id FROM bookings WHERE id=?').bind(bookingId).first('user_id'), buyer)
     assert.equal((await call(payPath, {})).status, 409)
@@ -975,7 +982,9 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const decision = await executeGuestThreadOperation(db, { threadId: activity, organizationId: ORG, action: 'confirm', actorUserId: OWNER,
       idempotencyKey: 'approve-stay-request', stayManager: true, version: (await read()).booking.version, env })
     assert.equal(decision.ok, true, JSON.stringify(decision))
-    assert.equal((await read()).booking.request_status, 'awaiting_payment')
+    const awaitingPayment = await read()
+    assert.equal(awaitingPayment.booking.request_status, 'awaiting_payment')
+    assert.deepEqual(awaitingPayment.booking.available_actions, ['withdraw', 'pay'])
     const approvedReplay = await submitStayRequest(cookie)
     assert.equal(approvedReplay.status, 200)
     assert.equal(approvedReplay.body.request_status, 'awaiting_payment')

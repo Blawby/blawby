@@ -407,10 +407,14 @@ async function composeBookingDetails(
   ])
   const guestCanRetryCancellation = Boolean(reader.buyerUserId && row.status === 'cancelled' && row.cancellation_used_at
     && await canRetryGuestVisitRefund(db, { organizationId: row.organization_id, bookingId: row.booking_id, requestId: row.conversation_id, buyerUserId: reader.buyerUserId }))
+  const guestCanCancel = ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now)))
   return {
     ...booking,
     unit: 'slot',
-    available_actions: reader.buyerUserId ? [] : [
+    available_actions: reader.buyerUserId ? [
+      ...(timedBookingActions(row, now).includes('change') ? ['request_change'] : []),
+      ...(guestCanRetryCancellation ? ['retry_cancel'] : guestCanCancel ? ['cancel'] : []),
+    ] : [
       'edit',
       ...timedBookingActions(row, now).map(action => action === 'change' ? 'move' : action),
     ],
@@ -439,7 +443,7 @@ async function composeBookingDetails(
     payments,
     // The same rule the public cancel route applies, read here so the screen
     // does not offer a cancellation the write would refuse.
-    guest_can_cancel: ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now))),
+    guest_can_cancel: guestCanCancel,
     guest_can_retry_cancellation: guestCanRetryCancellation,
     guest_cancel_refunds: policy.payment?.prepayment?.refundable !== false && now <= freeCancellationUntil(row.starts_at, policy.advance_notice_minutes),
     // The team reads the balance with payment access; the guest reads their own amounts, never the team's receipts.

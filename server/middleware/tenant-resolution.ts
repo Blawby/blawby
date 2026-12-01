@@ -5,7 +5,7 @@ import { prepareStayHomeDocument } from '~/server/domain/stays'
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
 import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
 import { prepareDashboardLocationOverview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
-import { PUBLIC_CACHE_REVISION_SQL, publicCacheRevision } from '~/server/utils/edge-cache'
+import { PUBLIC_CACHE_REVISION_SQL, cachedHtml, publicCacheRevision } from '~/server/utils/edge-cache'
 // Tenant resolution middleware: every host, Blawby's own included, resolves
 // to an organization. The organization's site decides whether it renders as
 // the platform (marketing, docs, blog) or as a customer site.
@@ -301,6 +301,20 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     return queryFirst<TenantRow>(db, host.query, host.params)
   }
 
+  // The host row first. A cached page, a page tenant-routing redirects to its canonical host and a
+  // site without one source language read no page statements; the page's statements read the
+  // organization the host row names, which D1 plans far faster than the host lookup in each.
+  const document = servedHere && !path.startsWith('/api/')
+    ? { query: `${read.query}, ${canonicalDomain} AS canonical_domain, ${servedHere.sql} AS served_here ${selection} LIMIT 1`, params: [...read.params, ...servedHere.params, ...parameters] }
+    : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
+  const tenant = await queryFirst<TenantRow & { served_here: number }>(db, document.query, document.params)
+  if (tenant?.status !== 'active' || tenant.onboarding_status !== 'active' || !tenant.served_here) return tenant ?? null
+  const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
+  if (source.length !== 1) return tenant
+  await publicCacheRevision(event, db, tenant.id, tenant.public_cache_revision)
+  if (await cachedHtml(event, tenant.id)) return tenant
+
+  const viewer = { query: 'SELECT ? AS id', params: [tenant.id] }
   const organization = { sql: '(SELECT id FROM viewer)' }
   const locale = { sql: `(SELECT locale FROM organization_locales WHERE organization_id = ${organization.sql} AND is_source = 1)` }
   const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
@@ -314,48 +328,39 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
     ? await preparePaymentReturn(tenantScope, returningId, claim) : null
-  // A page request that tenant-routing will redirect to the canonical host reads only the host row.
-  const documentViewer = servedHere && !path.startsWith('/api/') ? { query: `SELECT o.id ${selection}
-    AND o.status = 'active' AND o.onboarding_status = 'active' AND ${servedHere.sql} LIMIT 1`, params: [...parameters, ...servedHere.params] } : authorized
-  const [hostRows, ...results] = await executeBatch(db, [
-    host, ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...authored?.queries ?? [], ...inquiry ? [inquiry.statement] : []]
-      .map(query => withViewer(documentViewer, query)),
+  const results = await executeBatch(db, [
+    ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...authored?.queries ?? [], ...inquiry ? [inquiry.statement] : []]
+      .map(query => withViewer(viewer, query)),
     ...(returnPlan ? [returnPlan] : []),
   ], {
     operation: 'Read the public tenant document',
   })
-  const tenant = hostRows?.results[0] as TenantRow | undefined
-  if (tenant?.status === 'active' && tenant.onboarding_status === 'active') {
-    const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
-    if (source.length === 1) {
-      const shellLength = plan?.queries.length ?? 0
-      const locationStart = shellLength + localizations.length
-      const authoredStart = locationStart + (location?.queries.length ?? 0)
-      if (plan) event.context.publicDocumentShell = {
-        organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
-        results: results.slice(0, shellLength),
-      } satisfies PublicDocumentShell
-      if (documentLocale) event.context.publicDocumentLocalizations = {
-        organizationId: tenant.id, locale: documentLocale,
-        rows: results[shellLength]!.results as StoredPublicLocalizationRow[],
-      }
-      if (location) event.context.publicLocationDocument = location.read(results.slice(locationStart, authoredStart), tenant.id)
-      if (authored) event.context.publicAuthoredPage = {
-        organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, plan: authored,
-        rows: results.slice(authoredStart, authoredStart + authored.queries.length),
-      }
-      if (inquiry) event.context.publicInquiryForm = {
-        organizationId: tenant.id, locale: documentLocale || source[0]!.locale,
-        value: results[authoredStart + (authored?.queries.length ?? 0)]!.results[0],
-      }
-      if (returnPlan && typeof claim === 'string') {
-        const resolvedLocale = requestedLocale || source[0]!.locale
-        event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,
-          event.url.host, claim, results.at(-1)?.results[0], { locale: resolvedLocale, source: resolvedLocale === source[0]!.locale })
-      }
-    }
+  const shellLength = plan?.queries.length ?? 0
+  const locationStart = shellLength + localizations.length
+  const authoredStart = locationStart + (location?.queries.length ?? 0)
+  if (plan) event.context.publicDocumentShell = {
+    organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
+    results: results.slice(0, shellLength),
+  } satisfies PublicDocumentShell
+  if (documentLocale) event.context.publicDocumentLocalizations = {
+    organizationId: tenant.id, locale: documentLocale,
+    rows: results[shellLength]!.results as StoredPublicLocalizationRow[],
   }
-  return tenant ?? null
+  if (location) event.context.publicLocationDocument = location.read(results.slice(locationStart, authoredStart), tenant.id)
+  if (authored) event.context.publicAuthoredPage = {
+    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, plan: authored,
+    rows: results.slice(authoredStart, authoredStart + authored.queries.length),
+  }
+  if (inquiry) event.context.publicInquiryForm = {
+    organizationId: tenant.id, locale: documentLocale || source[0]!.locale,
+    value: results[authoredStart + (authored?.queries.length ?? 0)]!.results[0],
+  }
+  if (returnPlan && typeof claim === 'string') {
+    const resolvedLocale = requestedLocale || source[0]!.locale
+    event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,
+      event.url.host, claim, results.at(-1)?.results[0], { locale: resolvedLocale, source: resolvedLocale === source[0]!.locale })
+  }
+  return tenant
 }
 
 // Blawby's own tenant is the one active organization running the platform

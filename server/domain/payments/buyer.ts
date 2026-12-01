@@ -18,7 +18,7 @@ type ActivityRow = {
  kind: 'booking'|'stay'; id:string; conversation_id:string|null; booking_id:string; organization_id:string;
  organization_name:string; organization_slug:string; title:string; status:string;
  starts_at:string; ends_at:string; timezone:string; created_at:string; location_id:string|null;
- location_title:string|null; product_id:string|null; party_size:number
+ location_title:string|null; product_id:string; party_size:number
 }
 type BuyerPaymentRow = {id:string;organization_id:string;organization_name:string|null;organization_slug:string|null;currency:string;captured_amount:number;refunded_amount:number;subject_type:string;subject_id:string;price_snapshot_json:string;created_at:string;hold_conversation_id:string|null;hold_starts_at:string|null;hold_ends_at:string|null;hold_timezone:string|null}
 function prepareBuyerActivityRows(userId:string) {
@@ -60,30 +60,27 @@ export async function buyerActivities(db:DbClient,userId:string):Promise<Account
   organizationId:{sql:'mp.organization_id'},ownerType:{sql:'mp.owner_type'},
   owners:{placementIds:`SELECT picture.id FROM media_placements picture JOIN activity_picture_owners owner
    ON picture.organization_id=owner.organization_id AND (
-    (picture.owner_type=owner.owner_type AND picture.owner_id=owner.owner_id)
+    (picture.owner_type='product' AND picture.owner_id=owner.product_id)
     OR (picture.owner_type='organization' AND picture.owner_id=owner.organization_id AND picture.slot='social_share'))`},
  })
  const results=await executeBatch(db,[...plan.queries,{
   query:`WITH activity_picture_owners AS MATERIALIZED (
-   SELECT DISTINCT organization_id,CASE WHEN product_id IS NOT NULL THEN 'product' ELSE 'business_location' END owner_type,
-    COALESCE(product_id,location_id) owner_id FROM (${visits.query}) WHERE COALESCE(product_id,location_id)<>''
+   SELECT DISTINCT organization_id,product_id FROM (${visits.query}) WHERE product_id<>''
   ) ${media.query}`,params:[...visits.params,...media.params??[]],
  }],{operation:'Read buyer activities and pictures'})
  const rows=plan.read(results)
  const placements=results[2]!.results as Array<{organization_id:string}>
- const activities=rows.visits.map(visitActivity)
+ const pictures=new Map([...new Set(rows.visits.map(row=>row.organization_id))].map(organizationId=>[
+  organizationId,ownerPicturesFromRows(organizationId,'product',
+   [...new Set(rows.visits.filter(row=>row.organization_id===organizationId).map(row=>row.product_id))],
+   placements.filter(row=>row.organization_id===organizationId)),
+ ]))
+ const activities=rows.visits.map(row=>({...visitActivity(row),image_url:pictures.get(row.organization_id)!.get(row.product_id)?.imageUrl??null}))
  for(const payment of rows.payments){
   const item=resolvePaymentActivity(rows,payment)
   if(item.kind==='payment')activities.push(item)
  }
- for(const item of activities){
-  const visit=rows.visits.find(row=>row.kind===item.kind&&row.id===item.id)
-  if(visit){
-   const ownerType=visit.product_id?'product':'business_location',ownerId=visit.product_id??visit.location_id
-   if(ownerId)item.image_url=ownerPicturesFromRows(item.organization_id,ownerType,[ownerId],placements.filter(row=>row.organization_id===item.organization_id)).get(ownerId)?.imageUrl??null
-  }
-  if(!isAccountActivityItem(item))throw new Error('Owned activity has invalid required state')
- }
+ for(const item of activities)if(!isAccountActivityItem(item))throw new Error('Owned activity has invalid required state')
  activities.sort((a,b)=>b.created_at.localeCompare(a.created_at)||a.id.localeCompare(b.id))
  return {activities}
 }

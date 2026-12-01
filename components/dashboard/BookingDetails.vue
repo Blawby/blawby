@@ -102,8 +102,8 @@
             <UButton color="neutral" size="lg" :label="t('stay.approve_request')" :loading="busy === 'confirm'" :disabled="busy !== null" @click="decide('confirm')" />
             <UButton color="neutral" variant="outline" size="lg" :label="t('stay.decline_request')" :loading="busy === 'reject'" :disabled="busy !== null" @click="decide('reject')" />
           </div>
-          <UButton v-if="personalScope && detail?.request_status === 'awaiting_payment' && (paymentProcessing || (detail.pay_by && Date.parse(detail.pay_by) > Date.now()))"
-            class="mt-5" color="neutral" size="lg" :label="t(paymentProcessing ? 'payment.view_payment' : 'payment.continue_to_pay')" :loading="busy === 'pay'" @click="payForStay" />
+          <UButton v-if="personalScope && (buyerActions.includes('pay') || buyerActions.includes('view_payment'))"
+            class="mt-5" color="neutral" size="lg" :label="t(buyerActions.includes('view_payment') ? 'payment.view_payment' : 'payment.continue_to_pay')" :loading="busy === 'pay'" @click="payForStay" />
 
           <dl v-if="panel.when.length" class="mt-5 grid grid-cols-2 divide-x divide-default rounded-xl bg-accented/40 p-4">
             <div v-for="entry in panel.when" :key="entry.label" class="min-w-0 first:pe-4 last:ps-4 last:text-right">
@@ -982,8 +982,8 @@ const reservationActions = computed<PanelAction[]>(() => {
       if (canRequestChange.value && messageTo.value) {
         actions.push({ label: 'Change reservation', icon: 'i-lucide-pencil', to: { path: messageTo.value, query: { intent: 'booking-change' } }, testid: 'stay-change' })
       }
-      if (!channelManaged.value && !paymentProcessing.value && (canRequestChange.value || requestStatus.value)) {
-        actions.push({ label: requestStatus.value ? t('stay.withdraw_request') : 'Cancel reservation', icon: 'i-lucide-ban', run: () => void cancelAsGuest(), testid: 'stay-cancel' })
+      if (buyerActions.value.some(action => ['withdraw', 'cancel', 'contact_host_cancel'].includes(action))) {
+        actions.push({ label: buyerActions.value.includes('withdraw') ? t('stay.withdraw_request') : 'Cancel reservation', icon: 'i-lucide-ban', run: () => void cancelAsGuest(), testid: 'stay-cancel' })
       }
     } else if (manage.value && !channelManaged.value) {
       if (hostActions.value.includes('edit')) {
@@ -1002,7 +1002,7 @@ const reservationActions = computed<PanelAction[]>(() => {
 
   const record = booking.value
   if (!record?.conversation_id || !presentation.value) return actions
-  if (canChangeBooking.value) {
+  if (props.personalScope ? buyerActions.value.includes('request_change') : canChangeBooking.value) {
     const to = props.personalScope
       ? { path: messageTo.value!, query: { intent: 'booking-change' } }
       : { path: `${editorPath.value}/change`, query: route.query }
@@ -1010,9 +1010,9 @@ const reservationActions = computed<PanelAction[]>(() => {
   }
 
   if (props.personalScope) {
-    if (record.guest_can_retry_cancellation) {
+    if (buyerActions.value.includes('retry_cancel')) {
       actions.push({ label: 'Retry deposit refund', icon: 'i-lucide-refresh-cw', run: () => selectAction('cancel') })
-    } else if (record.guest_can_cancel) {
+    } else if (buyerActions.value.includes('cancel')) {
       actions.push({ label: `Cancel ${noun.value}`, icon: 'i-lucide-ban', run: () => selectAction('cancel') })
     }
   } else if (!record.complete) {
@@ -1142,8 +1142,8 @@ const panel = computed(() => {
   }
 })
 const cancellation = computed(() => accountStay.value?.cancellation ?? null)
-const canRequestChange = computed(() => props.personalScope && detail.value !== null && !isChannelManagedStay(detail.value) && Boolean(messageTo.value) && detail.value.status === 'confirmed'
-  && (detail.value.ends_at.length === 10 ? detail.value.check_out_date >= localDateAt(new Date(), detail.value.timezone) : Date.parse(detail.value.ends_at) > Date.now()))
+const buyerActions = computed(() => accountStay.value?.booking.available_actions ?? (props.personalScope ? booking.value?.available_actions ?? [] : []))
+const canRequestChange = computed(() => buyerActions.value.includes('request_change') && Boolean(messageTo.value))
 const policy = computed(() => detail.value?.cancellation_policy ? bookedPolicyTerms(detail.value.cancellation_policy) : null)
 const paymentPath = (paymentId: string) => `/dashboard/${route.params.org_slug}/bookings/payment/${encodeURIComponent(paymentId)}`
 const channelName = computed(() => detail.value ? detail.value.channel === 'direct' ? 'You' : STAY_CHANNEL_LABELS[detail.value.channel] : '')
@@ -1388,8 +1388,8 @@ async function cancelAsGuest() {
   const value = detail.value
   const quote = cancellation.value
   if (!value || isChannelManagedStay(value) || !value.conversation_id) return
-  const pending = value.request_status !== null
-  if (!pending && !quote) {
+  const pending = buyerActions.value.includes('withdraw')
+  if (buyerActions.value.includes('contact_host_cancel')) {
     if (messageTo.value && await confirmDialog.open({ title: 'Cancel reservation', description: 'Contact your host to cancel this reservation.',
       confirmLabel: t('stay.message_host'), cancelLabel: 'Keep reservation' })) await navigateTo(messageTo.value)
     return

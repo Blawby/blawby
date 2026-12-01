@@ -19,7 +19,7 @@
 
       <DashboardEmptyState
         v-if="redirects && !loadError && !redirects.length"
-        illustration="/images/empty-states/documents.webp"
+        illustration="/images/empty-states/domains.webp"
         title="No redirects"
       />
       <UTable v-else-if="redirects?.length" :data="redirects" :columns="columns">

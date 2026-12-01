@@ -33,21 +33,14 @@
       <slot name="filters" />
     </div>
 
-    <UAlert
+    <DashboardEmptyState
       v-if="error && !selecting"
-      color="error"
-      variant="soft"
+      :failure="error"
       :title="`${title || 'This list'} could not be loaded`"
       :description="error"
     />
 
-    <div v-else-if="loading && !items.length" :class="gridClass" role="status" aria-label="Loading...">
-      <div
-        v-for="index in (skeletonCount ?? 6)"
-        :key="index"
-        class="aspect-square overflow-hidden rounded-lg bg-elevated/60 animate-pulse border-2 border-transparent"
-      />
-    </div>
+    <DashboardContentLoading v-else-if="loading && !items.length" />
 
     <DashboardEmptyState v-else-if="!error && !items.length" :illustration="emptyIllustration" :icon="emptyIcon" :title="emptyTitle" data-testid="grid-editor-empty" />
 
@@ -188,10 +181,8 @@ const props = defineProps<{
   gridClass?: string
   /** A bulk removal is in flight. */
   removing?: boolean
-  /** Renders structured shimmer skeleton cards while initial data loads. */
+  /** Initial read; existing tiles remain visible during refresh. */
   loading?: boolean
-  /** Number of skeleton cards to render while loading. */
-  skeletonCount?: number
 }>()
 
 defineEmits<{

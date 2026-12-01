@@ -25,6 +25,7 @@
       data-testid="dashboard-context-error"
     >
       <DashboardSurface :presentation="dashboardPresentation" class="w-full max-w-xl">
+        <img :src="getErrorIllustration(shellError)" width="112" height="112" alt="" class="mb-4 size-28 object-contain">
         <h1 class="text-xl font-semibold text-highlighted">Dashboard context could not be loaded</h1>
         <p class="mt-3 text-sm text-muted">{{ dashboardContextErrorMessage }}</p>
         <p v-if="dashboardContextRequestId" class="mt-2 text-xs text-dimmed">

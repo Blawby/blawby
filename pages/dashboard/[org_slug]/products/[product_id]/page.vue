@@ -5,7 +5,8 @@
     there. Nothing is created by opening this.
   -->
   <DashboardIndexPanel id="product-page" :title="p.sectionLabels['page']">
-    <UAlert v-if="p.loadError.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="p.loadError.value" />
+    <DashboardEmptyState v-if="p.loadError.value" :failure="p.loadError.value" title="Page could not be loaded" :description="p.loadError.value" />
+    <DashboardContentLoading v-else-if="p.loadPending.value && !p.product.value" label="Loading page" />
     <UEmpty
       v-else-if="p.product.value?.page"
       icon="i-lucide-file-text"
@@ -13,8 +14,8 @@
       :actions="[{ label: 'Edit page content', to: `/dashboard/${String(route.params.org_slug)}/website/pages/${encodeURIComponent(p.product.value.page.id)}` }]"
     />
     <DashboardEmptyState
-      v-else
-      illustration="/images/empty-states/documents.webp"
+      v-else-if="p.product.value"
+      illustration="/images/empty-states/pages.webp"
       title="No page"
       :actions="[{ label: 'Create page', icon: 'i-lucide-plus', loading: p.saving.value, onClick: p.createPage }]"
     >

@@ -7,6 +7,7 @@
       anywhere else keeps them at the top of the list.
     -->
     <header>
+      <ClientOnly>
       <Teleport :to="actionsTarget ? `#${actionsTarget}` : undefined" :disabled="!actionsTarget" defer>
         <div class="flex shrink-0 items-center gap-2" :class="actionsTarget ? undefined : 'justify-end'">
           <slot name="actions" />
@@ -34,6 +35,7 @@
           />
         </div>
       </Teleport>
+      </ClientOnly>
 
       <!-- A list explains nothing about itself; in the edit state it says what you are acting on. -->
       <p v-if="!readOnly && editing && selectable" class="mb-6 text-sm text-muted" data-testid="list-editor-selection-count">
@@ -50,24 +52,14 @@
       <slot name="filters" />
     </div>
 
-    <UAlert
+    <DashboardEmptyState
       v-if="error"
-      color="error"
-      variant="soft"
+      :failure="error"
       :title="`${title} could not be loaded`"
       :description="error"
     />
 
-    <ul v-else-if="loading && !items.length" class="divide-y divide-default border-y border-default" role="status" aria-label="Loading...">
-      <li v-for="index in skeletonCount" :key="index" class="flex items-center gap-3 py-4 animate-pulse">
-        <div v-if="thumbnailSkeleton" class="size-12 shrink-0 rounded-xl bg-elevated/70" />
-        <div class="min-w-0 flex-1 space-y-2">
-          <div class="h-4 w-1/3 rounded bg-elevated/80" />
-          <div class="h-3 w-1/2 rounded bg-elevated/40" />
-        </div>
-        <div class="size-4 shrink-0 rounded bg-elevated/30" />
-      </li>
-    </ul>
+    <DashboardContentLoading v-else-if="loading && !items.length" />
 
     <slot v-else-if="!items.length" name="empty">
       <DashboardEmptyState :illustration="emptyIllustration" :icon="emptyIcon" :title="emptyTitle" data-testid="list-editor-empty" />
@@ -199,13 +191,9 @@ const props = withDefaults(defineProps<{
   removingId?: string | null
   /** Swaps the per-row remove control for a checkbox so several rows act at once. */
   selectable?: boolean
-  /** Renders structured shimmer skeleton rows while initial data loads. */
+  /** Initial read; existing rows remain visible during refresh. */
   loading?: boolean
-  /** Number of skeleton rows to render while loading. */
-  skeletonCount?: number
-  /** Whether each skeleton row includes a thumbnail box placeholder. */
-  thumbnailSkeleton?: boolean
-}>(), { addable: true, disabled: false, editable: true, loading: false, skeletonCount: 4, thumbnailSkeleton: false })
+}>(), { addable: true, disabled: false, editable: true, loading: false })
 
 defineEmits<{
   add: []

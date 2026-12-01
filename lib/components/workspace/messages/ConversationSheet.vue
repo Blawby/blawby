@@ -58,7 +58,7 @@
       <UAlert v-if="groupError" class="mt-3" color="error" variant="soft" :description="groupError" />
       <UAlert v-if="removalError" color="error" variant="soft" :description="removalError" />
       <UAlert v-if="error" color="error" variant="soft" title="The conversation details could not be loaded" :description="getErrorMessage(error, 'Conversation details request failed')" />
-      <p v-else-if="!details" role="status" class="text-sm text-muted">Loading…</p>
+      <DashboardContentLoading v-else-if="!details" label="Loading" />
       <template v-if="details">
         <div v-if="manageGuests && page.capabilities.can_invite_guest" class="mt-2">
           <UButton :label="party === 'clients' ? 'Invite a client' : 'Invite a guest'" icon="i-lucide-user-plus" color="neutral" variant="outline" @click="inviting = !inviting" />

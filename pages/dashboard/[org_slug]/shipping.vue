@@ -5,9 +5,10 @@
     is a leaf beside this column. Zones are records, so none opens on arrival.
   -->
   <DashboardIndexPanel id="organization-shipping" title="Shipping and pickup">
-    <UAlert v-if="error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(error, 'Shipping could not be loaded')" />
-    <p v-else-if="pending" role="status" class="text-muted">Loading shipping…</p>
-    <EditorNavigationList v-else :groups="groups" :active-item="level.child.value === 'new' ? `new-${String(route.query.location_id ?? '')}` : level.child.value" />
+    <DashboardEmptyState v-if="error" :failure="error" title="Shipping could not be loaded" :description="getErrorMessage(error, 'Shipping request failed')" />
+    <DashboardContentLoading v-else-if="pending" label="Loading shipping" />
+    <DashboardEmptyState v-if="data && !data.zones.length && !error && !pending" illustration="/images/empty-states/orders.webp" title="No shipping zones yet" />
+    <EditorNavigationList v-if="data && !error && !pending" :groups="groups" :active-item="level.child.value === 'new' ? `new-${String(route.query.location_id ?? '')}` : level.child.value" />
   </DashboardIndexPanel>
 </template>
 

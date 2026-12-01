@@ -58,9 +58,9 @@
       </div>
       <!-- A booking search reads every date (#2103): a booking found outside this month opens its day, and the calendar moves there. -->
       <section v-if="bookingSearch" class="mb-6" aria-label="Bookings found" data-testid="calendar-booking-search">
-        <UAlert v-if="foundError" color="error" variant="soft" title="Bookings could not be searched" :description="getErrorMessage(foundError, 'Booking search failed')" />
-        <USkeleton v-else-if="finding && !foundBookings.length" class="h-16 w-full" />
-        <p v-else-if="!foundBookings.length" class="py-4 text-center text-sm text-muted">No results for “{{ bookingSearch }}”</p>
+        <DashboardEmptyState v-if="foundError" :failure="foundError" title="Bookings could not be searched" :description="getErrorMessage(foundError, 'Booking search failed')" />
+        <DashboardContentLoading v-else-if="finding && !foundBookings.length" label="Searching bookings" />
+        <DashboardEmptyState v-else-if="!foundBookings.length" illustration="/images/empty-states/search-empty.webp" :title="`No results for “${bookingSearch}”`" />
         <ul v-else class="divide-y divide-default overflow-hidden rounded-xl ring ring-default">
           <li v-for="booking in foundBookings" :key="booking.booking_id">
             <NuxtLink :to="bookingEditorPath(String(route.params.org_slug), booking.booking_id)" @click="openFoundBooking(booking, $event)" class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-elevated/60" :data-booking-result="booking.booking_id">
@@ -103,7 +103,7 @@
 
       <CalendarGrid v-if="view === 'homes' || view === 'places'" :key="view" :view="view" />
       <template v-else-if="view !== 'year'">
-        <USkeleton v-if="month.status === 'loading'" class="h-96 w-full" />
+        <DashboardContentLoading v-if="month.status === 'loading'" label="Loading month" />
         <UAlert
           v-else-if="month.status === 'error'"
           color="error"
@@ -178,7 +178,7 @@
         </div>
 
         <!-- List: the days of the month that have something, Airbnb's agenda, with the rows the day leaf draws. -->
-        <DashboardEmptyState v-else-if="!scheduledDays.length" illustration="/images/offers/calendar.webp" :title="`Nothing scheduled in ${periodLabel}.`" />
+        <DashboardEmptyState v-else-if="!scheduledDays.length" illustration="/images/empty-states/calendar.webp" :title="`Nothing scheduled in ${periodLabel}.`" />
         <div v-else class="divide-y divide-default border-y border-default">
           <div v-for="dayKey in scheduledDays" :key="dayKey" class="grid grid-cols-[3.5rem_1fr] gap-3 py-3" :data-day="dayKey">
             <NuxtLink :to="dayTo(dayKey)" class="pt-1 text-center">
@@ -199,7 +199,7 @@
       <div v-else-if="view === 'year'" class="grid grid-cols-1 gap-x-8 gap-y-12 py-4 sm:grid-cols-2 xl:grid-cols-3">
         <section v-for="block in yearMonths" :key="block.key" class="text-center" :data-month="block.key">
           <button type="button" class="text-sm font-semibold text-highlighted hover:text-primary" @click="openMonth(block.key)">{{ block.label }}</button>
-          <USkeleton v-if="block.status === 'loading'" class="mt-6 h-40 w-full" />
+          <DashboardContentLoading v-if="block.status === 'loading'" :label="`Loading ${block.label}`" />
           <UAlert
             v-else-if="block.status === 'error'"
             class="mt-6"
@@ -315,7 +315,6 @@ import { getErrorMessage } from '~/utils/errors'
 import { isSessionsResponse, sessionCalendarMonth } from '~/utils/session-contract'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { matchesSearch } from '~/shared/search'
-import { watchDebounced } from '@vueuse/core'
 
 useSeoMeta({ title: 'Calendar | Blawby', robots: 'noindex, nofollow' })
 
@@ -642,13 +641,15 @@ async function findBookings(q: string, offset: number): Promise<void> {
     if (q === bookingSearch.value) finding.value = false
   }
 }
-watchDebounced(bookingSearch, q => {
-  if (!q) foundBookings.value = []
+watch(bookingSearch, (q, _previous, onCleanup) => {
+  foundBookings.value = []
   foundNext.value = null
   foundError.value = null
-  finding.value = false
-  if (q) void findBookings(q, 0)
-}, { debounce: 250, immediate: true })
+  finding.value = Boolean(q)
+  if (!q || import.meta.server) return
+  const timer = setTimeout(() => { void findBookings(q, 0) }, 250)
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true })
 // A tile counts what is still happening; a cancelled booking is listed on its
 // day, marked, and not counted.
 function countFor(dayKey: string): number {

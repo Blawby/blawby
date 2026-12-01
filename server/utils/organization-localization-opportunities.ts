@@ -1,3 +1,4 @@
+import { parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels } from '~/utils/site-navigation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import type { BatchQuery } from '~/server/db'
 import {
@@ -94,7 +95,7 @@ export function prepareOrganizationLocalizationProgress(organizationId: string |
   const scope = `WITH localization_organization AS (SELECT ${typeof organizationId === 'string' ? '?' : organizationId.sql} AS id),
     localization_languages AS (SELECT locale FROM organization_locales WHERE organization_id = (SELECT id FROM localization_organization) AND is_source = 0)`
   const queries: BatchQuery[] = [
-    `SELECT localization_language.locale AS language_locale, s.id, s.name, s.vertical, s.brand_description, rl.values_json
+    `SELECT localization_language.locale AS language_locale, s.id, s.name, s.vertical, s.brand_description, json_extract(s.settings_json, '$.config.navigation') AS navigation, rl.values_json
       FROM organization s CROSS JOIN localization_languages localization_language LEFT JOIN ${RESOURCE_LOCALIZATIONS_SQL} rl ON rl.resource_type = 'organization' AND rl.resource_id = s.id AND rl.locale = localization_language.locale
         AND rl.organization_id = s.id
       WHERE s.id = (SELECT id FROM localization_organization)`,
@@ -161,8 +162,10 @@ function localizationProgressFromRows(
 ): OrganizationLocalizationProgress {
   if (!organization?.length) throw new Error('Localization organization was not read')
   const slug = input.organizationSlug
+  const brand = organization.map(row => ({ ...row, navigation: row.navigation == null ? null : Object.fromEntries(siteNavigationLabels(parseSiteNavigation(JSON.parse(String(row.navigation)))).map(label => [siteNavigationLabelKey(label), label])) }))
+  const brandFields = ['name', 'brand_description', ...Object.keys(brand[0]!.navigation ?? {}).map(key => `navigation.${key}`)]
   const groups = [
-    { id: 'brand', label: 'Brand', result: progress(organization, ['name', 'brand_description']), path: () => brandEditorPath(slug) },
+    { id: 'brand', label: 'Brand', result: progress(brand, brandFields), path: () => brandEditorPath(slug) },
     { id: 'locations', label: organization[0]?.vertical === 'service' ? 'Offices' : 'Locations', result: progress(locations, ['title', 'address', 'description', 'short_description']), path: (row: LocalizableRow) => {
       if (!row.location_slug) throw new Error(`Location ${row.id} has no slug`)
       return `${locationEditorPath(slug, row.location_slug)}/settings`

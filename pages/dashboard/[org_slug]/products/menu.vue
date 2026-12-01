@@ -1,7 +1,7 @@
 <template>
   <DashboardIndexPanel id="catalog-menu" :title="chosenLocation ? `${chosenLocation.title} menu` : 'Menu'">
     <template v-if="chosenLocation?.status !== 'active' && chosenLocation" #right><UBadge label="Inactive location" color="neutral" variant="soft" /></template>
-    <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Menu could not be loaded" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Menu could not be loaded" :description="loadError" />
     <div v-else-if="!locationId || chosenLocation" class="space-y-10">
       <section v-for="scope in scopes" :key="scope.id ?? 'shared'" :data-testid="`menu-scope-${scope.id ?? 'shared'}`">
         <div v-if="scopes.length > 1" class="flex items-center justify-between gap-4 px-1">
@@ -16,7 +16,7 @@
         <CatalogProductList :products="unsectioned" :collections="catalog.collections.value" :locations="locations" :price-label="priceLabel" :active-item="level.child.value" :item-heading-level="3" />
       </section>
     </div>
-    <p v-else role="status" class="text-sm text-muted">Loading menu…</p>
+    <DashboardContentLoading v-else label="Loading menu" />
   </DashboardIndexPanel>
 </template>
 

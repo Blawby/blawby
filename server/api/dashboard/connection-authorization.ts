@@ -14,7 +14,7 @@ import { assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/ut
 const request = z.object({ integration: z.enum([
   'facebook', 'instagram', 'discord', 'google-calendar', 'google-analytics',
   'google-search-console', 'google-ads', 'meta-ads', 'youtube', 'personal-calendar',
-]), attempt: z.uuid() })
+]), attempt: z.uuid(), account_id: z.string().min(1).optional() })
 
 const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
 
@@ -22,13 +22,21 @@ export default defineHandler(async event => {
   if (event.req.method !== 'GET' && event.req.method !== 'POST') throw new HTTPError({ statusCode: 405, message: 'Method not allowed' })
   const input = request.safeParse(event.req.method === 'POST' ? await readBody(event) : getQuery(event))
   if (!input.success) throw new HTTPError({ statusCode: 400, message: 'Choose a connection', data: { code: 'INVALID_CONNECTION' } })
-  const { integration, attempt } = input.data
+  const { integration, attempt, account_id } = input.data
   const env = cloudflareEnv(event)
   const auth = createAuth(env)
   const personally = integration === 'personal-calendar'
+  const provider = integration.startsWith('google-') || integration === 'youtube' || personally ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
+  const selectedAccountLoginHint = async (headers: Headers) => {
+    if (account_id === undefined) return undefined
+    const accounts = await auth.api.listUserAccounts({ headers })
+    const account = accounts.find(account => account.id === account_id && account.providerId === provider)
+    if (!account?.accountId) throw new HTTPError({ statusCode: 404, message: 'The selected account is no longer linked to you.' })
+    return account.accountId
+  }
   const signature = async (ticket: string) => {
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.BETTER_AUTH_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-    const bytes = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify(['connection-authorization', integration, attempt, ticket])))
+    const bytes = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify(['connection-authorization', integration, attempt, account_id ?? null, ticket])))
     return Buffer.from(bytes).toString('base64url')
   }
   const callback = new URL(`${NATIVE_CONNECTION_RETURN_ORIGIN}/${integration}`)
@@ -40,11 +48,13 @@ export default defineHandler(async event => {
     if (entitlement && !await hasOrganizationEntitlement(env, organization.id, entitlement)) {
       throw new HTTPError({ statusCode: 403, message: 'Your plan does not include this connection.', data: { code: 'ENTITLEMENT_REQUIRED' } })
     }
+    await selectedAccountLoginHint(event.req.headers)
     const headers = new Headers(event.req.headers)
     headers.set(NATIVE_TOKEN_PURPOSE_HEADER, 'connection')
     const { token } = await auth.api.generateOneTimeToken({ headers })
     const url = new URL(event.url)
     url.search = new URLSearchParams({ integration, attempt, ticket: token, proof: await signature(token) }).toString()
+    if (account_id !== undefined) url.searchParams.set('account_id', account_id)
     return jsonResponse({ authorization_url: url.href }, { headers: privateHeaders })
   }
 
@@ -58,12 +68,12 @@ export default defineHandler(async event => {
     }
     const session = await auth.api.verifyOneTimeToken({ body: { token: query.ticket } })
     const headers = new Headers({ authorization: `Bearer ${session.session.token}` })
-    const provider = integration.startsWith('google-') || integration === 'youtube' || personally ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
+    const loginHint = await selectedAccountLoginHint(headers)
     const scopes = personally ? [...MEMBER_BUSY_SCOPES] : integration === 'instagram' ? [] : [...INTEGRATION_SCOPES[integration]]
     const response = await auth.api.linkSocialAccount({
       headers, asResponse: true,
       body: {
-        provider, scopes, callbackURL: callback.href, errorCallbackURL: callback.href,
+        provider, scopes, callbackURL: callback.href, errorCallbackURL: callback.href, loginHint,
         ...(provider === 'google' ? { additionalParams: { access_type: 'offline', prompt: 'consent select_account' } } : {}),
       },
     })

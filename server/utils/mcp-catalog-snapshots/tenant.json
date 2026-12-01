@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:4d42ad31b1649134f9368b289bb3fbd3e1ceeb81edda62f399f4df7ab04059d8",
-  "documentationFingerprint": "sha256:af2bd44d216bb42c0f8ed81452b717936eaba701ecec4d67d3032c43440402cd",
+  "fingerprint": "sha256:d9cabf503095ae04f360e7b37d5a01f0f4e1e653c57f449b919246a598881271",
+  "documentationFingerprint": "sha256:dfc03669fa495a59dc36359dfbf94229cbfb44c461f4e1bfa15453a29a05c1be",
   "tools": [
     {
       "name": "add_organization_language",
@@ -16724,6 +16724,14 @@
             "minLength": 1,
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
+          },
+          "seo_keywords": {
+            "description": "SEO keywords metadata. Omit to leave unchanged; null clears the value.",
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "slug": {
             "description": "The article's URL slug (lowercase letters, digits and hyphens). Set it when moving an existing article so its address stays the same; omit it to derive one from the title. It cannot be changed later.",
@@ -63523,6 +63531,13 @@
                           "name": {
                             "type": "string"
                           },
+                          "navigation": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                            "type": "object"
+                          },
                           "seo_description": {
                             "type": "string"
                           },
@@ -80704,6 +80719,12 @@
                   "null"
                 ]
               },
+              "seo_keywords": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "status": {
                 "enum": [
                   "draft",
@@ -80734,6 +80755,7 @@
               "published",
               "published_at",
               "updated_at",
+              "seo_keywords",
               "public_url"
             ],
             "type": "object"
@@ -83305,6 +83327,13 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "navigation": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                    "type": "object"
                   },
                   "seo_description": {
                     "type": "string"
@@ -86362,6 +86391,13 @@
               "name": {
                 "type": "string"
               },
+              "navigation": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                "type": "object"
+              },
               "questions": {
                 "additionalProperties": {
                   "additionalProperties": false,
@@ -88590,6 +88626,13 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "navigation": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                            "type": "object"
                           },
                           "seo_description": {
                             "type": "string"
@@ -105554,6 +105597,13 @@
                         "name": {
                           "type": "string"
                         },
+                        "navigation": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                          "type": "object"
+                        },
                         "seo_description": {
                           "type": "string"
                         },
@@ -106483,6 +106533,13 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "navigation": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                      "type": "object"
                     },
                     "questions": {
                       "additionalProperties": {
@@ -114497,6 +114554,11 @@
           },
           {
             "required": [
+              "seo_keywords"
+            ]
+          },
+          {
+            "required": [
               "collection"
             ]
           },
@@ -115298,6 +115360,14 @@
           "post_id": {
             "description": "Post id or slug.",
             "type": "string"
+          },
+          "seo_keywords": {
+            "description": "SEO keywords metadata. Omit to leave unchanged; null clears the value.",
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "type": "string"

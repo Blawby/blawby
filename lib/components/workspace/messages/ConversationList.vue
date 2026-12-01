@@ -9,8 +9,14 @@
     </header>
 
     <div class="min-h-0 flex-1 overflow-y-auto" :class="dashboardGutterClass">
+      <DashboardEmptyState
+        v-if="threadsError && !threads.length"
+        :failure="threadsError"
+        title="Messages could not be loaded"
+        :description="getErrorMessage(threadsError, 'Guest thread request failed')"
+      />
       <UAlert
-        v-if="threadsError || nextPageError || readAheadError"
+        v-else-if="threadsError || nextPageError || readAheadError"
         color="error"
         variant="soft"
         class="mb-3"
@@ -59,22 +65,13 @@
         </MessageRowActions>
       </TransitionGroup>
 
-      <div v-if="pending && !threads.length" class="-mx-3 space-y-1" role="status" aria-label="Loading messages...">
-        <div v-for="index in 4" :key="index" class="flex animate-pulse items-start gap-4 py-4 pl-7 pr-3">
-          <div class="size-14 shrink-0 rounded-full bg-elevated/80" />
-          <div class="min-w-0 flex-1 space-y-2 py-1">
-            <div class="h-3 w-1/2 rounded bg-elevated/50" />
-            <div class="h-4 w-1/3 rounded bg-elevated/80" />
-            <div class="h-3 w-3/4 rounded bg-elevated/40" />
-          </div>
-        </div>
-      </div>
+      <DashboardContentLoading v-if="pending && !threads.length" label="Loading messages" />
 
       <div v-if="page?.pagination.has_more" class="flex justify-center py-3">
         <UButton color="neutral" variant="ghost" :loading="loadingMore" :disabled="pending" @click="loadMore">Load more conversations</UButton>
       </div>
 
-      <DashboardEmptyState v-if="page && threads.length === 0 && !pending && !threadsError && !nextPageError && !readAheadError" :illustration="search || kind || unreadOnly ? undefined : '/images/empty-states/messages.webp'" :title="emptyTitle" :description="emptyDescription" />
+      <DashboardEmptyState v-if="page && threads.length === 0 && !pending && !threadsError && !nextPageError && !readAheadError" :illustration="search || kind || unreadOnly ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'" :title="emptyTitle" :description="emptyDescription" />
 
       <!-- Airbnb's own: a full-bleed row at the foot of the list. Past conversations are a place you go to. -->
       <!-- A search reads Current and Past together, so it has no other mailbox to go to. -->

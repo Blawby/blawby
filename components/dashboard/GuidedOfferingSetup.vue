@@ -4,7 +4,7 @@
     :next-label="screen?.step.next_label" :back-label="screen?.back_label" :exit-label="screen?.exit_label"
     :busy="saving" :exit-disabled="uploading" :disabled="incomplete || uploading"
     @next="submit('next')" @back="goBack" @exit="submit('exit')">
-    <USkeleton v-if="pending && !screen" class="h-12 w-3/4" />
+    <DashboardContentLoading v-if="pending && !screen" label="Loading setup" />
     <fieldset v-if="screen" class="space-y-4" :disabled="saving">
       <OnboardingAddressFields v-if="addressCountry"
         :fields="screen.step.fields.map(field => ({ ...field, value: answers[field.key] ?? '', required: !field.optional }))"

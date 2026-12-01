@@ -10,9 +10,8 @@
       v-model:editing="editing"
       title="Sections"
       :items="listItems"
-      :thumbnail-skeleton="true"
       empty-title="No sections yet"
-      empty-illustration="/images/empty-states/documents.webp"
+      empty-illustration="/images/empty-states/pages.webp"
       add-label="Add a section"
       reorderable
       @add="navigateTo(`${level.path.value}/new`)"

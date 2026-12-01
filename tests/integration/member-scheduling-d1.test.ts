@@ -3,7 +3,7 @@ import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
 import test from 'node:test'
 import { symmetricEncrypt } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
-import { writeMemberScheduling, readMemberScheduling, memberSchedulingList, requireSchedulingAccess, workingWindows, selectBusyCalendars } from '../../server/domain/member-scheduling.ts'
+import { writeMemberScheduling, readMemberScheduling, readMemberSchedulingSettings, memberSchedulingList, requireSchedulingAccess, workingWindows, selectBusyCalendars } from '../../server/domain/member-scheduling.ts'
 import { claimSessionCapacity, listBookableSessions } from '../../server/utils/availability.ts'
 import { handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
@@ -137,6 +137,9 @@ test('member self-service uses Better Auth permissions, public approval is admin
   assert.deepEqual(await db.prepare("SELECT * FROM member_scheduling WHERE member_id='member-one'").first(),storedBeforeRead,'nothing Google said is stored')
   rejectLast='provider'
   await assert.rejects(()=>readMemberScheduling(db,env,'org','member-one'),{statusCode:502,message:'Google busy-calendar check failed (400)'},'a window Google refuses fails the read')
+  assert.deepEqual(await readMemberSchedulingSettings(db,'org','member-one'),Object.fromEntries(Object.entries(ready!).filter(([key])=>key!=='calendar_conflict_count' && key!=='calendar_conflicts')),'the saved calendar selection remains readable for reconnecting when availability fails')
+  const edited=await writeMemberScheduling(own,'member-one',{updated_at:ready!.updated_at,public_bio:'Updated while the calendar needs reconnecting'})
+  assert.equal(edited.public_bio,await db.prepare("SELECT public_bio FROM member_scheduling WHERE member_id='member-one'").first('public_bio'),'a saved profile reports its persisted result without a Google availability dependency')
   rejectLast='invalid'
   await assert.rejects(()=>readMemberScheduling(db,env,'org','member-one'),{statusCode:502,message:'Google busy-calendar check failed (502)'})
   rejectLast=false
@@ -167,7 +170,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
   await db.prepare("CREATE TRIGGER refuse_member_invalidation BEFORE INSERT ON public_resource_cache_invalidations WHEN NEW.organization_id='org' AND NEW.reason='member-profile' BEGIN SELECT RAISE(ABORT,'Injected member settings invalidation failure'); END").run()
   try {
    await assert.rejects(()=>writeMemberScheduling(own,'member-one',{updated_at:profileOnly.updated_at,weekly:shorterHours}),/Injected member settings invalidation failure/)
-   assert.deepEqual(await readMemberScheduling(db,env,'org','member-one'),profileOnly,'an invalidation failure rolls back the Hours change and revision')
+   assert.deepEqual(await readMemberSchedulingSettings(db,'org','member-one'),profileOnly,'an invalidation failure rolls back the Hours change and revision')
    assert.equal(await invalidations(),beforeHoursInvalidations)
    assert.deepEqual(await readLateOpening(),availableBefore,'the previous Hours still determine availability after rollback')
    assert.deepEqual((await db.prepare('SELECT * FROM product_sessions ORDER BY id').all()).results,sessionsBefore)

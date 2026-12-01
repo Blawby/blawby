@@ -1,6 +1,6 @@
 <template>
   <DashboardIndexPanel id="product-booking" :title="p.sectionLabels.booking" :auto-open="groups[0]?.items[0]?.to ?? null">
-    <UAlert v-if="p.loadError.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="p.loadError.value" />
+    <DashboardEmptyState v-if="p.loadError.value" :failure="p.loadError.value" title="Booking settings could not be loaded" :description="p.loadError.value" />
     <EditorNavigationList v-else :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
 </template>

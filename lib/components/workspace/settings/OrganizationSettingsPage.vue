@@ -16,7 +16,7 @@
         :to="preferencesPath"
       />
     </template>
-    <UAlert v-if="loadError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Settings could not be loaded" :description="loadError" />
     <template v-else>
       <!-- Status card (Airbnb parity: flat #F7F7F7 background, no hover, no border, no shadow) -->
       <div v-if="surface === 'settings'" class="mb-4">
@@ -585,6 +585,7 @@ import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
 import { isTenantPageListResponse, websiteSettingsKey, type PageTask, type TenantPageListRow } from '~/composables/useTenantPageDraft'
 import { websitePreferencesRows, type WebsiteSettingsDisplay } from '~/shared/organization-settings'
+import { siteNavigationLabelKey, siteNavigationLabels } from '~/utils/site-navigation'
 
 const PageTasksModal = defineAsyncComponent(() => import('~/components/dashboard/PageTasksModal.vue'))
 
@@ -719,6 +720,8 @@ async function toggleStatusFromModal() {
 const brandLocalizationFields = computed(() => [
   { key: 'name', label: 'Brand name', source: loadedSettings.value?.name },
   { key: 'brand_description', label: 'Description', source: loadedSettings.value?.brand_description, multiline: true, rows: 6 },
+  // The navigation's own words; a link to a page takes the page's translated title.
+  ...siteNavigationLabels(loadedSettings.value?.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: `Navigation · ${label}`, source: label })),
 ])
 const navigationSummary = computed(() => {
   const navigation = loadedSettings.value?.navigation
@@ -741,7 +744,7 @@ const brandItems = computed<EditorNavigationItem[]>(() => [
   { id: 'navigation', label: 'Navigation', summary: navigationSummary.value, icon: 'i-lucide-menu', to: `${brandPath.value}/navigation` },
   { id: 'favicon', label: 'Favicon', summary: loadedSettings.value?.media?.some(item => item.slot === 'favicon') ? 'Icon selected' : 'Not set', icon: 'i-lucide-globe', to: `${brandPath.value}/favicon` },
   { id: 'sharing-image', label: 'Social sharing image', summary: loadedSettings.value?.media?.some(item => item.slot === 'social_share') ? 'Image selected' : 'Not set', icon: 'i-lucide-share-2', to: `${brandPath.value}/sharing-image` },
-  { id: 'translations', label: 'Translations', summary: 'Translate the brand name and description', icon: 'i-lucide-languages', to: `${brandPath.value}?editMode=translations` },
+  { id: 'translations', label: 'Translations', summary: 'Translate the brand name, description and navigation', icon: 'i-lucide-languages', to: `${brandPath.value}?editMode=translations` },
 ])
 // The site's content lists and its Brand lead, because they are what the site is made of;
 // Pages is featured above with its 3-image fan stack;

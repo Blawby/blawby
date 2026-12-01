@@ -81,9 +81,7 @@
               <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="attachLoading" @click="loadAttachableMedia" />
             </div>
             <UAlert v-if="attachError" color="error" variant="soft" :description="attachError" icon="i-lucide-circle-alert" class="mt-4" />
-            <div v-if="attachLoading" class="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-5">
-              <USkeleton v-for="i in 10" :key="i" class="aspect-square rounded-lg" />
-            </div>
+            <DashboardContentLoading v-if="attachLoading" label="Loading media" />
             <div v-else class="mt-5 grid max-h-[60vh] grid-cols-3 gap-3 overflow-y-auto sm:grid-cols-5">
               <button
                 v-for="asset in attachableAssets"

@@ -154,13 +154,8 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
   const block = `SELECT id, type, data_json FROM content_blocks WHERE document_id = ${document.sql}`
   const sections = `SELECT data_json FROM (${block}) grid WHERE grid.type = 'product_grid' AND COALESCE(json_extract(grid.data_json, '$.source'), 'selected') <> 'recently_viewed'`
   const org = organization.sql
-  const hasDefaultCatalog = home ? `(SELECT theme_id FROM organization WHERE id = ${org}) <> '${PLATFORM_SITE.themeId}'` : '0'
-  const hasGrid = `EXISTS (SELECT 1 FROM (${block}) b WHERE b.type = 'product_grid'
-    OR (b.type = 'contact_form' AND json_extract(b.data_json, '$.booking_product_id') IS NOT NULL))`
-  const catalogScope = predicate ? organization : { sql: `(SELECT organization_id FROM page_scope
-    WHERE ${hasDefaultCatalog} OR ${hasGrid} OR path = '/services')` }
   // The homepage default comes first: it decides most products before the per-product block and collection lookups.
-  const offerings = preparePublishedOfferingGrid(catalogScope, predicate ?? `
+  const offerings = preparePublishedOfferingGrid(organization, predicate ?? `
     ${home ? `((SELECT o.theme_id FROM organization o WHERE o.id = ${org}) <> '${PLATFORM_SITE.themeId}' AND (
       p.kind IN ('experience','stay') OR json_extract(p.details_json, '$.featured') = 1
       OR (p.kind='dish' AND EXISTS (SELECT 1 FROM (${sections})
@@ -173,7 +168,7 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
       AND cp.collection_id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections})))
     OR (p.kind='service' AND (SELECT path FROM page_scope)='/services' AND (SELECT COUNT(*) FROM (${block}))=1
       AND EXISTS (SELECT 1 FROM (${block}) hero WHERE hero.type='hero'))
-  `, organization)
+  `)
   const collections = { query: `SELECT id, location_id FROM collections
     WHERE organization_id = ${org} AND id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections}))` }
   // A card shows the product's cover, else its first gallery photo, and a recently viewed variant its own picture.

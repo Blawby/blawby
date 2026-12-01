@@ -29,6 +29,9 @@
         <template #hint><ULink :to="{ path: categoriesPath, query: { collection: form.collection } }" target="_blank" aria-label="Manage categories (opens in a new tab)" class="inline-flex items-center gap-1 text-sm">Manage categories <UIcon name="i-lucide-external-link" class="size-3" /></ULink></template>
         <p v-if="categoriesError" role="alert" class="mt-2 text-sm text-error">{{ getErrorMessage(categoriesError, 'Categories could not be loaded') }}</p>
       </UFormField>
+      <UFormField v-if="newArticle" label="SEO keywords" name="seo_keywords">
+        <UInput v-model="form.seo_keywords" aria-label="SEO keywords" :maxlength="500" :disabled="saving || unconfirmedCreation" class="w-full" />
+      </UFormField>
       <div class="overflow-hidden rounded-lg bg-[var(--editor-canvas,#fff)] text-[var(--editor-ink,#1f2937)]" :style="editorCanvasStyle" :inert="unconfirmedCreation || undefined">
         <div class="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
           <BlogArticleRenderer
@@ -89,12 +92,12 @@
 import type { Component, ComputedRef, InjectionKey, Reactive, Ref } from 'vue'
 import type { DashboardArticleCategory } from '~/composables/useArticleCategories'
 
-const SETTINGS_SECTIONS = ['category', 'excerpt', 'publishing'] as const
+const SETTINGS_SECTIONS = ['category', 'excerpt', 'seo-keywords', 'publishing'] as const
 type SettingsSection = typeof SETTINGS_SECTIONS[number]
 
 /** The post's draft and what its leaves show beside their one field. */
 export interface BlogEditor {
-  form: Reactive<{ title: string; collection: ArticleCollection; category_id: string; excerpt: string; visibility: 'listed' | 'unlisted' }>
+  form: Reactive<{ title: string; collection: ArticleCollection; category_id: string; excerpt: string; seo_keywords: string; visibility: 'listed' | 'unlisted' }>
   post: Ref<BlogPost | null>
   loadError: Ref<string>
   actionError: Ref<string>
@@ -138,7 +141,7 @@ if (newArticle && route.query.collection !== undefined && !isArticleCollection(r
 const initialCollection = isArticleCollection(route.query.collection) ? route.query.collection : 'blog'
 const draftKey = `blog-create:${props.organizationId}:${initialCollection}`
 const blankDraft = () => ({
-  form: { title: '', collection: initialCollection as ArticleCollection, category_id: '', excerpt: '', visibility: 'listed' as 'listed' | 'unlisted' },
+  form: { title: '', collection: initialCollection as ArticleCollection, category_id: '', excerpt: '', seo_keywords: '', visibility: 'listed' as 'listed' | 'unlisted' },
   blocks: initialBlogEditorBlocks() as BlogEditorBlock[],
   idempotency_key: crypto.randomUUID(),
     submitted: false,
@@ -221,6 +224,7 @@ const resolvedExcerpt = computed(() => generatedExcerpt(blocks.value))
 const settingsActions = computed(() => [
   { label: `Category · ${post.value?.category?.name ?? 'Not set'}`, icon: 'i-lucide-folder', to: `${postPath.value}/category` },
   { label: 'Excerpt', icon: 'i-lucide-text', to: `${postPath.value}/excerpt` },
+  { label: 'SEO keywords', icon: 'i-lucide-search', to: `${postPath.value}/seo-keywords` },
   { label: `Visibility · ${post.value?.status === 'published' ? form.visibility === 'listed' ? 'Published' : 'Unlisted' : 'Draft'}`, icon: 'i-lucide-eye', to: `${postPath.value}/publishing` },
 ])
 const dashboard = useDashboardOrganization()
@@ -325,7 +329,7 @@ function applyLoadedPost(loaded: BlogPost) {
   if (!loaded.content_document) throw new Error('Blog content document is missing')
   syncServerVersion(loaded)
   post.value = loaded
-  Object.assign(form, { title: loaded.title, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', excerpt: loaded.excerpt || '', visibility: loaded.visibility || 'listed' })
+  Object.assign(form, { title: loaded.title, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', excerpt: loaded.excerpt || '', seo_keywords: loaded.seo_keywords ?? '', visibility: loaded.visibility || 'listed' })
   blocks.value = cloneEditorBlocks(loaded.content_document.blocks || [])
   ensureTrailingTextBlock()
   savedSignature.value = JSON.stringify(buildSavePayload())
@@ -354,7 +358,7 @@ function savedBlocks() {
   return cloneEditorBlocks(blocks.value).filter(isSavable)
 }
 function buildSavePayload(): BlogPostUpdateInput {
-  return { title: form.title, collection: form.collection, category_id: form.category_id || undefined, excerpt: form.excerpt || null, visibility: form.visibility, content_blocks: savedBlocks() }
+  return { title: form.title, collection: form.collection, category_id: form.category_id || undefined, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks() }
 }
 function lifecycleVersionInput() {
   if (!serverPostUpdatedAt) throw new Error('Blog lifecycle version is unavailable. Reload the editor.')
@@ -554,6 +558,7 @@ provide(blogEditorKey, {
     if (!saved) return
     if (section.value === 'category') Object.assign(form, { collection: saved.collection ?? 'blog', category_id: saved.category?.id ?? '' })
     else if (section.value === 'excerpt') form.excerpt = saved.excerpt || ''
+    else if (section.value === 'seo-keywords') form.seo_keywords = saved.seo_keywords ?? ''
     else if (section.value === 'publishing') form.visibility = saved.visibility || 'listed'
   },
   save: saveSection,

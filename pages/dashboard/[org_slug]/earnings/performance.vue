@@ -49,13 +49,13 @@
             </span>
           </div>
         </div>
-        <DashboardEmptyState v-else-if="status === 'success'" illustration="/images/offers/chart.webp" :title="`Nothing was earned in ${monthTitle}.`" />
+        <DashboardEmptyState v-else-if="status === 'success'" illustration="/images/empty-states/reports.webp" :title="`Nothing was earned in ${monthTitle}.`" />
         <p class="mt-4 text-xs text-muted">Stripe payments captured in the selected period, less refunds; channel reservation amounts are separate.</p>
       </section>
 
       <ChannelReservationSummary v-if="data && status === 'success' && data.channel_reservations.length" class="mt-10" :rows="data.channel_reservations" :month="monthTitle" :presentation="data.presentation" />
     </template>
-    <p v-else role="status" class="text-sm text-muted">Loading performance…</p>
+    <DashboardContentLoading v-else label="Loading performance" />
   </DashboardLeafPanel>
 </template>
 

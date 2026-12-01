@@ -1,6 +1,7 @@
 import { dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
 import type { DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
 import { authClient } from '~/lib/auth-client'
+import { buildLoginUrl } from '~/shared/auth/return-target'
 import { useMediaQuery } from '@vueuse/core'
 
 /**
@@ -62,15 +63,23 @@ export function useDashboardMenu(workspaceLinks?: ComputedRef<readonly Dashboard
   /** The Menu tab: the organization's launcher, or the account's. */
   const menuPageTo = computed(() => orgBase.value ? `${orgBase.value}/menu` : '/dashboard/account/menu')
 
+  async function endSession(destination: string) {
+    await authClient.signOut({}, { throw: true })
+    // A full load: nothing of the signed-out account's screens, sockets or cached session stays in the page.
+    await navigateTo(destination, { external: true })
+  }
+
   /** Ends the session. The next sign-in opens that person's own start, not the screen the last one left. */
   async function logOut() {
-    await authClient.signOut()
-    // A full load: nothing of the signed-out account's screens, sockets or cached session stays in the page.
-    await navigateTo('/login', { external: true })
+    await endSession('/login')
+  }
+
+  async function reauthenticate(redirect: string) {
+    await endSession(buildLoginUrl({ redirect }))
   }
 
   /** Organization switcher. */
   const scopeModel = computed(() => scopeHeaderModel?.value ?? null)
 
-  return { menuPageTo, scopeModel, logOut, personal, organization, activeOrganizationId }
+  return { menuPageTo, scopeModel, logOut, reauthenticate, personal, organization, activeOrganizationId }
 }

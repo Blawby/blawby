@@ -14,6 +14,7 @@
           <iframe :src="product.agreement.public_url" :title="product.agreement.file_name ?? label" class="h-80 w-full bg-elevated" />
           <div class="px-4 py-3.5"><p class="truncate text-sm font-medium text-highlighted">{{ product.agreement.file_name ?? label }}</p></div>
         </div>
+        <DashboardEmptyState v-else illustration="/images/empty-states/documents.webp" title="No agreement PDF" />
         <UButton class="mt-5 w-full justify-center" :label="product.agreement ? 'Replace PDF' : 'Upload a PDF'" color="neutral" variant="outline" size="lg" :loading="busy" :disabled="busy" @click="picker?.click()" />
         <p class="mt-4 text-xs text-muted">Bookings already made keep the version they signed.</p>
       </template>

@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel id="scheduled-guest-messages" title="Sent and upcoming" :footer="false" :error="actionError">
     <template #right><UButton icon="i-lucide-refresh-cw" aria-label="Refresh scheduled messages" color="neutral" variant="ghost" :loading="status === 'pending'" :disabled="revoked || !!cancelling" @click="reconcile()" /></template>
-    <UAlert v-if="revoked" color="error" title="Conversation access changed" description="You no longer have access to this conversation." />
-    <UAlert v-else-if="error" color="error" title="Scheduled messages could not be loaded" :description="getErrorMessage(error, 'Scheduled messages request failed')" />
+    <DashboardEmptyState v-if="revoked" :failure="revoked" illustration="/images/empty-states/locked.webp" title="Conversation access changed" description="You no longer have access to this conversation." />
+    <DashboardEmptyState v-else-if="error" :failure="error" title="Scheduled messages could not be loaded" :description="getErrorMessage(error, 'Scheduled messages request failed')" />
     <UButton v-if="conversationPath && !revoked && !error" :to="conversationPath" replace label="Back to conversation" color="neutral" variant="link" class="mb-4" @click="backToConversation" />
     <template v-if="!revoked && !error && data && status !== 'idle' && data.pagination.offset === offset">
       <div class="divide-y divide-default">
@@ -28,7 +28,7 @@
         <UButton label="Next" color="neutral" variant="outline" :disabled="!data.pagination.has_more || status === 'pending' || !!cancelling" @click="offset = data.pagination.next_offset!" />
       </div>
     </template>
-    <p v-else-if="!revoked && !error" role="status" class="text-muted">Loading scheduled messages…</p>
+    <DashboardContentLoading v-else-if="!revoked && !error" label="Loading scheduled messages" />
   </DashboardLeafPanel>
 </template>
 <script setup lang="ts">

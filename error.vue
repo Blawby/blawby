@@ -9,11 +9,12 @@
         </SiteLogo>
       </div>
 
+      <img :src="getErrorIllustration(error)" width="112" height="112" alt="" class="mx-auto mb-4 size-28 object-contain">
       <p class="text-sm font-medium text-dimmed uppercase tracking-[0.18em] mb-2">
         Error {{ errorStatusCode }}
       </p>
       <h1 class="text-2xl font-bold text-default tracking-tight mb-2">
-        {{ isNotFound ? "Page not found" : isGone ? "Site no longer available" : "Something went wrong" }}
+        {{ isNotFound ? "Page not found" : isGone ? "Site no longer available" : isLocked ? "Access unavailable" : "Something went wrong" }}
       </h1>
       <p class="text-sm text-muted mb-8">
         {{ isNotFound
@@ -39,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { getErrorIllustration } from '~/utils/errors'
 import { buildTenantHeadLinks } from '~/utils/tenant-head'
 import { publicSurfaceStylesheetForRequest } from '~/utils/public-surface-hints'
 import type { TenantContext } from '~/composables/useTenantOrganization'
@@ -48,6 +50,7 @@ const props = defineProps<{ error: { statusCode?: number; status?: number; messa
 const errorStatusCode = computed(() => props.error.statusCode ?? props.error.status ?? 500)
 const isNotFound = computed(() => errorStatusCode.value === 404)
 const isGone = computed(() => errorStatusCode.value === 410)
+const isLocked = computed(() => errorStatusCode.value === 403)
 
 // An unknown host has no organization. Error rendering must not invoke the
 // strict context used by a resolved public site. Nuxt's native error payload

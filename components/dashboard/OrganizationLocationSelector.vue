@@ -1,8 +1,5 @@
 <template>
-  <!-- Kept as a utility class, not scoped CSS, so the loading skeleton in
-       LocationsPage can reserve exactly this layout.
-
-       Tiles are 20/19, near square, matching the listings grid this follows.
+  <!-- Tiles are 20/19, near square, matching the listings grid this follows.
        A square crop is only safe because the tile shows a photograph: the name
        is rendered underneath in HTML. Passing a generated social card here
        instead cut the baked-in title off at both edges.

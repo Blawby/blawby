@@ -80,11 +80,9 @@
       />
     </template>
 
-    <UAlert
+    <DashboardEmptyState
       v-if="loadError"
-      color="error"
-      variant="soft"
-      icon="i-lucide-triangle-alert"
+      :failure="loadFailure || loadError"
       :title="`${itemLabel} could not be loaded`"
       :description="loadError"
     />
@@ -101,9 +99,9 @@
       @update:model-value="changeStayTab"
     />
     <UAlert v-if="arrivalTab && arrivalError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Arrival guide could not be loaded" :description="arrivalError" />
-    <p v-if="arrivalTab && !arrivalHome && !arrivalError" role="status" class="w-full text-base text-muted">Loading arrival guide…</p>
+    <DashboardContentLoading v-if="arrivalTab && !arrivalHome && !arrivalError" label="Loading arrival guide" />
     <!-- What this home costs on the plan, from the quote the write is decided by: included, billed, or past what Basic includes. -->
-    <p v-if="homeQuotePending" role="status" class="mb-6 w-full text-sm text-muted">Loading home cost…</p>
+    <DashboardContentLoading v-if="homeQuotePending" label="Loading home cost" />
     <UAlert v-else-if="homeQuoteError" class="mb-6 w-full" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(homeQuoteError, 'The plan could not be read')" />
     <p v-else-if="homeBilling" data-testid="home-billing-line" class="mb-6 w-full text-sm text-muted">
       {{ homeBilling.text }}
@@ -181,7 +179,7 @@
   >
     <template v-if="arrivalTab" #default>
       <UAlert v-if="previewFailure" color="error" variant="soft" title="Arrival guide could not be opened" :description="previewFailure" class="m-6" />
-      <p v-else-if="!arrivalHome" role="status" class="p-6">Loading arrival guide…</p>
+      <DashboardContentLoading v-else-if="!arrivalHome" label="Loading arrival guide" />
       <div v-else class="h-full overflow-auto">
         <div class="mx-auto w-full space-y-10 p-6" :class="previewViewport === 'mobile' ? 'max-w-[390px]' : 'max-w-3xl'" data-testid="arrival-guide-preview">
           <p class="text-sm text-muted">Private preview for your team</p>
@@ -200,9 +198,9 @@
       <div class="mx-auto w-full max-w-2xl p-6">
         <h2 class="mb-8 text-2xl font-semibold text-highlighted">Choose a location to preview</h2>
         <UAlert v-if="locationsError" color="error" :description="getErrorMessage(locationsError, 'Locations could not be loaded')" />
-        <p v-else-if="locationsPending" role="status">Loading locations…</p>
+        <DashboardContentLoading v-else-if="locationsPending" label="Loading locations" />
         <EditorNavigationList v-else-if="previewLocationChoices[0]?.items.length" :groups="previewLocationChoices" />
-        <DashboardEmptyState v-else illustration="/images/offers/mappin.webp" title="This dish has no locations" description="Add the dish to a location to preview its menu page." :actions="[{ label: 'Locations', to: sectionPath('locations'), color: 'neutral' }]" />
+        <DashboardEmptyState v-else illustration="/images/empty-states/locations.webp" title="This dish has no locations" description="Add the dish to a location to preview its menu page." :actions="[{ label: 'Locations', to: sectionPath('locations'), color: 'neutral' }]" />
       </div>
     </template>
   </DashboardContentPreview>
@@ -373,6 +371,7 @@ export interface ProductEditor {
   sectionPath: (section: string) => string
   definitions: Ref<ProductDetailField[]>
   isNew: ComputedRef<boolean>
+  loadPending: Ref<boolean>
   /** Why the product this route names could not be read; a leaf shows it and offers nothing to edit. */
   loadError: ComputedRef<string | null>
   sectionLabels: Record<SectionKey, string>
@@ -626,7 +625,7 @@ const isMutation = (value: unknown): value is { success: true; product: ProductM
 type ProductEditorRead = { collections: Collection[]; product: Product; previewToken: string | null; previewUrl: string | null; publicUrl: string | null; publicUrls: Record<string, string>; hostProfilePublished: boolean | null; offering: CatalogScreen | null; locations: DashboardLocation[]; assignedMemberName: string | null; agreementTemplate: AgreementTemplateRead | null } | null
 const readsAgreement = computed(() => /\/products\/[^/]+\/agreement(?:\/|$)/.test(route.path))
 const productReadKey = computed(() => `dashboard-product:${organizationId}:${locationScope.value ?? 'organization'}:${productId.value}:${readsAgreement.value ? 'agreement' : ''}`)
-const { data: loaded, error: loadFailure, refresh } = await useWebsiteIndexData<ProductEditorRead>(
+const { data: loaded, error: loadFailure, pending: loadPending, refresh } = await useWebsiteIndexData<ProductEditorRead>(
   productReadKey,
   async (signal): Promise<ProductEditorRead> => {
     if (isNew.value) return null
@@ -2340,6 +2339,7 @@ provide(productEditorKey, {
   sectionPath,
   definitions: computed(() => definitions.value.filter(field => !(STAY_HOUSE_RULE_DETAIL_KEYS as readonly string[]).includes(field.key) && !(STAY_SAFETY_DETAIL_KEYS as readonly string[]).includes(field.key))),
   isNew,
+  loadPending,
   loadError,
   sectionLabels,
   saving,

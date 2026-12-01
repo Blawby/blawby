@@ -1,5 +1,4 @@
 {
-  "booking.book_appointment": "Reservar cita",
   "booking.change_accept": "Aceptar cambios",
   "booking.change_accepted": "Cambios aceptados",
   "booking.change_before": "Antes",
@@ -35,7 +34,7 @@
   "booking.confirmed_message": "Su reserva ha sido confirmada.",
   "booking.free": "Gratis",
   "booking.hosted_by": "Organizado por {name}",
-  "booking.instant_notice": "Su cita es confirmada cuando la reserve.",
+  "booking.instant_notice": "Su consulta se confirma automáticamente.",
   "booking.invalid_phone": "Ingrese un número válido y elija su país, o incluya el código de llamada internacional.",
   "booking.manage": "Administrar",
   "booking.manage_account": "Administrar en su cuenta",
@@ -61,7 +60,7 @@
   "booking.request_change": "Enviar solicitud de cambio",
   "booking.request_declined": "Solicitud de reserva rechazada",
   "booking.request_received": "Solicitud recibida",
-  "booking.review_notice": "Su solicitud se revisa antes de que se confirme su cita.",
+  "booking.review_notice": "Su solicitud se revisa antes de que se confirme su consulta.",
   "booking.search_phone_countries": "Buscar países",
   "booking.search_timezones": "Buscar zonas horarias",
   "booking.service": "Servicio",

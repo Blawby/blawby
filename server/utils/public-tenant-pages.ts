@@ -569,7 +569,7 @@ type AuthoredPageLocation = PublicLocationPrivacySource & {
 export function preparePublicAuthoredPage(
   organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false,
 ) {
-  const page = prepareTenantPageAtPath(organization, path, locale, preview)
+  const page = prepareTenantPageAtPath(organization, path, locale, preview, 'authored_page')
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const language = { sql: '(SELECT locale FROM page_scope)' }
@@ -603,15 +603,18 @@ export function preparePublicAuthoredPage(
   const feedOffset = catalog.queries.length
   const referenceOffset = feedOffset + feeds.queries.length
   const related: BatchQuery[] = [media, alternates, site, location, ...catalog.queries, ...feeds.queries, ...blockReferences.queries]
-  const packed = mergeStatements(page.statement, [...page.queries, ...related.map(statement => {
+  const packed = mergeStatements({ query: 'SELECT id FROM authored_page' }, [...page.queries, ...related.map(statement => {
     const sql = statement.query.trimStart()
     return {
-      query: `WITH page_scope AS (${page.statement.query})${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
-      params: [...page.statement.params ?? [], ...statement.params ?? []],
+      query: `WITH page_scope AS (SELECT * FROM authored_page)${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
+      params: statement.params,
     }
   })], true)
   return {
-    queries: [packed.query],
+    queries: [{
+      query: `WITH authored_page AS MATERIALIZED (${page.statement.query}), ${packed.query.query.slice(5)}`,
+      params: [...page.statement.params, ...packed.query.params],
+    }],
     read(results: D1Result[]) {
       const result = results[0]!
       if (!result.results.length) return null

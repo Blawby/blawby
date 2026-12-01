@@ -362,3 +362,49 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   } finally { await recipePage.close() }
   expect(placesRequests).toEqual([])
 })
+
+test('Today resumes the activated restaurant menu without borrowing another business location', async ({ request, playwright, baseURL }) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Onboarding writes require local disposable data.')
+  await loginAs(request, baseURL!, 'user-e2e-onboarding-wizard')
+  const name = `E2E Menu Resume ${Date.now().toString(36)}`
+  const saved = await request.post('/api/dashboard/onboarding/drafts/active', { data: {
+    name, vertical: 'restaurant', source_type: 'manual',
+    details: { name, country: 'TH', timezone: 'Asia/Bangkok', source_locale: 'en', currency: 'THB' },
+  } })
+  expect(saved.status(), await saved.text()).toBe(200)
+  const draft = await saved.json() as { draft_id: string; updated_at: string }
+  const activation = await request.post(`/api/dashboard/onboarding/drafts/${draft.draft_id}/activate`, { data: { updated_at: draft.updated_at } })
+  expect(activation.status(), await activation.text()).toBe(200)
+  const created = await activation.json() as { organization_id: string; organization_slug: string; location_id: string; next_url: string }
+  const locations = await request.get('/api/dashboard/locations', { params: { org: created.organization_slug, organization: 'true', status: 'all' } })
+  expect(locations.status(), await locations.text()).toBe(200)
+  expect((await locations.json()).locations).toContainEqual(expect.objectContaining({ id: created.location_id, slug: 'main', status: 'active' }))
+  const expectedPath = `/dashboard/${created.organization_slug}/products/first-menu?location_id=${created.location_id}`
+  expect(created.next_url).toBe(expectedPath)
+  const today = await request.get('/api/dashboard/today', { params: { org: created.organization_slug } })
+  expect(today.status(), await today.text()).toBe(200)
+  expect((await today.json()).cards).toContainEqual(expect.objectContaining({
+    id: `product.create:${created.organization_id}`, to: expectedPath,
+    destination: expect.objectContaining({ native: 'guided-offering', query: { kind: 'dish', location_id: created.location_id } }),
+  }))
+  const guide = await request.get('/api/dashboard/onboarding/offering', { params: { org: created.organization_slug, location_id: created.location_id } })
+  expect(guide.status(), await guide.text()).toBe(200)
+  expect((await guide.json()).step).toMatchObject({ id: 'section', title: 'What should your first menu section be called?' })
+
+  const established = seededTenant('restaurant')
+  const owner = await playwright.request.newContext({ baseURL })
+  try {
+    await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
+    const establishedToday = await owner.get('/api/dashboard/today', { params: { org: established.slug } })
+    expect(establishedToday.status(), await establishedToday.text()).toBe(200)
+    const body = await establishedToday.json() as { cards: Array<{ to: string | null }> }
+    expect(body.cards.every(card => card.to === null || card.to.startsWith(`/dashboard/${established.slug}/`))).toBe(true)
+    expect(JSON.stringify(body)).not.toContain(created.location_id)
+    expect(JSON.stringify(body)).not.toContain(created.organization_id)
+    const catalog = await owner.get('/api/dashboard/catalog', { params: { org: established.slug, native: '1', kind: 'menu' } })
+    expect(catalog.status(), await catalog.text()).toBe(200)
+    expect((await catalog.json()).screen.rows).toContainEqual(expect.objectContaining({ id: 'create-offering', native: 'create-offering', label: 'Add offering' }))
+  } finally {
+    await owner.dispose()
+  }
+})

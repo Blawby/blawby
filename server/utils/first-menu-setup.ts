@@ -1,3 +1,4 @@
+import { firstMenuResumeStep } from '~/server/utils/first-menu-progress'
 import { HTTPError } from 'nitro'
 import { execute } from '~/server/db'
 import type { OfferingSetupAnswer, OfferingSetupResponse } from '~/shared/offering-setup'
@@ -24,7 +25,6 @@ function readMenuSetup(context: OfferingSetupContext, locationId: string) {
   const menuSections = sections.filter(section => section.location_id === locationId || section.location_id === null)
   const draftDishes = products.filter(product => product.variants.length === 1 && !product.publications.some(row => row.published)
     && product.locations.some(row => row.location_id === locationId && row.active && !row.published))
-  const skipsByDish = payload.first_menu_skips
   const dish = creation.productId ? draftDishes.find(product => product.id === creation.productId) : undefined
   if (products.length && !dish) return null
   const selectedSectionId = payload.first_menu_section_ids?.[locationId]
@@ -35,12 +35,8 @@ function readMenuSetup(context: OfferingSetupContext, locationId: string) {
   const variant = dish?.variants[0]
   const price = variant ? resolveVariantPrice(variant, { currency, location_id: locationId, billing: { type: 'one_time' } }) : null
   const photo = dish ? photos.get(dish.id)?.[0] : undefined
-  const skips = dish ? skipsByDish?.[dish.id] : undefined
-  const resume: Step | undefined = !dish
-    ? section ? 'dish' : 'section'
-    : !photo && !skips?.photo ? 'photo'
-      : !dish.description.trim() && !skips?.description ? 'description'
-        : !price && !skips?.price ? 'price' : undefined
+  const resume = firstMenuResumeStep({ section: Boolean(section), dish: Boolean(dish), photo: Boolean(photo),
+    description: Boolean(dish?.description.trim()), price: Boolean(price), skips: dish ? payload.first_menu_skips?.[dish.id] : undefined })
   return { draft, menuSections, section, creationKey: creation.key, chosenSectionId: selectedSectionId, dish, variant, currency, price, photo, resume }
 }
 

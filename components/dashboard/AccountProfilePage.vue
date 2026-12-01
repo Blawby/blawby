@@ -88,6 +88,9 @@ export interface AccountEditor {
   connectProvider: (provider: LoginProvider) => Promise<void>
   sessions: Ref<Array<{ token: string; current: boolean; userAgent?: string | null; ipAddress?: string | null; updatedAt: string | Date }>>
   sessionsError: Ref<string | null>
+  sessionsRequireSignIn: Ref<boolean>
+  signingInAgain: Ref<boolean>
+  signInAgain: () => Promise<void>
   revoking: Ref<string | null>
   revokeDevice: (token: string) => Promise<void>
   describeDevice: (userAgent?: string | null) => string
@@ -133,7 +136,7 @@ async function refreshSession() {
   if (session.value.error) throw new Error(session.value.error.message || 'Your session could not be refreshed.')
 }
 
-const { logOut, organization } = useDashboardMenu()
+const { logOut, reauthenticate, organization } = useDashboardMenu()
 const { formatExactDateTime } = useHumanTime()
 
 // Whether this account can sign in with Google or Apple, shown in the Login
@@ -170,18 +173,37 @@ async function connectProvider(provider: LoginProvider) {
 interface DeviceSession { token: string; userAgent?: string | null; ipAddress?: string | null; updatedAt: string | Date }
 const sessions = ref<Array<DeviceSession & { current: boolean }>>([])
 const sessionsError = ref<string | null>(null)
+const sessionsRequireSignIn = ref(false)
+const signingInAgain = ref(false)
 const revoking = ref<string | null>(null)
 
 async function loadSessions() {
+  sessionsError.value = null
+  sessionsRequireSignIn.value = false
   const { data, error } = await authClient.listSessions()
   if (error) {
-    sessionsError.value = error.message || 'Devices could not be loaded.'
+    sessionsRequireSignIn.value = error.code === 'SESSION_NOT_FRESH'
+    sessionsError.value = sessionsRequireSignIn.value
+      ? 'Sign in again to view your sign-in methods and device history.'
+      : error.message || 'Devices could not be loaded.'
     return
   }
   const current = sessionData.value?.session?.token
   sessions.value = ((data ?? []) as DeviceSession[])
     .map(item => ({ ...item, current: item.token === current }))
     .sort((a, b) => Number(b.current) - Number(a.current) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+}
+
+async function signInAgain() {
+  if (signingInAgain.value) return
+  signingInAgain.value = true
+  try {
+    await reauthenticate(route.path)
+  } catch (cause) {
+    sessionsError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    signingInAgain.value = false
+  }
 }
 
 async function revokeDevice(token: string) {
@@ -449,7 +471,7 @@ provide(accountEditorKey, {
   photoPreview, photoSaving, photoError, pickPhoto,
   nameInput, nameDirty, nameSaving, nameError, nameTouched, saveNameInline,
   phoneInput, phoneDirty, phoneSaving, phoneError, phoneTouched, requestPhoneVerify,
-  loginProviderStatus, connectingProvider, connectError, connectProvider, sessions, sessionsError, revoking, revokeDevice, describeDevice, formatExactDateTime,
+  loginProviderStatus, connectingProvider, connectError, connectProvider, sessions, sessionsError, sessionsRequireSignIn, signingInAgain, signInAgain, revoking, revokeDevice, describeDevice, formatExactDateTime,
   deleteError, deleting, deleteConfirmText, confirmDeleteAccount,
   themeInput, themeOptions: [...THEME_OPTIONS], saveDisabled,
   revert: cancelEdit,

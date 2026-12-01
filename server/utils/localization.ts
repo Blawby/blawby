@@ -563,6 +563,7 @@ function resourceLocalizationWriteQueries(input: {
   now: string
   expectedResourceUpdatedAt?: string | null
   expectedNavigation?: string | null
+  expectedLocaleStatus?: string | null
 }): BatchQuery[] {
   const revisionChecks: string[] = []
   const revisionParams: unknown[] = []
@@ -574,6 +575,10 @@ function resourceLocalizationWriteQueries(input: {
   if (input.expectedNavigation !== undefined) {
     revisionChecks.push("(SELECT json_extract(settings_json, '$.config.navigation') FROM organization WHERE id = ?) IS ?")
     revisionParams.push(input.organizationId, input.expectedNavigation)
+  }
+  if (input.expectedLocaleStatus !== undefined) {
+    revisionChecks.push('(SELECT status FROM organization_locales WHERE organization_id = ? AND locale = ?) IS ?')
+    revisionParams.push(input.organizationId, input.locale, input.expectedLocaleStatus)
   }
   const updatedAt = revisionChecks.length ? `CASE WHEN ${revisionChecks.join(' AND ')} THEN ? ELSE NULL END` : '?'
   const statements: BatchQuery[] = []
@@ -652,13 +657,14 @@ export async function putResourceLocalization(
     organizationId: input.organizationId, resourceType, resourceId: input.resourceId,
     locale, values, routePath, userId: input.userId, id, prior: existing, now, expectedResourceUpdatedAt: input.expectedResourceUpdatedAt,
     expectedNavigation: resourceType === 'organization' && status === 'published' ? canonical.navigation_json : undefined,
+    expectedLocaleStatus: resourceType === 'organization' ? status : undefined,
   })
   statements.push(publicResourceCacheInvalidationQuery(input.organizationId, 'resource-localization-put'))
   try {
     await executeBatch(db, statements, { operation: 'replace resource localization' })
   } catch (error) {
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) {
-      localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'This translation or its source navigation changed. Reopen it before saving.')
+      localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'This translation, its source navigation, or the language publication changed. Reopen it before saving.')
     }
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.metadata_json/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source alarm details changed while translating; read the home again before saving', { field: 'details' })
     if (error instanceof Error && /content_documents_route_unique|UNIQUE constraint failed: content_documents\.organization_id, content_documents\.locale, content_documents\.path/.test(error.message)) {
@@ -947,6 +953,7 @@ export async function replaceResourceLocalizations(
     return {
       resourceId: item.resourceId,
       expectedNavigation: resourceType === 'organization' && status === 'published' ? resource.navigation_json : undefined,
+      expectedLocaleStatus: resourceType === 'organization' ? status : undefined,
       values: validateLocalizedValues(resourceType, item.values, resource.kind,
         status === 'published' && resourceType === 'organization' ? { publishedLegalPractice: isLegalPracticeSite({ themeId: resource.theme_id, vertical: resource.vertical }), navigation: resource.navigation_json == null ? null : parseSiteNavigation(JSON.parse(resource.navigation_json)) } : undefined),
       routePath: validateLocalizedRoutePath(resourceType, locale, item.routePath, resource.slug, byResource.get(item.resourceId)?.route_path, resource.vertical),
@@ -959,14 +966,14 @@ export async function replaceResourceLocalizations(
     statements.push(...resourceLocalizationWriteQueries({
       organizationId: input.organizationId, resourceType, resourceId: item.resourceId,
       locale, values: item.values, routePath: item.routePath, userId: input.userId,
-      id: prior?.id ?? crypto.randomUUID(), prior, now, expectedNavigation: item.expectedNavigation,
+      id: prior?.id ?? crypto.randomUUID(), prior, now, expectedNavigation: item.expectedNavigation, expectedLocaleStatus: item.expectedLocaleStatus,
     }))
   }
   statements.push(publicResourceCacheInvalidationQuery(input.organizationId, 'resource-localizations-replace'))
   try {
     await executeBatch(db, statements, { operation: 'replace resource localizations' })
   } catch (error) {
-    if (error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source navigation changed. Read it again before saving its translations.', { field: 'navigation' })
+    if (error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source navigation or language publication changed. Read it again before saving its translations.', { field: 'navigation' })
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.metadata_json/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source alarm details changed while translating; read the home again before saving', { field: 'details' })
     if (error instanceof Error && /content_documents_route_unique|UNIQUE constraint failed: content_documents\.organization_id, content_documents\.locale, content_documents\.path/.test(error.message)) {
       localizationError(409, 'LOCALIZED_ROUTE_CONFLICT', 'A localized route path is already owned by another resource')

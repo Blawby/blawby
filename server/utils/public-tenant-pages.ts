@@ -1,7 +1,7 @@
 import { parseCookie } from 'cookie-es'
 import type { ProductKind } from '~/shared/product-details'
 import { HTTPError, type H3Event } from 'nitro'
-import { executeBatch, mergeStatements, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, MERGED_SET, mergeStatements, type BatchQuery, type DbClient } from '~/server/db'
 import { faqBlockSource, faqItems, qaListQuery, type QaDocument } from '~/server/utils/location-qa'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { prepareTenantPageAtPath, publicTenantPageSql, type TenantPageDto } from '~/server/utils/content/pages'
@@ -178,20 +178,20 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
     WHERE organization_id = ${org} AND id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections}))` }
   // A card shows the product's cover, else its first gallery photo, and a recently viewed variant its own picture.
   // Each part starts from the page's offerings: joined the other way the planner walks every product photo on the platform.
-  const covers = `SELECT g.id FROM catalog_ids owner CROSS JOIN media_placements g ON g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'image'
+  const covers = `SELECT g.id FROM ${MERGED_SET} owner CROSS JOIN media_placements g ON g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'image'
     UNION ALL SELECT (SELECT g.id FROM media_placements g
         JOIN media_assets ga ON ga.id = g.asset_id AND ga.organization_id = g.organization_id AND ga.status = 'active'
         WHERE g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'gallery' AND g.status = 'active'
-        ORDER BY g.sort_order LIMIT 1) FROM catalog_ids owner
-    UNION ALL SELECT g.id FROM catalog_ids owner CROSS JOIN product_variants v ON v.organization_id = ${org} AND v.product_id = owner.id
+        ORDER BY g.sort_order LIMIT 1) FROM ${MERGED_SET} owner
+    UNION ALL SELECT g.id FROM ${MERGED_SET} owner CROSS JOIN product_variants v ON v.organization_id = ${org} AND v.product_id = owner.id
       CROSS JOIN media_placements g ON g.organization_id = v.organization_id AND g.owner_type = 'product' AND g.owner_id = v.product_id AND g.asset_id = v.media_asset_id`
   const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
-    owners: { sql: 'SELECT id FROM catalog_ids' }, slot: ['image', 'gallery'], placementIds: { sql: covers } })
+    owners: { placementIds: covers }, slot: ['image', 'gallery'] })
   // From the page's own product pages to their translation: joined the other way production's planner walks every translation on the platform.
   const paths = { query: `SELECT root.product_id, rep.path
     FROM content_documents root CROSS JOIN content_documents rep ON rep.root_id=root.id AND rep.row_role='representation' AND rep.locale=${locale.sql}
     WHERE root.organization_id=${org} AND root.kind='page' AND rep.path IS NOT NULL
-      AND root.product_id IN (SELECT id FROM catalog_ids) AND ${publicTenantPageSql('root')}`, params: locale.params }
+      AND root.product_id IN (SELECT id FROM ${MERGED_SET}) AND ${publicTenantPageSql('root')}`, params: locale.params }
   // One statement selects the page's offerings once; every part reads that set.
   const catalog = mergeStatements(offerings.ids, [...offerings.queries, collections, media, paths])
   return {

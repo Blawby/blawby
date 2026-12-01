@@ -7,7 +7,7 @@ import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
-import { d1JsonArray, d1JsonValue, executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -306,8 +306,8 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
     { query: `SELECT c.product_id, c.internal_name, c.location_id, b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests, b.min_nights, b.calendar_rules, ${stayWeekendPriceSql('c')} AS weekend_price_minor, c.property_type_group, c.property_type,
         c.listing_type, c.total_floors, c.listing_floor, c.year_built, c.property_size, c.property_size_unit, c.bedrooms, c.beds, c.bathrooms, c.amenities,
         b.cancellation_policy, b.long_term_cancellation_policy, b.assigned_member_id, b.questions, b.deposit_minor, ${liveHomeSql('p')} AS live
-      FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
-      JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id AND b.unit = 'nights'
+      FROM product_stay_configs c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+      CROSS JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id AND b.unit = 'nights'
       WHERE c.organization_id = ${org} AND c.product_id IN (${selection.query})`, params },
     // A tracked variant's stock at each location (Shopify's inventory levels).
     { query: `SELECT l.product_variant_id, l.location_id, l.available FROM inventory_levels l
@@ -617,25 +617,25 @@ export function preparePublicProductSelection(organizationId: string | { sql: st
 }
 
 /**
- * Public page grids name their offerings once, as `catalog_ids`, and every
+ * Public page grids name their offerings once, as MERGED_SET, and every
  * relationship and readiness statement reads that set.
  */
 export function preparePublishedOfferingGrid(scope: { sql: string }, predicate: string, organization: { sql: string }) {
   // Only the selection asks whether the page shows offerings; every part reads its result.
   const selection = organizationProductSelection({ organizationId: scope, publishedOnly: true })
-  const ids = { name: 'catalog_ids', query: `SELECT p.id ${selection.selection} AND (${predicate})`, params: selection.params }
+  const ids = { query: `SELECT p.id ${selection.selection} AND (${predicate})`, params: selection.params }
   // A card shows offering facts, prices, stock and readiness: a home's rooms and accessibility are read on its own page.
-  const relations = productHydrationQueries(organization, { query: 'SELECT id FROM catalog_ids' })
+  const relations = productHydrationQueries(organization, { query: `SELECT id FROM ${MERGED_SET}` })
   return {
     ids,
     queries: [
-      { query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM catalog_ids) ORDER BY p.name, p.id` },
+      { query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM ${MERGED_SET}) ORDER BY p.name, p.id` },
       ...relations,
       bookingScheduleScopesQuery(organization, { query: `SELECT p.id FROM products p
-        WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM catalog_ids) AND (p.order_url IS NULL OR p.order_url = '')` }),
+        WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM ${MERGED_SET}) AND (p.order_url IS NULL OR p.order_url = '')` }),
       checkoutSellerQuery({
         query: `CASE WHEN EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${organization.sql}
-          AND c.product_id IN (SELECT id FROM catalog_ids) AND c.online_payment_required = 1) THEN ${organization.sql} END`,
+          AND c.product_id IN (SELECT id FROM ${MERGED_SET}) AND c.online_payment_required = 1) THEN ${organization.sql} END`,
       }),
     ],
     async read([products, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {

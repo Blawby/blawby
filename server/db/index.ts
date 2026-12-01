@@ -169,28 +169,27 @@ function selectedColumnNames(query: string): string[] {
   })
 }
 
+/** The set a merged statement selected once, as a table of `id`s its parts read. */
+export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
+
 /**
  * Statements that read one set of rows, as one statement that selects the set
- * once. Each part's rows come back as JSON and read back as that part's result.
+ * once. D1 plans a CTE's definition again at every reference, so the set is
+ * read once into a JSON array and each part, a column of the one row, reads
+ * MERGED_SET. Each part's rows come back as a JSON array and read back as that
+ * part's result.
  */
-export function mergeStatements(set: { name: string } & BatchQuery, parts: BatchQuery[]) {
-  const arms = parts.map((part, index) => `SELECT ${index} AS part, json_object(${selectedColumnNames(part.query)
-    .map(name => `'${name}', "${name}"`).join(', ')}) AS row FROM (${part.query})`)
-  // D1 allows five terms in one compound SELECT, so the arms nest in fives.
-  let union = arms
-  while (union.length > 5) {
-    union = Array.from({ length: Math.ceil(union.length / 5) },
-      (_, group) => `SELECT part, row FROM (${union.slice(group * 5, group * 5 + 5).join(' UNION ALL ')})`)
-  }
+export function mergeStatements(set: BatchQuery, parts: BatchQuery[]) {
+  const columns = parts.map((part, index) => `(SELECT json_group_array(json_object(${selectedColumnNames(part.query)
+    .map(name => `'${name}', "${name}"`).join(', ')})) FROM (${part.query})) AS part_${index}`)
   return {
     query: {
-      query: `WITH ${set.name} AS MATERIALIZED (${set.query}) ${union.join(' UNION ALL ')}`,
+      query: `WITH merged_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM (${set.query})) SELECT ${columns.join(', ')} FROM merged_set`,
       params: [...set.params ?? [], ...parts.flatMap(part => part.params ?? [])],
     },
     read(result: D1Result): D1Result[] {
-      const rows = parts.map((): unknown[] => [])
-      for (const row of result.results as Array<{ part: number; row: string }>) rows[row.part]!.push(JSON.parse(row.row))
-      return rows.map(results => ({ ...result, results }))
+      const row = result.results[0] as Record<string, string>
+      return parts.map((_, index) => ({ ...result, results: JSON.parse(row[`part_${index}`]!) as unknown[] }))
     },
   }
 }

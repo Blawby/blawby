@@ -117,27 +117,18 @@ test('the authenticated migration route scopes discovery and writes to the selec
     const previewResponse = await request(owner, '/preview', source)
     assert.equal(previewResponse.status, 200)
     const preview = await previewResponse.json() as Awaited<ReturnType<typeof previewStayMigration>>
-    assert.equal(preview.can_import, false)
-    assert.partialDeepStrictEqual(preview.rows[0], { state: 'needs_attention', issues: ['Guest email is missing; choose its column or enter a correction'] })
+    // A Hostaway reservation without a guest email imports without one: Hostaway often has none for a long-term tenant.
+    assert.equal(preview.can_import, true)
+    assert.partialDeepStrictEqual(preview.rows[0], { state: 'ready', stay: { channel: 'direct', guest_email: null } })
     assert.partialDeepStrictEqual(preview.rows[1], { state: 'ready', stay: { channel: 'airbnb', guest_email: null } })
-    const refused = await request(owner, '/import', { ...source, fingerprint: preview.fingerprint })
-    assert.equal(refused.status, 409)
-    assert.partialDeepStrictEqual(await refused.json(), { data: { code: 'MIGRATION_NEEDS_ATTENTION' } })
-    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM bookings').first('n'), 0)
-
-    const corrected = { ...source, overrides: { ...source.overrides, '67459976': { guest_email: ' dylan@example.test ' } } }
-    const correctedResponse = await request(owner, '/preview', corrected)
-    assert.equal(correctedResponse.status, 200)
-    const correctedPreview = await correctedResponse.json() as Awaited<ReturnType<typeof previewStayMigration>>
-    assert.equal(correctedPreview.can_import, true)
-    const imported = await request(owner, '/import', { ...corrected, fingerprint: correctedPreview.fingerprint })
+    const imported = await request(owner, '/import', { ...source, fingerprint: preview.fingerprint })
     assert.equal(imported.status, 200, await imported.clone().text())
     const persisted = await db.prepare(`SELECT b.product_id, b.channel, b.channel_booking_id,
       json_extract(r.payload_json, '$.guest.name') AS guest_name, json_extract(r.payload_json, '$.guest.email') AS guest_email
       FROM bookings b JOIN conversations r ON r.booking_id = b.id AND r.kind = 'booking'
       WHERE b.idempotency_key IN ('hostaway:67459976', 'hostaway:airbnb-stay') ORDER BY b.idempotency_key`).all()
     assert.deepEqual(persisted.results, [
-      { product_id: home.id, channel: 'direct', channel_booking_id: null, guest_name: 'Dylan from 1A', guest_email: 'dylan@example.test' },
+      { product_id: home.id, channel: 'direct', channel_booking_id: null, guest_name: 'Dylan from 1A', guest_email: null },
       { product_id: home.id, channel: 'airbnb', channel_booking_id: 'HMTESTAIRBNB', guest_name: 'Dylan from 1A', guest_email: null },
     ])
   } finally { await runtime.dispose() }

@@ -346,6 +346,20 @@ export function prepareProductRead(organizationId: string | { sql: string }, rec
   }
 }
 
+function slotBookingFields(product: Pick<Product, 'id' | 'kind'>, row: Row) {
+  const duration = row.duration_minutes === null ? null : Number(row.duration_minutes)
+  const seating = row.seating_interval_minutes === null ? null : Number(row.seating_interval_minutes)
+  const invalid = (field: string, message: string): never => { throw new HTTPError({ statusCode: 409, message, data: { code: 'INVALID_BOOKING_CONFIG', field: `booking.${field}`, product_id: product.id } }) }
+  if (duration !== null && (!Number.isSafeInteger(duration) || duration <= 0) || product.kind === 'table' && duration === null) invalid('duration_minutes', 'The offering needs a valid positive session duration')
+  if (seating !== null && (!Number.isSafeInteger(seating) || seating < 5 || seating > 1440 || product.kind !== 'table') || product.kind === 'table' && seating === null) invalid('seating_interval_minutes', 'The table needs a seating interval from 5 to 1440 minutes')
+  return {
+    duration_minutes: duration,
+    seating_interval_minutes: seating,
+    online_payment_required: Number(row.online_payment_required) === 1,
+    held_online: Number(row.held_online) === 1,
+  }
+}
+
 function hydrateProductRows(
   products: Product[],
   batched: Awaited<ReturnType<typeof executeBatch>>,
@@ -389,17 +403,10 @@ function hydrateProductRows(
   for (const row of bookingRows) {
     const product = byId.get(String(row.product_id))
     if (!product) continue
-    const duration = row.duration_minutes === null ? null : Number(row.duration_minutes)
-    const seating = row.seating_interval_minutes === null ? null : Number(row.seating_interval_minutes)
-    const invalid = (field: string, message: string): never => { throw new HTTPError({ statusCode: 409, message, data: { code: 'INVALID_BOOKING_CONFIG', field: `booking.${field}`, product_id: product.id } }) }
-    if (duration !== null && (!Number.isSafeInteger(duration) || duration <= 0) || product.kind === 'table' && duration === null) invalid('duration_minutes', 'The offering needs a valid positive session duration')
-    if (seating !== null && (!Number.isSafeInteger(seating) || seating < 5 || seating > 1440 || product.kind !== 'table') || product.kind === 'table' && seating === null) invalid('seating_interval_minutes', 'The table needs a seating interval from 5 to 1440 minutes')
     product.booking = {
-      duration_minutes: duration,
-      seating_interval_minutes: seating,
+      ...slotBookingFields(product, row),
       default_capacity: row.default_capacity === null ? null : Number(row.default_capacity),
-      confirmation_mode: row.confirmation_mode as 'instant' | 'review', online_payment_required: Number(row.online_payment_required) === 1,
-      held_online: Number(row.held_online) === 1,
+      confirmation_mode: row.confirmation_mode as 'instant' | 'review',
       scheduling_mode: row.scheduling_mode as 'business' | 'provider', assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id),
       advance_notice_minutes: row.advance_notice_minutes === null ? null : Number(row.advance_notice_minutes),
       party_size_min: row.party_size_min === null ? null : Number(row.party_size_min),
@@ -611,7 +618,7 @@ export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, 
   const scope = `IN (${ids.query})`
   const scopedParams = [organizationId, ...params]
   const [services, variants, prices, offices, schedules, seller] = await executeBatch(db, [
-    { query: `SELECT p.id, p.active, p.order_url, c.product_id AS booking_id, c.duration_minutes, c.held_online, c.online_payment_required
+    { query: `SELECT p.id, p.active, p.order_url, c.product_id AS booking_id, c.duration_minutes, c.seating_interval_minutes, c.held_online, c.online_payment_required
         ${servicesAtSite} WHERE c.product_id IS NOT NULL OR NULLIF(p.order_url, '') IS NOT NULL`, params },
     { query: `SELECT id, product_id FROM product_variants WHERE organization_id = ? AND active = 1 AND product_id ${scope}`, params: scopedParams },
     productPricesQuery(organizationId, ids),
@@ -627,13 +634,10 @@ export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, 
   const scheduled = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[])
   let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
   const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results))
-  const rows = services!.results as { id: string; active: number; order_url: string | null; booking_id: string | null;
-    duration_minutes: number | null; held_online: number | null; online_payment_required: number | null }[]
+  const rows = services!.results as (Row & { id: string; active: number; order_url: string | null; booking_id: string | null })[]
   const ready = await Promise.all(rows.map(row => productBookingReadiness(db, organizationId, {
     id: row.id, kind: 'service', active: row.active === 1, order_url: row.order_url, stay: null,
-    booking: row.booking_id === null ? null : {
-      duration_minutes: row.duration_minutes, held_online: row.held_online === 1, online_payment_required: row.online_payment_required === 1,
-    },
+    booking: row.booking_id === null ? null : slotBookingFields({ id: row.id, kind: 'service' }, row),
     variants: (variantsByProduct.get(row.id) ?? []).map(variant => ({ active: true, prices: pricesByVariant.get(variant.id) ?? [] })),
     locations: (officesByProduct.get(row.id) ?? []).map(office => ({
       location_id: office.location_id, active: office.active === 1, published: office.published === 1,

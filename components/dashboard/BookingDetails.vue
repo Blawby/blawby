@@ -549,6 +549,8 @@ export interface BookingEditor {
   deposit: ComputedRef<{ bookingId: string; current: import('~/shared/deposits').BookingDeposit; today: string } | null>
   /** A stay's Change reservation step: what it is now, and the write. */
   stayChange: { stay: ComputedRef<{ check_in_date: string; check_out_date: string; adults: number; children: number } | null>; save: (input: { check_in_date: string; check_out_date: string; adults: number; children: number }) => Promise<void> }
+  /** A stay the business recorded: its guest as the Guest leaf edits them. Null for any other record. */
+  stayGuest: { guest: ComputedRef<{ version: number; name: string; email: string | null; phone: string | null } | null>; save: (input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) => Promise<void> }
 }
 
 export const bookingEditorKey = Symbol('booking-editor') as InjectionKey<BookingEditor>
@@ -759,7 +761,7 @@ const contactCallTo = computed(() => {
   const phone = recordHome.value?.contact_phone ?? booking.value?.contact_phone
   return phone ? `tel:${phone}` : null
 })
-const guestDetailLink = computed(() => booking.value?.type === 'booking' && !props.personalScope ? { path: `${editorPath.value}/guest`, query: route.query } : undefined)
+const guestDetailLink = computed(() => (booking.value?.type === 'booking' || stayGuest.value) && !props.personalScope ? { path: `${editorPath.value}/guest`, query: route.query } : undefined)
 
 const policyOpen = ref(false)
 const toast = useToast()
@@ -1310,6 +1312,21 @@ async function changeStay(input: { check_in_date: string; check_out_date: string
   }
 }
 
+// A stay the business recorded names its guest here; a channel's guest is the channel's, and a request waiting on the guest is edited once they pay.
+const stayGuest = computed(() => {
+  const value = managedStay.value?.booking
+  return value && value.channel === 'direct' && value.status !== 'cancelled' && !(value.status === 'pending' && value.respond_by) ? { version: value.version, name: value.guest_name ?? '', email: value.guest_email, phone: value.guest_phone } : null
+})
+
+/** Saved against the version the Guest leaf opened, so a newer edit is refused rather than overwritten. */
+async function saveStayGuest(input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) {
+  const value = detail.value
+  if (!value || !stayGuest.value) throw new Error('The stay is not loaded')
+  await dashboardApi(dashboardBookingPath(value.booking_id), { method: 'PATCH', validate: isNightBooking, body: input })
+  // Whether the guest can be messaged is decided by the server from the saved contact.
+  await refreshDetails()
+}
+
 async function releaseRemainingNights() {
   const value = detail.value
   if (!value || !hostActions.value.includes('release_nights')) return
@@ -1415,5 +1432,6 @@ provide(bookingEditorKey, {
     return { bookingId: props.bookingId, current, today: localDateAt(new Date(), timezone) }
   }),
   stayChange: { stay: computed(() => detail.value ? { check_in_date: detail.value.check_in_date, check_out_date: detail.value.check_out_date, adults: detail.value.adults, children: detail.value.children } : null), save: changeStay },
+  stayGuest: { guest: stayGuest, save: saveStayGuest },
 })
 </script>

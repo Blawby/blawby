@@ -27,6 +27,7 @@
 import { getErrorMessage } from '~/utils/errors'
 import { newsletterScreenSchema, newsletterSettingsSchema, type NewsletterScreen, type NewsletterSettings } from '~/shared/newsletter'
 import { isRecord } from '~/utils/api-clients'
+import { websiteSettingsKey } from '~/composables/useTenantPageDraft'
 definePageMeta({ layout: 'dashboard' })
 const route = useRoute()
 const api = useDashboardApi()
@@ -41,6 +42,7 @@ async function write(input: { action: 'configure'; from_email: string; revision:
     if (input.action === 'configure') await api('/api/dashboard/newsletter', { method: 'POST', body: input, validate: (value): value is { settings: NewsletterSettings } => isRecord(value) && newsletterSettingsSchema.safeParse(value.settings).success })
     else await api('/api/dashboard/newsletter', { method: 'POST', body: input, validate: (value): value is { verification_requested: true } => isRecord(value) && value.verification_requested === true })
     await refresh()
+    await refreshNuxtData(websiteSettingsKey(String(route.params.org_slug)))
   }
   catch (cause) { error.value = getErrorMessage(cause, 'Newsletter settings could not be saved.') }
   finally { saving.value = false }

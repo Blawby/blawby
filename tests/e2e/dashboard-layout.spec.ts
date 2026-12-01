@@ -6,7 +6,7 @@ import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
 import type { DashboardLocation } from '../../composables/useDashboardOrganization'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
-import { seededTenant } from './seed/manifest'
+import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -33,6 +33,29 @@ test.describe('dashboard pane hierarchy', () => {
   test.beforeEach(async ({ page, baseURL }) => {
     await dismissPreviewToolbar(page)
     await loginAs(page.request, baseURL!)
+  })
+
+  test('website booking controls follow consultation choices rather than the service vertical', async ({ page }) => {
+    const organizations = await page.request.get('/api/auth/organization/list')
+    expect(organizations.status(), await organizations.text()).toBe(200)
+    const platform = ((await organizations.json()) as Array<{ id: string; slug: string }>).find(row => row.id === seed().platformOrganizationId)
+    expect(platform).toBeDefined()
+    if (!platform) throw new Error('The seeded platform workspace was not returned')
+    await page.setViewportSize(WIDE)
+    for (const [slug, legal] of [[platform.slug, false], [seededTenant('legal').slug, true]] as const) {
+      const response = await page.request.get(`/api/dashboard/settings?org=${slug}&view=website`)
+      expect(response.status(), await response.text()).toBe(200)
+      const { settings } = await response.json()
+      expect(settings.display.booking_title).toBe(legal ? 'Consultation settings' : 'Booking settings')
+      if (legal) expect(settings.consultation_choices.length).toBeGreaterThan(0)
+      else expect(settings.consultation_choices).toBeNull()
+      await open(page, `/dashboard/${slug}/website/booking`)
+      const panel = page.locator('[id$="organization-website-booking"]')
+      await expect(panel.getByRole('heading', { name: settings.display.booking_title, exact: true })).toBeVisible()
+      await expect(panel.getByRole('button', { name: 'Save', exact: true })).toHaveCount(legal ? 1 : 0)
+      await expect(panel.getByRole('radio')).toHaveCount(legal ? settings.consultation_choices.length : 0)
+      await expect(panel.getByTestId('booking-intake-questions-link')).toHaveAttribute('href', `/dashboard/${slug}/website/inquiry-form`)
+    }
   })
 
   test('a phone opens menu categories from the shared dish catalog without a second catalog read', async ({ page }, testInfo) => {

@@ -97,6 +97,10 @@ tag in `Blawby/blawby-ios-app` (tag each build uploaded to Apple) and its
    be identified by this mechanism: retain the API contracts they use until
    those builds are no longer supported.
 
+   Android sends `X-Blawby-App-Platform: android` and `X-Blawby-App-Version`
+   with its Gradle `versionName (versionCode)`. It reads the workspace description
+   for every business type. [Android app versioning](https://developer.android.com/studio/publish/versioning)
+
 Retire an old route or field once supported builds no longer use it.
 
 6. **New values in fields the app decodes.** Adding or changing a value in a

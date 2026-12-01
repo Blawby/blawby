@@ -15,8 +15,6 @@ const READS_WORKSPACE_DESCRIPTION = parseAppVersion('1.9.2 (0)')!
 
 /** The verticals this request's client can read, or null for a client that reads every vertical. */
 export function readableVerticals(event: H3Event): ReadonlySet<string> | null {
-  const header = event.req.headers.get('x-blawby-app-version')
-  if (header === null) return null
-  // The app-version middleware has already refused a malformed header.
-  return compareAppVersions(parseAppVersion(header)!, READS_WORKSPACE_DESCRIPTION) >= 0 ? null : DECODED_BEFORE_1_9_2
+  const iosVersion = event.context.iosAppVersion as number[] | undefined
+  return iosVersion && compareAppVersions(iosVersion, READS_WORKSPACE_DESCRIPTION) < 0 ? DECODED_BEFORE_1_9_2 : null
 }

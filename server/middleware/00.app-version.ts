@@ -11,12 +11,25 @@ function versionError(status: number, code: string, message: string) {
 
 export default defineHandler((event) => {
   if (!event.url.pathname.startsWith('/api/')) return
+  const platform = event.req.headers.get('x-blawby-app-platform')
   const installed = event.req.headers.get('x-blawby-app-version')
-  if (installed === null) return
-  const version = parseAppVersion(installed)
+  if (platform === null && installed === null) return
+  if (platform === 'android') {
+    const code = installed?.match(/^.+ \(([1-9]\d{0,9})\)$/)?.[1]
+    if (!code || Number(code) > 2_147_483_647) {
+      return versionError(400, 'INVALID_APP_VERSION', 'Expected the Android version name and version code.')
+    }
+    return
+  }
+  if (platform !== null && platform !== 'ios') {
+    return versionError(400, 'INVALID_APP_PLATFORM', 'Invalid Blawby app platform header.')
+  }
+  // Released iOS builds send their version without a platform header.
+  const version = parseAppVersion(installed ?? '')
   if (!version) {
     return versionError(400, 'INVALID_APP_VERSION', 'Invalid Blawby app version header.')
   }
+  event.context.iosAppVersion = version
   const env = event.req.runtime?.cloudflare?.env as Pick<CloudflareEnv, 'IOS_MINIMUM_VERSION'> | undefined
   const minimum = env?.IOS_MINIMUM_VERSION
   if (minimum === undefined || minimum === '') return

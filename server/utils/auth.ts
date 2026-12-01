@@ -161,6 +161,7 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
 
 export interface CloudflareEnv {
   IOS_MINIMUM_VERSION?: string
+  ANDROID_APP_LINKS_CERT_SHA256?: string
   STAFF_ACCESS_WRITES?: string
   DB: D1Database
   IMAGES: ImagesBinding

@@ -691,7 +691,9 @@ export function preparePublicPostBlocks(organization: { sql: string }, document:
         WHERE root.organization_id = ${organization.sql} AND ${listedPostSql}
       ) selected
     )
-    SELECT * FROM ranked WHERE rank <= COALESCE(block_limit, ${SOCIAL_POSTS_BLOCK_DEFAULT}) + 1 ORDER BY block_id, rank`,
+    SELECT block_id, block_limit, id, organization_id, root_slug, representation_id, slug, title, body,
+      root_metadata_json, metadata_json, published_at, status, visibility, location_id, location_title, location_slug, rank
+    FROM ranked WHERE rank <= COALESCE(block_limit, ${SOCIAL_POSTS_BLOCK_DEFAULT}) + 1 ORDER BY block_id, rank`,
   }
   const plan = preparePublicPostProjection(records)
   return { queries: plan.queries, read(rows: D1Result[], context: Parameters<typeof plan.read>[1]) {

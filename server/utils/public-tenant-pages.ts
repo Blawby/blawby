@@ -603,15 +603,19 @@ export function preparePublicAuthoredPage(
   const feedOffset = catalog.queries.length
   const referenceOffset = feedOffset + feeds.queries.length
   const related: BatchQuery[] = [media, alternates, site, location, ...catalog.queries, ...feeds.queries, ...blockReferences.queries]
+  const packed = mergeStatements(page.statement, [...page.queries, ...related.map(statement => {
+    const sql = statement.query.trimStart()
+    return {
+      query: `WITH page_scope AS (${page.statement.query})${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
+      params: [...page.statement.params ?? [], ...statement.params ?? []],
+    }
+  })], true)
   return {
-    queries: [...page.queries, ...related.map(statement => {
-      const sql = statement.query.trimStart()
-      return {
-        query: `WITH page_scope AS (${page.statement.query})${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
-        params: [...page.statement.params ?? [], ...statement.params ?? []],
-      }
-    })],
-    read(rows: D1Result[]) {
+    queries: [packed.query],
+    read(results: D1Result[]) {
+      const result = results[0]!
+      if (!result.results.length) return null
+      const rows = packed.read(result)
       const record = page.read(rows)
       if (!record) return null
       const [placements, candidates, configuration, locationRows, ...offerings] = rows.slice(page.queries.length)

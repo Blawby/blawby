@@ -1087,7 +1087,7 @@ async function saveCurrentEditor() {
           break
         }
         const mode = form.consultation_mode
-        if (!mode) throw new Error('This website has no booking to switch.')
+        if (!loadedSettings.value?.consultation_choices?.some(choice => choice.value === mode)) throw new Error('This website has no booking to switch.')
         // The one writer of the consultation mode, shared with MCP's set_consultation_mode.
         const saved = await dashboardApi(`/api/editor/organizations/${organizationId}/consultation`, {
           method: 'PUT', query: { view: 'settings' }, body: { mode }, validate: (value): value is { settings: OrganizationSettingsResponse } => isSettingsResponse({ ...(isRecord(value) ? value : {}), success: true }),

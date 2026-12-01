@@ -4,7 +4,7 @@
     id="organization-website-booking"
     :title="panelTitle"
     :saving="editor.saving.value"
-    :footer="vertical === 'lodging' || isService"
+    :footer="editor.lodgingBookingChoices.value.length > 0 || editor.consultationChoices.value.length > 0"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? ''"
     @cancel="editor.revert"
@@ -33,7 +33,7 @@
     </template>
 
     <URadioGroup
-      v-else-if="isService && editor.form.consultation_mode"
+      v-else-if="editor.consultationChoices.value.length && editor.form.consultation_mode"
       v-model="editor.form.consultation_mode"
       :items="editor.consultationChoices.value"
       :aria-label="panelTitle"
@@ -77,7 +77,6 @@ const editor = inject(organizationSettingsEditorKey)!
 const route = useRoute()
 
 const vertical = computed(() => editor.vertical.value)
-const isService = computed(() => vertical.value === 'service')
 
 const panelTitle = computed(() => editor.bookingTitle.value)
 

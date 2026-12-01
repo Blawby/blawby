@@ -109,10 +109,6 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   font_preset: unknown;
   font_preset_type: string | null;
   palette: string | null;
-  button_shape: string | null;
-  button_casing: string | null;
-  button_color: string | null;
-  heading_casing: string | null;
   source_locale_rows: string;
   published_locales: string;
   has_payment_account: number;

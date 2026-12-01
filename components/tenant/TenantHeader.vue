@@ -4,6 +4,7 @@
     ref="headerRef"
     data-tenant-critical-header
     class="sticky top-0 z-50 border-b border-default bg-elevated/90 backdrop-blur-md"
+    :class="{ 'tenant-band-dark': darkChrome }"
   >
     <div
       data-tenant-critical-header-inner
@@ -127,7 +128,10 @@ const props = withDefaults(defineProps<{
 const { localePath, t } = useI18n()
 const navAriaLabel = computed(() => t('site.header.nav_aria'))
 // The buyer's cart on this business's site, shown once it holds something. The site's organization, not the shell's display copy (which carries no id).
-const cart = useCart(useTenantOrganization().organization.id)
+const site = useTenantOrganization().organization
+const cart = useCart(site.id)
+// The site may wear its palette's dark colors on its header and footer.
+const darkChrome = site.recipe?.chrome_tone === 'dark'
 
 const brandName = computed(() => (props.organization?.name as string)?.trim() || '')
 const phone = computed(() => {

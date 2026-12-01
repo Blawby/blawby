@@ -124,6 +124,21 @@ export function siteNavigationLabels(value: StoredSiteNavigation | null): string
 /** A label's key in a translation: the label itself, with "." and "%" escaped so it is one path segment. */
 export const siteNavigationLabelKey = (label: string) => label.replace(/%/g, '%25').replace(/\./g, '%2E')
 
+/** The navigation in another language: each typed label replaced by its translation where one exists. */
+export function translateSiteNavigation(value: StoredSiteNavigation, translations: Record<string, unknown>): StoredSiteNavigation {
+  const t = <T extends string | null | undefined>(label: T): T => {
+    if (!label) return label
+    const translated = translations[siteNavigationLabelKey(label)]
+    return (typeof translated === 'string' && translated.trim() ? translated : label) as T
+  }
+  const link = (entry: StoredNavigationLink): StoredNavigationLink => ({ ...entry, label: t(entry.label) })
+  return {
+    header: value.header?.map(item => 'children' in item ? { label: t(item.label), children: item.children.map(link) } : link(item)) ?? null,
+    header_action: value.header_action ? { ...value.header_action, label: t(value.header_action.label) } : null,
+    footer_columns: value.footer_columns?.map(column => ({ title: t(column.title), links: column.links.map(link) })) ?? null,
+  }
+}
+
 /** A short fingerprint of the stored navigation, so a write can refuse to replace a version it did not read. */
 export function siteNavigationRevision(value: StoredSiteNavigation | null): string {
   const source = JSON.stringify(value ?? null)

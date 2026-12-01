@@ -25,7 +25,7 @@ export interface OrganizationAnnouncement {
   enabled: boolean
 }
 
-export interface OrganizationSettings {
+export interface OrganizationSettings extends SiteRecipe {
   id: string
   organization_id: string
   subdomain: string
@@ -43,10 +43,6 @@ export interface OrganizationSettings {
   palette: SitePalette | null
   palette_source: 'custom' | 'default' | null
   font_preset: OrganizationFontPreset
-  button_shape?: SiteRecipe['button_shape']
-  button_casing?: SiteRecipe['button_casing']
-  button_color?: SiteRecipe['button_color']
-  heading_casing?: SiteRecipe['heading_casing']
   default_currency: CurrencyCode
   /** The business's reporting clock: the day boundaries of its analytics. */
   timezone: string
@@ -55,7 +51,7 @@ export interface OrganizationSettings {
   updated_at: string
 }
 
-export interface UpdateOrganizationSettingsRequest {
+export interface UpdateOrganizationSettingsRequest extends SiteRecipe {
   lodging_booking?: Pick<LodgingBookingPolicy, 'confirmation_mode'> & Partial<Pick<LodgingBookingPolicy, 'online_payment_required'>>
   name?: string
   /**
@@ -75,10 +71,6 @@ export interface UpdateOrganizationSettingsRequest {
   font_preset?: OrganizationFontPreset
   default_currency?: CurrencyCode
   timezone?: string
-  button_shape?: SiteRecipe['button_shape']
-  button_casing?: SiteRecipe['button_casing']
-  button_color?: SiteRecipe['button_color']
-  heading_casing?: SiteRecipe['heading_casing']
   press_email?: string
   partnerships_email?: string
   catering_email?: string

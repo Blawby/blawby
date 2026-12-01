@@ -39,6 +39,7 @@
   --site-button-hover-bg:   color-mix(in oklab, var(--site-button-bg) 85%, black);
   --site-button-ring:       var(--site-button-bg);
   --site-display-transform: none;
+  --site-display-weight:    400;
 }
 
 .dark .tenant-theme {
@@ -137,16 +138,16 @@
 
 .tenant-display {
   font-family: var(--font-heading);
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-weight: var(--site-display-weight, 400);
+  letter-spacing: var(--site-display-tracking, -0.01em);
   line-height: 1.15;
 }
 
 .tenant-display-lg {
   font-family: var(--font-heading);
   font-size: clamp(56px, 7.5vw, 104px);
-  font-weight: 400;
-  letter-spacing: -0.02em;
+  font-weight: var(--site-display-weight, 400);
+  letter-spacing: var(--site-display-tracking, -0.02em);
   line-height: 1.02;
   text-wrap: balance;
 }
@@ -154,8 +155,8 @@
 .tenant-display-md {
   font-family: var(--font-heading);
   font-size: clamp(40px, 5vw, 64px);
-  font-weight: 400;
-  letter-spacing: -0.015em;
+  font-weight: var(--site-display-weight, 400);
+  letter-spacing: var(--site-display-tracking, -0.015em);
   line-height: 1.05;
   text-wrap: balance;
 }

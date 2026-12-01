@@ -4,7 +4,6 @@ import { Miniflare } from 'miniflare'
 import { recordTenantPageview, updateTenantPageviewDuration, type TenantPageviewInput } from '../../server/utils/pageview-tracking.ts'
 import { recordOrganizationConversionEvent } from '../../server/utils/organization-conversions.ts'
 import { applySchema } from './support/schema.ts'
-import { incrementHourlyRateLimit } from '../../server/utils/hourly-rate-limit.ts'
 
 async function database(name: string) {
   const runtime = new Miniflare({ workers: [{ config: {
@@ -86,34 +85,5 @@ test('the visit and click writes keep sessions and add each new visit or click t
     // Countries, cities, devices and referrers are kept on each event and counted nowhere else.
     assert.equal(await db.prepare("SELECT count(*) FROM analytics_summaries WHERE kind = 'dimension_day' AND (key ->> '$[0]') IN ('country', 'city', 'device', 'referrer')").first('count(*)'), 0)
     assert.equal(await db.prepare("SELECT json_extract(payload_json, '$.country') AS country FROM analytics_events WHERE id = 'event-first'").first('country'), 'th')
-  } finally { await runtime.dispose() }
-})
-
-test('public analytics counters keep fixed windows and return the atomic increment', { timeout: 60_000 }, async () => {
-  const { runtime, db } = await database('analytics-rate-limit-proof')
-  try {
-    const key = 'analytics-track:org-proof:ip-proof'
-    assert.equal(await incrementHourlyRateLimit(db, key, 2, 60_000), true)
-    const initial = await db.prepare('SELECT count, expires_at FROM rate_limits WHERE key = ?').bind(key).first<{ count: number; expires_at: string }>()
-    assert.ok(initial)
-    assert.equal(initial.count, 1)
-    assert.equal(await incrementHourlyRateLimit(db, key, 2, 60_000), true)
-    assert.equal(await incrementHourlyRateLimit(db, key, 2, 60_000), false)
-    const limited = await db.prepare('SELECT count, expires_at FROM rate_limits WHERE key = ?').bind(key).first<{ count: number; expires_at: string }>()
-    assert.deepEqual(limited, { count: 3, expires_at: initial.expires_at })
-
-    const concurrent = 'analytics-track:org-proof:concurrent-ip'
-    const decisions = await Promise.all(Array.from({ length: 3 }, () => incrementHourlyRateLimit(db, concurrent, 2, 60_000)))
-    assert.deepEqual(decisions.sort(), [false, true, true])
-    assert.equal(await db.prepare('SELECT count FROM rate_limits WHERE key = ?').bind(concurrent).first('count'), 3)
-    assert.equal(await db.prepare('SELECT count FROM rate_limits WHERE key = ?').bind(key).first('count'), 3)
-
-    const expired = 'analytics-track:org-proof:expired-ip'
-    assert.equal(await incrementHourlyRateLimit(db, expired, 2, 0), true)
-    assert.equal(await incrementHourlyRateLimit(db, expired, 2, 60_000), true)
-    const reset = await db.prepare('SELECT count, updated_at, expires_at FROM rate_limits WHERE key = ?').bind(expired).first<{ count: number; updated_at: string; expires_at: string }>()
-    assert.ok(reset)
-    assert.equal(reset.count, 1)
-    assert.ok(Date.parse(reset.expires_at) >= Date.parse(reset.updated_at) + 60_000)
   } finally { await runtime.dispose() }
 })

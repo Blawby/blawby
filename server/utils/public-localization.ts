@@ -110,8 +110,9 @@ export function projectExactLocalizedResource<T extends { id: string }>(
       return []
     }),
   )
-  // Question wording is read by its form (server/domain/form-questions.ts), not projected onto the resource.
-  const projectedValues = Object.fromEntries(Object.entries(localization.values).filter(([field]) => definition.fields[field] !== 'form_questions'))
+  // Question wording is read by its form (server/domain/form-questions.ts) and navigation wording by the
+  // shell (server/utils/public-shell.ts); neither is projected onto the resource.
+  const projectedValues = Object.fromEntries(Object.entries(localization.values).filter(([field]) => definition.fields[field] !== 'form_questions' && definition.fields[field] !== 'text_map'))
   if (isRecord(projectedValues.details)) projectedValues.details = { ...unlocalizedDetails, ...projectedValues.details }
   if (resourceType === 'product' && (canonical as { kind?: unknown }).kind === 'stay' && isRecord(projectedValues.details)) {
     const stay = (canonical as { stay?: unknown }).stay

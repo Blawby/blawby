@@ -11,7 +11,7 @@ export type LocalizedValues = Record<string, unknown>
 
 // `form_questions` is a question collection's wording, keyed by question and
 // choice ID (shared/form-questions.ts); the collection itself is its owner's.
-type ValueShape = 'text' | 'string_array' | 'details' | 'form_questions' | { readonly [field: string]: ValueShape }
+type ValueShape = 'text' | 'string_array' | 'details' | 'form_questions' | 'text_map' | { readonly [field: string]: ValueShape }
 
 /**
  * How a localized resource is addressed publicly.
@@ -56,7 +56,7 @@ const ADDRESS_FIELDS = { addressLines: 'string_array', locality: 'text',
 
 export const RESOURCE_LOCALIZATION_REGISTRY: Readonly<Record<LocalizedResourceType, ResourceLocalizationDefinition>> = Object.freeze({
   organization: { table: 'organization', tenantScope: 'self', fields: { name: 'text', brand_description: 'text', seo_title: 'text', seo_description: 'text',
-    compliance: { service_area: 'text', disclaimer: 'text', footer_disclaimer: 'text' }, consultation: { cta_label: 'text' }, inquiry_questions: 'form_questions' }, route: 'none',
+    compliance: { service_area: 'text', disclaimer: 'text', footer_disclaimer: 'text' }, consultation: { cta_label: 'text' }, inquiry_questions: 'form_questions', navigation: 'text_map' }, route: 'none',
     publishedLegalPracticeFields: ['name', 'consultation.cta_label'] },
   business_location: { table: 'business_locations', tenantScope: 'organization_column', fields: { title: 'text', address: ADDRESS_FIELDS,
     description: 'text', short_description: 'text', seo_title: 'text', seo_description: 'text' }, route: 'stored' },
@@ -74,6 +74,7 @@ function localizedShapeSchema(shape: ValueShape): Record<string, unknown> {
   if (shape === 'text') return { type: 'string' }
   if (shape === 'string_array') return { type: 'array', items: { type: 'string', pattern: '^[\\s\\S]*\\S[\\s\\S]*$' } }
   if (shape === 'details') return productDetailsSchema(undefined, true)
+  if (shape === 'text_map') return { type: 'object', description: 'Translations keyed by the source text, with "." written %2E and "%" written %25.', additionalProperties: { type: 'string' } }
   if (shape === 'form_questions') return {
     type: 'object', description: 'Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.',
     additionalProperties: { type: 'object', properties: { label: { type: 'string' }, help_text: { type: 'string' }, choices: { type: 'object', additionalProperties: { type: 'string' } } }, additionalProperties: false },
@@ -105,6 +106,7 @@ function validateShape(field: string, value: unknown, shape: ValueShape, kind?: 
     return
   }
   if (shape === 'details') { validateDetails(field, value, kind); return }
+  if (shape === 'text_map' && isRecord(value) && Object.values(value).every(isNonBlankText)) return
   if (shape === 'form_questions') {
     const parsed = formQuestionLocalizationSchema.safeParse(value)
     if (parsed.success) return

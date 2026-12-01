@@ -13,40 +13,40 @@
 
       <!-- Desktop nav pill -->
       <nav v-if="section === 'platform'" aria-label="Main" class="hidden items-center gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex">
-        <div class="group relative">
-          <button
-            type="button"
-            class="flex cursor-pointer items-center gap-1.5 rounded-full py-2 pl-4 pr-3.5 text-[15px] font-medium text-muted transition-colors hover:text-default"
-            :class="isSolutionsActive ? 'bg-elevated text-default shadow-xs' : ''"
-            aria-haspopup="true"
-          >
-            <span>Solutions</span>
-            <PlatformIcon name="chevron-down" class="size-3.5 transition-transform duration-200 group-hover:rotate-180 group-focus-within:rotate-180" />
-          </button>
-          <div class="invisible absolute left-1/2 top-full z-50 -translate-x-1/2 pt-3 opacity-0 transition-all duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-            <div class="flex min-w-59 flex-col gap-0.5 rounded-[14px] border border-default bg-elevated p-2 shadow-lg">
-              <NuxtLink
-                v-for="solution in SOLUTION_ITEMS"
-                :key="solution.to"
-                :to="solution.to"
-                class="whitespace-nowrap rounded-lg px-3 py-2.25 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default"
-                :class="isActiveRoute(solution.to) ? 'bg-muted text-default' : ''"
-              >
-                {{ solution.label }}
-              </NuxtLink>
+        <template v-for="item in navigation.header" :key="item.label">
+          <div v-if="isNavigationGroup(item)" class="group relative">
+            <button
+              type="button"
+              class="flex cursor-pointer items-center gap-1.5 rounded-full py-2 pl-4 pr-3.5 text-[15px] font-medium text-muted transition-colors hover:text-default"
+              :class="item.children.some(link => isActiveRoute(link.href)) ? 'bg-elevated text-default shadow-xs' : ''"
+              aria-haspopup="true"
+            >
+              <span>{{ item.label }}</span>
+              <PlatformIcon name="chevron-down" class="size-3.5 transition-transform duration-200 group-hover:rotate-180 group-focus-within:rotate-180" />
+            </button>
+            <div class="invisible absolute left-1/2 top-full z-50 -translate-x-1/2 pt-3 opacity-0 transition-all duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+              <div class="flex min-w-59 flex-col gap-0.5 rounded-[14px] border border-default bg-elevated p-2 shadow-lg">
+                <NuxtLink
+                  v-for="link in item.children"
+                  :key="link.href"
+                  v-bind="linkAttributes(link)"
+                  class="whitespace-nowrap rounded-lg px-3 py-2.25 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default"
+                  :class="isActiveRoute(link.href) ? 'bg-muted text-default' : ''"
+                >
+                  {{ link.label }}
+                </NuxtLink>
+              </div>
             </div>
           </div>
-        </div>
-
-        <NuxtLink
-          v-for="item in PRIMARY_ITEMS"
-          :key="item.to"
-          :to="item.to"
-          class="rounded-full px-4 py-2 text-[15px] font-medium text-muted no-underline transition-colors hover:text-default"
-          :class="isActiveRoute(item.to) ? 'bg-elevated text-default shadow-xs' : ''"
-        >
-          {{ item.label }}
-        </NuxtLink>
+          <NuxtLink
+            v-else
+            v-bind="linkAttributes(item)"
+            class="rounded-full px-4 py-2 text-[15px] font-medium text-muted no-underline transition-colors hover:text-default"
+            :class="isActiveRoute(item.href) ? 'bg-elevated text-default shadow-xs' : ''"
+          >
+            {{ item.label }}
+          </NuxtLink>
+        </template>
       </nav>
 
       <PlatformCommandSearchTrigger
@@ -102,47 +102,48 @@
         <ArticleSidebar v-if="articleNav" :nav="articleNav" class="mb-4 border-b border-default pb-4 nav:hidden" @navigate="close" />
 
         <div class="flex flex-col gap-0.5">
-          <details class="group/dis">
-            <summary class="flex cursor-pointer list-none items-center gap-2.5 rounded-lg px-3 py-2.75 text-[15px] font-medium text-muted transition-colors hover:bg-muted hover:text-default [&::-webkit-details-marker]:hidden">
-              Solutions
-              <PlatformIcon name="chevron-down" class="ml-auto size-4 transition-transform duration-200 group-open/dis:rotate-180" />
-            </summary>
-            <div class="my-1 ml-3 flex flex-col gap-0.5 border-l border-default pl-3">
-              <NuxtLink
-                v-for="solution in SOLUTION_ITEMS"
-                :key="solution.to"
-                :to="solution.to"
-                class="rounded-lg px-3 py-2.25 text-[14px] text-dimmed no-underline transition-colors hover:bg-muted hover:text-default"
-                @click="close"
-              >
-                {{ solution.label }}
-              </NuxtLink>
-            </div>
-          </details>
-
-          <NuxtLink
-            v-for="item in COLLAPSED_LINKS"
-            :key="item.to"
-            :to="item.to"
-            class="rounded-lg px-3 py-2.75 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default"
-            :class="isActiveRoute(item.to) ? 'bg-elevated text-default' : ''"
-            @click="close"
-          >
-            {{ item.label }}
-          </NuxtLink>
+          <template v-for="item in navigation.header" :key="item.label">
+            <details v-if="isNavigationGroup(item)" class="group/dis">
+              <summary class="flex cursor-pointer list-none items-center gap-2.5 rounded-lg px-3 py-2.75 text-[15px] font-medium text-muted transition-colors hover:bg-muted hover:text-default [&::-webkit-details-marker]:hidden">
+                {{ item.label }}
+                <PlatformIcon name="chevron-down" class="ml-auto size-4 transition-transform duration-200 group-open/dis:rotate-180" />
+              </summary>
+              <div class="my-1 ml-3 flex flex-col gap-0.5 border-l border-default pl-3">
+                <NuxtLink
+                  v-for="link in item.children"
+                  :key="link.href"
+                  v-bind="linkAttributes(link)"
+                  class="rounded-lg px-3 py-2.25 text-[14px] text-dimmed no-underline transition-colors hover:bg-muted hover:text-default"
+                  @click="close"
+                >
+                  {{ link.label }}
+                </NuxtLink>
+              </div>
+            </details>
+            <NuxtLink
+              v-else
+              v-bind="linkAttributes(item)"
+              class="rounded-lg px-3 py-2.75 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default"
+              :class="isActiveRoute(item.href) ? 'bg-elevated text-default' : ''"
+              @click="close"
+            >
+              {{ item.label }}
+            </NuxtLink>
+          </template>
         </div>
 
+        <!-- The footer's other links, so the collapsed menu reaches every page the site names. -->
         <div class="mt-4.5 flex flex-col gap-0.5 border-t border-default pt-3.5">
           <p class="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-dimmed">More</p>
           <NuxtLink
-            v-for="item in MORE_ITEMS"
-            :key="item.to"
-            :to="item.to"
+            v-for="link in moreLinks"
+            :key="link.href"
+            v-bind="linkAttributes(link)"
             class="rounded-lg px-3 py-2.75 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default"
-            :class="isActiveRoute(item.to) ? 'bg-elevated text-default' : ''"
+            :class="isActiveRoute(link.href) ? 'bg-elevated text-default' : ''"
             @click="close"
           >
-            {{ item.label }}
+            {{ link.label }}
           </NuxtLink>
           <!-- At 620px and below the header bar gives up its `Sign in` text
                link, so the collapsed navigation carries the only remaining
@@ -167,33 +168,21 @@ import PlatformCommandSearchTrigger from '~/components/platform/search/PlatformC
 import ArticleSidebar from '~/components/blog/ArticleSidebar.vue'
 import { articleNavKey } from '~/composables/useArticleNav'
 import type { PlatformSearchPaletteSurface } from '~/composables/usePlatformSearchPalette'
+import { isNavigationGroup, type NavigationLink } from '~/utils/site-navigation'
 
 const props = withDefaults(defineProps<{ section?: 'platform' | 'docs' | 'blog' }>(), {
   section: 'platform',
 })
 
-const SOLUTION_ITEMS = [
-  { label: 'Restaurants', to: '/restaurants' },
-  { label: 'Experiences', to: '/experiences' },
-  { label: 'Lodging', to: '/lodging' },
-  { label: 'Law firms', to: '/legal' },
-] as const
+// Blawby's own navigation is the platform organization's, set like any site's.
+const navigation = useSiteNavigation()
+const headerLinks = computed(() => navigation.value.header.flatMap(item => isNavigationGroup(item) ? item.children : [item]))
+const moreLinks = computed(() => navigation.value.footer_columns.flatMap(column => column.links)
+  .filter((link, index, all) => !headerLinks.value.some(header => header.href === link.href) && all.findIndex(other => other.href === link.href) === index))
 
-const PRIMARY_ITEMS = [
-  { label: 'AI agent', to: '/plugin' },
-  { label: 'Integrations', to: '/integrations' },
-  { label: 'Products', to: '/products' },
-  { label: 'Pricing', to: '/pricing' },
-  { label: 'Templates', to: '/templates' },
-  { label: 'Docs', to: '/docs' },
-] as const
-
-const COLLAPSED_LINKS = [...PRIMARY_ITEMS, { label: 'Blog', to: '/blog' }] as const
-
-const MORE_ITEMS = [
-  { label: 'About', to: '/about' },
-  { label: 'Help center', to: '/help' },
-] as const
+function linkAttributes(link: NavigationLink) {
+  return link.external ? { to: link.href, external: true, target: '_blank', rel: 'noopener' } : { to: link.href }
+}
 
 const route = useRoute()
 // The same client-only session read as PlatformAccountCta, gated the same way
@@ -220,8 +209,6 @@ const searchLabel = computed(() => {
   if (props.section === 'blog') return 'Search blog, docs, help...'
   return 'Search Blawby'
 })
-
-const isSolutionsActive = computed(() => SOLUTION_ITEMS.some(solution => isActiveRoute(solution.to)))
 
 function isActiveRoute(to: string) {
   return route.path === to || route.path.startsWith(`${to}/`)

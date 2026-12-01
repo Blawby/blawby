@@ -14,10 +14,7 @@
     <TenantHeader
       :organization="tenantChromeOrganization"
       :locations="locations"
-      :sections="shellSections"
-      :consultation="shellConsultation"
-      :can-schedule="shellCanSchedule"
-      :page-links="shellPageLinks"
+      :navigation="navigation"
     />
 
     <main class="grow" :data-route-shell="route.path">
@@ -32,9 +29,9 @@
       :organization="tenantChromeOrganization"
       :locations="footerLocations"
       :error="bootstrapError"
-      :sections="shellSections"
       :compliance="shellCompliance"
       :page-links="shellPageLinks"
+      :navigation="navigation"
     />
   </div>
 </template>
@@ -64,9 +61,7 @@ if (import.meta.server) await shell.ready
 const locations = computed(() => shell.locations.value)
 const bootstrapError = computed(() => shell.error.value)
 const shellOrganization = computed(() => shell.organization.value)
-const shellSections = computed(() => shell.sections.value)
-const shellConsultation = computed(() => shell.consultation.value)
-const shellCanSchedule = computed(() => shell.can_schedule.value)
+const navigation = useSiteNavigation()
 const shellCompliance = computed(() => shell.compliance.value)
 const shellPageLinks = computed(() => shell.page_links.value)
 const shellSearchConsoleVerification = computed(() => shell.search_console_verification.value)

@@ -3,7 +3,7 @@ import { isLodgingConfirmationMode, LODGING_BOOKING_CHOICES } from '~/shared/lod
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
 import { publicConsultationChoices, publicConsultationFromJson } from '~/server/utils/professional-services'
-import { CONFIG_COLUMNS, deleteConfig, getConfig, parseConfig, setConfig, type ConfigRow } from '~/server/utils/organization-config'
+import { CONFIG_COLUMNS, getConfig, parseConfig, type ConfigRow } from '~/server/utils/organization-config'
 import { createSystemSubdomain, isSystemSubdomainSpent } from '~/server/utils/domains'
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
@@ -26,6 +26,7 @@ import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { pageTasks, prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
 import { recentPostCardsQuery } from '~/server/utils/post-management'
+import { parseSiteNavigation, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, getVerticalLabel, type OrganizationVertical } from '~/utils/vertical-copy'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
@@ -48,6 +49,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
   timezone: string
   brand_description: string | null
   announcement_json: string | null
+  navigation_json: string | null
   consultation_settings_json: string | null
   address_visibility: string | null
   questions: string | null
@@ -150,6 +152,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
            (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url, COALESCE((SELECT status FROM organization_domains WHERE organization_id = o.id AND type = 'custom' AND status <> 'disabled' ORDER BY role = 'canonical' DESC, created_at, id LIMIT 1), 'none') AS custom_domain_status, default_currency, timezone,
            name, brand_description,
            json_extract(o.settings_json, '$.config.announcement') AS announcement_json,
+           json_extract(o.settings_json, '$.config.navigation') AS navigation_json,
            ${CONFIG_COLUMNS},
            ${LODGING_BOOKING_POLICY_COLUMNS},
            json_extract(o.settings_json, '$.inquiry.questions') AS questions,
@@ -183,6 +186,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     if (isLegal && !consultation) throw new HTTPError({ statusCode: 500, statusMessage: 'Legal consultation settings are missing', data: { code: 'CONSULTATION_SETTINGS_MISSING', field: 'consultation_mode' } })
     const media = groupMediaPlacements(placements!.results).get(id) ?? []
     const questions = updatedOrganization.questions === null ? [] : parseStoredFormQuestions(updatedOrganization.questions)
+    const navigation = updatedOrganization.navigation_json === null ? null : parseSiteNavigation(JSON.parse(updatedOrganization.navigation_json))
     const status_label = ({ active: 'Published', inactive: 'Draft', suspended: 'Suspended' } as Record<string, string>)[updatedOrganization.status]
     if (!status_label) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
@@ -253,6 +257,9 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       // The inquiry form's own questions, and the revision a write or a form names.
       inquiry_questions: questions,
       inquiry_questions_revision: formQuestionsRevision(questions),
+      // The owner's navigation (null: the site's own), and the revision a write names.
+      navigation,
+      navigation_revision: siteNavigationRevision(navigation),
       integrations: connections.read(integrationRows),
       vertical: updatedOrganization.vertical,
       reviews_count: Number(updatedOrganization.reviews_count || 0),
@@ -310,13 +317,11 @@ function integrationsSummary(
   }
 }
 
-async function updateNonOrganizationConfigFields(
-  db: D1Database,
-  organizationId: string,
-  updates: UpdateOrganizationSettingsRequest
-): Promise<OrganizationSettingsUpdateResult | null> {
+const CONFIG_EMAIL_KEYS = ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const
+
+function invalidConfigEmail(updates: UpdateOrganizationSettingsRequest): OrganizationSettingsUpdateResult | null {
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-  for (const key of ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const) {
+  for (const key of CONFIG_EMAIL_KEYS) {
     if (updates[key] !== undefined && updates[key] !== null) {
       const emailVal = String(updates[key]).trim()
       if (emailVal !== '' && !emailPattern.test(emailVal)) {
@@ -324,17 +329,6 @@ async function updateNonOrganizationConfigFields(
           status: 400,
           data: { error: `Invalid email address for ${key.replace('_', ' ')}` },
         }
-      }
-    }
-  }
-
-  for (const key of ['press_email', 'partnerships_email', 'catering_email', 'careers_email'] as const) {
-    if (updates[key] !== undefined) {
-      const value = updates[key]
-      if (value) {
-        await setConfig(db, organizationId, key, value)
-      } else {
-        await deleteConfig(db, organizationId, key)
       }
     }
   }
@@ -349,7 +343,9 @@ async function attemptOrganizationUpdate(
   organizationId: string,
   updates: UpdateOrganizationSettingsRequest,
   userId: string,
-  subdomain: string | null
+  subdomain: string | null,
+  /** The stored navigation the caller's revision was checked against: the guard holds the write to it. */
+  navigationRead: string | null,
 ): Promise<OrganizationSettingsUpdateResult> {
   const setParts: string[] = []
   const params: Array<string | null> = []
@@ -371,6 +367,10 @@ async function attemptOrganizationUpdate(
   // Resolved to a whole palette by updateOrganizationSettingsFields; null removes
   // it (json_patch deletes a key patched with null), returning to the site's.
   if (updates.palette !== undefined) settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), palette: updates.palette }
+  // Written in the same UPDATE as everything else, so a refused save leaves them as they were.
+  for (const key of CONFIG_EMAIL_KEYS) {
+    if (updates[key] !== undefined) settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), [key]: updates[key]?.trim() || null }
+  }
   if (updates.address_visibility !== undefined) settingsPatch.compliance = { address_visibility: updates.address_visibility }
   // The inquiry questions are replaced whole, and only over the list the caller read.
   let inquiryQuestions: FormQuestion[] | null = null
@@ -380,6 +380,13 @@ async function attemptOrganizationUpdate(
     settingsPatch.inquiry = { questions: inquiryQuestions }
     guards.push("COALESCE(json_extract(settings_json, '$.inquiry.questions'), '[]') = json(?)")
     guardParams.push(JSON.stringify(current))
+  }
+  // The navigation is replaced whole, and only over the version the caller read.
+  if (updates.navigation !== undefined) {
+    // A merge patch would merge a new link into the old one; the patch clears it and json_set below stores the whole value.
+    settingsPatch.config = { ...(settingsPatch.config as Record<string, unknown> | undefined), navigation: null }
+    guards.push("json_extract(settings_json, '$.config.navigation') IS ?")
+    guardParams.push(navigationRead)
   }
   if (updates.name !== undefined) {
     setParts.push('name = ?')
@@ -414,8 +421,14 @@ async function attemptOrganizationUpdate(
     // A newly created compliance object requires its two collection containers.
     const settingsJson = updates.address_visibility === undefined ? 'settings_json'
       : `CASE WHEN json_type(settings_json, '$.compliance') IS NULL THEN json_set(settings_json, '$.compliance', json('{"same_as":[],"contact_points":[]}')) ELSE settings_json END`
-    setParts.push(`settings_json = json_patch(${settingsJson}, json(?))`)
+    const patched = `json_patch(${settingsJson}, json(?))`
     params.push(JSON.stringify(settingsPatch))
+    if (updates.navigation) {
+      setParts.push(`settings_json = json_set(${patched}, '$.config.navigation', json(?))`)
+      params.push(JSON.stringify(updates.navigation))
+    } else {
+      setParts.push(`settings_json = ${patched}`)
+    }
   }
   if (updates.contact_email !== undefined) {
     if (updates.contact_email !== null && updates.contact_email !== '') {
@@ -564,6 +577,7 @@ async function attemptOrganizationUpdate(
     updates.font_preset !== undefined ||
     updates.palette !== undefined ||
     updates.announcement !== undefined ||
+    updates.navigation !== undefined ||
     SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
   ) {
     if (!env.ORGANIZATION_CACHE) throw new Error('ORGANIZATION_CACHE is not bound; site caches cannot be purged')
@@ -666,6 +680,24 @@ export async function updateOrganizationSettingsFields(
     }
   }
 
+  let navigationRead: string | null = null
+  if (updates.navigation !== undefined) {
+    if (typeof updates.expected_navigation_revision !== 'string') return { status: 400, data: { error: 'expected_navigation_revision is required with navigation; read the settings first' } }
+    // Checked before anything is written, so a stale save changes nothing; the write is guarded on this read.
+    const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ?", [organizationId])
+    if (updates.expected_navigation_revision !== siteNavigationRevision(stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null)) {
+      return { status: 409, data: { error: 'The navigation changed since it was read. Read it again.', code: 'navigation_changed' } }
+    }
+    navigationRead = stored?.navigation ?? null
+    if (updates.navigation !== null) {
+      try {
+        updates = { ...updates, navigation: parseSiteNavigation(updates.navigation) }
+      } catch (error) {
+        return { status: 400, data: { error: (error as Error).message } }
+      }
+    }
+  }
+
   if (updates.announcement !== undefined && updates.announcement !== null) {
     const { headline, description, cta_label, cta_url, dismissible, enabled, format } = updates.announcement
     if (enabled !== undefined && typeof enabled !== 'boolean') {
@@ -739,7 +771,7 @@ export async function updateOrganizationSettingsFields(
     return { status: 409, data: { error: BUSINESS_CURRENCY_FIXED, code: 'CURRENCY_FIXED' } }
   }
 
-  const configError = await updateNonOrganizationConfigFields(db, organizationId, updates)
+  const configError = invalidConfigEmail(updates)
   if (configError) return configError
   if (updates.name !== undefined) {
     const baseSlug = updates.name.trim() === organization.name && organization.subdomain ? organization.subdomain : buildSlug(updates.name)
@@ -753,7 +785,7 @@ export async function updateOrganizationSettingsFields(
     // The platform hostname is deployment configuration. Its stored alias
     // remains routable across a display name change.
     if (isPlatformSite({ themeId: organization.theme_id })) {
-      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null)
+      return attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, null, navigationRead)
     }
 
     for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
@@ -769,7 +801,7 @@ export async function updateOrganizationSettingsFields(
       if (await isSystemSubdomainSpent(env, db, subdomain)) continue
 
       try {
-        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain)
+        return await attemptOrganizationUpdate(db, env, organization, organizationId, updates, userId, subdomain, navigationRead)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (/UNIQUE constraint failed/i.test(message)) continue
@@ -790,6 +822,7 @@ export async function updateOrganizationSettingsFields(
     organizationId,
     updates,
     userId,
-    null
+    null,
+    navigationRead,
   )
 }

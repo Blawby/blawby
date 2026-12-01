@@ -1,5 +1,6 @@
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import type { H3Event } from 'nitro'
+import { parseSiteNavigation } from '~/utils/site-navigation'
 import { parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { publicReviewListQuery } from '~/server/utils/organization-reviews'
@@ -161,7 +162,7 @@ function appendPublicShellQueries(
     config: push(`SELECT setting.key, setting.value
                 FROM organization s, json_each(s.settings_json, '$.config') setting
                WHERE s.id = ?
-                 AND setting.key IN ('press_email', 'partnerships_email', 'catering_email', 'careers_email')
+                 AND setting.key IN ('press_email', 'partnerships_email', 'catering_email', 'careers_email', 'navigation')
               `, [organizationId]),
     catalog: push(previewMenu ? `${PUBLIC_CATALOG_SECTIONS_SQL}
       UNION SELECT DISTINCT p.kind, pl.location_id FROM products p
@@ -341,8 +342,10 @@ export function buildPublicShellPayload(
   })
   const configRows = (results[indexes.config]?.results ?? []) as Array<{ key: string, value: string }>
   const config: Record<string, string> = Object.fromEntries(
-    configRows.filter(({ key }) => !key.startsWith('__')).map(({ key, value }) => [key, value]),
+    configRows.filter(({ key }) => !key.startsWith('__') && key !== 'navigation').map(({ key, value }) => [key, value]),
   )
+  const storedNavigation = configRows.find(({ key }) => key === 'navigation')?.value
+  const navigation = storedNavigation ? parseSiteNavigation(JSON.parse(storedNavigation)) : null
   if (!isCurrencyCode(organization.default_currency)) throw new Error(`Unsupported organization currency: ${organization.default_currency}`)
   config.default_currency = organization.default_currency
   const isLodging = organization.vertical === 'lodging'
@@ -378,6 +381,7 @@ export function buildPublicShellPayload(
     can_schedule: extra?.can_schedule ?? false,
     compliance: extra?.compliance ?? null,
     page_links: extra?.page_links ?? [],
+    navigation,
     search_console_verification: (organization.search_console_verification as string | null) ?? null,
   }
 }

@@ -1,4 +1,5 @@
 import { getPublicConsultationSettings } from '~/server/utils/professional-services'
+import { parseSiteNavigation, siteNavigationUrls } from '~/utils/site-navigation'
 import { boundedOccurrence, isCanonicalEventId, isKnownBot } from '~/server/utils/pageview-tracking'
 import { readBody } from 'nitro/h3'
 import { queryAll, queryFirst } from '~/server/db'
@@ -174,6 +175,22 @@ export default defineHandler(async (event) => {
     if (!announcement || announcement.enabled === 0 || !announcement.cta_url) return jsonResponse({ error: 'Announcement CTA is unavailable' }, { status: 404 })
     const host = destinationHost(announcement.cta_url)
     if (!host) return jsonResponse({ error: 'Announcement CTA is unavailable' }, { status: 404 })
+    ctaDestination = host
+    metadata = { destination_hostname: host }
+  } else if (eventName === 'nav_cta_click') {
+    stage = 'external_handoff'
+    pagePath = cleanString(body.page_path, 300) || null
+    if (pagePath && (!pagePath.startsWith('/') || pagePath.includes('?') || pagePath.includes('#'))) return jsonResponse({ error: 'Invalid page_path' }, { status: 400 })
+    pageType = 'header'
+  } else if (eventName === 'outbound_click') {
+    stage = 'external_handoff'
+    pagePath = cleanString(body.page_path, 300) || null
+    if (pagePath && (!pagePath.startsWith('/') || pagePath.includes('?') || pagePath.includes('#'))) return jsonResponse({ error: 'Invalid page_path' }, { status: 400 })
+    // Counted only toward an address the site's own navigation links to, never whatever the client claims.
+    const host = destinationHost(cleanString(body.url, 2000))
+    const stored = await queryFirst<{ navigation: string | null }>(db, "SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = ? LIMIT 1", [organizationId])
+    const hosts = new Set(siteNavigationUrls(stored?.navigation ? parseSiteNavigation(JSON.parse(stored.navigation)) : null).map(destinationHost))
+    if (!host || !hosts.has(host)) return jsonResponse({ error: 'Link is not in the site navigation' }, { status: 404 })
     ctaDestination = host
     metadata = { destination_hostname: host }
   } else if (eventName === 'phone_click') {

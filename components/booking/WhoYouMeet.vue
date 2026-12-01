@@ -15,7 +15,7 @@
         </div>
       </li>
     </ul>
-    <TenantButton v-if="contactTo && status === 'success' && hosts.length" variant="outline" class="mt-6" :to="contactTo">{{ vertical === 'service' ? t('contact.send') : t('booking.message_host') }}</TenantButton>
+    <TenantButton v-if="contactTo && status === 'success' && hosts.length" variant="outline" class="mt-6" :to="contactTo">{{ vertical === 'service' ? t('forms.send') : t('booking.message_host') }}</TenantButton>
   </section>
 </template>
 <script setup lang="ts">

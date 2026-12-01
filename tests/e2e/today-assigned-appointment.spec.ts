@@ -84,6 +84,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(client.getByRole('heading', { name: product.name, exact: true, level: 1 })).toBeVisible()
     await expect(client.getByText('Attorney: Assigned attorney', { exact: true })).toBeVisible()
     await expect(client.getByRole('heading', { name: 'Attorney', exact: true, level: 2 })).toBeVisible()
+    await expect(client.getByRole('link', { name: 'Send message', exact: true })).toBeVisible()
     await client.getByRole('button', { name: 'Request Consultation', exact: true }).click()
     const requestDialog = client.getByRole('dialog', { name: product.name, exact: true })
     await requestDialog.getByRole('button', { name: '2:00 PM Available', exact: true }).first().click()

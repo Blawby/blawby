@@ -111,6 +111,19 @@ export function siteNavigationUrls(value: StoredSiteNavigation | null): string[]
   return links.flatMap(entry => 'url' in entry.target ? [entry.target.url] : [])
 }
 
+/** Every label the owner typed, once each: what a translation of the navigation translates. */
+export function siteNavigationLabels(value: StoredSiteNavigation | null): string[] {
+  const labels = [
+    ...(value?.header ?? []).flatMap(item => 'children' in item ? [item.label, ...item.children.map(child => child.label)] : [item.label]),
+    value?.header_action?.label,
+    ...(value?.footer_columns ?? []).flatMap(column => [column.title, ...column.links.map(link => link.label)]),
+  ]
+  return [...new Set(labels.filter((label): label is string => typeof label === 'string' && label.length > 0))]
+}
+
+/** A label's key in a translation: the label itself, with "." and "%" escaped so it is one path segment. */
+export const siteNavigationLabelKey = (label: string) => label.replace(/%/g, '%25').replace(/\./g, '%2E')
+
 /** A short fingerprint of the stored navigation, so a write can refuse to replace a version it did not read. */
 export function siteNavigationRevision(value: StoredSiteNavigation | null): string {
   const source = JSON.stringify(value ?? null)

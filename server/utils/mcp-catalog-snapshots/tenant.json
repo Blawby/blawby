@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:4d42ad31b1649134f9368b289bb3fbd3e1ceeb81edda62f399f4df7ab04059d8",
-  "documentationFingerprint": "sha256:af2bd44d216bb42c0f8ed81452b717936eaba701ecec4d67d3032c43440402cd",
+  "fingerprint": "sha256:ce851c5f3570948552479e2b33592b0e96da5f7e64dd4c6f70cf8063486205fa",
+  "documentationFingerprint": "sha256:3855a4a995bd85eaa55fa16a0d7b8fc32f49494d5e95afa2cadaabaeb5a0f13c",
   "tools": [
     {
       "name": "add_organization_language",
@@ -63523,6 +63523,13 @@
                           "name": {
                             "type": "string"
                           },
+                          "navigation": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                            "type": "object"
+                          },
                           "seo_description": {
                             "type": "string"
                           },
@@ -83306,6 +83313,13 @@
                   "name": {
                     "type": "string"
                   },
+                  "navigation": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                    "type": "object"
+                  },
                   "seo_description": {
                     "type": "string"
                   },
@@ -86362,6 +86376,13 @@
               "name": {
                 "type": "string"
               },
+              "navigation": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                "type": "object"
+              },
               "questions": {
                 "additionalProperties": {
                   "additionalProperties": false,
@@ -88590,6 +88611,13 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "navigation": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                            "type": "object"
                           },
                           "seo_description": {
                             "type": "string"
@@ -105554,6 +105582,13 @@
                         "name": {
                           "type": "string"
                         },
+                        "navigation": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                          "type": "object"
+                        },
                         "seo_description": {
                           "type": "string"
                         },
@@ -106483,6 +106518,13 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "navigation": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                      "type": "object"
                     },
                     "questions": {
                       "additionalProperties": {

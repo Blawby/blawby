@@ -1,3 +1,4 @@
+import { firstMenuResumeStep } from '~/server/utils/first-menu-progress'
 import { HTTPError } from 'nitro'
 import { execute } from '~/server/db'
 import type { OfferingSetupAnswer, OfferingSetupResponse } from '~/shared/offering-setup'
@@ -34,9 +35,8 @@ function readMenuSetup(context: OfferingSetupContext, locationId: string) {
   const variant = dish?.variants[0]
   const price = variant ? resolveVariantPrice(variant, { currency, location_id: locationId, billing: { type: 'one_time' } }) : null
   const photo = dish ? photos.get(dish.id)?.[0] : undefined
-  const progress = context.read.menuProgress.get(locationId)
-  if (!progress) return null
-  const resume: Step | undefined = !dish ? section ? 'dish' : 'section' : progress.step ?? undefined
+  const resume = firstMenuResumeStep({ section: Boolean(section), dish: Boolean(dish), photo: Boolean(photo),
+    description: Boolean(dish?.description.trim()), price: Boolean(price), skips: dish ? payload.first_menu_skips?.[dish.id] : undefined })
   return { draft, menuSections, section, creationKey: creation.key, chosenSectionId: selectedSectionId, dish, variant, currency, price, photo, resume }
 }
 

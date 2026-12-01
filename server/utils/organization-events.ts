@@ -150,3 +150,19 @@ export function creationRecordOf(row: { payload_json: string } | null | undefine
   }
   return { requestHash: payload.metadata.request_hash, entityId: payload.entityId, metadata: payload.metadata }
 }
+
+/** Follow the recorded replacement chain when a setup-created product was deleted. */
+export function resolveProductCreation(organizationId: string, baseKey: string, records: ReadonlyMap<string, { payload_json: string; entity_exists: number }>) {
+  let key = baseKey
+  const visited = new Set<string>()
+  for (;;) {
+    if (visited.has(key)) throw new Error('Offering creation history contains a cycle')
+    visited.add(key)
+    const dedupeKey = creationDedupeKey('product', organizationId, key)
+    const row = records.get(dedupeKey)
+    const record = creationRecordOf(row, dedupeKey)
+    if (!record) return { key, productId: undefined }
+    if (row!.entity_exists) return { key, productId: record.entityId }
+    key = `${baseKey}:after:${record.entityId}`
+  }
+}

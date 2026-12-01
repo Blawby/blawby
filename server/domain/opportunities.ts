@@ -47,7 +47,7 @@ const FIRST_OFFERING = {
 } as const
 const FIRST_KINDS = JSON.stringify(Object.fromEntries(Object.entries(FIRST_OFFERING).map(([vertical, offering]) => [vertical, offering.kind])))
 
-interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number; first_menu_progress: string }
+interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number; first_menu_progress: string | null }
 
 /**
  * Today's suggestions for the business: its unfinished setup (payments, a
@@ -72,12 +72,13 @@ export async function listOpportunities(db: DbClient, principal: MemberAccessPri
  */
 export function setupQueries(organization: { sql: string; params?: unknown[] }, input: { now: Date; locationId?: string }): BatchQuery[] {
   const at = input.now.toISOString(), locationId = input.locationId
+  const menu = firstMenuProgressSql('o.id', locationId)
   return [
     { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status, s.status = 'ready' AND s.card_payments_status = 'active' AS payments_ready,
         EXISTS (SELECT 1 FROM products p WHERE p.organization_id = o.id AND p.active = 1 AND p.kind = json_extract(?, '$.' || o.vertical)) AS has_offering,
         EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'social_post' AND d.row_role = 'root') AS has_post,
-        ${firstMenuProgressSql('o.id')} AS first_menu_progress
-      FROM organization o LEFT JOIN stripe_connected_accounts s ON s.organization_id = o.id WHERE o.id = ${organization.sql}`, params: [FIRST_KINDS, ...organization.params ?? []] },
+        ${menu.sql} AS first_menu_progress
+      FROM organization o LEFT JOIN stripe_connected_accounts s ON s.organization_id = o.id WHERE o.id = ${organization.sql}`, params: [FIRST_KINDS, ...menu.params, ...organization.params ?? []] },
     // An experience without a current one-time price cannot be booked here; one booked on another site (order_url) needs none.
     { query: `SELECT p.id, p.name FROM products p JOIN organization o ON o.id = p.organization_id AND o.vertical = 'experience'
       WHERE p.organization_id = ${organization.sql} AND p.active = 1 AND p.kind = 'experience' AND p.order_url IS NULL
@@ -121,13 +122,11 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
     offer(`payments.connect:${organizationId}`, 'Payments', organization.stripe_status ? 'Finish setting up payments' : 'Set up payments', 'Connect with Stripe.', `/dashboard/${encodeURIComponent(slug)}/payments/payout-method`, 'i-lucide-credit-card', 'payments', {}, null, { completed: 0, total: 1, label: 'Payments enabled' })
   }
   const first = FIRST_OFFERING[organization.vertical as keyof typeof FIRST_OFFERING]
-  const menuProgress = firstMenuProgress(organization.first_menu_progress)
-  const menu = [...menuProgress].find(([id, value]) => input.locationId ? id === input.locationId : value.slug === 'main')
-  if (menu?.[1].step) {
-    const [menuLocation, progress] = menu
+  const menu = firstMenuProgress(organization.first_menu_progress)
+  if (menu) {
     offer(`product.create:${organizationId}`, 'Catalog', 'Continue your menu', 'Finish your first dish.',
-      firstMenuSectionSetupPath(slug, menuLocation), 'i-lucide-list-checks', 'guided-offering',
-      { kind: 'dish', location_id: menuLocation }, progress.product_id, undefined, menuLocation)
+      firstMenuSectionSetupPath(slug, menu.location_id), 'i-lucide-list-checks', 'guided-offering',
+      { kind: 'dish', location_id: menu.location_id }, menu.product_id, undefined, menu.location_id)
   } else if (first && !organization.has_offering) {
     offer(`product.create:${organizationId}`, 'Catalog', first.title, first.detail, first.path(slug), 'i-lucide-list-checks', first.native, { kind: first.kind })
   }

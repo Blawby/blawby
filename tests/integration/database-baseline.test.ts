@@ -63,13 +63,14 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
             accountId: sourceRow.id === 'subject-mismatch' ? 'different-subject' : sourceRow.accountId,
           }
           const bundle = sourceRow.id === 'null-destination' ? [null, null, null, null, null, null]
-            : [`destination-access-${row.id}`, null, `destination-id-${row.id}`, null, 456, null]
+            : sourceRow.id === 'oversized' ? [`destination-access-${row.id}`, null, `destination-id-${row.id}`, null, 456, null]
+              : [`destination-access-${row.id}`, `destination-refresh-${row.id}`, `destination-id-${row.id}`, 123, 456, `destination-scope-${row.id}`]
           destinationAccount.run(row.id, row.userId, row.providerId, row.accountId, ...bundle, `destination-password-${row.id}`)
         }
         const payload = join(directory, `payload-${preserveDestinationAuth}.sql`)
         writePayload(source, payload, schema, { preserveDestinationAuth })
         // The payload must read credentials at application time, after it was generated.
-        destination.prepare('UPDATE account SET accessToken = ? WHERE id = ?').run('destination-latest-access', sourceAccounts[0]!.id)
+        destination.prepare('UPDATE account SET accessToken = ?, refreshToken = ? WHERE id = ?').run('destination-latest-access', 'destination-latest-refresh', sourceAccounts[0]!.id)
         const destinationAccounts = destination.prepare('SELECT * FROM account').all() as Array<Record<string, unknown>>
         destination.exec(readFileSync(payload, 'utf8'))
         destination.exec(readFileSync(payload, 'utf8'))

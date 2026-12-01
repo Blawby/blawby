@@ -5,7 +5,7 @@
         Only the organization owner can manage billing.<template v-if="owner"> Contact {{ owner }} to change or cancel your plan.</template>
       </p>
       <UAlert v-if="screenError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(screenError, 'Plan and billing could not be loaded')" />
-      <p v-if="dashboard.hasFeature('stays') && homesPending" role="status" class="mb-6 text-sm text-muted">Loading home cost…</p>
+      <DashboardContentLoading v-if="dashboard.hasFeature('stays') && homesPending" label="Loading home cost" />
       <UAlert v-if="errorMessage" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="errorMessage" />
       <UAlert v-if="successMessage" class="mb-6" color="success" variant="soft" icon="i-lucide-circle-check" :description="successMessage" />
 

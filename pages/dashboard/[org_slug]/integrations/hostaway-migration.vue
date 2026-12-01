@@ -10,7 +10,7 @@
         <p class="mt-2">Upload the same export to resume. Existing stays are checked before anything is added.</p>
       </div>
     </template>
-    <p v-else class="text-muted" role="status">Loading your homes…</p>
+    <DashboardContentLoading v-else label="Loading your homes" />
   </DashboardIndexPanel>
 </template>
 

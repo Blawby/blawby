@@ -22,17 +22,7 @@
           </div>
         </header>
         <UAlert v-if="error" color="error" variant="soft" :title="words.loadError" :description="getErrorMessage(error, 'Calendar request failed')" :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => refresh() }]" />
-        <div v-else-if="status === 'pending' && !windowData" class="-mx-4 overflow-x-auto border-y border-default animate-pulse sm:-mx-6" role="status" aria-label="Loading calendar...">
-          <div class="p-6 space-y-4">
-            <div class="h-6 w-48 rounded bg-elevated/80" />
-            <div class="space-y-3">
-              <div v-for="i in 3" :key="i" class="flex gap-4">
-                <div class="h-12 w-36 rounded bg-elevated/60 shrink-0" />
-                <div class="h-12 flex-1 rounded bg-elevated/30" />
-              </div>
-            </div>
-          </div>
-        </div>
+        <DashboardContentLoading v-else-if="status === 'pending' && !windowData" label="Loading calendar" />
         <DashboardEmptyState v-else-if="windowData && !rows.length && status === 'success' && hasRequestedWindow" :illustration="search ? undefined : homesView ? '/images/offers/home.webp' : '/images/offers/mappin.webp'" :title="search ? `No results for “${search}”` : words.none" />
         <!-- The grid is its own scroller on both axes, edge to edge like Airbnb's multi-calendar: the day header pins to its top and the home column to its left, the corner over both. -->
         <div v-else-if="windowData" class="-mx-4 min-h-0 overflow-auto overscroll-contain border-y border-default sm:-mx-6" :aria-busy="status === 'pending'" :inert="!hasRequestedWindow" :data-testid="`${words.testId}-grid`">

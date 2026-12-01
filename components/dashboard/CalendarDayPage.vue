@@ -48,7 +48,7 @@
         />
       </DashboardSurface>
 
-      <p v-if="status === 'loading'" role="status" class="text-sm text-muted">Loading scheduled times…</p>
+      <DashboardContentLoading v-if="status === 'loading'" label="Loading scheduled times" />
 
       <div v-if="items.length" class="divide-y divide-default border-y border-default">
         <AgendaRow v-for="item in items" :key="item.id" :item="item" />

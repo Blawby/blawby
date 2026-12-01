@@ -47,9 +47,7 @@
         </DashboardSurface>
       </template>
 
-      <div v-if="pending && !loadError" class="flex min-h-24 items-center justify-center" aria-live="polite">
-        <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-muted" />
-      </div>
+      <DashboardContentLoading v-if="pending && !loadError" label="Loading agenda" />
     </div>
     <TaskCreate v-if="canCreate && organizationId" v-model:open="createOpen" :organization-id="organizationId" :assignees="business?.assignees ?? []" :claim-options="business?.claim_options ?? null" @created="() => refresh()" />
   </DashboardIndexPanel>

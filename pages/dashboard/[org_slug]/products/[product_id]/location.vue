@@ -15,7 +15,7 @@
         class="[&_.group]:border-0 [&_.group]:py-6 [&_.font-semibold]:font-normal [&_.font-semibold]:text-base"
       />
     </template>
-    <p v-else-if="!p.loadError.value && !p.stayLocationError.value" role="status" class="text-muted">Loading location…</p>
+    <DashboardContentLoading v-else-if="!p.loadError.value && !p.stayLocationError.value" label="Loading location" />
   </DashboardIndexPanel>
 </template>
 

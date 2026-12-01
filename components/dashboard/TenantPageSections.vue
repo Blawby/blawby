@@ -10,7 +10,6 @@
       v-model:editing="editing"
       title="Sections"
       :items="listItems"
-      :thumbnail-skeleton="true"
       empty-title="No sections yet"
       empty-illustration="/images/empty-states/documents.webp"
       add-label="Add a section"

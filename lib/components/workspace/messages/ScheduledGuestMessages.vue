@@ -28,7 +28,7 @@
         <UButton label="Next" color="neutral" variant="outline" :disabled="!data.pagination.has_more || status === 'pending' || !!cancelling" @click="offset = data.pagination.next_offset!" />
       </div>
     </template>
-    <p v-else-if="!revoked && !error" role="status" class="text-muted">Loading scheduled messages…</p>
+    <DashboardContentLoading v-else-if="!revoked && !error" label="Loading scheduled messages" />
   </DashboardLeafPanel>
 </template>
 <script setup lang="ts">

@@ -2,7 +2,7 @@
   <UDashboardPanel v-if="scopeError || scopePending" id="calendar-scope">
     <template #header><UDashboardNavbar title="Calendar" /></template>
     <UAlert v-if="scopeError" class="m-6" color="error" variant="soft" title="The calendar could not be loaded" :description="scopeError" />
-    <p v-else role="status" class="p-6 text-muted">Loading calendar…</p>
+    <DashboardContentLoading v-else label="Loading calendar" />
   </UDashboardPanel>
   <StayNightCalendar
     v-else-if="stayScope"

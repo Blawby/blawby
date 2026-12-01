@@ -6,7 +6,6 @@
       title="Posts"
       :items="listItems"
       :loading="status === 'pending'"
-      :thumbnail-skeleton="true"
       :error="loadError"
       empty-title="No posts yet"
       empty-illustration="/images/offers/social.webp"
@@ -25,7 +24,7 @@
             <UButton label="Write a post" color="neutral" @click="openNew" />
           </template>
         </DashboardEmptyState>
-        <p v-if="connectionStatus === 'pending'" role="status" class="mt-4 text-sm text-muted">Reading social accounts…</p>
+        <DashboardContentLoading v-if="connectionStatus === 'pending'" label="Reading social accounts" />
         <UAlert v-else-if="connectionError" class="mt-4" color="error" title="Social accounts could not be read" :description="getErrorMessage(connectionError, 'Connections could not be loaded')" />
         <div v-else-if="unconnectedChannels.length" class="mt-6 space-y-4 text-center">
           <p class="text-sm text-muted">Connect your social accounts to publish posts from here.</p>

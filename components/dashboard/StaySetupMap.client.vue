@@ -10,7 +10,7 @@
       <span class="size-28 rounded-full border border-primary/50 bg-primary/15" />
     </div>
     <p v-if="error" role="alert" class="absolute inset-x-4 top-4 rounded-lg bg-default p-3 text-sm">{{ error }}</p>
-    <p v-else-if="!ready" role="status" class="absolute inset-0 grid place-items-center text-sm text-muted">Loading map…</p>
+    <DashboardContentLoading v-else-if="!ready" label="Loading map" class="absolute inset-x-0 top-1/2 -translate-y-1/2" />
     <p v-else-if="nearbyError" role="alert" class="absolute inset-x-4 bottom-9 rounded-lg bg-default p-3 text-sm">{{ nearbyError }}</p>
   </div>
 </template>

@@ -9,7 +9,7 @@
     @save="copy"
   >
     <p class="text-sm text-muted">Adds a copy of another form’s questions after these. Later edits to either form stay separate.</p>
-    <p v-if="loading" class="text-sm text-muted" role="status">Loading your forms…</p>
+    <DashboardContentLoading v-if="loading" label="Loading your forms" />
     <URadioGroup v-else-if="sources.length" v-model="chosenKey" :items="sources.map(source => ({ value: source.key, label: source.label, description: source.description }))" variant="card" color="neutral" aria-label="Copy from" />
     <p v-else-if="!error" class="text-sm text-muted">No other form has questions yet.</p>
     <template #actions><UButton label="Cancel" color="neutral" variant="ghost" :disabled="saving" @click="open = false" /></template>

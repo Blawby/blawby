@@ -3,9 +3,9 @@
   <DashboardLeafPanel id="organization-payout-method" title="How you get paid" :lead="connectPending || connectError ? undefined : payout ? 'Your money goes to the bank account on file with Stripe.' : 'Add a payout method with Stripe to receive your earnings.'" :footer="false">
     <UAlert v-if="failure" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :title="connectError ? 'Payment settings could not be loaded' : countriesError ? 'Business countries could not be loaded' : 'Stripe setup could not continue'" :description="failure" />
 
-    <p v-if="connectPending" role="status" class="text-muted">Loading payout settings…</p>
+    <DashboardContentLoading v-if="connectPending" label="Loading payout settings" />
 
-    <p v-if="needsCountry && !connectError && !connectPending && countriesPending" role="status" class="text-muted">Loading countries…</p>
+    <DashboardContentLoading v-if="needsCountry && !connectError && !connectPending && countriesPending" label="Loading countries" />
     <UFormField v-else-if="needsCountry && !connectError && !connectPending" label="Business country" description="Where your business is legally established. Only countries supported for Stripe online payment setup are listed.">
       <CountrySelect v-model="country" :items="countries" class="w-full" placeholder="Choose a country" />
     </UFormField>

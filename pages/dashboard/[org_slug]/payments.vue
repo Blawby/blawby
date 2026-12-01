@@ -8,9 +8,8 @@
   <DashboardIndexPanel id="organization-payments" title="Payments" :auto-open="firstRow">
     <div class="pb-10">
       <UAlert v-if="connectError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Payment settings could not be loaded" :description="getErrorMessage(connectError, 'Stripe Connect status could not be loaded')" />
-      <p v-if="connectPending" role="status" class="mb-6 text-muted">Loading payment settings…</p>
       <UAlert v-if="unpaidError" class="mb-6" color="error" :description="getErrorMessage(unpaidError, 'Payments to collect could not be loaded')" />
-      <p v-else-if="unpaidPending" role="status" class="mb-6 text-muted">Loading payments to collect…</p>
+      <DashboardContentLoading v-if="connectPending || unpaidPending" label="Loading payments" />
       <!-- Who owes is the business's own records, so it stays reachable when Stripe is not. -->
       <EditorNavigationList :groups="groups" :active-item="level.child.value" />
       <UButton class="mt-8" label="View pricing and fees" to="/pricing" external color="neutral" variant="link" />

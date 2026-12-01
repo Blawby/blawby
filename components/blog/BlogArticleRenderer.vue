@@ -54,7 +54,7 @@
           <div v-if="editable && showInserter(index, block)" class="mb-2 sm:absolute sm:right-full sm:top-0 sm:mb-0 sm:mr-2">
             <button
               class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/60 transition hover:border-current/60 hover:text-current"
-              :aria-label="inserterIndex === index ? 'Close the insert menu' : 'Insert an image, video, question list, how-to, call to action, divider, or transcript'"
+              :aria-label="inserterIndex === index ? 'Close the insert menu' : 'Insert an image, video, question list, how-to, call to action, newsletter signup, divider, or transcript'"
               :aria-expanded="inserterIndex === index"
               @click="toggleInserter(index)"
             >
@@ -164,6 +164,13 @@
             <figcaption v-if="item.caption" class="text-sm opacity-70">{{ item.caption }}</figcaption>
           </figure>
         </div>
+        <div v-else-if="block.type === 'subscribe' && editable" class="grid gap-3 rounded-xl border border-dashed border-current/25 p-4">
+          <label v-for="[key, field] in subscribeFields" :key="key" class="grid gap-1 text-sm">
+            {{ field.label }}
+            <textarea :value="String(block.data[key] ?? '')" :required="field.required" class="w-full rounded border border-default bg-transparent p-2" @input="updateBlockData(index, key, ($event.target as HTMLTextAreaElement).value)" />
+          </label>
+        </div>
+        <TenantSubscribeBlock v-else-if="block.type === 'subscribe'" :block="subscribeBlock(block)" />
         <ContentAiAssistanceSection v-else-if="block.type === 'ai_assistance' && aiAssistanceProps(block)" v-bind="aiAssistanceProps(block)!" />
         <aside v-else-if="block.type === 'callout'" class="rounded-xl border border-current/15 bg-current/5 p-5">
           <h3 v-if="block.data.title" class="mb-2 font-semibold">{{ block.data.title }}</h3>
@@ -217,6 +224,7 @@
 <script setup lang="ts">
 import type { BlogEditorBlock } from '~/lib/components/workspace/blog/types'
 import ContentAiAssistanceSection from '~/components/content/ContentAiAssistanceSection.vue'
+import TenantSubscribeBlock from '~/components/tenant/TenantSubscribeBlock.vue'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
@@ -225,7 +233,12 @@ import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
-import { TRANSCRIPT_DEFAULT_LABEL, transcriptLabel, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+import { TRANSCRIPT_DEFAULT_LABEL, transcriptLabel, TENANT_PAGE_BLOCK_REGISTRY, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+function subscribeBlock(block: BlogEditorBlock) {
+  if (!block.id) throw new Error('A public newsletter signup requires its persisted block ID')
+  return normalizeTenantPageBlocks([block])[0]!
+}
+const subscribeFields = Object.entries(TENANT_PAGE_BLOCK_REGISTRY.subscribe.fields)
 
 const props = withDefaults(defineProps<{
   title: string
@@ -244,7 +257,7 @@ const props = withDefaults(defineProps<{
   excerpt: null, publishedAt: null, updatedAt: null, authorName: null, authorImage: null, organizationName: null,
   editable: false, site: 'tenant', showHeader: true, showMeta: true,
 })
-const emit = defineEmits<{ 'update:title': [value: string]; 'update:block': [index: number, block: BlogEditorBlock]; 'insert-block': [index: number, cursorPosition: number]; 'insert-block-type': [index: number, type: string]; 'move-block': [index: number, delta: -1 | 1]; 'merge-block': [index: number, direction: 'back' | 'forward']; 'split-insert': [index: number, payload: { after: string; blockType: 'image' | 'faq' | 'how_to'; editorMode: 'rich' | 'source' }] }>()
+const emit = defineEmits<{ 'update:title': [value: string]; 'update:block': [index: number, block: BlogEditorBlock]; 'insert-block': [index: number, cursorPosition: number]; 'insert-block-type': [index: number, type: string]; 'move-block': [index: number, delta: -1 | 1]; 'merge-block': [index: number, direction: 'back' | 'forward']; 'split-insert': [index: number, payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe'; editorMode: 'rich' | 'source' }] }>()
 const authorInitials = computed(() => String(props.authorName || props.organizationName || 'A').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())
 provideMediaPreviews(ref(false))
 const reducedMotion = usePreferredReducedMotion()
@@ -285,6 +298,7 @@ const inserterItems = [
   { type: 'faq', label: 'FAQ', icon: 'i-lucide-circle-help' },
   { type: 'how_to', label: 'How-To', icon: 'i-lucide-list-ordered' },
   { type: 'cta', label: 'Call to action', icon: 'i-lucide-megaphone' },
+  { type: 'subscribe', label: 'Newsletter signup', icon: 'i-lucide-mail-plus' },
   { type: 'divider', label: 'Divider', icon: 'i-lucide-minus' },
   { type: 'transcript', label: 'Transcript', icon: 'i-lucide-captions' },
 ] as const

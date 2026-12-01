@@ -57,6 +57,13 @@
       "when": 1796118328481,
       "tag": "0007_products_org_kind_index",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796137915599,
+      "tag": "0008_android_push_devices",
+      "breakpoints": true
     }
   ]
 }

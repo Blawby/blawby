@@ -24,6 +24,7 @@ export const PUBLICATION_CONTENT_BLOCK_TYPES = [
   'divider',
   'ai_assistance',
   'cta',
+  'subscribe',
   'callout',
   'transcript',
 ] as const

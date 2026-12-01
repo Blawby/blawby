@@ -88,7 +88,7 @@ export interface TenantPageBlockEditor {
   errorMessage: Ref<string>
   revert: () => void
   save: () => void
-  splitMarkdown: (payload: { after: string; blockType: 'image' | 'faq' | 'how_to' }) => void
+  splitMarkdown: (payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe' }) => void
 }
 
 export const tenantPageBlockEditorKey = Symbol('tenant-page-block-editor') as InjectionKey<TenantPageBlockEditor>
@@ -276,7 +276,7 @@ function revertDraft() {
  * after it. The page already knows how to hold one more block, so that is all
  * this does — no second insertion path, and the same single save.
  */
-function splitMarkdown(payload: { after: string; blockType: 'image' | 'faq' | 'how_to' }) {
+function splitMarkdown(payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe' }) {
   const current = block.value
   if (!current) return
   const index = draft.value.blocks.findIndex(candidate => candidate.id === current.id)

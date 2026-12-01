@@ -3,6 +3,10 @@ import type { PhoneCountry } from '~/utils/phone'
 import type { LodgingBookingChoice } from '~/shared/lodging-booking'
 import type { CurrencyCode } from '~/shared/currencies'
 
+export function hasCompletedWebsiteSetup(organization: { onboarding_status: string }) {
+  return organization.onboarding_status === 'active'
+}
+
 export const WEBSITE_ONBOARDING_PATH = '/dashboard/onboarding'
 export const WEBSITE_ONBOARDING_EXIT_PATH = '/dashboard/account/profile/organizations'
 export const WEBSITE_ONBOARDING_CREATE_ACTION = { label: 'Set up your website', to: WEBSITE_ONBOARDING_PATH } as const

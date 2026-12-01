@@ -9,7 +9,8 @@ import { searchPublicResources } from '../../server/utils/public-search.ts'
 import { listSocialCardOwners } from '../../server/utils/social-card.ts'
 import { getPublishedBlogPost, listPublishedArticles } from '../../server/utils/content/publishing.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
-import { createDb } from '../../server/db/index.ts'
+import { createDb, executeBatch } from '../../server/db/index.ts'
+import { prepareOrganizationLocalizationProgress } from '../../server/utils/organization-localization-opportunities.ts'
 import { recordTenantPageview, resolvePublicPageIdentity } from '../../server/utils/pageview-tracking.ts'
 import { deleteLocalization, findResourceLocalization, putLocalizationForAuthoring, putResourceLocalization, resolveLocalizedPublicRoute } from '../../server/utils/localization.ts'
 import { createTenantPage, getPublishedTenantPage } from '../../server/utils/content/pages.ts'
@@ -123,19 +124,34 @@ test('public discovery resolves translations through current publication owners'
       },
     })
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: '/ja' }), null)
+    const labelFreeNavigation = parseSiteNavigation({ header: [{ target: { page_id: 'home' } }] })
+    assert.equal((await updateOrganizationSettingsFields(db, env, 'tenant', {
+      navigation: labelFreeNavigation, expected_navigation_revision: siteNavigationRevision(null),
+    }, 'discovery-owner')).status, 200)
+    assert.deepEqual(JSON.parse((await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'))!), labelFreeNavigation)
+    assert.equal(await findResourceLocalization(db, 'tenant', 'organization', 'tenant', 'ja'), null)
+    await publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' })
+    assert.equal(await db.prepare("SELECT status FROM organization_locales WHERE organization_id = 'tenant' AND locale = 'ja'").first('status'), 'published')
+    assert.equal(await findResourceLocalization(db, 'tenant', 'organization', 'tenant', 'ja'), null)
+    await disableOrganizationLanguage(createDb(db), { organizationId: 'tenant', locale: 'ja' })
     const navigation = parseSiteNavigation({ header: [{ label: 'Read & learn', target: { path: '/about' } }] })
-    const navigationUpdate = { navigation, expected_navigation_revision: siteNavigationRevision(null) }
+    const navigationUpdate = { navigation, expected_navigation_revision: siteNavigationRevision(labelFreeNavigation) }
     const rejectedNavigation = await updateOrganizationSettingsFields(db, env, 'tenant', navigationUpdate, 'discovery-owner')
     assert.equal(rejectedNavigation.status, 409)
     assert.equal(rejectedNavigation.data.code, 'LOCALIZATION_VALIDATION_FAILED')
     assert.deepEqual(rejectedNavigation.data.missing, ['th: navigation.Read & learn'])
-    assert.equal(await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'), null)
+    assert.deepEqual(JSON.parse((await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'))!), labelFreeNavigation)
     await putResourceLocalization(env, createDb(db), { organizationId: 'tenant', resourceType: 'organization', resourceId: 'tenant', locale: 'th',
       values: { navigation: { 'Read & learn': 'อ่านและเรียนรู้' } }, userId: 'discovery-owner' })
     assert.equal((await updateOrganizationSettingsFields(db, env, 'tenant', navigationUpdate, 'discovery-owner')).status, 200)
     assert.deepEqual(JSON.parse((await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'))!), navigation)
-    await assert.rejects(publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' }),
-      (error: unknown) => error instanceof HTTPError && error.statusCode === 422 && error.data?.code === 'LOCALIZATION_VALIDATION_FAILED')
+    await assert.rejects(publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' }), (error: unknown) => {
+      assert(error instanceof HTTPError)
+      assert.equal(error.statusCode, 422)
+      assert.equal(error.data?.code, 'LOCALIZATION_VALIDATION_FAILED')
+      assert.deepEqual(error.data?.missing, ['navigation.Read & learn'])
+      return true
+    })
     const organizationTranslation = { organizationId: 'tenant', resourceType: 'organization', resourceId: 'tenant', locale: 'ja', userId: 'discovery-owner' }
     await putResourceLocalization(env, createDb(db), { ...organizationTranslation, values: { navigation: { 'Read & learn': '読む・学ぶ' } } })
     await publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' })
@@ -233,6 +249,26 @@ test('public discovery resolves translations through current publication owners'
     assert.deepEqual(await searchPublicResources(db, 'tenant-story', { surface: 'tenant_blog', organizationId: 'tenant' }), [])
     await disableOrganizationLanguage(createDb(db), { organizationId: 'tenant', locale: 'th' })
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: '/th/locations/branch/experiences' }), null)
+    await disableOrganizationLanguage(createDb(db), { organizationId: 'other', locale: 'th' })
+    const jsonLookingNavigation = parseSiteNavigation({ header: [{ label: '[2026]', target: { path: '/about' } }] })
+    assert.equal((await updateOrganizationSettingsFields(db, env, 'other', {
+      navigation: jsonLookingNavigation, expected_navigation_revision: siteNavigationRevision(null),
+    }, 'discovery-owner')).status, 200)
+    const otherTranslation = { organizationId: 'other', resourceType: 'organization', resourceId: 'other', locale: 'th', userId: 'discovery-owner' }
+    await putResourceLocalization(env, createDb(db), { ...otherTranslation, values: { name: 'Translated business' } })
+    const progressPlan = prepareOrganizationLocalizationProgress('other')
+    const incomplete = progressPlan.read(await executeBatch(db, progressPlan.queries), 'other', ['th'])[0]!
+    assert.deepEqual(incomplete.opportunities.find(item => item.id === 'brand'), {
+      id: 'brand', label: 'Brand', completed: 1, total: 2,
+      path: '/dashboard/other/website/brand?editMode=translations&locale=th',
+    })
+    await putResourceLocalization(env, createDb(db), { ...otherTranslation, values: {
+      name: 'Translated business', navigation: { '[2026]': 'Year 2026' },
+    } })
+    const completed = progressPlan.read(await executeBatch(db, progressPlan.queries), 'other', ['th'])[0]!
+    assert.equal(completed.opportunities.find(item => item.id === 'brand'), undefined)
+    assert.equal(completed.total, incomplete.total)
+    assert.equal(completed.completed, incomplete.completed + 1)
     assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
   } finally {
     await runtime.dispose()

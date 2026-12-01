@@ -577,7 +577,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
     // The guest bought the stay on the site while the home was published.
     const signIn = async () => {
       const signed = await createAuth(env).api.signInAnonymous({ headers: new Headers(), returnHeaders: true })
-      return { id: signed.response!.user.id, cookie: signed.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') }
+      return { id: signed.response!.user.id, token: signed.headers.get('set-auth-token')!, cookie: signed.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') }
     }
     const booker = await signIn()
     const otherGuest = await signIn()
@@ -691,19 +691,24 @@ test('a business’s site shows a guest the stay its signed link names, from any
       nativeRefund = { id: 're_site_stay', object: 'refund', amount: Number(form.get('amount') ?? 45_000), currency: 'usd', status: 'succeeded', payment_intent: form.get('payment_intent'), reason: form.get('reason'), metadata: { krabiclaw_refund_id: form.get('metadata[blawby_refund_id]') } }
       return Response.json(nativeRefund)
     })
-    const accountCancel = (cookie: string, version: number) => {
+    const accountCancel = (cookie: string, version: number, headers = { cookie, origin: 'https://proof.example' } as Record<string, string>) => {
       const app = new H3()
       app.post('/api/account/bookings/:booking_id/cancel', accountCancelRoute)
       const request = new Request(`https://proof.example/api/account/bookings/${stay.id}/cancel`, {
-        method: 'POST', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json' }, body: JSON.stringify({ version }),
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ version }),
       })
       const runtime = { name: 'cloudflare', cloudflare: { env: { ...env, STRIPE_TEST_SECRET_KEY: 'sk_test_local_boundary', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } } }
       return app.request(Object.assign(request, { runtime }))
     }
     const bookingVersion = accountBooking.booking.version
+    assert(booker.token)
+    assert(otherGuest.token)
+    assert.equal((await accountCancel(booker.cookie, bookingVersion, { cookie: booker.cookie, origin: 'https://other.example' })).status, 403)
+    assert.equal((await accountCancel(booker.cookie, bookingVersion, { cookie: booker.cookie })).status, 403)
+    assert.equal((await accountCancel(otherGuest.cookie, bookingVersion, { authorization: `Bearer ${otherGuest.token}` })).status, 404)
     assert.equal((await accountCancel(otherGuest.cookie, bookingVersion)).status, 404)
     assert.equal((await accountCancel(booker.cookie, bookingVersion + 1)).status, 409)
-    const cancelledByBuyer = await accountCancel(booker.cookie, bookingVersion)
+    const cancelledByBuyer = await accountCancel(booker.cookie, bookingVersion, { authorization: `Bearer ${booker.token}` })
     assert.equal(cancelledByBuyer.status, 200, await cancelledByBuyer.clone().text())
     const cancellation = { success: true, status: 'cancelled', kind: 'stay', refund_minor: 7_500 }
     assert.deepEqual(await cancelledByBuyer.json(), cancellation)
@@ -765,8 +770,15 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
       db.prepare('INSERT INTO user(id,name,email,emailVerified) VALUES(?,?,?,1)').bind(buyer, 'Ana', 'ana@example.com'),
       ...[buyer, OWNER].map(id => db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(id, id, id, hashedPassword)),
     ])
-    const login = async (email: string) => (await auth.api.signInEmail({ body: { email, password }, returnHeaders: true }))
-      .headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    const sessions = new Map<string, string>()
+    const login = async (email: string) => {
+      const signed = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true })
+      const token = signed.headers.get('set-auth-token')
+      assert(token)
+      const cookie = signed.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+      sessions.set(cookie, token)
+      return cookie
+    }
     const [cookie, ownerCookie] = await Promise.all([login('ana@example.com'), login(`${OWNER}@example.test`)])
     const anonymous = await auth.api.signInAnonymous({ headers: new Headers(), returnHeaders: true })
     const siteCookie = anonymous.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
@@ -785,9 +797,9 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     app.post('/api/public/payments/:payment_id/confirm', paymentConfirmRoute)
     app.post('/api/public/payments/:payment_id/return', paymentReturnRoute)
     const runtimeContext = { name: 'cloudflare', cloudflare: { env } }
-    const call = (path: string, body?: Record<string, unknown>, session = cookie, method = body === undefined ? 'GET' : 'POST') => app.request(Object.assign(new Request(`https://proof.example${path}`, {
+    const call = (path: string, body?: Record<string, unknown>, session = cookie, method = body === undefined ? 'GET' : 'POST', native = false) => app.request(Object.assign(new Request(`https://proof.example${path}`, {
       method,
-      headers: { cookie: session, origin: 'https://proof.example', 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' },
+      headers: { ...(native ? { authorization: `Bearer ${sessions.get(session)}` } : { cookie: session, origin: 'https://proof.example' }), 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }), { runtime: runtimeContext }))
 
@@ -971,7 +983,8 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.deepEqual(requestActions(await getThreadOperationalRecord(db, activity), new Date().toISOString()), ['cancel'])
     assert.equal(await scheduledReservationMessage(), null)
     assert.equal((await read()).home.location, null)
-    const pay = await call(payPath, {})
+    assert.equal((await call(payPath, {}, ownerCookie, 'POST', true)).status, 404)
+    const pay = await call(payPath, {}, cookie, 'POST', true)
     assert.equal(pay.status, 200, await pay.clone().text())
     const { pay_url: url } = await pay.json() as { pay_url: string }
     approvedPayUrl = url

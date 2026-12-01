@@ -2,8 +2,8 @@
   <DashboardIndexPanel id="locations" :title="locationsLabel">
     <template #right>
       <UButton
-        v-if="organizationPaths"
-        :to="organizationPaths.newLocation"
+        v-if="createPath"
+        :to="createPath"
         icon="i-lucide-plus"
         color="neutral"
         variant="soft"
@@ -17,7 +17,7 @@
       v-else-if="!locations.length"
       icon="i-lucide-map-pin"
       :title="`No ${locationsLabel.toLowerCase()} yet`"
-      :actions="organizationPaths ? [{ label: `Add your first ${locationNoun}`, icon: 'i-lucide-plus', to: organizationPaths.newLocation }] : undefined"
+      :actions="createPath ? [{ label: `Add your first ${locationNoun}`, icon: 'i-lucide-plus', to: createPath }] : undefined"
     />
 
     <DashboardOrganizationLocationSelector
@@ -32,31 +32,16 @@
 <script setup lang="ts">
 import DashboardOrganizationLocationSelector, { type OrganizationLocationSelectorItem } from '~/components/dashboard/OrganizationLocationSelector.vue'
 import { getErrorMessage } from '~/utils/errors'
-import { resolveCmsCapabilities } from '~/config/cms-registry'
-import { resolvePublicSite } from '~/utils/site-routing'
-import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
+import { locationIndexTitle } from '~/utils/workspace-description'
 
 const route = useRoute()
-const dashboard = useDashboardOrganization()
-const { organizationPaths } = dashboard
-
-const organization = computed(() => dashboard.organization.value)
-
+const { organization, organizationPaths } = useDashboardOrganization()
 const orgSlug = computed(() => String(route.params.org_slug || ''))
 const level = useRouteLevel()
-const { locations, error: locationsError, pending: locationsPending } = await useOrganizationLocations({ enabled: () => level.mode.value !== 'yield' })
-
-// A Legal Services site calls these offices. The vocabulary comes from
-// the same capabilities the rest of the dashboard reads; it depends on the
-// vertical alone, so the site summary is enough.
-const capabilities = computed(() => {
-  const vertical = organization.value?.vertical
-  if (!vertical) return null
-  return resolveCmsCapabilities(normalizeVertical(vertical) as OrganizationVertical, resolvePublicSite({}).slug, null)
-})
-const usesServiceAreaVocabulary = computed(() => capabilities.value?.locationVocabulary === 'office/service area')
-const locationsLabel = computed(() => (usesServiceAreaVocabulary.value ? 'Offices' : 'Locations'))
-const locationNoun = computed(() => (usesServiceAreaVocabulary.value ? 'office' : 'location'))
+const { index, locations, error: locationsError, pending: locationsPending } = await useOrganizationLocations({ enabled: () => level.mode.value !== 'yield' })
+const locationsLabel = computed(() => index.value?.title ?? locationIndexTitle(organization.value?.vertical ?? null))
+const locationNoun = computed(() => locationsLabel.value === 'Offices' ? 'office' : 'location')
+const createPath = computed(() => !locationsError.value && index.value?.can_create ? organizationPaths.value?.newLocation : undefined)
 
 /**
  * A location is identified by where it is, so the tile carries its address

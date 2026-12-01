@@ -148,7 +148,7 @@ async function assertStayBookable(db: DbClient, organizationId: string, product:
 }
 
 /** What a place to stay still needs before guests can see it on the site: its home and a base nightly price. */
-async function stayBookingReadiness(db: DbClient, organizationId: string, product: Pick<Product, 'active'> & { stay: Pick<ProductStayConfig, 'location_id'> | null } & Pick<PlannedProduct, 'variants'>, options: { requireActive?: boolean; currency?: CurrencyCode }): Promise<{ ready: boolean; missing: string[] }> {
+async function stayBookingReadiness(db: DbClient, organizationId: string, product: Pick<BookingReadinessProduct, 'active' | 'stay' | 'variants'>, options: { requireActive?: boolean; currency?: CurrencyCode }): Promise<{ ready: boolean; missing: string[] }> {
   const missing: string[] = []
   if (options.requireActive && !product.active) missing.push('active')
   if (!product.stay) missing.push('stay')
@@ -266,6 +266,20 @@ function mapPriceRow(row: Row): Price {
   }
 }
 
+function productPricesQuery(organization: string | { sql: string }, selection: BatchQuery): BatchQuery {
+  const org = typeof organization === 'string' ? '?' : organization.sql
+  // Variants first, then each one's prices by index. Joined the other way
+  // the planner walked every price of the site and re-read the product list
+  // for each: 184,000 rows for one 365-dish menu. `+pr.organization_id`
+  // keeps it off the (organization, variant) index, which walks a home's
+  // dated night prices: 12,852 rows for 59 homes' 61 base prices.
+  return { query: `SELECT ${tableColumnsSql(schema.prices, 'pr')} FROM product_variants v
+      CROSS JOIN prices pr ON +pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
+      WHERE v.organization_id = ${org} AND v.product_id IN (${selection.query}) AND pr.stay_date IS NULL AND pr.weekend = 0
+      ORDER BY pr.product_variant_id, pr.valid_from_at, pr.id`,
+    params: [...(typeof organization === 'string' ? [organization] : []), ...selection.params ?? []] }
+}
+
 /**
  * Load every relationship a Product owns, in one pass per relation.
  *
@@ -279,15 +293,7 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
   return [
     { query: `SELECT id, product_id, name, sku, active, sort_order, ${VARIANT_GOODS_COLUMNS} FROM product_variants
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY sort_order, id`, params },
-    // Variants first, then each one's prices by index. Joined the other way
-    // the planner walked every price of the site and re-read the product list
-    // for each: 184,000 rows for one 365-dish menu. `+pr.organization_id`
-    // keeps it off the (organization, variant) index, which walks a home's
-    // dated night prices: 12,852 rows for 59 homes' 61 base prices.
-    { query: `SELECT ${tableColumnsSql(schema.prices, 'pr')} FROM product_variants v
-      CROSS JOIN prices pr ON +pr.organization_id = v.organization_id AND pr.product_variant_id = v.id
-      WHERE v.organization_id = ${org} AND v.product_id IN (${selection.query}) AND pr.stay_date IS NULL AND pr.weekend = 0
-      ORDER BY pr.product_variant_id, pr.valid_from_at, pr.id`, params },
+    productPricesQuery(organizationId, selection),
     { query: `SELECT product_id, organization_id, published FROM product_publications
       WHERE organization_id = ${org} AND product_id IN (${selection.query}) ORDER BY organization_id`, params },
     { query: `SELECT product_id, location_id, active, published FROM product_locations
@@ -340,6 +346,20 @@ export function prepareProductRead(organizationId: string | { sql: string }, rec
   }
 }
 
+function slotBookingFields(product: Pick<Product, 'id' | 'kind'>, row: Row) {
+  const duration = row.duration_minutes === null ? null : Number(row.duration_minutes)
+  const seating = row.seating_interval_minutes === null ? null : Number(row.seating_interval_minutes)
+  const invalid = (field: string, message: string): never => { throw new HTTPError({ statusCode: 409, message, data: { code: 'INVALID_BOOKING_CONFIG', field: `booking.${field}`, product_id: product.id } }) }
+  if (duration !== null && (!Number.isSafeInteger(duration) || duration <= 0) || product.kind === 'table' && duration === null) invalid('duration_minutes', 'The offering needs a valid positive session duration')
+  if (seating !== null && (!Number.isSafeInteger(seating) || seating < 5 || seating > 1440 || product.kind !== 'table') || product.kind === 'table' && seating === null) invalid('seating_interval_minutes', 'The table needs a seating interval from 5 to 1440 minutes')
+  return {
+    duration_minutes: duration,
+    seating_interval_minutes: seating,
+    online_payment_required: Number(row.online_payment_required) === 1,
+    held_online: Number(row.held_online) === 1,
+  }
+}
+
 function hydrateProductRows(
   products: Product[],
   batched: Awaited<ReturnType<typeof executeBatch>>,
@@ -383,17 +403,10 @@ function hydrateProductRows(
   for (const row of bookingRows) {
     const product = byId.get(String(row.product_id))
     if (!product) continue
-    const duration = row.duration_minutes === null ? null : Number(row.duration_minutes)
-    const seating = row.seating_interval_minutes === null ? null : Number(row.seating_interval_minutes)
-    const invalid = (field: string, message: string): never => { throw new HTTPError({ statusCode: 409, message, data: { code: 'INVALID_BOOKING_CONFIG', field: `booking.${field}`, product_id: product.id } }) }
-    if (duration !== null && (!Number.isSafeInteger(duration) || duration <= 0) || product.kind === 'table' && duration === null) invalid('duration_minutes', 'The offering needs a valid positive session duration')
-    if (seating !== null && (!Number.isSafeInteger(seating) || seating < 5 || seating > 1440 || product.kind !== 'table') || product.kind === 'table' && seating === null) invalid('seating_interval_minutes', 'The table needs a seating interval from 5 to 1440 minutes')
     product.booking = {
-      duration_minutes: duration,
-      seating_interval_minutes: seating,
+      ...slotBookingFields(product, row),
       default_capacity: row.default_capacity === null ? null : Number(row.default_capacity),
-      confirmation_mode: row.confirmation_mode as 'instant' | 'review', online_payment_required: Number(row.online_payment_required) === 1,
-      held_online: Number(row.held_online) === 1,
+      confirmation_mode: row.confirmation_mode as 'instant' | 'review',
       scheduling_mode: row.scheduling_mode as 'business' | 'provider', assigned_member_id: row.assigned_member_id === null ? null : String(row.assigned_member_id),
       advance_notice_minutes: row.advance_notice_minutes === null ? null : Number(row.advance_notice_minutes),
       party_size_min: row.party_size_min === null ? null : Number(row.party_size_min),
@@ -410,12 +423,7 @@ function hydrateProductRows(
     }
   }
 
-  const pricesByVariant = new Map<string, Price[]>()
-  for (const row of priceRows) {
-    const list = pricesByVariant.get(String(row.product_variant_id)) ?? []
-    list.push(mapPriceRow(row))
-    pricesByVariant.set(String(row.product_variant_id), list)
-  }
+  const pricesByVariant = Map.groupBy(priceRows.map(mapPriceRow), price => price.product_variant_id)
   for (const row of variantRows) {
     const variant: ProductVariant = {
       id: String(row.id), product_id: String(row.product_id), name: String(row.name),
@@ -542,7 +550,7 @@ export async function productPublicPresentation(db: DbClient, env: CloudflareEnv
  * catalog renders an empty state that says so.
  */
 /** Public experiences use the same readiness check as publication, including sold-out sessions. */
-async function publicProductWindow(db: DbClient, organizationId: string, products: Product[], window?: { limit: number; offset: number }, env?: CloudflareEnv, sharedPaymentSetup?: () => ReturnType<typeof readStripeCheckoutSetup>, bookableOnly = false,
+async function publicProductWindow(db: DbClient, organizationId: string, products: Product[], window?: { limit: number; offset: number }, env?: CloudflareEnv, sharedPaymentSetup?: () => ReturnType<typeof readStripeCheckoutSetup>,
   prepared?: { currency: CurrencyCode | null; scheduledScopes: Map<string, Set<string | null>> },
 ): Promise<Product[]> {
   let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
@@ -551,25 +559,21 @@ async function publicProductWindow(db: DbClient, organizationId: string, product
     return env
   }
   const paymentSetup = sharedPaymentSetup ?? (() => setup ??= readStripeCheckoutSetup(db, organizationId, requireEnv()))
-  const needsReadiness = products.filter(product => bookableOnly ? Boolean(product.booking || product.order_url) || product.kind === 'stay' : product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking))
-  const [activeLocationIds, currency, scheduledScopes] = await Promise.all([
-    bookableOnly ? queryAll<{ id: string }>(db, "SELECT id FROM business_locations WHERE organization_id = ? AND status = 'active'", [organizationId]).then(rows => new Set(rows.map(location => location.id))) : undefined,
-    needsReadiness.some(product => !product.order_url)
-      ? prepared ? checkedOrganizationCurrency(organizationId, prepared.currency) : organizationDefaultCurrency(db, organizationId)
-      : undefined,
-    prepared?.scheduledScopes ?? bookingScheduleScopes(db, organizationId, needsReadiness.filter(product => !product.order_url && product.booking?.duration_minutes).map(product => product.id)),
+  const needsReadiness = (product: Product) => product.kind === 'experience' || product.kind === 'stay' || Boolean(product.booking)
+  const native = products.filter(product => needsReadiness(product) && !product.order_url)
+  const [currency, scheduledScopes] = await Promise.all([
+    native.length ? prepared ? checkedOrganizationCurrency(organizationId, prepared.currency) : organizationDefaultCurrency(db, organizationId) : undefined,
+    prepared?.scheduledScopes ?? bookingScheduleScopes(db, organizationId, native.filter(product => product.booking?.duration_minutes).map(product => product.id)),
   ])
-  const readiness = (product: Product, extra: { requireActive?: boolean; activeLocationIds?: ReadonlySet<string> } = {}) =>
-    productBookingReadiness(db, organizationId, product, { env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(), ...extra })
-  const visible = await Promise.all(products.map(async product => bookableOnly
-    ? (Boolean(product.booking || product.order_url) || product.kind === 'stay') && (await readiness(product, { requireActive: true, activeLocationIds })).ready
-    : (product.kind !== 'experience' && product.kind !== 'stay' && !product.booking) || (await readiness(product)).ready))
+  const visible = await Promise.all(products.map(async product => !needsReadiness(product) || (await productBookingReadiness(db, organizationId, product, {
+    env, paymentSetup, currency, scheduledScopes: scheduledScopes.get(product.id) ?? new Set(),
+  })).ready))
   const published = products.filter((_, index) => visible[index])
   return window ? published.slice(window.offset, window.offset + window.limit + 1) : published
 }
 
 interface ProductListInput {
-  organizationId: string; productIds?: readonly string[]; kind?: ProductKind; featured?: boolean; publishedOnly?: boolean; bookableOnly?: boolean; assignedUserId?: string; window?: { limit: number; offset: number }; env?: CloudflareEnv; paymentSetup?: () => ReturnType<typeof readStripeCheckoutSetup>
+  organizationId: string; productIds?: readonly string[]; kind?: ProductKind; featured?: boolean; publishedOnly?: boolean; assignedUserId?: string; window?: { limit: number; offset: number }; env?: CloudflareEnv; paymentSetup?: () => ReturnType<typeof readStripeCheckoutSetup>
 }
 
 interface OrganizationProductListInput extends ProductListInput {
@@ -602,6 +606,47 @@ function organizationProductSelection(input: Omit<OrganizationProductListInput, 
     ...(input.featured === undefined ? [] : [Number(input.featured)]),
     ...assignment?.params ?? []]
   return { selection, params }
+}
+
+/** A consultation link needs a bookable service, including an outside booking link. */
+export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
+  const { selection, params } = organizationProductSelection({ organizationId, kind: 'service', publishedOnly: true })
+  const servicesAtSite = `FROM (SELECT p.id, p.organization_id, p.active, p.order_url ${selection}) p
+    LEFT JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id AND c.unit = 'slot'`
+  // An outside link is bookable without offices, times or payment setup. A recurring plan without a slot is not a consultation.
+  const ids = { query: `SELECT p.id ${servicesAtSite} WHERE c.product_id IS NOT NULL AND NULLIF(p.order_url, '') IS NULL`, params }
+  const scope = `IN (${ids.query})`
+  const scopedParams = [organizationId, ...params]
+  const [services, variants, prices, offices, schedules, seller] = await executeBatch(db, [
+    { query: `SELECT p.id, p.active, p.order_url, c.product_id AS booking_id, c.duration_minutes, c.seating_interval_minutes, c.held_online, c.online_payment_required
+        ${servicesAtSite} WHERE c.product_id IS NOT NULL OR NULLIF(p.order_url, '') IS NOT NULL`, params },
+    { query: `SELECT id, product_id FROM product_variants WHERE organization_id = ? AND active = 1 AND product_id ${scope}`, params: scopedParams },
+    productPricesQuery(organizationId, ids),
+    { query: `SELECT pl.product_id, pl.location_id, pl.active, pl.published FROM product_locations pl
+        JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id AND l.status = 'active'
+        WHERE pl.organization_id = ? AND pl.product_id ${scope}`, params: scopedParams },
+    bookingScheduleScopesQuery(organizationId, ids),
+    checkoutSellerQuery({ query: `(SELECT p.organization_id ${servicesAtSite} WHERE c.online_payment_required = 1 AND NULLIF(p.order_url, '') IS NULL LIMIT 1)`, params }),
+  ], { operation: 'Read consultation booking readiness' })
+  const pricesByVariant = Map.groupBy((prices!.results as Row[]).map(mapPriceRow), price => price.product_variant_id)
+  const variantsByProduct = Map.groupBy(variants!.results as { id: string; product_id: string }[], row => row.product_id)
+  const officesByProduct = Map.groupBy(offices!.results as { product_id: string; location_id: string; active: number; published: number }[], row => row.product_id)
+  const scheduled = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[])
+  let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
+  const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results))
+  const rows = services!.results as (Row & { id: string; active: number; order_url: string | null; booking_id: string | null })[]
+  const ready = await Promise.all(rows.map(row => productBookingReadiness(db, organizationId, {
+    id: row.id, kind: 'service', active: row.active === 1, order_url: row.order_url, stay: null,
+    booking: row.booking_id === null ? null : slotBookingFields({ id: row.id, kind: 'service' }, row),
+    variants: (variantsByProduct.get(row.id) ?? []).map(variant => ({ active: true, prices: pricesByVariant.get(variant.id) ?? [] })),
+    locations: (officesByProduct.get(row.id) ?? []).map(office => ({
+      location_id: office.location_id, active: office.active === 1, published: office.published === 1,
+    })),
+  }, {
+    env, requireActive: true, paymentSetup, currency: row.order_url ? undefined : checkedOrganizationCurrency(organizationId, currency),
+    scheduledScopes: scheduled.get(row.id) ?? new Set(),
+  })))
+  return ready.some(result => result.ready)
 }
 
 export function preparePublicProductSelection(organizationId: string | { sql: string }, kind: 'dish' | 'experience' | 'table', publishedOnly: boolean, locationId?: string | { sql: string; params: unknown[] }) {
@@ -648,7 +693,7 @@ export function preparePublishedOfferingGrid(organization: { sql: string }, pred
       let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
       return publicProductWindow(db, organizationId, offers, undefined, env,
         () => setup ??= readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(rows.at(-1)!.results)),
-        false, { currency, scheduledScopes })
+        { currency, scheduledScopes })
     },
   }
 }
@@ -666,7 +711,7 @@ export function preparePublicExperiences(scope: string | { sql: string }) {
       const rows = merged.read(results[0]!)
       const products = selection.read(rows.slice(0, selection.queries.length))
       const scheduledScopes = scheduleScopesFromRows(rows[selection.queries.length]!.results as BookingScheduleScopeRow[])
-      return publicProductWindow(db, organizationId, products, undefined, env, undefined, false, { currency, scheduledScopes })
+      return publicProductWindow(db, organizationId, products, undefined, env, undefined, { currency, scheduledScopes })
     },
   }
 }
@@ -707,7 +752,7 @@ export function listOrganizationProducts(db: DbClient, input: OrganizationProduc
 export function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: false }): Promise<Product[]>
 export async function listOrganizationProducts(db: DbClient, input: OrganizationProductListInput & { withCounts?: boolean }): Promise<Product[] | ProductListResult> {
   if (input.productIds?.length === 0) return input.withCounts ? { products: [], counts: productListCounts([]) } : []
-  const requireReadiness = input.publishedOnly === true && (input.bookableOnly || !input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
+  const requireReadiness = input.publishedOnly === true && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
   const window = requireReadiness ? undefined : input.window
   const { selection, params } = organizationProductSelection(input)
   return readProductList(db, input, selection, params, requireReadiness, window)
@@ -725,7 +770,7 @@ export function listLocationProducts(db: DbClient, input: ProductListInput & { l
 export function listLocationProducts(db: DbClient, input: ProductListInput & { locationId: string; withCounts?: false }): Promise<Product[]>
 export async function listLocationProducts(db: DbClient, input: ProductListInput & { locationId: string; withCounts?: boolean }): Promise<Product[] | ProductListResult> {
   const published = input.publishedOnly === true
-  const requireReadiness = published && (input.bookableOnly || !input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
+  const requireReadiness = published && (!input.kind || input.kind === 'experience' || input.kind === 'service' || input.kind === 'stay')
   const window = requireReadiness ? undefined : input.window
   const selection = `FROM products p
     JOIN product_locations pl ON pl.product_id = p.id AND pl.organization_id = p.organization_id
@@ -751,8 +796,8 @@ async function readProductList(db: DbClient, input: ProductListInput & { withCou
   const products = plan.read(rows.slice(0, plan.queries.length))
   const counts = count ? rows.at(-1)!.results as { kind: ProductKind; count: number }[] : undefined
 
-  if (!input.withCounts) return requireReadiness ? publicProductWindow(db, input.organizationId, products, input.window, input.env, input.paymentSetup, input.bookableOnly) : products
-  const matching = requireReadiness ? await publicProductWindow(db, input.organizationId, products, undefined, input.env, input.paymentSetup, input.bookableOnly) : products
+  if (!input.withCounts) return requireReadiness ? publicProductWindow(db, input.organizationId, products, input.window, input.env, input.paymentSetup) : products
+  const matching = requireReadiness ? await publicProductWindow(db, input.organizationId, products, undefined, input.env, input.paymentSetup) : products
   return { products: requireReadiness && input.window ? matching.slice(input.window.offset, input.window.offset + input.window.limit + 1) : matching, counts: productListCounts(counts ?? matching) }
 }
 
@@ -2525,6 +2570,12 @@ export function scheduleScopesFromRows(rows: BookingScheduleScopeRow[]) {
   return byProduct
 }
 
+type BookingReadinessProduct = Pick<Product, 'id' | 'active' | 'order_url' | 'locations' | 'kind'> & {
+  booking: Pick<NonNullable<Product['booking']>, 'duration_minutes' | 'held_online' | 'online_payment_required'> | null
+  stay: Pick<ProductStayConfig, 'location_id'> | null
+  variants: Pick<PlannedVariant, 'active' | 'prices'>[]
+}
+
 /**
  * Publish or withhold a product on one site.
  *
@@ -2533,10 +2584,10 @@ export function scheduleScopesFromRows(rows: BookingScheduleScopeRow[]) {
  * is per-location visibility. A withheld product is not sold out and a
  * disabled product is not unpublished.
  */
-export async function productBookingReadiness(db: DbClient, organizationId: string, product: Pick<Product, 'id' | 'active' | 'order_url' | 'booking' | 'locations' | 'kind'> & { stay: Pick<ProductStayConfig, 'location_id'> | null } & Pick<PlannedProduct, 'variants'>, options: { requireAllocation?: boolean; prepareAllocation?: boolean; requireActive?: boolean; locationId?: string; activeLocationIds?: ReadonlySet<string>; env?: CloudflareEnv; paymentSetup?: () => ReturnType<typeof readStripeCheckoutSetup>; currency?: CurrencyCode; scheduledScopes?: ReadonlySet<string | null> } = {}): Promise<{ ready: boolean; missing: string[]; allocation?: BatchQuery }> {
+export async function productBookingReadiness(db: DbClient, organizationId: string, product: BookingReadinessProduct, options: { requireAllocation?: boolean; prepareAllocation?: boolean; requireActive?: boolean; locationId?: string; env?: CloudflareEnv; paymentSetup?: () => ReturnType<typeof readStripeCheckoutSetup>; currency?: CurrencyCode; scheduledScopes?: ReadonlySet<string | null> } = {}): Promise<{ ready: boolean; missing: string[]; allocation?: BatchQuery }> {
   const missing: string[] = []
   const requireActive = options.requireAllocation || options.requireActive
-  const locations = product.locations.filter(location => (options.locationId === undefined || location.location_id === options.locationId) && (!options.activeLocationIds || options.activeLocationIds.has(location.location_id)))
+  const locations = options.locationId === undefined ? product.locations : product.locations.filter(location => location.location_id === options.locationId)
   if (product.kind === 'stay') return stayBookingReadiness(db, organizationId, product, { requireActive, currency: options.currency })
   if (requireActive && !product.active) missing.push('active')
   if (product.order_url) return { ready: missing.length === 0, missing }
@@ -2576,12 +2627,12 @@ export async function productBookingReadiness(db: DbClient, organizationId: stri
     }
     missing.push(...setup.missing)
   }
-  const { firstBookableOpening, sessionAllocationPredicate } = await import('~/server/utils/availability')
   const scheduled = options.scheduledScopes ?? (await bookingScheduleScopes(db, organizationId, [product.id])).get(product.id)
   if (!options.requireAllocation && !options.prepareAllocation) {
     if (!scopes.some(scope => scheduled?.has(scope))) missing.push('booking.schedule')
     return { ready: missing.length === 0, missing }
   }
+  const { firstBookableOpening, sessionAllocationPredicate } = await import('~/server/utils/availability')
   const env = options.env
   let allocation: BatchQuery | undefined
   if (product.booking?.duration_minutes && scopes.length && (scheduled?.size || options.prepareAllocation)) {

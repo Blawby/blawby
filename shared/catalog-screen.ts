@@ -1,3 +1,5 @@
+import type { ProductKind } from './product-details'
+
 export interface CatalogRow {
   id: string
   label: string
@@ -13,6 +15,8 @@ export interface CatalogRow {
   group?: string
   plan?: string | null
   native?: string
+  /** The product kinds this Add offering action creates. */
+  kind_options?: Array<{ value: ProductKind; label: string }>
   replace?: boolean
   query?: Record<string, string>
   status?: 'success' | 'neutral' | 'error'

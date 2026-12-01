@@ -222,10 +222,6 @@ export function useDashboardOrganization() {
     return {
       catalog: `${base}/products`,
       newLocation: `${base}/locations/new`,
-      posts: `${base}/website/posts`,
-      pages: `${base}/website/pages`,
-      blog: `${base}/website/blog`,
-      qa: `${base}/website/qa`,
       reviews: `${base}/website/reviews`,
     }
   })

@@ -188,6 +188,8 @@ test('authored practice-area pages record their linked offering for recently vie
   const base = seededSiteURL('legal')
   const headers = seededSiteHeaders('legal')
   await openTenantPage(page, base + '/', headers)
+  const consultation = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Talk to an attorney', exact: true }) })
+  await expect(consultation.getByRole('link', { name: 'Request a consultation', exact: true })).toHaveAttribute('href', '/schedule')
   await context.addCookies([{ name: 'kc_analytics_consent', value: encodeURIComponent(JSON.stringify({ kc_analytics: true })), url: base }])
   const recorded = page.waitForResponse(response => response.url().endsWith('/api/analytics/track')
     && response.request().method() === 'POST' && response.request().postDataJSON()?.event_type === 'pageview'

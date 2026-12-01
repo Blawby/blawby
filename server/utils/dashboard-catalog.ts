@@ -10,7 +10,7 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
 import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
-import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
+import { PRICING_NOTE_HANDLE, PRODUCT_KINDS, PRODUCT_KIND_LABELS } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import type { CatalogRow, CatalogScreen } from '~/shared/catalog-screen'
 import type { Product } from '~/server/types/products'
@@ -90,6 +90,17 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   }
   const screen: CatalogScreen = { title: location ? `${location.title} catalog` : 'Catalog', fields: [], rows: [], empty_title: 'No offerings' }
   const wide = isOrganizationWideRole(organization.role)
+  function createOffering(sectionId?: string): CatalogRow {
+    // All offers the generic product form. A filtered catalog opens its chosen type,
+    // including the dedicated Add home form for the stay filter.
+    const selectedKind = sectionId !== undefined || kind === 'menu' ? 'dish' : kind
+    const kinds = PRODUCT_KINDS.filter(value => selectedKind === 'all' ? value !== 'stay' : value === selectedKind)
+    return {
+      id: 'create-offering', native: 'create-offering', label: sectionId ? 'Create a dish' : 'Add offering',
+      query: { ...(location ? { location_id: location.id } : {}), ...(sectionId ? { section_id: sectionId } : {}) },
+      kind_options: kinds.map(value => ({ value, label: PRODUCT_KIND_LABELS[value] })),
+    }
+  }
   if (query.view === 'menu' || query.view === 'section') {
     const locationId = location?.id
     const sections = menu.filter(section => section.location_id === null || section.location_id === locationId)
@@ -116,7 +127,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
           { ...edit('section-photo', 'Photo'), image: mediaStillUrl(section.image) },
           edit('section-membership', 'Choose dishes'),
           edit('section-move', 'Move a dish'),
-          edit('create-offering', 'Create a dish'),
+          ...(can_create ? [createOffering(section.id)] : []),
           edit('section-items', 'Order items'),
           edit('delete-section', 'Delete section'),
         )
@@ -136,9 +147,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
       ]
     }
   } else {
-    if (wide && can_create && query.native === '1') screen.rows.push({
-      id: 'create-offering', label: 'Add offering', native: 'create-offering', query: {},
-    })
+    if (wide && can_create && query.native === '1') screen.rows.push(createOffering())
     if ((kind === 'all' || kind === 'menu') && offers('menu')) {
       const hasSharedMenu = menu.some(section => section.location_id === null)
         || products.some(product => product.kind === 'dish' && !product.has_location)

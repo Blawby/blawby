@@ -1,4 +1,6 @@
-// The Blawby app's version, as it sends it in X-Blawby-App-Version:
+export const ANDROID_PACKAGE_NAME = 'com.blawby.app'
+
+// The Blawby iOS app's version, as it sends it in X-Blawby-App-Version:
 // marketing version (build), from CFBundleShortVersionString and CFBundleVersion.
 const VERSION = /^(\d{1,5})(?:\.(\d{1,5}))?(?:\.(\d{1,5}))? \((\d{1,5})(?:\.(\d{1,5}))?(?:\.(\d{1,5}))?\)$/
 

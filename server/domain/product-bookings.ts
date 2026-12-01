@@ -360,9 +360,9 @@ async function readBookingCreation(db: DbClient, ...input: Parameters<typeof pre
 }
 /** The authenticated member creates a booking through the selected offering's inventory. */
 export async function createMemberBooking(event: H3Event, input: {
-  body: Record<string, unknown>; operator: Omit<BookingOperator, 'userId'>; financialWritesAllowed?: boolean
-} & ({ dashboard: Awaited<ReturnType<typeof dashboardMemberQuery>>; principal?: never; productId: string; slug?: never }
-  | { principal: MemberAccessPrincipal; dashboard?: never; slug: string; productId?: never })) {
+  body: Record<string, unknown>; operator: Omit<BookingOperator, 'userId'>; financialWritesAllowed?: boolean; productId: string
+} & ({ dashboard: Awaited<ReturnType<typeof dashboardMemberQuery>>; principal?: never }
+  | { principal: MemberAccessPrincipal; dashboard?: never })) {
   const { body, operator } = input
   const env = input.dashboard ? input.dashboard.env : input.principal.env
   const db = env.DB

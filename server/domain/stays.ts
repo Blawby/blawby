@@ -2037,7 +2037,6 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     const earlier = await replay()
     if (earlier) return publish(earlier)
   }
-  if (channel === 'direct' && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
   // After the replay: a stay already saved under this key is returned, not re-judged.
   assertGuestEmail(env, fields.guest_email)
   if (!imported) assertStayCheckoutHorizon(fields.check_out_date, homeToday(home.timezone))

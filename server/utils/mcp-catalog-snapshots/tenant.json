@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:30b8071f36844504fd11378c54b5894d3c74d2977f03146ef7c542fe7349b807",
-  "documentationFingerprint": "sha256:a4ad5a69d9855457c3ae4d5592ee0ba70d20e86916038946f5d937223cdb40e1",
+  "fingerprint": "sha256:b11e5d645403776487f64a8d7d5adbf3f4e2d921679ad947b28a62a00f1ae510",
+  "documentationFingerprint": "sha256:9a24be2a99d04c3ccc14176a23ec3e431e2a53bf72e8688090370d71256bf83f",
   "tools": [
     {
       "name": "add_organization_language",
@@ -30976,7 +30976,8 @@
               "product_session_id",
               "party_size",
               "source",
-              "guest_acknowledgement"
+              "guest_acknowledgement",
+              "guest_email"
             ]
           },
           {
@@ -31064,7 +31065,7 @@
             "type": "boolean"
           },
           "guest_email": {
-            "description": "Email address for the guest on this booking.",
+            "description": "The guest's own email address. Required for a timed booking. A stay may leave it out when the guest gave none: the guest cannot be messaged until it is added with update_product_booking. Never use a placeholder or made-up address.",
             "format": "email",
             "maxLength": 254,
             "type": "string"
@@ -31120,12 +31121,12 @@
               "null"
             ]
           },
-          "product_session_id": {
-            "description": "Available time from list_product_booking_sessions.",
+          "product_id": {
+            "description": "Offering or home ID from list_products.",
             "type": "string"
           },
-          "product_slug": {
-            "description": "Offering slug from list_products or get_product.",
+          "product_session_id": {
+            "description": "Available time from list_product_booking_sessions.",
             "type": "string"
           },
           "product_variant_id": {
@@ -31149,9 +31150,8 @@
           }
         },
         "required": [
-          "product_slug",
+          "product_id",
           "guest_name",
-          "guest_email",
           "idempotency_key"
         ],
         "type": "object"

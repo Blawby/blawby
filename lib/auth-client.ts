@@ -12,6 +12,15 @@ import { forgetPushSubscription } from '~/composables/usePushSubscription'
 export const authClient = createAuthClient({
   fetchOptions: {
     async onRequest(context) {
+      // The same session can switch workspace in a native app while this browser is hidden.
+      // Keep Better Auth's mount/visibility refresh lifecycle, but read the current selection.
+      if (import.meta.client && context.method === 'GET' && /^\/dashboard(?:\/|$)/.test(window.location.pathname)) {
+        const url = new URL(context.url, window.location.origin)
+        if (url.pathname === '/api/auth/get-session') {
+          url.searchParams.set('disableCookieCache', 'true')
+          context.url = url
+        }
+      }
       const pageEventId = import.meta.client
         ? await Promise.race([pageEventIdFor(window.location.pathname), whenLeaving()])
         : null

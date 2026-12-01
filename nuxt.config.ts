@@ -164,7 +164,7 @@ export default defineNuxtConfig({
     serverBundle: false,
     clientBundle: {
       scan: {
-        globInclude: ['**/*.{vue,jsx,tsx,md,mdc,mdx}', '{composables,shared,utils}/**/*.ts', 'app.config.ts', 'server/domain/tasks.ts'],
+        globInclude: ['**/*.{vue,jsx,tsx,md,mdc,mdx}', '{composables,shared,utils}/**/*.ts', 'app.config.ts', 'server/domain/tasks.ts', 'server/utils/dashboard-menu.ts'],
       },
       icons: [
         'lucide:menu',

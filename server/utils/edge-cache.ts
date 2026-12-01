@@ -8,7 +8,7 @@ import { hostnameOf, isNonProductionHost } from '~/server/utils/tenant-hosts'
 import { isNonIndexableHost } from '~/server/utils/seo-policy'
 import { PREVIEW_COOKIE_NAME } from '~/server/utils/preview-token'
 
-export const PUBLIC_CACHE_REVISION_SQL = '(SELECT id FROM public_resource_cache_invalidations WHERE organization_id = o.id ORDER BY rowid DESC LIMIT 1)'
+export const PUBLIC_CACHE_REVISION_SQL = '(SELECT id FROM public_resource_cache_invalidations WHERE rowid = (SELECT MAX(rowid) FROM public_resource_cache_invalidations WHERE organization_id = o.id))'
 
 /** The committed change ledger owns cache generations; keep the first read for this request's writes too. */
 export function publicCacheRevision(event: H3Event | HTTPEvent, db: DbClient, organizationId: string, committedRevision?: string | null): Promise<string | null> {

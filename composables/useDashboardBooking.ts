@@ -17,7 +17,7 @@ export type DashboardNightBooking =
   | { booking: ManagedNightBooking; manage: true; can_message_guest: boolean; home: BookingHome }
   | { booking: NightBooking<StayTurnover>; manage: false; home: TurnoverBookingHome }
 export type DashboardBooking = DashboardNightBooking | { booking: DashboardBookingDetails & { unit: 'slot' }; manage: boolean }
-export type AccountNightBooking = Omit<GuestStay, 'stay'> & { booking: NightBooking<StayDetail> }
+export type AccountNightBooking = Omit<GuestStay, 'stay'> & { booking: NightBooking<GuestStay['stay']> }
 
 export const dashboardBookingPath = (bookingId: string) => `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
 export const dashboardBookingKey = (organizationSlug: string, bookingId: string) => `dashboard-booking:${organizationSlug}:${bookingId}`
@@ -30,6 +30,7 @@ export function isNightBooking(value: unknown): value is { booking: NightBooking
 export function isBookingDetailsResponse(value: unknown): value is { booking: DashboardBookingDetails } {
   return isRecord(value)
     && isRecord(value.booking)
+    && Array.isArray(value.booking.available_actions) && value.booking.available_actions.every(action => typeof action === 'string')
     && (value.booking.type === 'booking'
       ? typeof value.booking.conversation_id === 'string' && typeof value.booking.booking_id === 'string' && value.booking.payment_id === null
       : value.booking.type === 'payment' && typeof value.booking.payment_id === 'string'
@@ -73,7 +74,10 @@ export function isDashboardBooking(value: unknown): value is DashboardBooking {
 }
 
 export function isAccountNightBooking(value: unknown): value is AccountNightBooking {
-  return isRecord(value) && isNightBooking(value) && isGuestStay({ ...value, stay: { ...value.booking, id: value.booking.booking_id } })
+  if (!isRecord(value) || !isRecord(value.booking)) return false
+  const actions = value.booking.available_actions
+  return Array.isArray(actions) && actions.every(action => typeof action === 'string') && isNightBooking(value)
+    && isGuestStay({ ...value, stay: { ...value.booking, id: value.booking.booking_id } })
 }
 
 

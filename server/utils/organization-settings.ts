@@ -215,7 +215,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       status_label,
       font_label: ORGANIZATION_FONT_OPTIONS.find(option => option.value === font_preset)!.label,
       vertical_label: getVerticalLabel(updatedOrganization.vertical),
-      booking_title: updatedOrganization.vertical === 'service' ? 'Consultation settings' : updatedOrganization.vertical === 'restaurant' ? 'Reservation settings' : 'Booking settings',
+      booking_title: consultation ? 'Consultation settings' : updatedOrganization.vertical === 'restaurant' ? 'Reservation settings' : 'Booking settings',
       booking_summary: consultation
         ? { native: 'Accepting consultation requests online', native_disabled: 'Inquiries only (offline scheduling)', external_url: 'Scheduling through an external website' }[consultation.mode]
         : lodgingChoice ? lodgingChoice.label : questions.length ? `${questions.length} intake ${questions.length === 1 ? 'question' : 'questions'} configured` : 'Contact fields only',

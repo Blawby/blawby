@@ -3,6 +3,7 @@ import test, { type TestContext } from 'node:test'
 import { Miniflare } from 'miniflare'
 
 import { drainPublicResourceCacheInvalidations, purgePublicResourceCacheNow, type OrganizationChangeDrainEnv } from '../../server/utils/public-resource-cache.ts'
+import { PUBLIC_CACHE_REVISION_SQL } from '../../server/utils/edge-cache.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
 import { articleCategoryMembershipQuery, createArticleCategory } from '../../server/utils/content/article-categories.ts'
 import { updateBlogLifecycle, updateBlogPost } from '../../server/utils/content/publishing.ts'
@@ -128,6 +129,7 @@ test('article evidence attributes meaningful persisted changes and excludes unch
 
 test('cache invalidation drain enforces the durable work lifecycle', async (t) => {
   const { db, kv } = await migratedCacheD1(t)
+  assert.equal(await db.prepare(`SELECT ${PUBLIC_CACHE_REVISION_SQL} AS revision FROM organization o WHERE o.id='org'`).first('revision'), null)
   await t.test('validates its domain before taking work and purges both cache contracts', async () => {
     await insertInvalidation(db, {
       id: 'pending', status: 'pending', createdAt: '2026-01-01T00:00:00.000Z',
@@ -173,6 +175,7 @@ test('cache invalidation drain enforces the durable work lifecycle', async (t) =
     for (const status of ['processed', 'failed'] as const) {
       await insertInvalidation(db, { id: `old-${status}`, status, processedAt: '2026-08-01T00:00:00.000Z', createdAt: '2026-08-01T00:00:00.000Z' })
     }
+    assert.equal(await db.prepare(`SELECT ${PUBLIC_CACHE_REVISION_SQL} AS revision FROM organization o WHERE o.id='org'`).first('revision'), 'old-failed')
 
     await assert.rejects(
       drainPublicResourceCacheInvalidations(db, failingKv, cacheEnv, { organizationId: 'org', invalidationId: 'changed', now }),

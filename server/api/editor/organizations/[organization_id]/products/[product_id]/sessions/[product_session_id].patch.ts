@@ -9,7 +9,7 @@ import { getRouterParam } from 'nitro/h3'
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
   const productId = getRouterParam(event, 'product_id')
-  const sessionId = getRouterParam(event, 'product_session_id')
+  const sessionId = getRouterParam(event, 'product_session_id', { decode: true })
   if (!organizationId || !productId || !sessionId) return jsonResponse({ error: 'Organization, product and session IDs are required' }, { status: 400 })
   try {
     const { db, env, session: auth, organization } = await requireProductAccess(event, organizationId, productId)

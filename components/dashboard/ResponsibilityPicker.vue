@@ -1,6 +1,6 @@
 <template>
   <UAlert v-if="error" color="error" variant="soft" :description="getErrorMessage(error, 'People could not be loaded.')" :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => refresh() }]" />
-  <p v-else-if="status !== 'success'" class="text-muted">Loading people…</p>
+  <DashboardContentLoading v-else-if="status !== 'success'" label="Loading people" />
   <template v-else>
     <UAlert v-if="assignmentError" class="mb-3" color="error" variant="soft" :description="assignmentError" />
     <URadioGroup v-model="selection" :items="options" :disabled="disabled" variant="card" indicator="end" color="neutral" class="w-full" :ui="{ item: 'items-center' }">

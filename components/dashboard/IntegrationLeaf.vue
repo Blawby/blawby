@@ -63,7 +63,7 @@
         </div>
       </div>
 
-      <p v-if="itemsLoading" class="text-sm text-muted">Finding your {{ definition.items.plural }}…</p>
+      <DashboardContentLoading v-if="itemsLoading" :label="`Finding your ${definition.items.plural}`" />
       <UAlert v-else-if="itemsError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="itemsError" />
       <p v-else-if="!items.length" class="text-sm text-muted">{{ itemsEmpty }}</p>
 

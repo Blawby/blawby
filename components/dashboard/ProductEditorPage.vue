@@ -101,9 +101,9 @@
       @update:model-value="changeStayTab"
     />
     <UAlert v-if="arrivalTab && arrivalError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Arrival guide could not be loaded" :description="arrivalError" />
-    <p v-if="arrivalTab && !arrivalHome && !arrivalError" role="status" class="w-full text-base text-muted">Loading arrival guide…</p>
+    <DashboardContentLoading v-if="arrivalTab && !arrivalHome && !arrivalError" label="Loading arrival guide" />
     <!-- What this home costs on the plan, from the quote the write is decided by: included, billed, or past what Basic includes. -->
-    <p v-if="homeQuotePending" role="status" class="mb-6 w-full text-sm text-muted">Loading home cost…</p>
+    <DashboardContentLoading v-if="homeQuotePending" label="Loading home cost" />
     <UAlert v-else-if="homeQuoteError" class="mb-6 w-full" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(homeQuoteError, 'The plan could not be read')" />
     <p v-else-if="homeBilling" data-testid="home-billing-line" class="mb-6 w-full text-sm text-muted">
       {{ homeBilling.text }}
@@ -181,7 +181,7 @@
   >
     <template v-if="arrivalTab" #default>
       <UAlert v-if="previewFailure" color="error" variant="soft" title="Arrival guide could not be opened" :description="previewFailure" class="m-6" />
-      <p v-else-if="!arrivalHome" role="status" class="p-6">Loading arrival guide…</p>
+      <DashboardContentLoading v-else-if="!arrivalHome" label="Loading arrival guide" />
       <div v-else class="h-full overflow-auto">
         <div class="mx-auto w-full space-y-10 p-6" :class="previewViewport === 'mobile' ? 'max-w-[390px]' : 'max-w-3xl'" data-testid="arrival-guide-preview">
           <p class="text-sm text-muted">Private preview for your team</p>
@@ -200,7 +200,7 @@
       <div class="mx-auto w-full max-w-2xl p-6">
         <h2 class="mb-8 text-2xl font-semibold text-highlighted">Choose a location to preview</h2>
         <UAlert v-if="locationsError" color="error" :description="getErrorMessage(locationsError, 'Locations could not be loaded')" />
-        <p v-else-if="locationsPending" role="status">Loading locations…</p>
+        <DashboardContentLoading v-else-if="locationsPending" label="Loading locations" />
         <EditorNavigationList v-else-if="previewLocationChoices[0]?.items.length" :groups="previewLocationChoices" />
         <DashboardEmptyState v-else illustration="/images/offers/mappin.webp" title="This dish has no locations" description="Add the dish to a location to preview its menu page." :actions="[{ label: 'Locations', to: sectionPath('locations'), color: 'neutral' }]" />
       </div>

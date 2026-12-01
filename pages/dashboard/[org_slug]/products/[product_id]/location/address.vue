@@ -7,7 +7,7 @@
     :save-to="level.to.value ?? undefined"
   />
   <DashboardLeafPanel v-else id="location-address" title="Address" :footer="false" :error="p.loadError.value || p.stayLocationError.value || ''">
-    <p v-if="!p.loadError.value && !p.stayLocationError.value" role="status" class="text-muted">Loading location…</p>
+    <DashboardContentLoading v-if="!p.loadError.value && !p.stayLocationError.value" label="Loading location" />
   </DashboardLeafPanel>
 </template>
 

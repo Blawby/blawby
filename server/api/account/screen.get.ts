@@ -1,4 +1,5 @@
 import { defineHandler, HTTPError } from 'nitro'
+import { isAPIError } from 'better-auth/api'
 import { getQuery } from 'nitro/h3'
 import { accountRows, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountRowId } from '~/shared/account-screen'
 import type { CatalogScreen } from '~/shared/catalog-screen'
@@ -71,12 +72,22 @@ export default defineHandler(async event => {
     const timezone = getQuery(event).timezone
     if (typeof timezone !== 'string' || !isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid timezone', data: { code: 'INVALID_TIMEZONE', field: 'timezone' } })
     const auth = createAuth(env)
-    const [sessions, linked_accounts] = await Promise.all([
-      auth.api.listSessions({ headers: event.req.headers }),
-      view === 'account-login' ? auth.api.listUserAccounts({ headers: event.req.headers }) : null,
-    ])
-    screen = deviceScreen(sessions, session.session.token, timezone)
-    if (view === 'account-login') return jsonResponse({ linked_accounts, devices: screen }, { headers: { 'cache-control': 'private, no-store' } })
+    try {
+      const [sessions, linked_accounts] = await Promise.all([
+        auth.api.listSessions({ headers: event.req.headers }),
+        view === 'account-login' ? auth.api.listUserAccounts({ headers: event.req.headers }) : null,
+      ])
+      screen = deviceScreen(sessions, session.session.token, timezone)
+      if (view === 'account-login') return jsonResponse({ linked_accounts, devices: screen }, { headers: { 'cache-control': 'private, no-store' } })
+    } catch (error) {
+      if (!isAPIError(error)) throw error
+      throw new HTTPError({
+        statusCode: error.statusCode,
+        message: error.body?.code === 'SESSION_NOT_FRESH' ? 'Sign in again to view your sign-in methods and device history.' : error.message,
+        data: error.body,
+        cause: error,
+      })
+    }
   } else {
     throw new HTTPError({ statusCode: 404, message: 'Account screen not found', data: { code: 'ACCOUNT_SCREEN_NOT_FOUND' } })
   }

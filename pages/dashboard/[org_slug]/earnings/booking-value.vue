@@ -16,7 +16,7 @@
         </section>
         <p v-if="!data.reports.length" class="text-sm text-muted">{{ data.empty_label }}</p>
       </template>
-      <p v-else-if="status === 'pending'" role="status" class="text-sm text-muted">Loading booking value…</p>
+      <DashboardContentLoading v-else-if="status === 'pending'" label="Loading booking value" />
     </div>
   </DashboardLeafPanel>
 </template>

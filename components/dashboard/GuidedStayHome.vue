@@ -4,7 +4,7 @@
     :position="position" :total="flow?.steps.length" :next-label="step?.action" :back-label="finishing ? undefined : flow?.back_label"
     :exit-label="finishing ? undefined : flow?.exit_label ?? 'Save & exit'" :exit-disabled="uploadingPhotos || !step || draftChanged" :busy="pending || selectingAddress"
     :disabled="incomplete || uploadingPhotos || draftChanged" @next="advance" @back="back" @exit="saveAndExit">
-    <USkeleton v-if="!step && pending" class="h-12 w-3/4" />
+    <DashboardContentLoading v-if="!step && pending" label="Loading setup" />
     <fieldset v-if="step" :inert="finishing">
       <div v-if="step.id === 'address-search'" class="space-y-4">
         <GooglePlacePicker v-model="addressQuery" v-model:selecting="selectingAddress" purpose="address" :placeholder="step.search_placeholder" @select="selectAddress" />

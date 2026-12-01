@@ -532,6 +532,11 @@ it. Temporary state (a picker, popover, confirmation) is not in it.
 - Views keep their query: `?collection=`, `?tab=`, `?kind=`.
 - Data is awaited with `await useAsyncData`, so the old screen stays until the
   next can render. No skeleton for first paint.
+- An empty destination waiting on a client read uses `DashboardContentLoading`: a
+  small indicator in a clear region, with its label available to assistive
+  technology. List and grid editors share it; loading never fabricates records
+  or adds card borders. Existing records stay visible during refresh. Saving,
+  uploads and image loading keep feedback local to the operation.
 - A mode is a query on its record's URL: translations are
   `?editMode=translations&locale=<locale>`, opened by
   `DashboardResourceLocalization`.

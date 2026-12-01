@@ -6,7 +6,6 @@
       title="Blog"
       :items="listItems"
       :loading="status === 'pending'"
-      :thumbnail-skeleton="true"
       :error="loadError"
       empty-title="No posts yet"
       empty-illustration="/images/empty-states/documents.webp"

@@ -59,7 +59,7 @@
       <!-- A booking search reads every date (#2103): a booking found outside this month opens its day, and the calendar moves there. -->
       <section v-if="bookingSearch" class="mb-6" aria-label="Bookings found" data-testid="calendar-booking-search">
         <UAlert v-if="foundError" color="error" variant="soft" title="Bookings could not be searched" :description="getErrorMessage(foundError, 'Booking search failed')" />
-        <USkeleton v-else-if="finding && !foundBookings.length" class="h-16 w-full" />
+        <DashboardContentLoading v-else-if="finding && !foundBookings.length" label="Searching bookings" />
         <p v-else-if="!foundBookings.length" class="py-4 text-center text-sm text-muted">No results for “{{ bookingSearch }}”</p>
         <ul v-else class="divide-y divide-default overflow-hidden rounded-xl ring ring-default">
           <li v-for="booking in foundBookings" :key="booking.booking_id">
@@ -103,7 +103,7 @@
 
       <CalendarGrid v-if="view === 'homes' || view === 'places'" :key="view" :view="view" />
       <template v-else-if="view !== 'year'">
-        <USkeleton v-if="month.status === 'loading'" class="h-96 w-full" />
+        <DashboardContentLoading v-if="month.status === 'loading'" label="Loading month" />
         <UAlert
           v-else-if="month.status === 'error'"
           color="error"
@@ -199,7 +199,7 @@
       <div v-else-if="view === 'year'" class="grid grid-cols-1 gap-x-8 gap-y-12 py-4 sm:grid-cols-2 xl:grid-cols-3">
         <section v-for="block in yearMonths" :key="block.key" class="text-center" :data-month="block.key">
           <button type="button" class="text-sm font-semibold text-highlighted hover:text-primary" @click="openMonth(block.key)">{{ block.label }}</button>
-          <USkeleton v-if="block.status === 'loading'" class="mt-6 h-40 w-full" />
+          <DashboardContentLoading v-if="block.status === 'loading'" :label="`Loading ${block.label}`" />
           <UAlert
             v-else-if="block.status === 'error'"
             class="mt-6"

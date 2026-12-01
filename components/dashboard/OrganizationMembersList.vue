@@ -2,7 +2,7 @@
   <Teleport v-if="actionsTarget && data?.inviteRoles.length" :to="'#' + actionsTarget" defer>
     <UButton icon="i-lucide-user-plus" color="neutral" variant="soft" square aria-label="Invite a team member" :to="level.path.value + '/invite'" />
   </Teleport>
-  <p v-if="status === 'pending' && !data" role="status" class="py-3 text-sm text-muted">Loading team…</p>
+  <DashboardContentLoading v-if="status === 'pending' && !data" label="Loading team" />
   <UAlert v-else-if="loadError" color="error" variant="soft" title="The team could not be loaded" :description="getErrorMessage(loadError, 'Members request failed')" :actions="[{ label: 'Retry', onClick: () => refresh() }]" />
   <div v-else-if="data" class="space-y-6">
     <section aria-labelledby="team-members">

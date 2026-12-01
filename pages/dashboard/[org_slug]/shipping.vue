@@ -6,7 +6,7 @@
   -->
   <DashboardIndexPanel id="organization-shipping" title="Shipping and pickup">
     <UAlert v-if="error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(error, 'Shipping could not be loaded')" />
-    <p v-else-if="pending" role="status" class="text-muted">Loading shipping…</p>
+    <DashboardContentLoading v-else-if="pending" label="Loading shipping" />
     <EditorNavigationList v-else :groups="groups" :active-item="level.child.value === 'new' ? `new-${String(route.query.location_id ?? '')}` : level.child.value" />
   </DashboardIndexPanel>
 </template>

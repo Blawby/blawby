@@ -31,7 +31,7 @@
             <UInput v-model="draft.date" type="date" class="w-full" />
           </UFormField>
           <UFormField label="Time">
-            <p v-if="sessionsStatus === 'pending'" class="text-sm text-muted">Loading open times…</p>
+            <DashboardContentLoading v-if="sessionsStatus === 'pending'" label="Loading open times" />
             <UAlert v-else-if="sessionsError" color="error" variant="soft" :description="getErrorMessage(sessionsError, 'Open times could not be loaded')" />
             <p v-else-if="!times.length" class="text-sm text-muted">No open times on this day.</p>
             <!-- The guest picker's times: a grid of pills, the chosen one filled. -->

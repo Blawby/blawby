@@ -44,9 +44,7 @@
     </div>
 
     <!-- Grid -->
-    <div v-if="mediaStatus === 'pending' && !media?.media.length" class="grid grid-cols-4 gap-2 sm:grid-cols-5 lg:grid-cols-6 overflow-y-auto max-h-80" role="status" aria-label="Loading media...">
-      <div v-for="i in 12" :key="i" class="aspect-square rounded-lg bg-elevated/70 animate-pulse border-2 border-transparent" />
-    </div>
+    <DashboardContentLoading v-if="mediaStatus === 'pending' && !media?.media.length" label="Loading media" />
 
     <DashboardEmptyState v-else-if="!mediaError && media?.media.length === 0" :illustration="kindFilter === 'image' ? '/images/empty-states/photos.webp' : undefined" :title="kindFilter === 'image' ? 'No photos yet. Upload your first photo.' : 'No matching media.'" />
 

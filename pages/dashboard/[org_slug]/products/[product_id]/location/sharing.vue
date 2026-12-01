@@ -25,7 +25,7 @@
         <figcaption class="border-t border-default px-4 py-4 text-sm text-muted">{{ specificLocation && !preview.public_area?.center ? 'Add a map pin to show your home’s specific location. Until then, your listing shows the approximate area.' : preview.public_area?.approximate ? 'Your listing shows the approximate area. Your exact pin and street address stay private.' : 'Your listing shows a precise pin. Your street address stays private.' }}</figcaption>
       </figure>
     </template>
-    <p v-else-if="!editor.error.value && !p.loadError.value" role="status" class="text-muted">Loading location…</p>
+    <DashboardContentLoading v-else-if="!editor.error.value && !p.loadError.value" label="Loading location" />
   </DashboardLeafPanel>
 </template>
 

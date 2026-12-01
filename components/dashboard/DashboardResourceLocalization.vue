@@ -34,10 +34,7 @@
         </UFormField>
         <p v-if="localeOptions.find(option => option.value === locale)?.status === 'disabled'" class="text-sm text-muted" data-testid="translation-publication-state">Not published. Saving this translation keeps the language private.</p>
 
-        <div v-if="loadingLanguages" class="space-y-3">
-          <USkeleton class="h-16 rounded-lg" />
-          <USkeleton class="h-16 rounded-lg" />
-        </div>
+        <DashboardContentLoading v-if="loadingLanguages" label="Loading languages" />
         <UAlert
           v-else-if="languageError"
           color="error"
@@ -51,9 +48,7 @@
         </div>
 
         <template v-else-if="locale">
-          <div v-if="loading" class="space-y-3">
-            <USkeleton v-for="field in fields" :key="field.key" class="h-24 rounded-lg" />
-          </div>
+          <DashboardContentLoading v-if="loading" label="Loading translation" />
           <template v-else-if="loaded">
             <UFormField
               v-for="field in fields"

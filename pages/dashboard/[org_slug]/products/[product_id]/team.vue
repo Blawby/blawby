@@ -14,7 +14,7 @@
     <section v-if="canManageAccess" class="mt-8 space-y-4 border-t border-default pt-6" aria-labelledby="guest-messaging-access">
       <h2 id="guest-messaging-access" class="font-semibold text-highlighted">Listing access</h2>
       <UAlert v-if="accessError || saveAccessError" color="error" variant="soft" :description="saveAccessError || getErrorMessage(accessError, 'Listing access could not be loaded')" />
-      <p v-else-if="accessPending" class="text-sm text-muted" role="status">Loading access…</p>
+      <DashboardContentLoading v-else-if="accessPending" label="Loading access" />
       <ul v-if="access" class="divide-y divide-default">
         <li v-for="member in cohosts" :key="member.member_id" class="py-3">
           <UFormField :label="member.name" :description="member.email">

@@ -55,7 +55,7 @@
 
       <ChannelReservationSummary v-if="data && status === 'success' && data.channel_reservations.length" class="mt-10" :rows="data.channel_reservations" :month="monthTitle" :presentation="data.presentation" />
     </template>
-    <p v-else role="status" class="text-sm text-muted">Loading performance…</p>
+    <DashboardContentLoading v-else label="Loading performance" />
   </DashboardLeafPanel>
 </template>
 

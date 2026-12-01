@@ -68,9 +68,12 @@ export const PUBLIC_CONTENT_SECTION_QUERIES = {
   blog: `SELECT DISTINCT NULL AS location_id, 1 AS site FROM content_documents
           WHERE organization_id = ? AND kind = 'article' AND row_role = 'root' AND status = 'published' AND visibility = 'listed'
             AND (metadata_json ->> '$.collection') = 'blog'`,
-  photos: `SELECT DISTINCT mp.owner_id AS location_id, 1 AS site FROM media_placements mp JOIN media_assets ma ON ma.id = mp.asset_id
-            WHERE mp.organization_id = ? AND mp.owner_type = 'business_location' AND mp.slot = 'gallery' AND mp.status = 'active'
-              AND ma.kind = 'image' AND ma.status = 'active'`,
+  // From the business's own locations: media_placements is indexed by owner, not by business.
+  photos: `SELECT DISTINCT mp.owner_id AS location_id, 1 AS site FROM business_locations bl
+            JOIN media_placements mp ON mp.owner_type = 'business_location' AND mp.owner_id = bl.id AND mp.slot = 'gallery'
+              AND mp.organization_id = bl.organization_id AND mp.status = 'active'
+            JOIN media_assets ma ON ma.id = mp.asset_id AND ma.kind = 'image' AND ma.status = 'active'
+            WHERE bl.organization_id = ?`,
 } as const
 
 export type PublicContentSection = keyof typeof PUBLIC_CONTENT_SECTION_QUERIES

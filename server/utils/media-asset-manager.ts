@@ -411,15 +411,19 @@ export function mediaPlacementsQuery(input: {
   placementIds?: { sql: string }
 }): BatchQuery {
   const owners = Array.isArray(input.owners) ? { sql: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet([...new Set(input.owners)].filter(Boolean))] } : input.owners
+  const organization = typeof input.organizationId === 'string' ? '?' : input.organizationId.sql
+  const organizationParams = typeof input.organizationId === 'string' ? [input.organizationId] : []
   return {
     query: `
     SELECT mp.id AS placement_id, mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.presentation_json,
            ${tableColumnsSql(schema.media_assets, 'ma')}
       FROM media_placements mp
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
-     WHERE mp.organization_id = ${typeof input.organizationId === 'string' ? '?' : input.organizationId.sql}
-       AND ((mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND mp.owner_id IN (${owners.sql}))
-         ${input.includeOrganizationFallback ? "OR (mp.owner_type = 'organization' AND mp.owner_id = mp.organization_id AND mp.slot = 'social_share')" : ''})
+     -- A named owner type reads by owner, so the business's other placements are not walked.
+     WHERE ${typeof input.ownerType === 'string' ? '+' : ''}mp.organization_id = ${organization}
+       -- Named placements are read by id, not by walking every placement of their owners.
+       AND ((${input.placementIds ? '+' : ''}mp.owner_type = ${typeof input.ownerType === 'string' ? '?' : input.ownerType.sql} AND mp.owner_id IN (${owners.sql}))
+         ${input.includeOrganizationFallback ? `OR (mp.owner_type = 'organization' AND mp.owner_id = ${organization} AND mp.slot = 'social_share')` : ''})
        -- A turnover checklist's reference photos are read only by the checklist (server/domain/turnover-checklists.ts).
        ${input.slot ? 'AND mp.slot IN (SELECT value FROM json_each(?))' : "AND mp.slot NOT GLOB 'turnover_checklist.*'"}
        ${input.placementIds ? `AND mp.id IN (${input.placementIds.sql})` : ''}
@@ -428,7 +432,8 @@ export function mediaPlacementsQuery(input: {
        AND NOT ${privateMediaPlacementSql('mp')}
      ORDER BY mp.owner_id, mp.slot, mp.sort_order
   `,
-    params: [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...(owners.params ?? []), ...(input.slot ? [d1JsonStringSet([input.slot].flat())] : [])],
+    params: [...organizationParams, ...(typeof input.ownerType === 'string' ? [input.ownerType] : []), ...(owners.params ?? []),
+      ...(input.includeOrganizationFallback ? organizationParams : []), ...(input.slot ? [d1JsonStringSet([input.slot].flat())] : [])],
   }
 }
 

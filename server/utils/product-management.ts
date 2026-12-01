@@ -620,16 +620,17 @@ export function preparePublicProductSelection(organizationId: string | { sql: st
  * Public page grids name their offerings once, as `catalog_ids`, and every
  * relationship and readiness statement reads that set.
  */
-export function preparePublishedOfferingGrid(organization: { sql: string }, predicate: string) {
-  const selection = organizationProductSelection({ organizationId: organization, publishedOnly: true })
+export function preparePublishedOfferingGrid(scope: { sql: string }, predicate: string, organization: { sql: string }) {
+  // Only the selection asks whether the page shows offerings; every part reads its result.
+  const selection = organizationProductSelection({ organizationId: scope, publishedOnly: true })
   const ids = { name: 'catalog_ids', query: `SELECT p.id ${selection.selection} AND (${predicate})`, params: selection.params }
-  const catalog = { query: 'SELECT id FROM catalog_ids' }
-  const relations = prepareProductRelations(organization, catalog)
+  // A card shows offering facts, prices, stock and readiness: a home's rooms and accessibility are read on its own page.
+  const relations = productHydrationQueries(organization, { query: 'SELECT id FROM catalog_ids' })
   return {
     ids,
     queries: [
       { query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM catalog_ids) ORDER BY p.name, p.id` },
-      ...relations.queries,
+      ...relations,
       bookingScheduleScopesQuery(organization, { query: `SELECT p.id FROM products p
         WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM catalog_ids) AND (p.order_url IS NULL OR p.order_url = '')` }),
       checkoutSellerQuery({
@@ -639,7 +640,7 @@ export function preparePublishedOfferingGrid(organization: { sql: string }, pred
     ],
     async read([products, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
       const records = (products!.results as Row[]).map(mapProductRow)
-      const offers = relations.read(records, rows.slice(0, relations.queries.length))
+      const offers = hydrateProductRows(records, rows.slice(0, relations.length), new Map(), new Map())
       const scheduledScopes = scheduleScopesFromRows(rows.at(-2)!.results as BookingScheduleScopeRow[])
       let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
       return publicProductWindow(db, organizationId, offers, undefined, env,

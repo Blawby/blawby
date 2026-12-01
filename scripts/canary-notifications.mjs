@@ -1,6 +1,19 @@
 #!/usr/bin/env node
 import { createHash, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { parseArgs } from 'node:util'
 import { spawnYarn } from './utils/spawn-yarn.mjs'
+import { getResendClient, resendData } from '../server/utils/resend.ts'
+
+const { values: options } = parseArgs({ options: {
+  'newsletter-preflight': { type: 'boolean' },
+  'base-url': { type: 'string' },
+  'organization-a': { type: 'string' },
+  'organization-b': { type: 'string' },
+  'article-a': { type: 'string' },
+  'article-b': { type: 'string' },
+  'timing-segment': { type: 'string' },
+} })
 
 function required(name) {
   const value = process.env[name]?.trim()
@@ -11,8 +24,8 @@ function required(name) {
 const quote = value => `'${value.replace(/'/g, "''")}'`
 const recipientHash = value => createHash('sha256').update(value.toLowerCase().trim()).digest('hex')
 
-function read(sql) {
-  const result = spawnYarn(['wrangler', 'd1', 'execute', 'DB', '--remote', '--json', '--command', sql], {
+function read(sql, local = false) {
+  const result = spawnYarn(['wrangler', 'd1', 'execute', 'DB', ...(local ? ['--local', '--env', 'e2e'] : ['--remote']), '--json', '--command', sql], {
     stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
   })
   if (result.error) throw result.error
@@ -20,6 +33,93 @@ function read(sql) {
   const [response] = JSON.parse(result.stdout)
   if (!response?.success || !Array.isArray(response.results)) throw new Error('Unexpected production canary database response')
   return response.results
+}
+
+/** A read-only plan for the newsletter real-send canary, using only existing local fixtures. */
+async function newsletterPreflight() {
+  const recipient = required('CANARY_LOGIN_EMAIL').toLowerCase()
+  if (recipient !== 'paulchrisluke+app-review@gmail.com') throw new Error('The newsletter canary recipient must be the existing review login')
+  const base = new URL(options['base-url'] ?? 'http://localhost:3000')
+  if (!['localhost', '127.0.0.1'].includes(base.hostname)) throw new Error('Newsletter canaries use a local disposable Worker and D1')
+  const targets = ['a', 'b'].map(key => {
+    const organization_id = options[`organization-${key}`]
+    const article_id = options[`article-${key}`]
+    if (!organization_id || !article_id) throw new Error(`Provide explicit --organization-${key} and --article-${key} from the existing local fixture`)
+    return { organization_id, article_id, sending_domain: `canary-news-${key}.blawby.com`, from_email: `newsletter@canary-news-${key}.blawby.com` }
+  })
+  if (targets[0].organization_id === targets[1].organization_id || targets[0].article_id === targets[1].article_id) throw new Error('The newsletter canary needs two distinct local businesses and articles')
+  const resend = getResendClient(process.env)
+  const usage = await resendData('usage.get', () => resend.usage.get())
+  const segments = await resendData('segments.list', () => resend.segments.list({ limit: 100 }))
+  const contact = await resendData('contacts.get', () => resend.contacts.get({ email: recipient }), { notFound: 'null' })
+  const suppression = await resendData('suppressions.get', () => resend.suppressions.get(recipient), { notFound: 'null' })
+  const domains = []
+  let after
+  for (;;) {
+    const page = await resendData('domains.list', () => resend.domains.list({ limit: 100, ...(after ? { after } : {}) }))
+    domains.push(...page.data)
+    if (!page.has_more) break
+    if (!page.data.at(-1)) throw new Error('Resend returned an empty domains page with has_more=true')
+    after = page.data.at(-1).id
+  }
+  let paginationSample = null
+  if (options['timing-segment']) {
+    const segment = await resendData('segments.get', () => resend.segments.get(options['timing-segment']))
+    let cursor
+    let requests = 0
+    let contacts = 0
+    const started = performance.now()
+    for (;;) {
+      const page = await resendData('contacts.list', () => resend.contacts.list({ segmentId: segment.id, limit: 1, ...(cursor ? { after: cursor } : {}) }))
+      requests += 1
+      contacts += page.data.length
+      if (!page.has_more || requests === 10) break
+      if (!page.data.at(-1)) throw new Error('Resend returned an empty timing page with has_more=true')
+      cursor = page.data.at(-1).id
+    }
+    paginationSample = { segment_id: segment.id, page_size: 1, requests, contacts_read: contacts, elapsed_ms: Math.round(performance.now() - started) }
+  }
+  let fixture
+  try {
+    if (!existsSync('.wrangler/state/v3/d1')) throw new Error('Local D1 has not been set up and seeded in this checkout')
+    fixture = { status: 'read', rows: read(`SELECT o.id AS organization_id, o.name, o.slug, o.status, o.onboarding_status,
+      d.id AS article_id, d.title, d.status AS article_status, d.visibility,
+      json_extract(o.settings_json, '$.newsletter') AS newsletter_json,
+      (SELECT json_group_array(json_object('plan', s.plan, 'status', s.status, 'period_end', s.periodEnd)) FROM subscription s WHERE s.referenceId = o.id) AS subscriptions,
+      (SELECT count(*) FROM content_blocks b WHERE b.document_id = d.id AND b.type = 'subscribe') AS signup_blocks,
+      EXISTS (SELECT 1 FROM broadcasts b WHERE b.content_document_id = d.id) AS already_broadcast
+      FROM organization o JOIN content_documents d ON d.organization_id = o.id AND d.row_role = 'root' AND d.kind = 'article'
+      WHERE ${targets.map(target => `(o.id = ${quote(target.organization_id)} AND d.id = ${quote(target.article_id)})`).join(' OR ')}`, true) }
+  } catch (error) {
+    fixture = { status: 'failed', reason: error instanceof Error ? error.message : String(error) }
+  }
+  const senderDomains = []
+  for (const target of targets) {
+    const found = domains.filter(domain => domain.name === target.sending_domain)
+    if (found.length > 1) throw new Error(`Resend has duplicate domains named ${target.sending_domain}`)
+    senderDomains.push({ ...target, domain: found.length ? await resendData('domains.get', () => resend.domains.get(found[0].id)) : null })
+  }
+  const blockers = []
+  if (fixture.status !== 'read' || fixture.rows.length !== 2) blockers.push('The two explicit local published article fixtures must exist')
+  if (fixture.status === 'read' && fixture.rows.some(row => row.status !== 'active' || row.onboarding_status !== 'active' || row.article_status !== 'published' || row.visibility !== 'listed' || row.already_broadcast)) blockers.push('Each fixture needs a live site and an unsent published, listed article')
+  if (fixture.status === 'read' && fixture.rows.some(row => !JSON.parse(row.subscriptions).some(subscription => subscription.plan === 'business' && ['active', 'trialing'].includes(subscription.status) && (subscription.period_end === null || subscription.period_end > Date.now() / 1000)))) blockers.push('Each local fixture must have an active Business plan through Better Auth before newsletter setup')
+  if (contact?.unsubscribed) blockers.push('The named recipient has a global marketing opt-out; this canary will not clear it')
+  if (suppression) blockers.push('The named recipient is on the provider suppression list')
+  if (usage.segments.limit !== null && usage.segments.used + 2 > usage.segments.limit) blockers.push('The provider plan has insufficient space for two dedicated newsletter segments')
+  if (usage.contacts.used + (contact ? 0 : 1) > usage.contacts.limit) blockers.push('The provider contact allowance is full')
+  if (usage.domains.limit !== null && usage.domains.used + senderDomains.filter(target => target.domain === null).length > usage.domains.limit) blockers.push('The provider plan has insufficient space for the two dedicated sending domains')
+  console.log(JSON.stringify({
+    status: blockers.length ? 'blocked' : 'ready_for_review', mode: 'newsletter_preflight', writes: 0, emails: 0,
+    maximum_canary_emails: 4, recipient, local_base_url: base.origin, fixture, sender_domains: senderDomains,
+    provider_usage: usage,
+    existing_segments: segments,
+    provider_pagination_sample: paginationSample,
+    existing_verified_sending_domains: domains.filter(domain => domain.status === 'verified' && domain.capabilities.sending === 'enabled').map(domain => ({ id: domain.id, name: domain.name })),
+    existing_recipient: contact ? { id: contact.id, unsubscribed: contact.unsubscribed } : null,
+    required_operations: ['Configure each dedicated sender through the local newsletter operation', 'Publish only the DNS records Resend returns for those new domains', 'Verify both domains and finish audience setup through the local newsletter operation', 'Insert each signup block through the existing article editor', 'Send two confirmation emails to the named canary and confirm them', 'Send article A once; concurrent and repeated sends must add no deliveries', 'Unsubscribe A through its provider link, then send article B once', 'Read back both audiences, topic preferences and broadcast recipients; preserve unrelated contact state'],
+    blockers,
+  }, null, 2))
+  if (blockers.length) process.exitCode = 1
 }
 
 async function request(url, expectedStatus, options) {
@@ -117,7 +217,7 @@ async function main() {
   throw new Error(`No provider acceptance receipt for: ${missing.join(', ')}`)
 }
 
-main().catch(error => {
+(options['newsletter-preflight'] ? newsletterPreflight() : main()).catch(error => {
   console.error(error)
   process.exitCode = 1
 })

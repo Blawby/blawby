@@ -64,6 +64,18 @@ export const PAYMENTS_FEE_RATE = 0.014
 /** Managed ads' share of the connected Google Ads account's spend. */
 export const AD_SPEND_RATE = 0.1
 
+/** Newsletter contact storage follows Resend's model, including retained opt-outs. */
+export const NEWSLETTER_CONTACTS = Object.freeze({ included: 1000, block_size: 1000, block_price: 2000 })
+
+/** The last reported number of additional contact blocks bills once per period. */
+export function newsletterContactBlocks(contacts: number): number {
+  if (!Number.isSafeInteger(contacts) || contacts < 0) throw new Error('Newsletter contacts must be a nonnegative integer')
+  return Math.ceil(Math.max(contacts - NEWSLETTER_CONTACTS.included, 0) / NEWSLETTER_CONTACTS.block_size)
+}
+
+export const NEWSLETTER_PRICING = `${NEWSLETTER_CONTACTS.included.toLocaleString('en-US')} contacts included; ${formatPlanPrice(NEWSLETTER_CONTACTS.block_price)} per additional ${NEWSLETTER_CONTACTS.block_size.toLocaleString('en-US')} contacts/month`
+export const NEWSLETTER_BILLING = 'Additional contacts are billed in blocks, rounded up, at the end of the period. Retained unsubscribed contacts count toward your allowance.'
+
 /** USD cents as the pricing page writes a plan price: "$49", "$2,000". The catalog sells in USD only. */
 export function formatPlanPrice(cents: number): string {
   return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 })
@@ -117,6 +129,7 @@ export const BUSINESS_ADDITIONS = Object.freeze([
   { id: 'google-ads', label: 'Google Ads campaigns', summary: 'List and inspect campaigns; create Search campaigns and update status or budgets' },
   { id: 'calendar-sync', label: 'Google Calendar sync', summary: 'Busy on your calendar? Booked out on your website. New bookings show up on your calendar' },
   { id: 'airbnb-sync', label: 'Airbnb sync', summary: 'Reservations, nightly rates and open dates stay in step with Airbnb' },
+  { id: 'newsletter', label: 'Newsletters', summary: NEWSLETTER_PRICING },
 ] as const)
 
 /**
@@ -170,6 +183,16 @@ export const BILLING_METERS = Object.freeze({
     plans: [BUSINESS_PLAN_ID],
     unitAmountDecimal: String(AD_SPEND_RATE),
     description: `${ratePercent(AD_SPEND_RATE)}% of monthly ad spend for campaigns we manage.`,
+  }),
+  newsletter_contacts: Object.freeze({
+    name: 'Newsletter contacts',
+    eventName: 'blawby_newsletter_contacts',
+    replacementEventName: 'blawby_newsletter_contacts',
+    formula: 'last',
+    unitLabel: '1k contacts',
+    plans: [BUSINESS_PLAN_ID],
+    unitAmountDecimal: String(NEWSLETTER_CONTACTS.block_price),
+    description: `${NEWSLETTER_PRICING}. ${NEWSLETTER_BILLING}`,
   }),
 } as const)
 

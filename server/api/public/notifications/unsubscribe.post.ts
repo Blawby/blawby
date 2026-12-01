@@ -11,7 +11,7 @@
 // else, so the URL is the only place the target can travel.
 
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
-import { disableCategoryEmail } from '~/server/domain/notification-preferences'
+import { setCategoryEmail } from '~/server/domain/notification-preferences'
 import { parseUnsubscribeTarget, verifyUnsubscribeToken } from '~/server/utils/unsubscribe'
 
 export default defineHandler(async (event) => {
@@ -31,7 +31,7 @@ export default defineHandler(async (event) => {
   // Unsubscribing silences the email, not the whole category: an owner who
   // still wants the WhatsApp alert keeps it. Written as one statement rather
   // than read-then-write, so a settings save landing in between is not undone.
-  await disableCategoryEmail(db, target.userId, target.category, { origin: 'user', env })
+  await setCategoryEmail(db, target.userId, target.category, false, { origin: 'user', env })
   return jsonResponse({ success: true, category: target.category })
 })
 import { defineHandler } from 'nitro';

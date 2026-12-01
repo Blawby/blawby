@@ -64,6 +64,7 @@ one model in `useOrganizationSettingsNavigation`.
 | Preferences | `O/website/preferences`: Status, Languages, Domains, Currency |
 | Pages | `O/website/pages`, a page `O/website/pages/:pageId` |
 | Blog, Posts, Reviews, Q&A, Brand | `O/website/blog`, `/posts`, `/reviews`, `/qa`, `/brand` |
+| Newsletter | `O/website/newsletter`: retained contacts, sender email and sending-domain DNS verification; the native Website index opens the same editor |
 | Locations | `O/locations`, a location `O/locations/:locationSlug` |
 | Team | `O/team` |
 | Connections | `O/integrations` |

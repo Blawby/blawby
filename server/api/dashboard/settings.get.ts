@@ -15,6 +15,6 @@ export default defineHandler(async event => {
   const plan = query.view === 'website' ? prepareWebsiteSettings({ sql: BATCH_VIEWER.organization }, env) : prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
   const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-  const result = plan.read(rows)
+  const result = await plan.read(rows)
   return jsonResponse(query.view === 'website' ? result : { success: true, settings: result })
 })

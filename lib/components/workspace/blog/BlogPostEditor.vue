@@ -243,7 +243,7 @@ const saveLabel = computed(() => {
   // Pending media remains on the canvas, outside the saved document.
   return contentDirty.value || blocks.value.some(block => !isSavable(block)) ? 'Unsaved changes' : 'Saved'
 })
-type InserterBlockType = 'image' | 'video' | 'faq' | 'how_to' | 'cta' | 'divider' | 'transcript'
+type InserterBlockType = 'image' | 'video' | 'faq' | 'how_to' | 'cta' | 'subscribe' | 'divider' | 'transcript'
 
 /**
  * Writes the article as the canvas holds it and takes back what the canvas

@@ -28,6 +28,7 @@ import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/cont
 import { recentPostCardsQuery } from '~/server/utils/post-management'
 import { parseSiteNavigation, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, getVerticalLabel, type OrganizationVertical } from '~/utils/vertical-copy'
+import { newsletterOrganizationQuery, newsletterIndexCount, type NewsletterOrganization } from '~/server/domain/newsletter'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
 
@@ -129,15 +130,17 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
   const settings = prepareSettingsPayload(organizationId, env)
   const pages = prepareTenantPages(organizationId)
   return {
-    queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId)],
-    read(rows: D1Result[]) {
+    queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId)],
+    async read(rows: D1Result[]) {
       const saved = settings.read(rows.slice(0, settings.queries.length))
-      const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -2), saved.id)
+      const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -3), saved.id)
+      const newsletter = rows.at(-1)!.results[0] as NewsletterOrganization
       return {
         success: true, settings: saved,
         pages: pageRows, tasks: pageTasks(pageRows),
         source_locale,
-        articles: recentArticleCards(rows.at(-2)!.results), posts: rows.at(-1)!.results,
+        articles: recentArticleCards(rows.at(-3)!.results), posts: rows.at(-2)!.results,
+        newsletter: { contacts: await newsletterIndexCount(env, newsletter) },
       }
     },
   }

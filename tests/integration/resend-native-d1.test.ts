@@ -12,7 +12,7 @@ import { buildReplyToken, InboundEmailRejection, parseReplyToAddress } from '../
 import { notifyGuestThreadReply } from '../../server/utils/notifications.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { reconcileProductNewsContacts, reconcileProductNewsFromProvider, syncProductNewsContact } from '../../server/domain/product-news-contacts.ts'
-import { disableCategoryEmail, getNotificationPreferences, setNotificationPreference } from '../../server/domain/notification-preferences.ts'
+import { setCategoryEmail, getNotificationPreferences, setNotificationPreference } from '../../server/domain/notification-preferences.ts'
 import { sendArticleBroadcast } from '../../server/domain/article-broadcast.ts'
 import { buildUnsubscribeUrls } from '../../server/utils/unsubscribe.ts'
 import { applySchema } from './support/schema.ts'
@@ -613,13 +613,13 @@ test('Product News reconciliation projects eligible users onto the Segment and T
   try {
     await seedUsers(db)
     // Already in Resend: a banned person still in the Segment, and a Segment
-    // member with no local account at all (deleted, or changed address).
+    // visitor with no Blawby account, confirmed into the provider audience.
     resend.addContact('banned@provider-proof.com', { segments: [SEGMENT], topic: 'opt_in' })
     resend.addContact('gone@provider-proof.com', { segments: [SEGMENT], topic: 'opt_in' })
 
     const first = await reconcileProductNewsContacts(db, PROVIDER_ENV)
     assert.deepEqual(first.failures, [])
-    assert.deepEqual(first.counts, { created: 2, resubscribed: 0, segment_added: 2, segment_removed: 2, topic_subscribed: 1, topic_unsubscribed: 1, local_opted_out: 0 })
+    assert.deepEqual(first.counts, { created: 2, segment_added: 2, segment_removed: 1, topic_subscribed: 1, topic_unsubscribed: 1, local_opted_out: 0 })
     const on = resend.contacts.get('on@provider-proof.com')!
     const off = resend.contacts.get('off@provider-proof.com')!
     assert.deepEqual([on.segments.has(SEGMENT), on.topics.get(TOPIC), on.unsubscribed], [true, 'opt_in', false])
@@ -627,16 +627,16 @@ test('Product News reconciliation projects eligible users onto the Segment and T
     assert.deepEqual([off.segments.has(SEGMENT), off.topics.get(TOPIC), off.unsubscribed], [true, 'opt_out', false])
     // Ineligible people leave the Segment but keep their global Contact.
     assert.equal(resend.contacts.get('banned@provider-proof.com')!.segments.has(SEGMENT), false)
-    assert.equal(resend.contacts.get('gone@provider-proof.com')!.segments.has(SEGMENT), false)
+    assert.equal(resend.contacts.get('gone@provider-proof.com')!.segments.has(SEGMENT), true)
     for (const email of ['unverified@provider-proof.com', 'anonymous@provider-proof.com', 'fixture@example.test']) {
       assert.equal(resend.contacts.has(email), false, `${email} must not become a Contact`)
     }
     const members = [...resend.contacts.values()].filter(contact => contact.segments.has(SEGMENT)).map(contact => contact.email).sort()
-    assert.deepEqual(members, ['off@provider-proof.com', 'on@provider-proof.com'])
+    assert.deepEqual(members, ['gone@provider-proof.com', 'off@provider-proof.com', 'on@provider-proof.com'])
 
     const writesBefore = resend.writes().length
     const second = await reconcileProductNewsContacts(db, PROVIDER_ENV)
-    assert.deepEqual(second.counts, { created: 0, resubscribed: 0, segment_added: 0, segment_removed: 0, topic_subscribed: 0, topic_unsubscribed: 0, local_opted_out: 0 })
+    assert.deepEqual(second.counts, { created: 0, segment_added: 0, segment_removed: 0, topic_subscribed: 0, topic_unsubscribed: 0, local_opted_out: 0 })
     assert.equal(resend.writes().length, writesBefore)
 
     // A failed Resend operation is reported, not skipped over.
@@ -674,7 +674,18 @@ test('Product News opt-in, opt-out and provider unsubscribes follow the exact su
     await reconcileProductNewsContacts(db, PROVIDER_ENV)
     assert.equal(on().unsubscribed, true)
 
-    // Explicit opt-in is the one action that re-subscribes globally.
+    // A category opt-in cannot re-enable this address for another business.
+    const beforeBlockedOptIn = resend.writes().length
+    await assert.rejects(
+      setNotificationPreference(db, PROVIDER_ENV, 'user-on', 'product_news', { email: true, whatsapp: false, push: false }),
+      (error: unknown) => (error as { data?: { code?: string } }).data?.code === 'GLOBAL_MARKETING_UNSUBSCRIBED',
+    )
+    assert.equal(on().unsubscribed, true)
+    assert.equal((await getNotificationPreferences(db, 'user-on')).product_news.email, false)
+    assert.equal(resend.writes().length, beforeBlockedOptIn)
+
+    // The recipient can change their global preference at the provider itself.
+    on().unsubscribed = false
     await setNotificationPreference(db, PROVIDER_ENV, 'user-on', 'product_news', { email: true, whatsapp: false, push: false })
     assert.deepEqual([on().unsubscribed, on().topics.get(TOPIC), on().segments.has(SEGMENT)], [false, 'opt_in', true])
 
@@ -704,6 +715,7 @@ test('Product News opt-in, opt-out and provider unsubscribes follow the exact su
     assert.equal(await reconcileProductNewsFromProvider(db, PROVIDER_ENV, 'nobody@provider-proof.com'), 'no_user')
 
     // A reconciliation that finds a Resend Topic opt-out keeps it.
+    on().unsubscribed = false
     await setNotificationPreference(db, PROVIDER_ENV, 'user-on', 'product_news', { email: true, whatsapp: false, push: false })
     on().topics.set(TOPIC, 'opt_out')
     const drift = await reconcileProductNewsContacts(db, PROVIDER_ENV)
@@ -714,7 +726,7 @@ test('Product News opt-in, opt-out and provider unsubscribes follow the exact su
     // The signed footer unsubscribe is the person's own opt-out.
     await syncProductNewsContact(db, PROVIDER_ENV, 'user-on', 'user_opt_in')
     await db.prepare("UPDATE user_notification_preferences SET email_enabled = 1 WHERE user_id = 'user-on' AND category = 'product_news'").run()
-    await disableCategoryEmail(db, 'user-on', 'product_news', { origin: 'user', env: PROVIDER_ENV })
+    await setCategoryEmail(db, 'user-on', 'product_news', false, { origin: 'user', env: PROVIDER_ENV })
     assert.equal(on().topics.get(TOPIC), 'opt_out')
     assert.equal(on().unsubscribed, false)
   } finally {
@@ -729,8 +741,9 @@ test('a platform article is sent once as a Resend Broadcast, and the stored row 
     await seedUsers(db)
     const published = new Date(Date.now() - 60_000).toISOString()
     for (const statement of [
-      "INSERT INTO organization (id, name, slug, subdomain, theme_id, status, default_currency, timezone) VALUES ('org-platform', 'Blawby', 'platform', 'blawby', 'blawby-theme-v1', 'active', 'USD', 'UTC')",
+      "INSERT INTO organization (id, name, slug, subdomain, theme_id, status, onboarding_status, default_currency, timezone) VALUES ('org-platform', 'Blawby', 'platform', 'blawby', 'blawby-theme-v1', 'active', 'active', 'USD', 'UTC')",
       "INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('locale-platform-en', 'org-platform', 'en', 1, 'published')",
+      "INSERT INTO organization_domains (id, organization_id, domain, type, role, status) VALUES ('domain-platform', 'org-platform', 'proof.example', 'custom', 'canonical', 'active')",
       `INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, slug, summary, status, visibility, published_at, first_published_at, metadata_json)
        VALUES ('article-proof', 'org-platform', 'article', 'root', 'en', 'Proof article', 'proof-article', 'Why proof matters', 'published', 'listed', '${published}', '${published}', '{"collection":"blog"}')`,
       // The body as authors write it: a title line repeated from the document,
@@ -744,7 +757,7 @@ test('a platform article is sent once as a Resend Broadcast, and the stored row 
     const send = () => sendArticleBroadcast(db, PROVIDER_ENV, { organizationId: 'org-platform', postId: 'article-proof' })
     const rowCount = async () => (await db.prepare("SELECT count(*) AS n FROM broadcasts WHERE content_document_id = 'article-proof'").first<{ n: number }>())!.n
 
-    // Resend refuses the send: the claimed row goes with it, so the article can be sent again.
+    // Resend refuses the draft: no article record exists, so it can be submitted again.
     resend.failNext('POST /broadcasts')
     await assert.rejects(send, /broadcasts\.create failed/)
     assert.equal(await rowCount(), 0)
@@ -756,7 +769,7 @@ test('a platform article is sent once as a Resend Broadcast, and the stored row 
     const creates = resend.calls.filter(call => call.method === 'POST' && call.path === '/broadcasts')
     assert.equal(creates.length, 2)
     const draft = creates[1]!.body as Record<string, string | boolean>
-    assert.deepEqual([draft.segment_id, draft.topic_id, draft.subject, draft.from, draft.send], [SEGMENT, TOPIC, 'Proof article', 'Blawby <hello@blawby.com>', true])
+    assert.deepEqual([draft.segment_id, draft.topic_id, draft.subject, draft.from, draft.send], [SEGMENT, TOPIC, 'Proof article', 'Blawby <hello@blawby.com>', undefined])
     assert.equal(sent.public_url, 'https://proof.example/blog/proof-article')
     if (typeof draft.html !== 'string' || typeof draft.text !== 'string') throw new Error('Broadcast was created without html and text')
     assert.ok(draft.html.includes('{{{RESEND_UNSUBSCRIBE_URL}}}'))
@@ -768,7 +781,7 @@ test('a platform article is sent once as a Resend Broadcast, and the stored row 
     assert.ok(draft.text.includes('Show the receipts before the pitch.'))
     assert.ok(!draft.html.includes('/api/public/notifications/unsubscribe'))
     // Two more requests — overlapping, or a client retrying a timed-out call —
-    // are refused by the stored row and never reach Resend.
+    // read the same provider Broadcast and never create or send another.
     const again = await Promise.allSettled([send(), send()])
     for (const outcome of again) {
       assert.equal(outcome.status, 'rejected')

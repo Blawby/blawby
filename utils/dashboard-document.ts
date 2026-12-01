@@ -56,7 +56,7 @@ export function rendersProductArrival(panel: string, query: Record<string, unkno
 
 /** Independent record editors own their reads; the hidden Website index does not. */
 export function needsWebsiteSettings(panel: string) {
-  return !/^\/website\/(?:(?:posts|reviews)\/[^/]+|blog\/categories)(?:\/|$)/.test(panel)
+  return !/^\/website\/(?:(?:posts|reviews)\/[^/]+|blog\/categories|newsletter)(?:\/|$)/.test(panel)
 }
 
 export function rendersStayHomeSetup(panel: string, query: Record<string, unknown>) {

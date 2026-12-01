@@ -62,6 +62,10 @@ export async function reportStripeMeterUsage(
   identifier?: string,
 ): Promise<void> {
   const { eventName, replacementEventName } = BILLING_METERS[key]
+  if (eventName === replacementEventName) {
+    await stripe.billing.meterEvents.create({ event_name: eventName, payload: { stripe_customer_id: customer, value: String(value) }, ...(identifier ? { identifier } : {}) }, identifier ? { idempotencyKey: identifier } : undefined)
+    return
+  }
   const payload = { stripe_customer_id: customer, value: String(value) }
   const transition = contract?.transition
   const replacementIdentifier = identifier ? `blawby:${identifier}` : undefined
@@ -123,6 +127,7 @@ export async function replaceRenewedStripeMeters(stripe: Stripe, event: Stripe.E
   const replacement = selectMeteredPrices(catalog, 'blawby')
   const items = []
   for (const key of BILLING_METER_KEYS) {
+    if (legacy[key].id === replacement[key].id) continue
     const current = contract.items.data.filter(item => item.price.id === legacy[key].id)
     if (!current.length) continue
     const original = current[0]!

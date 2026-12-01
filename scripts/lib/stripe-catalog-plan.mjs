@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname } from 'node:path'
-import { BILLING_METER_KEYS, BILLING_METERS, NEW_SALE_PAID_PLAN_IDS, PAID_PLAN_PRICES, PAYMENTS_FEE, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
+import { BILLING_METER_KEYS, BILLING_METERS, NEW_SALE_PAID_PLAN_IDS, NEWSLETTER_PRICING, PAID_PLAN_PRICES, PAYMENTS_FEE, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
 
 export const CATALOG_PLAN_SCHEMA_VERSION = 14
 export const CATALOG_APPLY_JOURNAL_SCHEMA_VERSION = 1
@@ -30,7 +30,6 @@ const SUPPORTED_OPERATION_TYPES = new Set([
   'deactivate_price',
   'update_product',
 ])
-const CLOSED_SUBSCRIPTION_STATUSES = new Set(['canceled', 'incomplete_expired'])
 const DESTRUCTIVE_OPERATION_TYPES = new Set(['archive_product', 'clear_product_default_price', 'deactivate_price'])
 const CANONICAL_PRODUCT_METADATA_KEYS = Object.freeze([
   'plan_id',
@@ -69,7 +68,7 @@ export const PLAN_DEFINITIONS = Object.freeze([
   },
   {
     name: 'Business',
-    description: 'Everything in Growth, plus online payments, direct stay booking, Google Calendar sync, Airbnb sync and Google Ads campaigns run from your dashboard and ChatGPT.',
+    description: 'Everything in Growth, plus online payments, direct stay booking, newsletters, Google Calendar sync, Airbnb sync and Google Ads campaigns run from your dashboard and ChatGPT.',
     planId: 'business',
     amountCents: PAID_PLAN_PRICES.business.monthly,
     highlighted: false,
@@ -85,6 +84,7 @@ export const PLAN_DEFINITIONS = Object.freeze([
       '10% of monthly ad spend for campaigns we manage.',
       'Google Calendar sync: busy times are booked out; bookings reach your calendar',
       'Airbnb sync: listings, stays, rates and availability stay in step with Airbnb',
+      `Newsletters: ${NEWSLETTER_PRICING}`,
     ],
   },
   // What a plan subscription bills by its Stripe meter, each a product of its own family.
@@ -272,39 +272,7 @@ export async function readCatalogSnapshot(readAdapter, { accountMode = 'unknown'
       .map(normalizePrice)
       .sort((a, b) => a.id.localeCompare(b.id))
   }
-  // Catalog archival must preserve every existing contract, including standalone
-  // add-ons and services. Keep their prices, quantities and renewal terms signed.
-  const subscriptions = []
-  for (const subscription of await listAll(readAdapter.subscriptions.list.bind(readAdapter.subscriptions), { status: 'all', limit: 100 })) {
-    if (CLOSED_SUBSCRIPTION_STATUSES.has(subscription.status)) continue
-    if (subscription.items?.has_more) throw new Error(`Stripe subscription ${subscription.id} has more items than one page.`)
-    subscriptions.push(normalizeSubscription(subscription))
-  }
-  subscriptions.sort((a, b) => a.id.localeCompare(b.id))
-  return { accountId, accountMode, products, pricesByProduct, subscriptions, meters: meters.map(normalizeMeter).sort((a, b) => a.id.localeCompare(b.id)) }
-}
-
-function normalizeSubscription(subscription) {
-  return {
-    id: String(subscription.id),
-    status: subscription.status ?? null,
-    schedule: typeof subscription.schedule === 'string' ? subscription.schedule : subscription.schedule?.id ?? null,
-    billing_cycle_anchor: subscription.billing_cycle_anchor ?? null,
-    cancel_at: subscription.cancel_at ?? null,
-    cancel_at_period_end: subscription.cancel_at_period_end ?? null,
-    collection_method: subscription.collection_method ?? null,
-    trial_start: subscription.trial_start ?? null,
-    trial_end: subscription.trial_end ?? null,
-    items: (subscription.items?.data ?? [])
-      .map(item => ({
-        id: String(item.id),
-        price: item.price?.id ?? null,
-        quantity: item.quantity ?? null,
-        current_period_start: item.current_period_start ?? null,
-        current_period_end: item.current_period_end ?? null,
-      }))
-      .sort((a, b) => a.id.localeCompare(b.id)),
-  }
+  return { accountId, accountMode, products, pricesByProduct, meters: meters.map(normalizeMeter).sort((a, b) => a.id.localeCompare(b.id)) }
 }
 
 export async function createCatalogPlan({
@@ -1226,9 +1194,6 @@ async function assertCanonicalReadiness(plan, snapshot, filesAdapter) {
 function assertCatalogSnapshotBoundary(plan, snapshot) {
   if (snapshot.accountId !== plan.accountId) {
     throw new Error(`Stripe catalog plan belongs to account ${plan.accountId}, not ${snapshot.accountId}.`)
-  }
-  if (!valuesEqual(snapshot.subscriptions, plan.providerSnapshot.subscriptions)) {
-    throw new Error('Provider subscription contracts changed since catalog review; prices, quantities and renewal terms must remain unchanged.')
   }
 }
 

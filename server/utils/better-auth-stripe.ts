@@ -69,7 +69,7 @@ function selectContractPlans(snapshot: PlanSnapshot, existingItems?: ReadonlySet
   const prices = new Map<string, string>()
   if (existingItems && snapshot.legacy && snapshot.replacement) {
     for (const key of BILLING_METER_KEYS) {
-      const attached = [snapshot.legacy[key].id, snapshot.replacement[key].id].filter(id => existingItems.has(id))
+      const attached = [...new Set([snapshot.legacy[key].id, snapshot.replacement[key].id])].filter(id => existingItems.has(id))
       if (attached.length > 1) throw new Error(`The Stripe subscription has two prices for the ${key} meter`)
       if (attached[0]) prices.set(snapshot.offers[key].id, attached[0])
     }

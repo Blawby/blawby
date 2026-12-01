@@ -107,7 +107,7 @@ export async function setNotificationPreference(
 }
 
 /**
- * Turns one category's email off without reading the row first.
+ * Sets one category’s email choice without reading the row first.
  *
  * An unsubscribe silences the email and leaves WhatsApp and push alone, but
  * doing that as read-then-write would let a settings save between the two be
@@ -115,26 +115,27 @@ export async function setNotificationPreference(
  * person with no row yet gets one carrying the category's default WhatsApp and
  * push settings.
  */
-export async function disableCategoryEmail(
+export async function setCategoryEmail(
   db: DbClient,
   userId: string,
   category: NotificationCategory,
+  enabled: boolean,
   change: PreferenceChange,
 ): Promise<void> {
-  if (isMandatoryEmailCategory(category)) {
+  if (isMandatoryEmailCategory(category) && !enabled) {
     throw new Error(`${category} email cannot be disabled`)
   }
   await execute(
     db,
     `INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled, updated_at)
-     VALUES (?, ?, 0, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+     VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
      ON CONFLICT (user_id, category) DO UPDATE SET
-       email_enabled = 0,
+       email_enabled = excluded.email_enabled,
        updated_at = excluded.updated_at`,
-    [userId, category, NOTIFICATION_CATEGORY_DEFAULTS[category].whatsapp ? 1 : 0, NOTIFICATION_CATEGORY_DEFAULTS[category].push ? 1 : 0],
+    [userId, category, enabled ? 1 : 0, NOTIFICATION_CATEGORY_DEFAULTS[category].whatsapp ? 1 : 0, NOTIFICATION_CATEGORY_DEFAULTS[category].push ? 1 : 0],
   )
   if (category === 'product_news' && change.origin === 'user') {
-    await syncProductNewsContact(db, change.env, userId, 'user_opt_out')
+    await syncProductNewsContact(db, change.env, userId, enabled ? 'user_opt_in' : 'user_opt_out')
   }
 }
 

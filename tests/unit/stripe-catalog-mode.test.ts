@@ -87,7 +87,7 @@ test('Business catalog consolidates new sales without repricing existing contrac
   assert.equal(plan.providerSnapshotSha256, sha256Json(original))
   assert.deepEqual(plan.operations.filter(operation => operation.type.includes('subscription')), [])
   assert.deepEqual(plan.operations.filter(operation => operation.type === 'create_product').map(operation => operation.planId),
-    ['business', 'homes', 'captured_volume', 'stripe_cost', 'ad_spend', 'newsletter_contacts', 'strategy'])
+    ['business', 'homes', 'captured_volume', 'stripe_cost', 'ad_spend', 'strategy'])
   // Each plan is one flat monthly price; the $39 Growth price a subscription is on is retired for new sales only.
   const growthPrice = plan.operations.find(operation => operation.type === 'create_price' && operation.planId === 'growth')
   assert.deepEqual(growthPrice?.params, { currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, billing_scheme: 'per_unit', unit_amount: 4900 })
@@ -96,7 +96,7 @@ test('Business catalog consolidates new sales without repricing existing contrac
   assert.deepEqual(businessPrice?.params, { currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, billing_scheme: 'per_unit', unit_amount: 14900 })
   // A meter per billed count or fee, then the monthly metered price on it.
   assert.deepEqual(plan.operations.filter(operation => operation.type === 'create_meter').map(operation => [operation.params.event_name, operation.params.default_aggregation.formula]), [
-    ['krabiclaw_homes', 'last'], ['krabiclaw_captured_volume', 'sum'], ['krabiclaw_stripe_cost', 'sum'], ['krabiclaw_ad_spend', 'sum'], ['blawby_newsletter_contacts', 'last'],
+    ['krabiclaw_homes', 'last'], ['krabiclaw_captured_volume', 'sum'], ['krabiclaw_stripe_cost', 'sum'], ['krabiclaw_ad_spend', 'sum'],
   ])
   assert.deepEqual(plan.operations.find(operation => operation.type === 'create_meter' && operation.planId === 'homes')?.params, {
     display_name: 'Home', event_name: 'krabiclaw_homes', default_aggregation: { formula: 'last' },
@@ -109,7 +109,6 @@ test('Business catalog consolidates new sales without repricing existing contrac
   assert.deepEqual(metered('captured_volume'), { currency: 'usd', recurring: recurring('captured_volume'), billing_scheme: 'per_unit', unit_amount_decimal: '0.014' })
   assert.deepEqual(metered('stripe_cost'), { currency: 'usd', recurring: recurring('stripe_cost'), billing_scheme: 'per_unit', unit_amount_decimal: '1' })
   assert.deepEqual(metered('ad_spend'), { currency: 'usd', recurring: recurring('ad_spend'), billing_scheme: 'per_unit', unit_amount_decimal: '0.1' })
-  assert.deepEqual(metered('newsletter_contacts'), { currency: 'usd', recurring: recurring('newsletter_contacts'), billing_scheme: 'per_unit', unit_amount_decimal: '2000' })
   // Like a service, a metered product is found by its family and never carries a plan id.
   const homeProduct = plan.operations.find(operation => operation.type === 'create_product' && operation.planId === 'homes')
   assert.deepEqual(homeProduct?.params.metadata, { product_family: 'homes', highlighted: 'false' })

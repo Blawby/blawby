@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:7da9cf3b3d4e0ed6576000e517efe6319387dfef82eb63c5a67e009cf38157b5",
-  "documentationFingerprint": "sha256:d5e912148396556fe80b4976ecdc7a4e7272b4b80433510caa8f40a8a2f45d6c",
+  "fingerprint": "sha256:d428764af38ba59c2bac792a47edc2acffcce930ee5b2a1ca1690c42c6724187",
+  "documentationFingerprint": "sha256:1abdf2125f98108894cd5c1b934efc544fae09001ab31cfaf9c85f2b9de3e5f0",
   "tools": [
     {
       "name": "add_organization_language",
@@ -109821,7 +109821,7 @@
     {
       "name": "send_article_broadcast",
       "title": "Send article broadcast",
-      "description": "Email one published, listed article to this business’s own newsletter contacts who opted in, as a Resend Broadcast with its unsubscribe link. Requires Business and a verified sending domain; Blawby’s platform organization uses its Product News audience. Each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
+      "description": "Email one published, listed article to this business’s own newsletter contacts who opted in, as a Resend Broadcast with its unsubscribe link. Requires a verified sending domain; Blawby’s platform organization uses its Product News audience. Each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

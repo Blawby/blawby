@@ -17,10 +17,7 @@ export function readNewsletterSettings(value: unknown): NewsletterSettings | nul
 
 /** The fields the canonical newsletter settings screen consumes. */
 export const newsletterScreenSchema = z.object({
-  plan: z.string(),
   can_configure: z.boolean(),
-  enabled: z.boolean(),
-  platform: z.boolean(),
   contacts: z.number().int().nonnegative().nullable(),
   settings: newsletterSettingsSchema.nullable(),
   domain: z.object({

@@ -10,13 +10,12 @@ import { hasPermission } from 'better-auth/plugins'
 import { organizationAdapter } from '~/server/utils/member-access'
 import { getPlanEntitlements, type EntitlementsMap } from '~/server/utils/billing-entitlements'
 import { entitlingSubscription, getOrganizationEntitlements, planFromSubscriptions, prepareOrganizationSubscriptionTerms, readOrganizationSubscriptions, type OrganizationSubscriptionTerms } from '~/server/utils/billing-access'
-import { BASIC_HOMES, BILLING_METER_KEYS, isKnownRecurringPlan, billingPlanActions, SERVICES as offers, newsletterContactBlocks, type BillingMeterKey } from '~/shared/billing-model'
+import { BASIC_HOMES, BILLING_METER_KEYS, isKnownRecurringPlan, billingPlanActions, SERVICES as offers, type BillingMeterKey } from '~/shared/billing-model'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { stripeMeterContract, reportStripeMeterUsage } from '~/server/utils/stripe-meter-usage'
 import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
-import { planSubscriptionItem, recurringPriceAmount, readStripeCatalog, selectMeteredPrices } from '~/server/utils/stripe-catalog'
-import { readNewsletterSettings } from '~/shared/newsletter'
+import { planSubscriptionItem, recurringPriceAmount } from '~/server/utils/stripe-catalog'
 import { organizationAccessControl, organizationRoles, roleMatchesSql } from '~/utils/organization-access'
 
 /** Plan and billing's full screen, reused by a service's permitted plan review. */
@@ -217,7 +216,7 @@ export interface BillingCapacity {
 export async function reportBillingUsage(env: CloudflareEnv, db: DbClient, organizationId: string, context?: { committed: true }): Promise<void> {
   try {
     // An organization that never had a Stripe customer has never subscribed.
-    const organization = await queryFirst<{ customer: string | null; newsletter_json: unknown }>(db, `SELECT "stripeCustomerId" AS customer, json_extract(settings_json, '$.newsletter') AS newsletter_json FROM organization WHERE id=?`, [organizationId])
+    const organization = await queryFirst<{ customer: string | null }>(db, 'SELECT "stripeCustomerId" AS customer FROM organization WHERE id=?', [organizationId])
     if (!organization?.customer) return
     const rows = (await readOrganizationSubscriptions(env, [organizationId])).get(organizationId) ?? []
     const billed = rows.filter(row => row.status === 'active' || row.status === 'trialing' || row.status === 'past_due')
@@ -232,44 +231,11 @@ export async function reportBillingUsage(env: CloudflareEnv, db: DbClient, organ
       : undefined
     if (contract && contract.customer !== subscription.stripeCustomerId) throw new Error('The Stripe subscription belongs to a different customer')
     await reportStripeMeterUsage(stripe, 'homes', subscription.stripeCustomerId, homes, await stripeMeterContract(stripe, env, contract))
-    const newsletter = readNewsletterSettings(organization.newsletter_json)
-    if (newsletter?.segment_id && subscription.plan === 'business') {
-      const { newsletterContactCount } = await import('~/server/domain/newsletter')
-      const contacts = await newsletterContactCount(env, newsletter)
-      if (contacts === null) throw new Error('The newsletter audience has no contact count')
-      await reportStripeMeterUsage(stripe, 'newsletter_contacts', subscription.stripeCustomerId,
-        newsletterContactBlocks(contacts))
-    }
   } catch (cause) {
     if (!context?.committed) throw cause
     const reason = cause instanceof Error ? cause.message : String(cause)
     throw new HTTPError({ statusCode: 503, message: `The changes were saved, but their billing usage report did not complete. ${reason}`,
       data: { code: 'POST_WRITE_COMPLETION_FAILED', field: 'billing_usage', committed: true, organization_id: organizationId, reason }, cause })
-  }
-}
-
-/**
- * Better Auth owns plan changes and lineItems for new subscriptions. Its 1.7.15
- * upgrade rejects an unchanged Business plan before comparing lineItems, so
- * enabling this newly offered meter on an existing Business subscription needs
- * Stripe's subscription-item operation. No subscription state is written here.
- */
-export async function attachNewsletterMeter(env: CloudflareEnv, organizationId: string): Promise<void> {
-  const subscriptions = (await readOrganizationSubscriptions(env, [organizationId])).get(organizationId) ?? []
-  const subscription = entitlingSubscription(organizationId, subscriptions)
-  if (subscription?.plan !== 'business' || !subscription.stripeSubscriptionId || !subscription.stripeCustomerId) throw new HTTPError({ statusCode: 403, message: 'Newsletters require an active Business subscription', data: { code: 'ENTITLEMENT_REQUIRED', feature: 'newsletter' } })
-  const stripe = getStripe(env)
-  const contract = await stripe.subscriptions.retrieve(subscription.stripeSubscriptionId, { expand: ['items.data.price.product'] })
-  if (contract.customer !== subscription.stripeCustomerId || contract.items.has_more) throw new Error('The newsletter subscription’s billing items could not be verified')
-  const product = planSubscriptionItem(contract).price.product
-  if (typeof product === 'string' || product.deleted || product.metadata.plan_id !== 'business' || !['active', 'trialing'].includes(contract.status)) throw new Error('Stripe and Better Auth disagree about the active Business plan')
-  const price = selectMeteredPrices(await readStripeCatalog(stripe)).newsletter_contacts
-  const items = contract.items.data.filter(item => item.price.id === price.id)
-  if (items.length > 1) throw new Error('The Business subscription has duplicate newsletter prices')
-  if (items.length === 0) {
-    await stripe.subscriptionItems.create({ subscription: contract.id, price: price.id, proration_behavior: 'none' }, { idempotencyKey: `newsletter-meter:${contract.id}:${price.id}` })
-    const saved = await stripe.subscriptions.retrieve(contract.id)
-    if (saved.items.has_more || saved.items.data.filter(item => item.price.id === price.id).length !== 1) throw new Error('The newsletter meter was not attached to the Business subscription')
   }
 }
 

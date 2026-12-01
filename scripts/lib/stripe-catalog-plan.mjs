@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname } from 'node:path'
-import { BILLING_METER_KEYS, BILLING_METERS, NEW_SALE_PAID_PLAN_IDS, NEWSLETTER_PRICING, PAID_PLAN_PRICES, PAYMENTS_FEE, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
+import { BILLING_METER_KEYS, BILLING_METERS, NEW_SALE_PAID_PLAN_IDS, PAID_PLAN_PRICES, PAYMENTS_FEE, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
 
 export const CATALOG_PLAN_SCHEMA_VERSION = 14
 export const CATALOG_APPLY_JOURNAL_SCHEMA_VERSION = 1
@@ -68,7 +68,7 @@ export const PLAN_DEFINITIONS = Object.freeze([
   },
   {
     name: 'Business',
-    description: 'Everything in Growth, plus online payments, direct stay booking, newsletters, Google Calendar sync, Airbnb sync and Google Ads campaigns run from your dashboard and ChatGPT.',
+    description: 'Everything in Growth, plus online payments, direct stay booking, Google Calendar sync, Airbnb sync and Google Ads campaigns run from your dashboard and ChatGPT.',
     planId: 'business',
     amountCents: PAID_PLAN_PRICES.business.monthly,
     highlighted: false,
@@ -84,7 +84,6 @@ export const PLAN_DEFINITIONS = Object.freeze([
       '10% of monthly ad spend for campaigns we manage.',
       'Google Calendar sync: busy times are booked out; bookings reach your calendar',
       'Airbnb sync: listings, stays, rates and availability stay in step with Airbnb',
-      `Newsletters: ${NEWSLETTER_PRICING}`,
     ],
   },
   // What a plan subscription bills by its Stripe meter, each a product of its own family.

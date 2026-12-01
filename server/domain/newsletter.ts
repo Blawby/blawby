@@ -1,8 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { z } from 'zod'
 import { execute, executeBatch, queryFirst, type DbClient } from '~/server/db'
-import { prepareOrganizationPlan } from '~/server/utils/billing-access'
-import { attachNewsletterMeter, reportBillingUsage } from '~/server/utils/billing'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { getResendClient, resendData, type ResendEnv } from '~/server/utils/resend'
 import { getPlatformDomain } from '~/server/utils/dashboard-notification-links'
@@ -25,7 +23,6 @@ export interface NewsletterOrganization {
   name: string
   public_url: string | null
   newsletter_json: unknown
-  plan: string
   theme_id: string
 }
 
@@ -37,14 +34,13 @@ export function newsletterOrganizationQuery(organizationId: string | { sql: stri
 
 export function prepareNewsletterOrganization(organizationId: string | { sql: string }) {
   const query = newsletterOrganizationQuery(organizationId)
-  const plan = prepareOrganizationPlan(organizationId)
   const origin = preparePublicTenantOrigin(organizationId)
   return {
-    queries: [query, plan.query, ...origin.queries],
-    read([organizationRows, planRows, ...originRows]: D1Result[], env: Pick<CloudflareEnv, 'NUXT_PUBLIC_PLATFORM_DOMAIN' | 'NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN'>): NewsletterOrganization {
-      const organization = organizationRows!.results[0] as Omit<NewsletterOrganization, 'plan' | 'public_url'> | undefined
+    queries: [query, ...origin.queries],
+    read([organizationRows, ...originRows]: D1Result[], env: Pick<CloudflareEnv, 'NUXT_PUBLIC_PLATFORM_DOMAIN' | 'NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN'>): NewsletterOrganization {
+      const organization = organizationRows!.results[0] as Omit<NewsletterOrganization, 'public_url'> | undefined
       if (!organization) throw new HTTPError({ statusCode: 404, message: 'Business not found', data: { code: 'ORGANIZATION_NOT_FOUND' } })
-      return { ...organization, plan: plan.read(planRows!, organization.id), public_url: origin.read(originRows, env) }
+      return { ...organization, public_url: origin.read(originRows, env) }
     },
   }
 }
@@ -59,17 +55,10 @@ export function prepareNewsletterDashboard(organizationId: string | { sql: strin
   return { queries: plan.queries, async read(rows: D1Result[], organization: { id: string; role: string; subdomain?: string | null }) {
     await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['read'] } })
     const saved = plan.read(rows, env)
-    const canConfigure = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['update'], billing: ['update'] } })
+    const canConfigure = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['update'] } })
       && (!isDemoOrganization(organization) || await hasPlatformEventPermission(event, env, { platform: ['access'] }))
-    return { plan: saved.plan, can_configure: canConfigure, ...await readNewsletterScreen(env, saved) }
+    return { can_configure: canConfigure, ...await readNewsletterScreen(env, saved) }
   } }
-}
-
-export function requireNewsletterAccess(organization: NewsletterOrganization, env: ProductNewsEnv) {
-  // Blawby's existing Product News audience is a configured platform capability,
-  // separate from the customer service sold on Business. Its IDs stay in that configuration.
-  if (isPlatformSite({ themeId: organization.theme_id })) { productNewsProvider(env); return }
-  if (organization.plan !== 'business') throw new HTTPError({ statusCode: 403, message: 'Newsletters require the Business plan', data: { code: 'ENTITLEMENT_REQUIRED', feature: 'newsletter' } })
 }
 
 function resolvedNewsletterSettings(env: ProductNewsEnv, organization: Pick<NewsletterOrganization, 'theme_id' | 'newsletter_json'>) {
@@ -80,7 +69,6 @@ function resolvedNewsletterSettings(env: ProductNewsEnv, organization: Pick<News
 }
 
 export function requireNewsletter(organization: NewsletterOrganization, env: ProductNewsEnv): NewsletterSettings & { segment_id: string; topic_id: string } {
-  requireNewsletterAccess(organization, env)
   const settings = resolvedNewsletterSettings(env, organization)
   if (!settings?.segment_id || !settings.topic_id) throw new HTTPError({ statusCode: 409, message: 'Finish setting up the newsletter sending domain first', data: { code: 'NEWSLETTER_SETUP_REQUIRED' } })
   return { ...settings, segment_id: settings.segment_id, topic_id: settings.topic_id }
@@ -114,10 +102,9 @@ export async function newsletterContactCount(env: ResendEnv, settings: Pick<News
 
 export async function readNewsletterScreen(env: CloudflareEnv, organization: NewsletterOrganization) {
   const settings = resolvedNewsletterSettings(env, organization)
-  const platform = isPlatformSite({ themeId: organization.theme_id })
-  if (!settings) return { settings: null, domain: null, contacts: await newsletterIndexCount(env, organization), enabled: platform || organization.plan === 'business', platform }
+  if (!settings) return { settings: null, domain: null, contacts: await newsletterIndexCount(env, organization) }
   const [domain, contacts] = await Promise.all([newsletterDomain(env, settings), newsletterContactCount(env, settings)])
-  return { settings, domain, contacts, enabled: platform || organization.plan === 'business', platform }
+  return { settings, domain, contacts }
 }
 
 export async function newsletterIndexCount(env: ProductNewsEnv, organization: Pick<NewsletterOrganization, 'theme_id' | 'newsletter_json'>) {
@@ -132,12 +119,10 @@ export async function newsletterIndexCount(env: ProductNewsEnv, organization: Pi
 
 /** The domain, audience and consent topic are provider resources; only their explicit selection is saved here. */
 export async function configureNewsletter(env: CloudflareEnv, db: DbClient, organization: NewsletterOrganization, input: { from_email: string; revision: string | null }) {
-  requireNewsletterAccess(organization, env)
   const fromEmail = z.string().email().parse(input.from_email.trim().toLowerCase())
   const existing = readNewsletterSettings(organization.newsletter_json)
   if ((existing?.revision ?? null) !== input.revision) throw new HTTPError({ statusCode: 409, message: 'Newsletter settings changed. Reload before saving.', data: { code: 'NEWSLETTER_CHANGED' } })
   const platform = isPlatformSite({ themeId: organization.theme_id })
-  if (!platform) await attachNewsletterMeter(env, organization.id)
   const resend = getResendClient(env)
   const name = fromEmail.split('@')[1]!
   let domainId: string
@@ -166,7 +151,6 @@ export async function configureNewsletter(env: CloudflareEnv, db: DbClient, orga
   }
   const settings: NewsletterSettings = { domain_id: domainId, segment_id: platform ? null : existing?.segment_id ?? null, topic_id: platform ? null : existing?.topic_id ?? null, from_email: fromEmail, revision: crypto.randomUUID() }
   await saveNewsletterSelection(db, organization.id, settings, input.revision)
-  if (!platform) await reportBillingUsage(env, db, organization.id, { committed: true })
   return settings
 }
 
@@ -178,7 +162,6 @@ async function saveNewsletterSelection(db: DbClient, organizationId: string, set
 
 /** After DNS verification, create and retain each explicit provider selection before the next operation. */
 export async function activateNewsletter(env: CloudflareEnv, db: DbClient, organization: NewsletterOrganization, settings: NewsletterSettings) {
-  requireNewsletterAccess(organization, env)
   settings = resolvedNewsletterSettings(env, { ...organization, newsletter_json: settings })!
   await newsletterDomain(env, settings, true)
   const resend = getResendClient(env)
@@ -269,6 +252,5 @@ export async function confirmNewsletterSubscription(env: CloudflareEnv, organiza
     await resendData('contacts.topics.update', () => resend.contacts.topics.update({ email: confirmed.email, topics: [{ id: settings.topic_id, subscription: 'opt_in' }] }))
   }
   if (user) await setCategoryEmail(env.DB, user.id, 'product_news', contact?.unsubscribed !== true, { origin: 'provider' })
-  if (!platform && added) await reportBillingUsage(env, env.DB, organization.id, { committed: true })
   return { confirmed: true, globally_unsubscribed: contact?.unsubscribed === true }
 }

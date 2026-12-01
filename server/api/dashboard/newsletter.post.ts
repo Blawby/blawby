@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { jsonResponse } from '~/server/utils/api-response'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
-import { configureNewsletter, readNewsletterOrganization, activateNewsletter, newsletterDomain, requireNewsletterAccess } from '~/server/domain/newsletter'
+import { configureNewsletter, readNewsletterOrganization, activateNewsletter, newsletterDomain } from '~/server/domain/newsletter'
 import { readNewsletterSettings } from '~/shared/newsletter'
 import { getResendClient, resendData } from '~/server/utils/resend'
 import { isDemoOrganization } from '~/shared/demo'
@@ -17,10 +17,9 @@ const inputSchema = z.discriminatedUnion('action', [
 export default defineHandler(async event => {
   const input = await readValidatedBody(event, inputSchema)
   const { env, db, organization } = await getDashboardContext(event)
-  await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['update'], billing: ['update'] } })
+  await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['update'] } })
   if (isDemoOrganization(organization) && !await hasPlatformEventPermission(event, env, { platform: ['access'] })) throw new HTTPError({ statusCode: 403, message: 'Demo organization is read-only', data: { code: 'DEMO_ORGANIZATION_READ_ONLY' } })
   const saved = await readNewsletterOrganization(db, organization.id, env)
-  requireNewsletterAccess(saved, env)
   if (input.action === 'configure') return jsonResponse({ settings: await configureNewsletter(env, db, saved, input) })
   const settings = readNewsletterSettings(saved.newsletter_json)
   if (!settings || settings.revision !== input.revision) throw new HTTPError({ statusCode: 409, message: 'Newsletter settings changed. Reload before verifying.', data: { code: 'NEWSLETTER_CHANGED' } })

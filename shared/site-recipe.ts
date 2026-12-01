@@ -1,6 +1,6 @@
 // A site's recipe: the choices that make every customer site look like itself
 // rather than like its vertical — button shape, casing and color, and heading
-// casing. Each is stored in organization settings_json.config under its key,
+// casing, weight and color, and the tone of the header and footer. Each is stored in organization settings_json.config under its key,
 // is optional, and when absent the default in assets/css/tenant.css applies.
 // This is the one list: settings validation, the stored-config reader, tenant
 // resolution and the MCP schema all read it.
@@ -10,6 +10,9 @@ export const SITE_RECIPE_OPTIONS = {
   button_casing: ['uppercase', 'none'],
   button_color: ['action', 'accent'],
   heading_casing: ['uppercase', 'none'],
+  heading_weight: ['regular', 'bold'],
+  heading_color: ['action', 'text'],
+  chrome_tone: ['light', 'dark'],
 } as const
 
 export type SiteRecipeKey = keyof typeof SITE_RECIPE_OPTIONS
@@ -23,6 +26,9 @@ export const SITE_RECIPE_DESCRIPTIONS: Record<SiteRecipeKey, string> = {
   button_casing: 'Button text casing: uppercase or none (natural case).',
   button_color: "Button fill: action (the palette's action color) or accent (the palette's accent color).",
   heading_casing: 'Display heading casing: uppercase or none (natural case).',
+  heading_weight: 'Display heading weight: regular (light and open) or bold (heavy and tight).',
+  heading_color: "Heading and name color: action (the palette's action color) or text (the palette's text color).",
+  chrome_tone: "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section).",
 }
 
 export function isSiteRecipeKey(key: string): key is SiteRecipeKey {
@@ -69,6 +75,8 @@ export function siteRecipeStyle(recipe?: SiteRecipe): Record<string, string> {
   if (recipe.button_color === 'accent') {
     style['--site-button-bg'] = 'var(--site-accent)'
     style['--site-button-text'] = 'var(--site-on-accent)'
+    style['--site-button-bg-dark'] = 'var(--site-accent-dark)'
+    style['--site-button-text-dark'] = 'var(--site-on-accent-dark)'
   } else if (recipe.button_color === 'action') {
     style['--site-button-bg'] = 'var(--site-action)'
     style['--site-button-text'] = 'var(--site-on-action)'
@@ -76,5 +84,15 @@ export function siteRecipeStyle(recipe?: SiteRecipe): Record<string, string> {
 
   if (recipe.heading_casing === 'uppercase') style['--site-display-transform'] = 'uppercase'
   else if (recipe.heading_casing === 'none') style['--site-display-transform'] = 'none'
+
+  if (recipe.heading_weight === 'bold') {
+    style['--site-display-weight'] = '700'
+    style['--site-display-tracking'] = '-0.03em'
+  } else if (recipe.heading_weight === 'regular') {
+    style['--site-display-weight'] = '400'
+  }
+
+  // The light-mode heading color; a dark section or dark mode keeps its own text color.
+  if (recipe.heading_color === 'text') style['--site-heading-light'] = 'var(--site-text-light)'
   return style
 }

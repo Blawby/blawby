@@ -124,6 +124,31 @@ export function siteNavigationLabels(value: StoredSiteNavigation | null): string
 /** A label's key in a translation: the label itself, with "." and "%" escaped so it is one path segment. */
 export const siteNavigationLabelKey = (label: string) => label.replace(/%/g, '%25').replace(/\./g, '%2E')
 
+/** The current source labels whose exact translations still need to be authored. */
+export function missingSiteNavigationTranslations(value: StoredSiteNavigation | null, translations: unknown): string[] {
+  const values = translations !== null && typeof translations === 'object' && !Array.isArray(translations)
+    ? translations as Record<string, unknown> : null
+  return siteNavigationLabels(value).map(siteNavigationLabelKey).filter(key =>
+    !values || !Object.hasOwn(values, key) || typeof values[key] !== 'string' || !values[key].trim(),
+  )
+}
+
+/** The navigation in another language: each typed label replaced by its translation where one exists. */
+export function translateSiteNavigation(value: StoredSiteNavigation, translations: unknown): StoredSiteNavigation {
+  const missing = missingSiteNavigationTranslations(value, translations)
+  if (missing.length) throw new Error(`Navigation translations are missing: ${missing.join(', ')}`)
+  const t = <T extends string | null | undefined>(label: T): T => {
+    if (!label) return label
+    return (translations as Record<string, string>)[siteNavigationLabelKey(label)] as T
+  }
+  const link = (entry: StoredNavigationLink): StoredNavigationLink => ({ ...entry, label: t(entry.label) })
+  return {
+    header: value.header?.map(item => 'children' in item ? { label: t(item.label), children: item.children.map(link) } : link(item)) ?? null,
+    header_action: value.header_action ? { ...value.header_action, label: t(value.header_action.label) } : null,
+    footer_columns: value.footer_columns?.map(column => ({ title: t(column.title), links: column.links.map(link) })) ?? null,
+  }
+}
+
 /** A short fingerprint of the stored navigation, so a write can refuse to replace a version it did not read. */
 export function siteNavigationRevision(value: StoredSiteNavigation | null): string {
   const source = JSON.stringify(value ?? null)

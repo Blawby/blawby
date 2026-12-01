@@ -1,5 +1,5 @@
 <template>
-  <footer class="border-t border-default bg-elevated text-default" aria-labelledby="tenant-footer-heading">
+  <footer class="border-t border-default bg-elevated text-default" :class="{ 'tenant-band-dark': darkChrome }" aria-labelledby="tenant-footer-heading">
     <h2 id="tenant-footer-heading" class="sr-only">{{ t('site.footer.label') }}</h2>
     <div class="tenant-container pb-8 pt-12 sm:pt-16 lg:pt-20">
       <div class="grid gap-10 border-b border-default pb-10 sm:pb-14 lg:gap-16" :class="{ 'lg:grid-cols-[1fr_1.4fr]': error || (showAddresses && venueLocations.length) }">
@@ -92,6 +92,8 @@ const props = withDefaults(defineProps<{
 })
 
 const { locale, localePath, t } = useI18n()
+// The site may wear its palette's dark colors on its header and footer.
+const darkChrome = useTenantOrganization().organization.recipe?.chrome_tone === 'dark'
 
 const brandName = computed(() => (props.organization?.name as string)?.trim() || props.compliance?.entity_name || '')
 const description = computed(() => props.compliance?.footer_disclaimer || (props.organization?.brand_description as string) || (props.organization?.tagline as string) || '')

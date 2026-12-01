@@ -224,8 +224,9 @@
   --ui-bg-accented:      color-mix(in oklab, var(--site-text) 8%, var(--site-ground));
   --ui-bg-inverted:      var(--site-text);
   --ui-text:             var(--site-text);
-  /* Headings take the brand's action color; body copy stays the text color. */
-  --ui-text-highlighted: var(--site-action);
+  /* Headings take the brand's action color, or the text color where the site
+     chose it; body copy stays the text color. */
+  --ui-text-highlighted: var(--site-heading-light, var(--site-action));
   --ui-text-toned:       color-mix(in oklab, var(--site-text) 50%, var(--site-muted));
   --ui-text-muted:       var(--site-muted);
   --ui-text-dimmed:      color-mix(in oklab, var(--site-muted) 70%, var(--site-ground));

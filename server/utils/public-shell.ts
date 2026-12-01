@@ -1,4 +1,5 @@
 import { publicCacheRevision } from '~/server/utils/edge-cache'
+import { translateSiteNavigation } from '~/utils/site-navigation'
 import { HTTPError } from 'nitro';
 import { oncePerRequest } from '~/server/utils/request-scope'
 
@@ -175,6 +176,9 @@ export async function loadPublicShellSource(
           cta_label: consultationValues.cta_label,
         }
       }
+    }
+    if (payload.navigation) {
+      payload.navigation = translateSiteNavigation(payload.navigation, organizationLocalization?.values.navigation)
     }
     if (organizationLocalization?.values.compliance && payload.compliance) {
       const complianceValues = organizationLocalization.values.compliance as {

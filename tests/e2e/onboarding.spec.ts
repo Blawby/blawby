@@ -6,6 +6,7 @@ import { readLocalTenant } from './test-env'
 import { formatMinorAmount } from '../../shared/prices'
 import { PLATFORM_THEME_STORAGE_KEY } from '../../shared/platform-theme'
 import { starterPalette } from '../../shared/site-palette'
+import { getOptimalForeground, hexToRgb } from '../../utils/color-utils'
 import { WEBSITE_ONBOARDING_EXIT_PATH } from '../../shared/onboarding-flow'
 import type { Product } from '../../server/types/products'
 
@@ -321,5 +322,43 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(section).toContainText('Grilled squid')
   await expect(section).toContainText(formatMinorAmount(18000, 'THB'))
   await visitor.close()
+
+  const recipePage = await browser.newPage({ colorScheme: 'light' })
+  try {
+    const current = await (await page.request.get('/api/dashboard/settings', { params: { org: created!.slug } })).json()
+    for (const button_color of ['action', 'accent'] as const) {
+      const update = await page.request.patch(`/api/dashboard/settings?org=${created!.slug}`, { data: {
+        chrome_tone: 'dark', heading_weight: 'bold', heading_color: 'text', button_color,
+        ...(button_color === 'action' ? {
+          navigation: { header_action: { label: 'Open menu', target: { path: '/menu' } } },
+          expected_navigation_revision: current.settings.navigation_revision,
+        } : {}),
+      } })
+      expect(update.status(), await update.text()).toBe(200)
+      await recipePage.goto(new URL('/', publicAddress).href)
+      await expect(recipePage.locator('header')).toHaveClass(/tenant-band-dark/)
+      await expect(recipePage.locator('footer')).toHaveClass(/tenant-band-dark/)
+      await expect(recipePage.locator('main h1').first()).toHaveCSS('font-weight', '700')
+      const button = recipePage.locator('header [data-public-nav-action]')
+      const color = starterPalette('forest').dark[button_color]
+      const fill = hexToRgb(color)!
+      const text = hexToRgb(getOptimalForeground(color))!
+      const background = `rgb(${fill.r}, ${fill.g}, ${fill.b})`
+      const foreground = `rgb(${text.r}, ${text.g}, ${text.b})`
+      await expect(button).toHaveCSS('background-color', background)
+      await expect(button).toHaveCSS('color', foreground)
+      await button.hover()
+      await expect(button).not.toHaveCSS('background-color', background)
+      await expect(button).toHaveCSS('color', foreground)
+      await expect(button).toHaveCSS('opacity', '0.9')
+      await recipePage.mouse.move(0, 0)
+      await button.focus()
+      await button.press('Tab')
+      await recipePage.keyboard.press('Shift+Tab')
+      await expect(button).toBeFocused()
+      await expect(button).toHaveCSS('background-color', background)
+      await expect.poll(() => button.evaluate(element => getComputedStyle(element).boxShadow)).toContain(background)
+    }
+  } finally { await recipePage.close() }
   expect(placesRequests).toEqual([])
 })

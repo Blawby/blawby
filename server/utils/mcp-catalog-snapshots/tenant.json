@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d428764af38ba59c2bac792a47edc2acffcce930ee5b2a1ca1690c42c6724187",
-  "documentationFingerprint": "sha256:1abdf2125f98108894cd5c1b934efc544fae09001ab31cfaf9c85f2b9de3e5f0",
+  "fingerprint": "sha256:37c51c0d585c619b6f18ddf3e0060c21dfc0d4b01385ddeb98db21fbfbccb4ff",
+  "documentationFingerprint": "sha256:51a96061726e17e0727ae27297324ac4bf33ec43a827d6e1f7cab25169717bf5",
   "tools": [
     {
       "name": "add_organization_language",
@@ -55600,6 +55600,14 @@
                   "null"
                 ]
               },
+              "chrome_tone": {
+                "description": "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section). Absent when the site uses the Default.",
+                "enum": [
+                  "light",
+                  "dark"
+                ],
+                "type": "string"
+              },
               "contact_email": {
                 "type": [
                   "string",
@@ -55648,6 +55656,22 @@
                 "enum": [
                   "uppercase",
                   "none"
+                ],
+                "type": "string"
+              },
+              "heading_color": {
+                "description": "Heading and name color: action (the palette's action color) or text (the palette's text color). Absent when the site uses the Default.",
+                "enum": [
+                  "action",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "heading_weight": {
+                "description": "Display heading weight: regular (light and open) or bold (heavy and tight). Absent when the site uses the Default.",
+                "enum": [
+                  "regular",
+                  "bold"
                 ],
                 "type": "string"
               },
@@ -125427,6 +125451,14 @@
           "catering_email": {
             "type": "string"
           },
+          "chrome_tone": {
+            "description": "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section).",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          },
           "contact_email": {
             "description": "Public contact email shown to guests. Pass null to clear it.",
             "type": [
@@ -125472,6 +125504,22 @@
             "enum": [
               "uppercase",
               "none"
+            ],
+            "type": "string"
+          },
+          "heading_color": {
+            "description": "Heading and name color: action (the palette's action color) or text (the palette's text color).",
+            "enum": [
+              "action",
+              "text"
+            ],
+            "type": "string"
+          },
+          "heading_weight": {
+            "description": "Display heading weight: regular (light and open) or bold (heavy and tight).",
+            "enum": [
+              "regular",
+              "bold"
             ],
             "type": "string"
           },
@@ -126085,6 +126133,14 @@
                   "null"
                 ]
               },
+              "chrome_tone": {
+                "description": "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section). Absent when the site uses the Default.",
+                "enum": [
+                  "light",
+                  "dark"
+                ],
+                "type": "string"
+              },
               "contact_email": {
                 "type": [
                   "string",
@@ -126133,6 +126189,22 @@
                 "enum": [
                   "uppercase",
                   "none"
+                ],
+                "type": "string"
+              },
+              "heading_color": {
+                "description": "Heading and name color: action (the palette's action color) or text (the palette's text color). Absent when the site uses the Default.",
+                "enum": [
+                  "action",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "heading_weight": {
+                "description": "Display heading weight: regular (light and open) or bold (heavy and tight). Absent when the site uses the Default.",
+                "enum": [
+                  "regular",
+                  "bold"
                 ],
                 "type": "string"
               },
@@ -142118,7 +142190,7 @@
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_organization_settings": "sha256:91efc611120132c8065edcf370926fa65e9eb280bdda5461ef1da278faae19db",
+        "update_organization_settings": "sha256:775fcb911657f82a7f9157afdc4a71f1532b10f8732a07e8c496f44b21fdcb78",
         "update_site_page": "sha256:d501900024ca84fe925b63ff2faac00082fe6beb8e1772fcc4dc628662abb9cf"
       }
     },

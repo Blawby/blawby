@@ -21,7 +21,10 @@ import { setNotificationPreference } from '../../server/domain/notification-pref
 import { registerDevice } from '../../server/domain/devices.ts'
 import { guestPaymentMessage, ownerPaymentMessage } from '../../server/notifications/payment-events.ts'
 import { addLocalDays, formatCalendarDate, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import type { CloudflareEnv } from '../../server/utils/auth.ts'
+import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { hashPassword } from 'better-auth/crypto'
+import { H3 } from 'nitro/h3'
+import bookingChangeRoute from '../../server/api/public/booking-changes/[conversation_id]/[message_id].ts'
 import { applySchema } from './support/schema.ts'
 
 async function guestUnread(db: Parameters<typeof readGuestInbox>[0], userId: string) {
@@ -103,7 +106,32 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
       assert(requestId)
       return { threadId: 'change-proof', requestId, token: createHmac('sha256', env.EMAIL_REPLY_SECRET).update(`booking-change:v1:change-proof:${requestId}`).digest('hex'), decision: 'accept' as const }
     }
+    const auth = createAuth(env)
+    const password = 'LocalGuestChange123!'
+    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES('guest-proof','guest-proof','credential','guest-proof',?)").bind(await hashPassword(password)).run()
+    const signed = await auth.api.signInEmail({ body: { email: 'guest@proof.example', password }, returnHeaders: true })
+    const bearer = signed.headers.get('set-auth-token')
+    assert(bearer)
+    const cookie = signed.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    const other = await auth.api.signInAnonymous({ headers: new Headers(), returnHeaders: true })
+    const otherBearer = other.headers.get('set-auth-token')
+    assert(otherBearer)
+    const app = new H3()
+    app.get('/api/public/booking-changes/:conversation_id/:message_id', bookingChangeRoute)
+    app.post('/api/public/booking-changes/:conversation_id/:message_id', bookingChangeRoute)
+    const route = (requestId: string, headers: Record<string, string>, decision?: 'accept' | 'decline') => app.request(Object.assign(new Request(`https://proof.example/api/public/booking-changes/change-proof/${requestId}`, {
+      method: decision ? 'POST' : 'GET', headers: { ...headers, 'content-type': 'application/json' }, ...(decision ? { body: JSON.stringify({ decision }) } : {}),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const proposal = await propose('first-change', 2)
+    assert.equal((await route(proposal.requestId, { authorization: `Bearer ${otherBearer}` })).status, 404)
+    assert.equal((await route(proposal.requestId, { cookie })).status, 403)
+    assert.equal((await route(proposal.requestId, { cookie, origin: 'https://other.example' }, 'accept')).status, 403)
+    assert.equal((await route(proposal.requestId, { authorization: 'Bearer invalid-link' })).status, 404)
+    for (const headers of [{ authorization: `Bearer ${bearer}` }, { cookie, origin: 'https://proof.example' }, { authorization: `Bearer ${proposal.token}` }] as Record<string, string>[]) {
+      const response = await route(proposal.requestId, headers)
+      assert.equal(response.status, 200, await response.clone().text())
+      assert.equal((await response.json() as { status: string }).status, 'pending')
+    }
     // The proposal is Blawby's message in the guest's conversation, unread to them until they open it.
     assert.equal(await guestUnread(db, 'guest-proof'), 1)
     const proposalEmail = await db.prepare('SELECT status,email_json FROM guest_thread_deliveries WHERE message_id = ? AND purpose=\'status_update\'').bind(proposal.requestId).first<{status:string;email_json:string}>()
@@ -122,8 +150,15 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     }, 'first-change')
     // The original request may finish while the guest answers it. A late
     // proposal projection must not reopen the completed conversation.
-    const [accepted] = await Promise.all([respondToBookingChange(db, env, proposal), replayProposal()])
+    const [answer] = await Promise.all([route(proposal.requestId, { authorization: `Bearer ${bearer}` }, 'accept'), replayProposal()])
+    assert.equal(answer.status, 200, await answer.clone().text())
+    const accepted = await answer.json() as { status: string }
     assert.equal(accepted.status, 'accepted')
+    for (const headers of [{ authorization: `Bearer ${proposal.token}` }, { cookie, origin: 'https://proof.example' }] as Record<string, string>[]) {
+      const replay = await route(proposal.requestId, headers, 'accept')
+      assert.equal(replay.status, 200, await replay.clone().text())
+      assert.equal((await replay.json() as { status: string }).status, 'accepted')
+    }
     await queue.drain(env, 'booking.change')
     const acceptedThread = await getGuestRequest(db, 'change-proof')
     const acceptedDeliveries = (await db.prepare('SELECT d.* FROM guest_thread_deliveries d JOIN messages e ON e.id = d.message_id WHERE e.conversation_id = ? ORDER BY d.id').bind('change-proof').all()).results
@@ -137,6 +172,11 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     assert.equal(await db.prepare("SELECT party_size FROM bookings WHERE id=(SELECT booking_id FROM conversations WHERE id='change-proof')").first('party_size'), 2)
     assert.equal(await db.prepare("SELECT count(*) AS count FROM messages WHERE conversation_id = 'change-proof' AND event_name='booking_change.accepted'").first('count'), 1)
 
+    const declined = await propose('declined-change', 3)
+    const decline = await route(declined.requestId, { authorization: `Bearer ${bearer}` }, 'decline')
+    assert.equal(decline.status, 200, await decline.clone().text())
+    assert.equal((await decline.json() as { status: string }).status, 'declined')
+    assert.equal(await db.prepare("SELECT party_size FROM bookings WHERE id=(SELECT booking_id FROM conversations WHERE id='change-proof')").first('party_size'), 2)
     const stale = await propose('stale-change', 3)
     // Anything that moves the record makes the open proposal stale. What moved
     // it is not the subject; that it moved is.

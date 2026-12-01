@@ -2,7 +2,7 @@ import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import type { H3Event } from 'nitro'
 import { parseSiteNavigation } from '~/utils/site-navigation'
 import { parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
-import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, type BatchQuery, type DbClient } from '~/server/db'
 import { publicReviewListQuery } from '~/server/utils/organization-reviews'
 import type { PublicBase } from '~/server/utils/public-base'
 import { projectPublicLocation } from '~/shared/location-sharing'
@@ -264,12 +264,13 @@ export function publicDocumentCollectionKind(path: string): PublicDocumentCollec
 
 export function preparePublicCollectionRows(organizationId: PublicSqlScope, kind: PublicDocumentCollectionKind, previewMenu: boolean, locationId?: PublicLocationScope) {
   const products = preparePublicProductSelection(organizationId, kind, kind !== 'dish' || !previewMenu, locationId)
+  const merged = mergeStatements(products.ids, products.queries)
   const sections = prepareCollectionList({ organizationId })
   return {
-    queries: [publicProductMediaQuery(organizationId, kind, kind === 'dish', locationId), ...products.queries, ...sections.queries],
-    read([media, ...rows]: D1Result[]) {
-      return { media: media!.results, products: products.read(rows.slice(0, products.queries.length)),
-        collections: sections.read(rows.slice(products.queries.length)).filter(row => typeof locationId !== 'string' || row.location_id === null || row.location_id === locationId) }
+    queries: [publicProductMediaQuery(organizationId, kind, kind === 'dish', locationId), merged.query, ...sections.queries],
+    read([media, productRows, ...rows]: D1Result[]) {
+      return { media: media!.results, products: products.read(merged.read(productRows!)),
+        collections: sections.read(rows).filter(row => typeof locationId !== 'string' || row.location_id === null || row.location_id === locationId) }
     },
   }
 }

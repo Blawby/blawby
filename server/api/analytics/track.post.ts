@@ -1,6 +1,5 @@
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
-import { execute, queryFirst } from '~/server/db'
-import { getClientIp } from '~/server/utils/hourly-rate-limit'
+import { getClientIp, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
 import {
   getCloudflareGeo,
   getOrCreateSessionId,
@@ -82,17 +81,8 @@ export default defineHandler(async (event) => {
 
     const ipHash = await hashIp(getClientIp(event))
     const now = new Date().toISOString()
-    const windowEndsAt = new Date(Date.now() + RATE_LIMIT_WINDOW_SECONDS * 1000).toISOString()
     const rateKey = `analytics-track:${organizationId}:${ipHash}`
-    await execute(db, `INSERT INTO rate_limits (key, count, updated_at, expires_at)
-      VALUES (?, 1, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET
-        count = CASE WHEN COALESCE(rate_limits.expires_at, '') <= excluded.updated_at THEN 1 ELSE rate_limits.count + 1 END,
-        updated_at = excluded.updated_at,
-        expires_at = CASE WHEN COALESCE(rate_limits.expires_at, '') <= excluded.updated_at THEN excluded.expires_at ELSE rate_limits.expires_at END`,
-    [rateKey, now, windowEndsAt])
-    const rateState = await queryFirst<{ count: number; expires_at: string }>(db, 'SELECT count, expires_at FROM rate_limits WHERE key = ? LIMIT 1', [rateKey])
-    if (Number(rateState?.count || 0) > RATE_LIMIT_MAX && String(rateState?.expires_at || '') > now) {
+    if (!await incrementHourlyRateLimit(db, rateKey, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS * 1000)) {
       return jsonResponse({ error: 'Too many requests' }, { status: 429 })
     }
 

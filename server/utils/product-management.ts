@@ -621,24 +621,26 @@ export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, 
     bookingScheduleScopesQuery(organizationId, ids),
     checkoutSellerQuery({ query: `(SELECT p.organization_id ${servicesAtSite} WHERE c.online_payment_required = 1 AND NULLIF(p.order_url, '') IS NULL LIMIT 1)`, params }),
   ], { operation: 'Read consultation booking readiness' })
-  const pricesByVariant = Map.groupBy(prices!.results.map(mapPriceRow), price => price.product_variant_id)
-  const variantsByProduct = Map.groupBy(variants!.results, row => row.product_id)
-  const officesByProduct = Map.groupBy(offices!.results, row => row.product_id)
+  const pricesByVariant = Map.groupBy((prices!.results as Row[]).map(mapPriceRow), price => price.product_variant_id)
+  const variantsByProduct = Map.groupBy(variants!.results as { id: string; product_id: string }[], row => row.product_id)
+  const officesByProduct = Map.groupBy(offices!.results as { product_id: string; location_id: string; active: number; published: number }[], row => row.product_id)
   const scheduled = scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[])
   let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
   const paymentSetup = () => setup ??= readStripeCheckoutSetup(db, organizationId, env, checkoutSellerFromRows(seller!.results))
-  const ready = await Promise.all(services!.results.map(row => productBookingReadiness(db, organizationId, {
-    id: String(row.id), kind: 'service', active: row.active === 1, order_url: row.order_url as string | null, stay: null,
+  const rows = services!.results as { id: string; active: number; order_url: string | null; booking_id: string | null;
+    duration_minutes: number | null; held_online: number | null; online_payment_required: number | null }[]
+  const ready = await Promise.all(rows.map(row => productBookingReadiness(db, organizationId, {
+    id: row.id, kind: 'service', active: row.active === 1, order_url: row.order_url, stay: null,
     booking: row.booking_id === null ? null : {
-      duration_minutes: row.duration_minutes as number | null, held_online: row.held_online === 1, online_payment_required: row.online_payment_required === 1,
+      duration_minutes: row.duration_minutes, held_online: row.held_online === 1, online_payment_required: row.online_payment_required === 1,
     },
-    variants: (variantsByProduct.get(row.id) ?? []).map(variant => ({ active: true, prices: pricesByVariant.get(String(variant.id)) ?? [] })),
+    variants: (variantsByProduct.get(row.id) ?? []).map(variant => ({ active: true, prices: pricesByVariant.get(variant.id) ?? [] })),
     locations: (officesByProduct.get(row.id) ?? []).map(office => ({
-      location_id: String(office.location_id), active: office.active === 1, published: office.published === 1,
+      location_id: office.location_id, active: office.active === 1, published: office.published === 1,
     })),
   }, {
     env, requireActive: true, paymentSetup, currency: row.order_url ? undefined : checkedOrganizationCurrency(organizationId, currency),
-    scheduledScopes: scheduled.get(String(row.id)) ?? new Set(),
+    scheduledScopes: scheduled.get(row.id) ?? new Set(),
   })))
   return ready.some(result => result.ready)
 }

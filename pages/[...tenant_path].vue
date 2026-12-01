@@ -8,7 +8,7 @@
 import { platformLocale } from '~/shared/platform-locales'
 import { resolveTenantLocalePath, splitLocalePrefix } from '~/utils/tenant-locale-path'
 
-definePageMeta({ layout: false })
+definePageMeta({ layout: false, middleware: ['authored-page'] })
 
 const route = useRoute()
 const { site } = useTenantOrganization().organization

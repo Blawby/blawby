@@ -211,15 +211,31 @@ test('MCP site-page saves and product publication link to the guest page or the 
   const guest = await playwright.request.newContext({ baseURL: seededSiteURL('legal'), extraHTTPHeaders: seededSiteHeaders('legal') })
   try {
     const created = await call('create_site_page', {
-      path: `/office-information-${suffix}`, title: 'Office information',
-      blocks: paragraphs('The Raleigh office is open for consultations.'),
+      path: `/office-information-${suffix}.notes`, title: 'Office information',
+      blocks: [
+        ...paragraphs('The Raleigh office is open for consultations.'),
+        ...Array.from({ length: 49 }, (_, index) => ({
+          type: 'markdown', data: { markdown: `Office note ${index}: ${'"'.repeat(12_000)}`, editor_mode: 'source' },
+        })),
+      ],
     })
     const { page: officePage } = mcpData<{ page: SavedPage }>(created)
     expect(new URL(officePage.public_url!).pathname).toBe(officePage.path)
     expect(created.result.content[0].text).toContain(`[View page](<${officePage.public_url}>)`)
     const office = await guest.get(new URL(officePage.public_url!).pathname)
     expect(office.status()).toBe(200)
-    expect(await office.text()).toContain('>The Raleigh office is open for consultations.</')
+    const officeHtml = await office.text()
+    expect(officeHtml).toContain('>The Raleigh office is open for consultations.</')
+    expect(officeHtml).toContain('Office note 48:')
+    const document = await guest.get('/api/public/pages', { params: { path: `${officePage.path}/` } })
+    expect(document.status()).toBe(200)
+    expect(document.headers()['x-d1-round-trip-count']).toBe('2')
+    const { page: publicOffice } = await document.json()
+    expect(publicOffice.id).toBe(officePage.id)
+    expect(publicOffice.blocks).toHaveLength(50)
+    for (const [index, block] of publicOffice.blocks.slice(1).entries()) {
+      expect(block.data.markdown).toBe(`Office note ${index}: ${'"'.repeat(12_000)}`)
+    }
 
     await call('add_organization_language', { locale: 'es' })
     const translation = await call('create_site_page', {

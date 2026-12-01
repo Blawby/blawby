@@ -7,6 +7,7 @@
       anywhere else keeps them at the top of the list.
     -->
     <header>
+      <ClientOnly>
       <Teleport :to="actionsTarget ? `#${actionsTarget}` : undefined" :disabled="!actionsTarget" defer>
         <div class="flex shrink-0 items-center gap-2" :class="actionsTarget ? undefined : 'justify-end'">
           <slot name="actions" />
@@ -34,6 +35,7 @@
           />
         </div>
       </Teleport>
+      </ClientOnly>
 
       <!-- A list explains nothing about itself; in the edit state it says what you are acting on. -->
       <p v-if="!readOnly && editing && selectable" class="mb-6 text-sm text-muted" data-testid="list-editor-selection-count">

@@ -369,11 +369,11 @@ async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof 
   // code.
   if (appleAccount && appleCode) {
     await revokeAppleGrant(await exchangeAppleAuthorizationCode(env, appleCode, appleAccount.accountId))
-  } else if (appleAccount) {
+  } else if (appleAccount && (appleAccount.accessToken != null || appleAccount.refreshToken != null)) {
     // Web authorization codes were already consumed by Better Auth's callback.
     // Ask the SDK for this linked account's token, including any required refresh.
     const { accessToken } = await createAuth(env).api.getAccessToken({ body: { accountId: appleAccount.id, userId } })
-    if (!accessToken) throw new APIError('BAD_REQUEST', { code: 'APPLE_REAUTHENTICATION_REQUIRED', message: 'Sign in with Apple again to delete this account.' })
+    if (!accessToken) throw new APIError('BAD_REQUEST', { code: 'APPLE_GRANT_INVALID', message: 'Apple did not provide a usable grant. Sign in with Apple again and retry.' })
     await revokeAppleGrant({
       clientId: env.APPLE_SERVICES_ID,
       clientSecret: await appleDeletionClientSecret(env, env.APPLE_SERVICES_ID),
@@ -381,6 +381,8 @@ async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof 
       tokenType: 'access_token',
     })
   }
+  // With no stored grant or supplied code, TN3194 still requires deletion.
+  // The deletion UI directs the user to remove any remaining Apple access.
 }
 
 /** Where a password is chosen, and the body field that carries it. */

@@ -40,6 +40,7 @@ export type TenantPageBlockType =
   | 'video_feature'
   | 'media_text'
   | 'contact_form'
+  | 'subscribe'
   | 'social_posts'
 
 export type TenantPageType = 'custom' | 'recipe' | 'legal' | 'system'
@@ -609,6 +610,14 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     description: prose('Description', { section: 'settings' }),
     booking_product_id: { kind: 'reference', label: 'Bookable offering', translatable: false, section: 'booking', reference: 'product' },
     booking_label: text('Booking link label', { section: 'booking' }),
+  }, { accessibility: 'inherited', seo: 'none' }),
+
+  subscribe: blockDefinitionWithMetadata('subscribe', 'Newsletter signup', 'i-lucide-mail-plus', 'Visitors confirm their email to receive this business’s articles.', ALL_RECIPES, {
+    title: text('Title', { required: true }),
+    description: prose('Description'),
+    consent: prose('Consent', { required: true, description: 'Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.' }),
+    label: text('Button label', { required: true }),
+    confirmation: prose('Confirmation message', { required: true, description: 'Ask the visitor to open the confirmation email. They are subscribed only after confirming.' }),
   }, { accessibility: 'inherited', seo: 'none' }),
 
   team_grid: blockDefinitionWithMetadata('team_grid', 'Team', 'i-lucide-users', 'The people behind the business.', ALL_RECIPES, {

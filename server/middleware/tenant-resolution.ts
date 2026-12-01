@@ -45,6 +45,7 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows, readCalendarSettingsDocument } from '~/server/utils/google-calendar'
 import { prepareTenantPageEditor, websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
+import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
 import { prepareConnectionSummary, prepareWebsiteSettings } from '~/server/utils/organization-settings'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
@@ -432,6 +433,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   if (product && query.location_id !== undefined && typeof query.location_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Invalid location scope' })
   const websiteDocument = rendersWebsiteDocument(panel, query)
   const website = websiteDocument && needsWebsiteSettings(panel) ? prepareWebsiteSettings(managedOrg, env) : null
+  const newsletter = /^\/website\/newsletter\/?$/.test(panel) ? prepareNewsletterDashboard(managedOrg, env, event) : null
   const locales = panel === '/website/preferences/localization' ? prepareOrganizationLanguageSettings(managedOrg, true) : null
   const domains = panel === '/website/preferences/domains' ? prepareOrganizationDomains(managedOrg) : null
   const websitePanel = websiteDocument ? panel.split('/')[2] : undefined
@@ -524,6 +526,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(insightsDetail?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(bookingValue?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(website?.queries.map(query => withViewer(membership, query)) ?? []),
+    ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteList?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(article?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -594,7 +597,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {
       const content = new Map<string, unknown>()
-      let offset = website?.queries.length ?? 0
+      const newsletterValue = newsletter ? await newsletter.read(panelRows.slice(website?.queries.length ?? 0), organization) : null
+      let offset = (website?.queries.length ?? 0) + (newsletter?.queries.length ?? 0)
       if (websiteList) {
         const list = websiteList.read(panelRows.slice(offset, offset + websiteList.queries.length), organization.id)
         content.set(list.endpoint, list.value)
@@ -622,7 +626,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         event.context.dashboardPostScope = { organization_id: organization.id, location_id: saved.location_id }
         content.set('post-connections', presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) }, saved))
       }
-      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? website.read(panelRows.slice(0, website.queries.length)) : null, content }
+      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
     }
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })

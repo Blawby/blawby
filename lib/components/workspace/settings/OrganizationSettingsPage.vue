@@ -633,6 +633,7 @@ interface SettingsPageResource {
   articles: ContentCard[]
   posts: ContentCard[]
   source_locale: string
+  newsletter: { contacts: number | null }
 }
 
 const isSettingsResponse = (value: unknown): value is { success: boolean; settings: OrganizationSettingsResponse } =>
@@ -807,7 +808,11 @@ function contentSubtitle(card: ContentCard) {
   return [card.status === 'draft' ? 'Draft' : 'Published', date, card.category?.name].filter(Boolean).join(' · ')
 }
 
-const settingsItems = computed<EditorNavigationItem[]>(() => [])
+const settingsItems = computed<EditorNavigationItem[]>(() => [{
+  id: 'newsletter', label: 'Newsletter', icon: 'i-lucide-mail-plus',
+  summary: settingsResource.value ? settingsResource.value.newsletter.contacts === null ? 'Not set up' : `${settingsResource.value.newsletter.contacts} newsletter contacts` : undefined,
+  to: `${settingsPath.value}/newsletter`,
+}])
 
 const bookingCardTitle = computed(() => loadedSettings.value?.display.booking_title)
 const bookingCardSubtitle = computed(() => loadedSettings.value?.display.booking_summary)
@@ -966,6 +971,7 @@ const { data: settingsResource, error: settingsResourceError, status: settingsRe
     query: { view: 'website' },
     validate: (value): value is SettingsPageResource => isSettingsResponse(value) && isTenantPageListResponse(value)
       && 'articles' in value && Array.isArray(value.articles) && 'posts' in value && Array.isArray(value.posts)
+      && 'newsletter' in value && isRecord(value.newsletter) && (value.newsletter.contacts === null || (Number.isSafeInteger(value.newsletter.contacts) && Number(value.newsletter.contacts) >= 0))
       && 'source_locale' in value && typeof value.source_locale === 'string',
   }), { enabled: readsSettings })
 const loadedSettings = computed(() => settingsResource.value?.settings ?? null)

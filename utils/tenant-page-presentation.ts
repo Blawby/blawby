@@ -40,6 +40,7 @@ import TenantDonationChoicesBlock from '~/components/tenant/TenantDonationChoice
 import TenantMediaTextBlock from '~/components/tenant/TenantMediaTextBlock.vue'
 import TenantButtonGroupBlock from '~/components/tenant/TenantButtonGroupBlock.vue'
 import TenantContactFormBlock from '~/components/tenant/TenantContactFormBlock.vue'
+import TenantSubscribeBlock from '~/components/tenant/TenantSubscribeBlock.vue'
 
 type BlockPresentation = Component<{ block?: TenantPageBlock, page?: PublicTenantPage }>
 
@@ -64,6 +65,7 @@ const PRESENTATIONS: Readonly<Record<string, BlockPresentation>> = {
   'platform:social_posts': feedOrBlock(SocialPosts),
   'platform:language_reach': PlatformLanguageReach,
   'platform:steps': PlatformSteps,
+  'platform:subscribe': TenantSubscribeBlock,
 
   // Every customer site draws its blocks the same way, whatever its vertical.
   'tenant:hero': TenantHeroBlock,
@@ -83,6 +85,7 @@ const PRESENTATIONS: Readonly<Record<string, BlockPresentation>> = {
   'tenant:video_feature': TenantMediaTextBlock,
   'tenant:button_group': TenantButtonGroupBlock,
   'tenant:contact_form': TenantContactFormBlock,
+  'tenant:subscribe': TenantSubscribeBlock,
   'tenant:social_posts': feedOrBlock(SocialPosts),
 }
 

@@ -1,7 +1,6 @@
 import { platformLocale } from '~/shared/platform-locales'
 import { resolveTenantLocalePath, splitLocalePrefix } from '~/utils/tenant-locale-path'
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
-import type { preparePublicAuthoredPage } from '~/server/utils/public-tenant-pages'
 
 export default defineNuxtRouteMiddleware(to => {
   if (import.meta.client) return
@@ -13,10 +12,10 @@ export default defineNuxtRouteMiddleware(to => {
   const routing = resolveTenantLocalePath(to.path, candidate && platformLocale(candidate) ? [candidate] : [])
   const path = normalizeTenantPagePath(routing.sourcePath === '/' ? organization.site.pageDocuments.recipes.home : routing.sourcePath)
   const preloaded = event.context.publicAuthoredPage as {
-    organizationId: string; locale: string; path: string; plan: ReturnType<typeof preparePublicAuthoredPage>
+    organizationId: string; locale: string; path: string; exists: boolean
   } | undefined
   if (preloaded?.organizationId === organization.id && preloaded.path === path
-    && preloaded.locale === useState<string>('public-locale').value && preloaded.plan.identity?.results.length === 0) {
+    && preloaded.locale === useState<string>('public-locale').value && preloaded.exists === false) {
     throw createError({ statusCode: 404, statusMessage: 'Tenant page not found' })
   }
 })

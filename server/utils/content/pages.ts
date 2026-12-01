@@ -514,11 +514,11 @@ export function prepareTenantPageEditorSnapshot(variantId: string, organization?
   return prepareTenantPageSnapshot(pageRepresentationQuery(variantId, organization, editor), editor)
 }
 
-export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, scope?: BatchQuery) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), false, scope)
+export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false) {
+  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), false)
 }
 
-function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean, scope = page) {
+function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const pageWithFaq = { sql: `(SELECT path FROM page_scope WHERE EXISTS (
@@ -532,8 +532,8 @@ function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean, scope = pa
     queries: [
       page,
       ...material.map(query => ({
-        query: `WITH page_scope AS (${scope.query}) ${query.query}`,
-        params: [...(scope.params ?? []), ...(query.params ?? [])],
+        query: `WITH page_scope AS (${page.query}) ${query.query}`,
+        params: [...(page.params ?? []), ...(query.params ?? [])],
       })),
     ],
     // Public readers append their own statements to this batch, so only the editor's own FAQ read is read here.

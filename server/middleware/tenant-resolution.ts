@@ -297,22 +297,22 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const privateCheckout = /^\/(?:pay\/[^/]+|bookings\/(?:confirmed|stay))$/.test(sourcePath)
   const authoredApi = path === '/api/public/pages'
   const apiPath = authoredApi ? event.url.searchParams.get('path') : null
-  const authoredPath = authoredApi ? apiPath?.startsWith('/') && !apiPath.startsWith('//') ? apiPath : null
-    : path.startsWith('/api/') ? null : sourcePath
+  const authoredPath = authoredApi ? apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizeTenantPagePath(apiPath) : null
+    : path.startsWith('/api/') ? null : normalizeTenantPagePath(sourcePath)
   if (!collectionKind && !includeReviews && !locationRoute && !privateCheckout && !authoredPath) {
     return queryFirst<TenantRow>(db, host.query, host.params)
   }
 
-  // Read the canonical page identity beside its tenant, retaining a separate D1 result.
-  // Companions use this row only after the tenant and cache checks pass.
+  // Check public existence beside the tenant. Hits read the representation and its
+  // content together in the ordinary document batch, including publication predicates.
   const document = servedHere && !path.startsWith('/api/')
     ? { query: `${read.query}, ${canonicalDomain} AS canonical_domain, ${servedHere.sql} AS served_here ${selection} LIMIT 1`, params: [...read.params, ...servedHere.params, ...parameters] }
     : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
-  const identityLocale = documentLocale || { sql: '(SELECT locale FROM organization_locales WHERE organization_id = (SELECT id FROM viewer) AND is_source = 1)' }
-  const identityPlan = authoredPath ? prepareTenantPageAtPath({ sql: '(SELECT id FROM viewer)' }, authoredPath, identityLocale) : null
-  const [hostRows, identity] = await executeBatch(db, [document, ...identityPlan ? [withViewer(authorized, identityPlan.statement)] : []], {
-    operation: 'Read public tenant and page identity',
+  const presenceLocale = documentLocale || { sql: '(SELECT locale FROM organization_locales WHERE organization_id = (SELECT id FROM viewer) AND is_source = 1)' }
+  const presencePlan = authoredPath ? prepareTenantPageAtPath({ sql: '(SELECT id FROM viewer)' }, authoredPath, presenceLocale) : null
+  const [hostRows, presence] = await executeBatch(db, [document, ...presencePlan ? [withViewer(authorized, { query: `SELECT 1 FROM (${presencePlan.statement.query})`, params: presencePlan.statement.params })] : []], {
+    operation: 'Read public tenant and page existence',
   })
   const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
   if (tenant?.status !== 'active' || tenant.onboarding_status !== 'active' || !tenant.served_here) return tenant ?? null
@@ -324,8 +324,8 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const viewer = { query: 'SELECT ? AS id', params: [tenant.id] }
   const organization = { sql: '(SELECT id FROM viewer)' }
   const locale = { sql: `(SELECT locale FROM organization_locales WHERE organization_id = ${organization.sql} AND is_source = 1)` }
-  const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale, false, identity) : null
-  const hasPage = Boolean(identity?.results.length)
+  const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale) : null
+  const hasPage = Boolean(presence?.results.length)
   const supportingDocument = collectionKind || includeReviews || locationRoute || privateCheckout
   const plan = authoredApi || (!hasPage && !supportingDocument) ? null : preparePublicShellRows(organization, requestedLocale || locale, { collectionKind, includeReviews, previewMenu: false })
   const localizations = documentLocale && (hasPage || supportingDocument) ? [publicLocalizationsQuery(organization, documentLocale)] : []
@@ -337,7 +337,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
     ? await preparePaymentReturn(tenantScope, returningId, claim) : null
   const queries = [
-    ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...authored?.queries ?? [], ...inquiry ? [inquiry.statement] : []]
+    ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...(hasPage ? authored?.queries ?? [] : []), ...inquiry ? [inquiry.statement] : []]
       .map(query => withViewer(viewer, query)),
     ...(returnPlan ? [returnPlan] : []),
   ]
@@ -355,8 +355,8 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   }
   if (location) event.context.publicLocationDocument = location.read(results.slice(locationStart, authoredStart), tenant.id)
   if (authored) event.context.publicAuthoredPage = {
-    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: normalizeTenantPagePath(authoredPath!), plan: authored,
-    rows: results.slice(authoredStart, authoredStart + authored.queries.length),
+    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, exists: hasPage, plan: authored,
+    rows: hasPage ? results.slice(authoredStart, authoredStart + authored.queries.length) : [],
   }
   if (inquiry) event.context.publicInquiryForm = {
     organizationId: tenant.id, locale: documentLocale || source[0]!.locale,

@@ -31,6 +31,7 @@ import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { parseSiteRecipe } from '~/shared/site-recipe'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION, parseLogoPresentation, type SiteLogo } from '~/shared/media-placement-contract'
 import { prepareTenantPageAtPath, publicTenantPageSql } from '~/server/utils/content/pages'
+import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
@@ -354,7 +355,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   }
   if (location) event.context.publicLocationDocument = location.read(results.slice(locationStart, authoredStart), tenant.id)
   if (authored) event.context.publicAuthoredPage = {
-    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, plan: authored,
+    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: normalizeTenantPagePath(authoredPath!), plan: authored,
     rows: results.slice(authoredStart, authoredStart + authored.queries.length),
   }
   if (inquiry) event.context.publicInquiryForm = {

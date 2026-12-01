@@ -132,7 +132,7 @@ test('public discovery resolves translations through current publication owners'
     assert.equal((await updateOrganizationSettingsFields(db, env, 'tenant', navigationUpdate, 'discovery-owner')).status, 200)
     assert.deepEqual(JSON.parse((await db.prepare("SELECT json_extract(settings_json, '$.config.navigation') AS navigation FROM organization WHERE id = 'tenant'").first<string>('navigation'))!), navigation)
     await assert.rejects(publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' }),
-      (error: unknown) => error instanceof HTTPError && error.data?.code === 'LOCALIZATION_VALIDATION_FAILED')
+      (error: unknown) => error instanceof HTTPError && error.statusCode === 422 && error.data?.code === 'LOCALIZATION_VALIDATION_FAILED')
     const organizationTranslation = { organizationId: 'tenant', resourceType: 'organization', resourceId: 'tenant', locale: 'ja', userId: 'discovery-owner' }
     await putResourceLocalization(env, createDb(db), { ...organizationTranslation, values: { navigation: { 'Read & learn': '読む・学ぶ' } } })
     await publishOrganizationLanguage(createDb(db), env, { organizationId: 'tenant', locale: 'ja' })

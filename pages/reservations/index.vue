@@ -115,7 +115,7 @@ definePageMeta({ layout: 'tenant' })
 
 const { organization } = useTenantOrganization()
 const { id: organizationId } = organization
-const { locale } = useI18n()
+const { locale, t } = useI18n()
 const resCopy = computed(() => getVerticalCopy((organization as ApiValue)?.vertical, locale.value))
 const { locations, config, getField, products, table_policy_summaries } = await usePublicPageData()
 

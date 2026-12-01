@@ -153,6 +153,10 @@ export function roleMatchesSql(expression: string, roles: readonly OrganizationR
     WHERE instr(',' || replace(${expression}, ' ', '') || ',', ',' || allowed.value || ',') > 0)`
 }
 
+export function isOrganizationWideRole(role: string): boolean {
+  return role.split(',').some(value => workspaceManagementRoles.some(management => management === value.trim()))
+}
+
 export const workspaceGuestMessagingRoles = rolesAllowing({ operations: ['reply'] })
 export const workspaceOperationsRoles = rolesAllowing({ operations: ['update'] })
 export const workspaceManagementRoles = rolesAllowing({ settings: ['update'] })

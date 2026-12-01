@@ -7,7 +7,7 @@ import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
-import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -606,11 +606,14 @@ function organizationProductSelection(input: Omit<OrganizationProductListInput, 
 
 export function preparePublicProductSelection(organizationId: string | { sql: string }, kind: 'dish' | 'experience' | 'table', publishedOnly: boolean, locationId?: string | { sql: string; params: unknown[] }) {
   const { selection, params } = organizationProductSelection({ organizationId, kind, publishedOnly, locationId })
-  const relationships = productHydrationQueries(organizationId, { query: `SELECT p.id ${selection}`, params }).slice(0, 7)
+  const relationships = productHydrationQueries(organizationId, { query: `SELECT id FROM ${MERGED_SET}` }).slice(0, 7)
   // These products cannot carry stay settings.
-  const queries = [{ query: `SELECT ${PRODUCT_COLUMNS} ${selection} ORDER BY p.name, p.id`, params }, ...relationships]
+  const queries = [{ query: `SELECT ${PRODUCT_COLUMNS} FROM products p
+    WHERE p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+      AND p.id IN (SELECT id FROM ${MERGED_SET}) ORDER BY p.name, p.id`,
+  params: typeof organizationId === 'string' ? [organizationId] : [] }, ...relationships]
   return {
-    queries, ids: { query: `SELECT p.id ${selection} AND (p.order_url IS NULL OR p.order_url = '')`, params },
+    queries, ids: { query: `SELECT p.id ${selection}`, params },
     read: ([products, ...rows]: Awaited<ReturnType<typeof executeBatch>>) =>
       hydrateProductRows((products!.results as Row[]).map(mapProductRow), rows, new Map(), new Map()),
   }
@@ -620,9 +623,9 @@ export function preparePublicProductSelection(organizationId: string | { sql: st
  * Public page grids name their offerings once, as MERGED_SET, and every
  * relationship and readiness statement reads that set.
  */
-export function preparePublishedOfferingGrid(scope: { sql: string }, predicate: string, organization: { sql: string }) {
+export function preparePublishedOfferingGrid(organization: { sql: string }, predicate: string) {
   // Only the selection asks whether the page shows offerings; every part reads its result.
-  const selection = organizationProductSelection({ organizationId: scope, publishedOnly: true })
+  const selection = organizationProductSelection({ organizationId: organization, publishedOnly: true })
   const ids = { query: `SELECT p.id ${selection.selection} AND (${predicate})`, params: selection.params }
   // A card shows offering facts, prices, stock and readiness: a home's rooms and accessibility are read on its own page.
   const relations = productHydrationQueries(organization, { query: `SELECT id FROM ${MERGED_SET}` })
@@ -652,9 +655,15 @@ export function preparePublishedOfferingGrid(scope: { sql: string }, predicate: 
 
 export function preparePublicExperiences(scope: string | { sql: string }) {
   const selection = preparePublicProductSelection(scope, 'experience', true)
+  const merged = mergeStatements(selection.ids, [...selection.queries, bookingScheduleScopesQuery(scope, {
+    query: `SELECT p.id FROM products p WHERE p.organization_id = ${typeof scope === 'string' ? '?' : scope.sql}
+      AND p.id IN (SELECT id FROM ${MERGED_SET}) AND (p.order_url IS NULL OR p.order_url = '')`,
+    params: typeof scope === 'string' ? [scope] : [],
+  })])
   return {
-    queries: [...selection.queries, bookingScheduleScopesQuery(scope, selection.ids)],
-    read(rows: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
+    queries: [merged.query],
+    read(results: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
+      const rows = merged.read(results[0]!)
       const products = selection.read(rows.slice(0, selection.queries.length))
       const scheduledScopes = scheduleScopesFromRows(rows[selection.queries.length]!.results as BookingScheduleScopeRow[])
       return publicProductWindow(db, organizationId, products, undefined, env, undefined, false, { currency, scheduledScopes })

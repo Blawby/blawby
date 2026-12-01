@@ -2,8 +2,7 @@ import { HTTPError } from 'nitro'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { renderNotificationEmail } from '~/server/emails/render'
 import { articleAnnouncementMessage } from '~/server/notifications/guest-events'
-import { getPlatformOrganization } from '~/server/utils/platform-organization'
-import { getPlatformDomain, platformOrigin } from '~/server/utils/dashboard-notification-links'
+import { getPlatformDomain } from '~/server/utils/dashboard-notification-links'
 import { emailSender, isLogOnlyEmailProviderId, logOnlyEmailProviderId, shouldSendRealEmail } from '~/server/utils/email-delivery'
 import { getResendClient, resendData } from '~/server/utils/resend'
 import type { ProductNewsEnv } from '~/server/domain/product-news-contacts'
@@ -11,9 +10,12 @@ import { collectionArticlePath, isArticleCollection } from '~/utils/article-coll
 import { coverJoinSql } from '~/server/utils/content/cover'
 import { renderContentBlocksToMarkdown, type ContentBlockRow } from '~/server/utils/content/documents'
 import { stripLeadingTitleHeading } from '~/utils/markdown'
+import { readNewsletterOrganization, requireNewsletter, newsletterDomain } from '~/server/domain/newsletter'
+import { isPlatformSite } from '~/utils/site-routing'
 
 export interface BroadcastEnv extends ProductNewsEnv {
   NUXT_PUBLIC_PLATFORM_DOMAIN?: string
+  NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN?: string
   EMAIL_FROM?: string
 }
 
@@ -65,27 +67,16 @@ async function loadBroadcastBody(db: DbClient, article: BroadcastArticle, siteOr
   return body
 }
 
-/**
- * Sends one published, listed platform article to the Product News Segment as
- * a Resend Broadcast, once.
- *
- * Only the platform organization may broadcast: the Segment is Blawby's own
- * subscribers, kept current at each account write (product-news-contacts).
- * Resend creates and sends the Broadcast in one call; recipient expansion,
- * Topic unsubscribes, queueing and delivery are Resend's. The `broadcasts`
- * row is written before the send and refuses a second one; a row with no
- * Resend id is a send that started and never recorded its id. Where email is
- * not delivered (EMAIL_DELIVERY_MODE log_only) nothing reaches Resend and the
- * row carries a log-only id.
- */
+/** One published article, one provider Broadcast. Resend owns recipient expansion and send state. */
 export async function sendArticleBroadcast(
   db: DbClient,
   env: BroadcastEnv,
   input: { organizationId: string; postId: string },
 ): Promise<ArticleBroadcastResult> {
-  if (input.organizationId !== (await getPlatformOrganization(db)).id) {
-    throw new HTTPError({ statusCode: 403, message: 'Only the Blawby platform organization can send an article to Product News subscribers', data: { code: 'PLATFORM_ORGANIZATION_REQUIRED' } })
-  }
+  const organization = await readNewsletterOrganization(db, input.organizationId, env)
+  const platform = isPlatformSite({ themeId: organization.theme_id })
+  const newsletter = platform ? null : requireNewsletter(organization, env)
+  if (newsletter) await newsletterDomain(env, newsletter, true)
 
   const article = await queryFirst<BroadcastArticle>(db, `
     SELECT p.id, p.title, p.slug, p.summary, (p.metadata_json ->> '$.collection') AS collection,
@@ -100,75 +91,62 @@ export async function sendArticleBroadcast(
   }
   if (!isArticleCollection(article.collection)) throw new Error(`Article ${article.id} has no article collection`)
 
-  const siteOrigin = platformOrigin(env)
+  const siteOrigin = organization.public_url
+  if (!siteOrigin) throw new HTTPError({ statusCode: 409, message: 'The business needs a published website address', data: { code: 'PUBLIC_URL_REQUIRED' } })
   const publicUrl = `${siteOrigin}${collectionArticlePath(article.collection, article.slug)}`
   const bodyMarkdown = await loadBroadcastBody(db, article, siteOrigin)
   const realEmail = shouldSendRealEmail(env)
-  const segmentId = env.RESEND_PRODUCT_NEWS_SEGMENT_ID?.trim()
-  const topicId = env.RESEND_PRODUCT_NEWS_TOPIC_ID?.trim()
+  const segmentId = newsletter?.segment_id ?? env.RESEND_PRODUCT_NEWS_SEGMENT_ID?.trim()
+  const topicId = newsletter?.topic_id ?? env.RESEND_PRODUCT_NEWS_TOPIC_ID?.trim()
   if (realEmail && (!segmentId || !topicId)) throw new Error('RESEND_PRODUCT_NEWS_SEGMENT_ID and RESEND_PRODUCT_NEWS_TOPIC_ID are required to send a broadcast')
   // Resend substitutes its Topic-aware unsubscribe page for this placeholder
   // per recipient; Blawby's signed unsubscribe is for mail it sends itself.
-  const rendered = await renderNotificationEmail(articleAnnouncementMessage({
+  const announcement = articleAnnouncementMessage({
+    organizationName: organization.name,
     title: article.title,
     summary: article.summary,
     bodyMarkdown,
     coverImageUrl: article.cover_public_url,
     articleUrl: publicUrl,
-  }), {
+  })
+  const rendered = await renderNotificationEmail(announcement, {
     platformDomain: getPlatformDomain(env),
-    preferencesUrl: `${siteOrigin}/dashboard/account/profile/notifications`,
+    preferencesUrl: platform ? `${siteOrigin}/dashboard/account/profile/notifications` : null,
     unsubscribeUrl: '{{{RESEND_UNSUBSCRIBE_URL}}}',
   })
 
-  // Resend Broadcasts take no idempotency key, so the row comes first: the
-  // unique content_document_id lets exactly one request (a client retrying a
-  // timed-out call included) go on to Resend.
-  const broadcastId = crypto.randomUUID()
-  const createdAt = new Date().toISOString()
-  const logOnlyId = realEmail ? null : logOnlyEmailProviderId('broadcast')
-  const inserted = await execute(db, `INSERT INTO broadcasts (id, content_document_id, category, provider_broadcast_id, created_at)
-    VALUES (?, ?, 'product_news', ?, ?) ON CONFLICT (content_document_id) DO NOTHING`,
-  [broadcastId, article.id, logOnlyId, createdAt])
-  if (inserted.meta.changes === 0) {
-    const existing = await queryFirst<{ provider_broadcast_id: string | null; created_at: string }>(db, 'SELECT provider_broadcast_id, created_at FROM broadcasts WHERE content_document_id = ?', [article.id])
-    // The conflicting request's send was refused by Resend and it deleted its row before this read.
-    if (!existing) throw new HTTPError({ statusCode: 409, message: `Another send of article "${article.title}" was in progress and did not complete; nothing was sent by this request. Send it again.`, data: { code: 'ARTICLE_BROADCAST_IN_PROGRESS', post_id: article.id } })
-    const message = isLogOnlyEmailProviderId(existing.provider_broadcast_id)
-      ? `Article "${article.title}" was already recorded as sent on ${existing.created_at} in an environment that does not deliver email; no email was sent`
-      : existing.provider_broadcast_id
-      ? `Article "${article.title}" was already sent to subscribers on ${existing.created_at} (Resend broadcast ${existing.provider_broadcast_id})`
-      : `A send of article "${article.title}" started on ${existing.created_at} and has no Resend broadcast id recorded; check the Resend dashboard for a broadcast named "${broadcastName(article.title)}"`
-    throw new HTTPError({ statusCode: 409, message, data: { code: 'ARTICLE_ALREADY_BROADCAST', post_id: article.id, provider_broadcast_id: existing.provider_broadcast_id, created_at: existing.created_at } })
-  }
-
-  let providerBroadcastId: string
-  if (logOnlyId) {
-    providerBroadcastId = logOnlyId
-  } else {
-    try {
-      providerBroadcastId = (await resendData('broadcasts.create', () => getResendClient(env).broadcasts.create({
-        name: broadcastName(article.title),
-        segmentId: segmentId!,
-        topicId: topicId!,
-        from: emailSender(env),
-        subject: article.title,
-        ...(article.summary ? { previewText: article.summary } : {}),
-        html: rendered.html,
-        text: rendered.text,
-        send: true,
+  const resend = realEmail ? getResendClient(env) : null
+  let recorded = await queryFirst<{ id: string; provider_broadcast_id: string | null; created_at: string }>(db,
+    'SELECT id, provider_broadcast_id, created_at FROM broadcasts WHERE content_document_id = ?', [article.id])
+  if (recorded && isLogOnlyEmailProviderId(recorded.provider_broadcast_id)) throw new HTTPError({ statusCode: 409, message: 'This article was already recorded as sent in an environment that does not deliver email', data: { code: 'ARTICLE_ALREADY_BROADCAST' } })
+  if (!recorded) {
+    // Save a provider draft before sending it. All callers then send the same Broadcast;
+    // Resend refuses sending an already sent Broadcast, including concurrent requests.
+    const providerId = resend
+      ? (await resendData('broadcasts.create', () => resend.broadcasts.create({
+        name: broadcastName(article.title), segmentId: segmentId!, topicId: topicId!,
+        from: newsletter && organization ? `${organization.name.replace(/[<>\r\n]/g, '')} <${newsletter.from_email}>` : emailSender(env),
+        subject: article.title, ...(article.summary ? { previewText: article.summary } : {}),
+        html: rendered.html, text: rendered.text,
       }))).id
-    } catch (error) {
-      // Resend refused the send, so the article is free to be sent again.
-      await execute(db, 'DELETE FROM broadcasts WHERE id = ?', [broadcastId])
-      throw error
-    }
-    try {
-      await execute(db, 'UPDATE broadcasts SET provider_broadcast_id = ? WHERE id = ?', [providerBroadcastId, broadcastId])
-    } catch (error) {
-      throw new Error(`Resend sent broadcast ${providerBroadcastId} for "${article.title}" but its id was not recorded: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
-    }
+      : logOnlyEmailProviderId('broadcast')
+    const id = crypto.randomUUID()
+    const created = await execute(db, `INSERT INTO broadcasts (id, content_document_id, category, provider_broadcast_id, created_at)
+      VALUES (?, ?, 'product_news', ?, ?) ON CONFLICT (content_document_id) DO NOTHING`, [id, article.id, providerId, new Date().toISOString()])
+    if (created.meta.changes === 0 && resend) await resendData('broadcasts.remove', () => resend.broadcasts.remove(providerId))
+    recorded = await queryFirst(db, 'SELECT id, provider_broadcast_id, created_at FROM broadcasts WHERE content_document_id = ?', [article.id])
   }
+  if (!recorded?.provider_broadcast_id) throw new HTTPError({ statusCode: 409, message: 'This article has an earlier broadcast without a provider identifier. Resolve it in the provider before sending.', data: { code: 'ARTICLE_BROADCAST_INVALID', post_id: article.id } })
+  const providerBroadcastId = recorded.provider_broadcast_id
+  if (resend) {
+    const broadcast = await resendData('broadcasts.get', () => resend.broadcasts.get(providerBroadcastId))
+    if (broadcast.status !== 'draft') throw new HTTPError({ statusCode: 409, message: `Article "${article.title}" was already sent or scheduled`, data: { code: 'ARTICLE_ALREADY_BROADCAST', post_id: article.id, provider_broadcast_id: providerBroadcastId } })
+    await resendData('broadcasts.send', () => resend.broadcasts.send(providerBroadcastId))
+  } else if (!isLogOnlyEmailProviderId(providerBroadcastId)) {
+    throw new HTTPError({ statusCode: 409, message: 'This article has a real provider broadcast; this environment cannot send it', data: { code: 'ARTICLE_BROADCAST_ENVIRONMENT_MISMATCH' } })
+  }
+  const broadcastId = recorded.id
+  const createdAt = recorded.created_at
 
   return {
     broadcast_id: broadcastId,

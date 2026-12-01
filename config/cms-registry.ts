@@ -27,6 +27,18 @@ export interface CmsPageCapability {
   editor: 'tenant_pages'
 }
 
+// Organization content editors open in the dashboard on both web and iOS.
+export const websiteContentEditors = ([
+  { id: 'pages', label: 'Pages' },
+  { id: 'blog', label: 'Blog' },
+  { id: 'newsletter', label: 'Newsletter' },
+  { id: 'posts', label: 'Posts' },
+  { id: 'qa', label: 'Q&A' },
+] as const).map(editor => ({
+  ...editor, key: `organization.${editor.id}`, route: editor.id, scope: 'organization' as const,
+  section: editor.id === 'pages' ? 'pages' as const : 'collections' as const,
+}))
+
 export interface CmsManagerCapability {
   /** Unique across the whole registry, e.g. 'organization.qa' vs 'location.qa' — two distinct managers
    *  that happen to share a feature id. Always `${scope}.${id}`. */
@@ -43,7 +55,7 @@ export interface CmsCapabilityDefinition {
   site: SiteSurface
   locationVocabulary: 'location' | 'office/service area'
   pages: readonly CmsPageCapability[]
-  managers: readonly CmsManagerCapability[]
+  managers: readonly (CmsManagerCapability | typeof websiteContentEditors[number])[]
   features: readonly ProductFeature[]
 }
 
@@ -68,8 +80,6 @@ const customerSiteCatalog: CmsSiteCatalog = {
     { id: 'schedule', feature: 'services', label: 'Schedule', route: '/schedule', scope: 'organization', editor: 'tenant_pages' },
   ],
   managers: [
-    { key: 'organization.blog', id: 'blog', label: 'Blog', section: 'collections', route: 'blog', scope: 'organization' },
-    { key: 'organization.qa', id: 'qa', label: 'Reviews and Q&A', section: 'collections', route: 'qa', scope: 'organization' },
     { key: 'organization.locations', id: 'locations', label: 'Locations', section: 'locations', route: '', scope: 'organization' },
     { key: 'organization.services', id: 'services', label: 'Practice areas & consultations', section: 'collections', route: 'products/services', scope: 'organization' },
     { key: 'location.qa', id: 'qa', label: 'Reviews and Q&A', section: 'collections', route: ':location/qa', scope: 'location' },
@@ -92,8 +102,6 @@ const platformSiteCatalog: CmsSiteCatalog = {
     { id: 'contact', feature: 'contact', label: 'Help', route: '/help', scope: 'organization', editor: 'tenant_pages' },
   ],
   managers: [
-    { key: 'organization.blog', id: 'blog', label: 'Blog', section: 'collections', route: 'blog', scope: 'organization' },
-    { key: 'organization.qa', id: 'qa', label: 'Reviews and Q&A', section: 'collections', route: 'qa', scope: 'organization' },
     { key: 'organization.settings', id: 'settings', label: 'Brand', section: 'organization', route: 'settings', scope: 'organization' },
   ],
   locationVocabularyDefault: 'office/service area',
@@ -184,7 +192,7 @@ export function resolveCmsCapabilities(
     site,
     locationVocabulary: isLegalPractice(vertical) ? 'office/service area' : catalog.locationVocabularyDefault,
     pages,
-    managers,
+    managers: [...websiteContentEditors, ...managers],
     features: [...features],
   }
 }

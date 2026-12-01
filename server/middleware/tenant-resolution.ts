@@ -45,6 +45,7 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows, readCalendarSettingsDocument } from '~/server/utils/google-calendar'
 import { prepareTenantPageEditor, websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
+import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
 import { prepareConnectionSummary, prepareWebsiteSettings } from '~/server/utils/organization-settings'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
@@ -442,6 +443,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   if (product && query.location_id !== undefined && typeof query.location_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Invalid location scope' })
   const websiteDocument = rendersWebsiteDocument(panel, query)
   const website = websiteDocument && needsWebsiteSettings(panel) ? prepareWebsiteSettings(managedOrg, env) : null
+  const newsletter = /^\/website\/newsletter\/?$/.test(panel) ? prepareNewsletterDashboard(managedOrg, env, event) : null
   const locales = panel === '/website/preferences/localization' ? prepareOrganizationLanguageSettings(managedOrg, true) : null
   const domains = panel === '/website/preferences/domains' ? prepareOrganizationDomains(managedOrg) : null
   const websitePanel = websiteDocument ? panel.split('/')[2] : undefined
@@ -534,6 +536,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(insightsDetail?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(bookingValue?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(website?.queries.map(query => withViewer(membership, query)) ?? []),
+    ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteList?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(article?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -563,7 +566,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     if (catalog) await readDashboardCatalogDocument(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
     if (locales && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardLocales = { organization_id: organization.id, resource: locales.read(panelRows.slice(website?.queries.length ?? 0), organization.id, organization.slug) }
     if (domains && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardDomains = { organization_id: organization.id, resource: await organizationDomainsDashboardPayload(domains.read(panelRows.slice(website?.queries.length ?? 0)), organization, env, access.effective_plan) }
-    if (locationList) event.context.dashboardLocations = { organization_id: organization.id, include_inactive: productCreation || menuDocument, resource: { success: true, locations: locationList.read(panelRows.slice(catalog?.queries.length ?? 0, (catalog?.queries.length ?? 0) + locationList.queries.length), organization.id).locations } }
+    if (locationList) event.context.dashboardLocations = { organization_id: organization.id, include_inactive: productCreation || menuDocument, locations: locationList.read(panelRows.slice(catalog?.queries.length ?? 0, (catalog?.queries.length ?? 0) + locationList.queries.length), organization.id).locations }
     if (location) event.context.dashboardLocation = { organization_id: organization.id, resource: location.read(panelRows.slice(locationList?.queries.length ?? 0), organization) }
     if (editorCatalogs.length) {
       const resources = new Map<string, unknown>()
@@ -604,7 +607,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {
       const content = new Map<string, unknown>()
-      let offset = website?.queries.length ?? 0
+      const newsletterValue = newsletter ? await newsletter.read(panelRows.slice(website?.queries.length ?? 0), organization) : null
+      let offset = (website?.queries.length ?? 0) + (newsletter?.queries.length ?? 0)
       if (websiteList) {
         const list = websiteList.read(panelRows.slice(offset, offset + websiteList.queries.length), organization.id)
         content.set(list.endpoint, list.value)
@@ -624,7 +628,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         offset += post.queries.length
       }
       if (postLocations) {
-        content.set('post-locations', { success: true, locations: postLocations.read(panelRows.slice(offset, offset + postLocations.queries.length), organization.id).locations })
+        content.set('post-locations', postLocations.read(panelRows.slice(offset, offset + postLocations.queries.length), organization.id).locations)
         offset += postLocations.queries.length
       }
       if (postConnections) {
@@ -632,7 +636,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         event.context.dashboardPostScope = { organization_id: organization.id, location_id: saved.location_id }
         content.set('post-connections', presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) }, saved))
       }
-      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? website.read(panelRows.slice(0, website.queries.length)) : null, content }
+      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), organization.slug, newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
     }
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })
@@ -832,7 +836,7 @@ export default defineHandler(async (event) => {
 
   const url = event.url;
   // Domain verification belongs to the request host and does not read a site.
-  if (url.pathname === '/.well-known/openai-apps-challenge') return;
+  if (url.pathname === '/.well-known/openai-apps-challenge' || url.pathname === '/.well-known/assetlinks.json') return;
   const tenantPath = normalizedPath(url.pathname);
   // Diagnostics must still reach operational logs when tenant/D1 resolution fails.
   if (tenantPath === BROWSER_ERROR_PATH) return;

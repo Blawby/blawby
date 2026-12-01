@@ -147,7 +147,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'send_article_broadcast',
-      description: "Email one published, listed article of the Blawby platform organization to everyone subscribed to Blawby news (the Resend Product News list), as a Resend Broadcast with Resend's unsubscribe link. Only the platform organization can use it, and each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
+      description: "Email one published, listed article to this business’s own newsletter contacts who opted in, as a Resend Broadcast with its unsubscribe link. Requires a verified sending domain; Blawby’s platform organization uses its Product News audience. Each article is sent once. Write the announcement with create_blog_post and publish it with publish_blog_post first; show the user the published article's title, summary and URL, and call this only after the user has asked to send it. Sending cannot be undone.",
       domain: 'blog',
       minimumRole: 'owner',
       inputSchema: { post_id: { type: 'string', description: 'The article id from create_blog_post, get_blog_post or list_blog_posts.' } },
@@ -500,7 +500,7 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
         postId: requiredString(args, 'post_id'),
       })
       const message = broadcast.mode === 'provider'
-        ? `Sent "${broadcast.title}" to Blawby news subscribers.`
+        ? `Sent "${broadcast.title}" to this business’s newsletter subscribers.`
         : `"${broadcast.title}" was recorded as sent; this environment does not deliver email, so nothing reached subscribers.`
       return renderStructuredResponse({ broadcast }, withMcpLink(message, 'View article', broadcast.public_url))
     }

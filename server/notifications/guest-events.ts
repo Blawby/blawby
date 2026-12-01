@@ -452,6 +452,7 @@ export function reviewRequestMessage(input: {
 }
 
 export function articleAnnouncementMessage(input: {
+  organizationName: string
   title: string
   summary: string | null
   bodyMarkdown: string
@@ -467,7 +468,8 @@ export function articleAnnouncementMessage(input: {
     facts: [],
     primaryAction: { url: input.articleUrl, label: 'Read the article' },
     emailPurpose: 'promotional',
-    emailReason: 'You receive Blawby news under your email notification preferences.',
+    emailReason: `You receive ${input.organizationName}’s newsletter.`,
+    organizationName: input.organizationName,
     category: 'product_news',
   }
 }

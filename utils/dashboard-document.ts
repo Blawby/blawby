@@ -29,7 +29,7 @@ export function rendersWebsiteDocument(panel: string, _query: Record<string, unk
     || websiteSocialPost(panel)
     || /^\/website\/(?:blog\/categories|reviews\/[^/]+)(?:\/|$)/.test(panel)
     || /^\/website\/brand(?:\/|$)/.test(panel)
-    || /^\/website\/preferences\/(?:status|currency|booking|reviews|domains|localization)(?:\/|$)/.test(panel)) || /^\/website(?:\/(?:pages|reviews|brand|preferences|blog|posts|qa))?\/?$/.test(panel)
+    || /^\/website\/preferences\/(?:status|currency|booking|reviews|domains|localization)(?:\/|$)/.test(panel)) || /^\/website(?:\/(?:pages|reviews|brand|preferences|blog|posts|qa|newsletter))?\/?$/.test(panel)
 }
 
 export function dashboardProductId(panel: string) {

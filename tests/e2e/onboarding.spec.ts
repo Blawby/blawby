@@ -32,6 +32,17 @@ test.afterEach(async () => {
   await owner.dispose()
 })
 
+test('Android lists the agency workspace from its first release', async ({ request, baseURL }) => {
+  await loginAs(request, baseURL!)
+  const response = await request.get('/api/account/organizations?onboarding_status=active', {
+    headers: { 'X-Blawby-App-Platform': 'android', 'X-Blawby-App-Version': '1.0 (1)' },
+  })
+  expect(response.status(), await response.text()).toBe(200)
+  expect((await response.json()).organizations).toContainEqual(expect.objectContaining({
+    id: seededTenant('agency').organizationId, workspace: expect.objectContaining({ label: 'Agency' }),
+  }))
+})
+
 /** Publishes the website from its status card, as an owner does, and reads the status back. */
 async function publishWebsite(page: Page, slug: string) {
   await page.goto(`/dashboard/${slug}/website`)
@@ -180,6 +191,9 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const nativeWorkspaces = await page.request.get('/api/account/organizations?onboarding_status=active')
   expect(nativeWorkspaces.status()).toBe(200)
   expect((await nativeWorkspaces.json()).organizations).not.toContainEqual(expect.objectContaining({ id: initialDraft.organization_id }))
+  const pendingLocations = await page.request.get('/api/dashboard/locations', { params: { org: subdomain, organization: 'true', status: 'all' } })
+  expect(pendingLocations.status(), await pendingLocations.text()).toBe(200)
+  expect(await pendingLocations.json()).toMatchObject({ title: 'Locations', can_create: false })
   const draftDestination = await page.request.get('/api/post-login?format=json')
   expect(draftDestination.status()).toBe(200)
   expect(await draftDestination.json()).toEqual({ destination: WEBSITE_ONBOARDING_EXIT_PATH })

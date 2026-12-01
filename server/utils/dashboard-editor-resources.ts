@@ -182,7 +182,7 @@ export function prepareDashboardLocationOverview(target: { id: string } | { slug
       row('address', 'Address', formatPostalAddress(loc.address) || 'Add the address', { icon: 'i-lucide-map-pin' }),
       row('contact', 'Contact', contact || 'Add a phone or email', { icon: 'i-lucide-contact-round' }),
       ...(hasCatalog ? [row('products', catalogLabel(organization.vertical, catalog), catalogSummary(organization.vertical, catalog), { icon: 'i-lucide-store', to: catalogPath(organization.slug, locationId), native: 'scoped-catalog' })] : []),
-      ...(features.has('posts') ? [row('posts', 'Posts', count(counts.posts, 'published post', 'Write your first post'), { icon: 'i-lucide-megaphone', to: `${website}/posts?${search}`, native: 'website-posts' })] : []),
+      ...(capabilities.managers.some(manager => manager.scope === 'location' && manager.id === 'posts') ? [row('posts', 'Posts', count(counts.posts, 'published post', 'Write your first post'), { icon: 'i-lucide-megaphone', to: `${website}/posts?${search}`, native: 'website-posts' })] : []),
       ...(features.has('qa') ? [row('qa', 'Reviews and Q&A', trust || 'Answer your first question', { icon: 'i-lucide-message-circle-question-mark', to: `${website}/qa?${search}`, native: 'website-qa' })] : []),
     ]
     return {

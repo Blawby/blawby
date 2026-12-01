@@ -354,3 +354,63 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
     await owner.close()
   }
 })
+
+for (const collection of ['blog', 'docs'] as const) {
+  test(`${collection} SEO keywords persist between the new article editor, metadata editor and MCP`, async ({ page, baseURL }) => {
+    test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const tenant = seededTenant('legal')
+    await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
+    const root = `/dashboard/${tenant.slug}/website/blog`
+    const title = `SEO keywords ${collection} ${Date.now()}`
+    type Post = { id: string; seo_keywords: string | null; collection: string }
+    const call = async (toolName: string, args: Record<string, unknown>) => {
+      const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: tenant.organizationId, ...args } })
+      expect(response.status(), await response.text()).toBe(200)
+      return mcpData<{ post: Post }>(await response.json()).post
+    }
+    let id: string | undefined
+    try {
+      expect((await page.goto(`${root}/new?collection=${collection}`))?.status()).toBe(200)
+      await waitForNuxtHydration(page)
+      const canvas = page.locator('#dashboard-panel-organization-blog-post')
+      await canvas.getByRole('textbox', { name: 'Post title', exact: true }).fill(title)
+      await canvas.locator('.blog-article [contenteditable="true"]').fill('Article keyword editing evidence.')
+      await canvas.getByRole('textbox', { name: 'SEO keywords', exact: true }).fill('Consultation requests, school law')
+      await canvas.getByRole('button', { name: 'Save draft', exact: true }).click()
+      await expect(page).toHaveURL(new RegExp(`${root}/(?!new)[^/?]+$`))
+      id = new URL(page.url()).pathname.split('/').at(-1)!
+      expect(await call('get_blog_post', { post_id: id })).toMatchObject({ id, collection, seo_keywords: 'Consultation requests, school law' })
+
+      await page.reload()
+      await waitForNuxtHydration(page)
+      await canvas.getByRole('button', { name: 'Article settings', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'SEO keywords', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}/seo-keywords`)
+      const leaf = page.locator('#dashboard-panel-organization-blog-post-seo-keywords')
+      const keywords = leaf.getByRole('textbox', { name: 'SEO keywords', exact: true })
+      await expect(keywords).toHaveValue('Consultation requests, school law')
+      await keywords.fill('Editor saved keywords')
+      await leaf.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}`)
+      expect((await call('get_blog_post', { post_id: id })).seo_keywords).toBe('Editor saved keywords')
+
+      expect((await call('update_blog_post', { post_id: id, seo_keywords: 'MCP saved keywords' })).seo_keywords).toBe('MCP saved keywords')
+      expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
+      await waitForNuxtHydration(page)
+      await expect(keywords).toHaveValue('MCP saved keywords')
+      await keywords.fill('')
+      await leaf.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page).toHaveURL(`${root}/${id}`)
+      expect((await call('get_blog_post', { post_id: id })).seo_keywords).toBeNull()
+      expect((await page.goto(`${root}/${id}/seo-keywords`))?.status()).toBe(200)
+      await waitForNuxtHydration(page)
+      await expect(keywords).toHaveValue('')
+    } finally {
+      if (id) {
+        const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)
+        expect(removed.status(), await removed.text()).toBe(200)
+      }
+    }
+  })
+}

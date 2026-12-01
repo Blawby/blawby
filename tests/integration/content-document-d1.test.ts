@@ -291,16 +291,17 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
     const mcp = async (toolName: string, args: Record<string, unknown>) => {
       assert(ajv.validate(BLOG_TOOLS.find(tool => tool.name === toolName)!.inputSchema, { organization_id: 'slug-org', ...args }), `${toolName} input: ${ajv.errorsText()}`)
       const result = await handleBlogTools({ toolName, args, organization } as McpExecutorContext)
-      return (isMcpRenderResponse(result) ? result.structuredContent : result) as { post: { id: string; slug: string; updated_at: string; status: string } }
+      return (isMcpRenderResponse(result) ? result.structuredContent : result) as { post: { id: string; slug: string; updated_at: string; status: string; seo_keywords: string | null } }
     }
     const article = (key: string, title: string) => ({ idempotency_key: key, slug: 'shopify-store-optimization-tips', title, category_id: category.id,
       content_blocks: [{ type: 'markdown', data: { markdown: 'Body', editor_mode: 'rich' } }] })
 
     const { post } = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
+    assert.equal(post.seo_keywords, null, 'omitting keywords on creation keeps the stored default')
     assert.equal(post.slug, 'shopify-store-optimization-tips', 'the slug is the one given, not one derived from the title')
     const published = await mcp('publish_blog_post', { post_id: post.id, updated_at: post.updated_at })
     assert.equal(published.post.status, 'published')
-    assert.deepEqual(await db.prepare('SELECT slug, status FROM content_documents WHERE id = ?').bind(post.id).first(), { slug: 'shopify-store-optimization-tips', status: 'published' }, 'the published article is stored under the given slug, the one /blog/<slug> reads')
+    assert.deepEqual(await db.prepare('SELECT slug, status, seo_keywords FROM content_documents WHERE id = ?').bind(post.id).first(), { slug: 'shopify-store-optimization-tips', status: 'published', seo_keywords: null }, 'the published article is stored under the given slug, the one /blog/<slug> reads')
 
     await assert.rejects(mcp('create_blog_post', article('second', 'Another article')), (error: unknown) => {
       assert(error instanceof HTTPError)
@@ -312,6 +313,69 @@ test('create_blog_post keeps an explicit slug, refuses one already in use and re
 
     const replayed = await mcp('create_blog_post', article('first', 'Ten Shopify tips'))
     assert.equal(replayed.post.id, post.id, 'retrying the first key returns the first article')
+  } finally {
+    await miniflare.dispose()
+  }
+})
+
+test('blog and docs MCP keywords use the stored metadata through mutations, reads and publication', async () => {
+  const miniflare = new Miniflare({ workers: [{ config: {
+    name: 'article-keywords-test', compatibilityDate: '2024-11-01',
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': {
+      type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }',
+    } } }, env: { DB: { type: 'd1' } },
+  } }] })
+  try {
+    const db = await miniflare.getD1Database('DB')
+    await applySchema(db)
+    await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('keywords-org', 'Keywords org', 'keywords-org', 'keywords-org', 'USD', 'UTC')").run()
+    await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('keywords-org-en', 'keywords-org', 'en', 1, 'published')").run()
+    await db.prepare("INSERT INTO user (id, name, email) VALUES ('keywords-author', 'Keywords author', 'keywords@example.test')").run()
+    const env = { DB: db, PREVIEW_SECRET: 'preview-secret' } as unknown as CloudflareEnv
+    const organization = { env, db, organizationId: 'keywords-org', userId: 'keywords-author', role: 'owner', isPlatformAdmin: false, scopes: [] } as unknown as McpExecutorContext['organization']
+    const ajv = new Ajv({ strict: false })
+    type Post = { id: string; title: string; seo_keywords: string | null; updated_at: string }
+    const mcp = async (toolName: string, args: Record<string, unknown>) => {
+      const tool = BLOG_TOOLS.find(tool => tool.name === toolName)!
+      assert(ajv.validate(tool.inputSchema, { organization_id: organization.organizationId, ...args }), `${toolName} input: ${ajv.errorsText()}`)
+      const result = await handleBlogTools({ toolName, args, organization } as McpExecutorContext)
+      const data = isMcpRenderResponse(result) ? result.structuredContent : result
+      assert(ajv.validate(tool.outputSchema!, data), `${toolName} output: ${ajv.errorsText()}`)
+      return data as { post: Post; posts: Post[]; changed: boolean }
+    }
+    const stored = (id: string) => db.prepare('SELECT seo_keywords FROM content_documents WHERE id = ?').bind(id).first<{ seo_keywords: string | null }>()
+    for (const collection of ['blog', 'docs'] as const) {
+      const category = await createArticleCategory(db, { organizationId: organization.organizationId, collection, name: 'Guides', actorId: organization.userId })
+      const created = await mcp('create_blog_post', { idempotency_key: collection, title: `${collection} keywords`, collection,
+        category_id: category.id, seo_keywords: 'School law, IEP & 504',
+        content_blocks: [{ type: 'markdown', data: { markdown: 'Article body', editor_mode: 'rich' } }] })
+      const id = created.post.id
+      assert.equal(created.post.seo_keywords, 'School law, IEP & 504')
+      assert.deepEqual(await stored(id), { seo_keywords: created.post.seo_keywords })
+      const updated = await mcp('update_blog_post', { post_id: id, seo_keywords: ' Exact supplied keywords ' })
+      assert.equal(updated.changed, true)
+      assert.equal(updated.post.seo_keywords, ' Exact supplied keywords ')
+      assert.deepEqual(await stored(id), { seo_keywords: updated.post.seo_keywords })
+      const unchanged = await mcp('update_blog_post', { post_id: id, title: updated.post.title })
+      assert.equal(unchanged.changed, false)
+      assert.equal(unchanged.post.updated_at, updated.post.updated_at)
+      assert.equal(unchanged.post.seo_keywords, updated.post.seo_keywords)
+      assert.equal((await mcp('get_blog_post', { post_id: id })).post.seo_keywords, updated.post.seo_keywords)
+      assert.equal((await mcp('list_blog_posts', { collection })).posts.find(post => post.id === id)?.seo_keywords, updated.post.seo_keywords)
+      assert.equal((await mcp('publish_blog_post', { post_id: id, updated_at: updated.post.updated_at })).post.seo_keywords, updated.post.seo_keywords)
+      const cleared = await mcp('update_blog_post', { post_id: id, seo_keywords: null })
+      assert.equal(cleared.changed, true)
+      assert.equal(cleared.post.seo_keywords, null)
+      assert.deepEqual(await stored(id), { seo_keywords: null })
+      assert.equal((await mcp('list_blog_posts', { collection })).posts.find(post => post.id === id)?.seo_keywords, null)
+      for (const toolName of ['create_blog_post', 'update_blog_post']) {
+        const args = toolName === 'create_blog_post'
+          ? { idempotency_key: `invalid-${collection}`, title: 'Invalid', content_blocks: [{ type: 'markdown', data: { markdown: 'Body' } }] }
+          : { post_id: id }
+        assert.equal(ajv.validate(BLOG_TOOLS.find(tool => tool.name === toolName)!.inputSchema,
+          { organization_id: organization.organizationId, ...args, seo_keywords: 'Valid', seo_keyword: 'Unknown' }), false)
+      }
+    }
   } finally {
     await miniflare.dispose()
   }

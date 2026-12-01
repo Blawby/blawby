@@ -47,7 +47,7 @@ const articleCategoryListResult = {
   additionalProperties: false,
 } as const
 
-const publicationFields = ['id', 'title', 'collection', 'visibility', 'status', 'published', 'published_at', 'updated_at', 'public_url'] as const
+const publicationFields = ['id', 'title', 'collection', 'visibility', 'status', 'published', 'published_at', 'updated_at', 'seo_keywords', 'public_url'] as const
 const articlePublicationResult = {
   type: 'object',
   properties: {
@@ -98,6 +98,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         title: { type: 'string' },
         slug: { type: 'string', minLength: 1, maxLength: 200, description: "The article's URL slug (lowercase letters, digits and hyphens). Set it when moving an existing article so its address stays the same; omit it to derive one from the title. It cannot be changed later." },
         excerpt: { type: 'string' },
+        seo_keywords: { type: ['string', 'null'], maxLength: 500, description: 'SEO keywords metadata. Omit to leave unchanged; null clears the value.' },
         collection: { type: 'string', enum: ['blog', 'docs'], description: "Which of the site's collections the article belongs to: its blog, or its documentation. Defaults to the blog." },
         category_id: { type: 'string', description: "The article's category: the id of one of its collection's categories (list_article_categories). Required before publish_blog_post. To use a category that does not exist yet, create it with create_article_category first." },
         content_blocks: { type: 'array', minItems: 1, description: 'The article, in order. Any number of blocks of any type, images wherever they belong. The first block, when it is an image, is the cover.', items: blogContentBlockSchema },
@@ -115,12 +116,13 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         post_id: { type: 'string', description: 'Post id or slug.' },
         title: { type: 'string' },
         excerpt: { type: 'string' },
+        seo_keywords: { type: ['string', 'null'], maxLength: 500, description: 'SEO keywords metadata. Omit to leave unchanged; null clears the value.' },
         collection: { type: 'string', enum: ['blog', 'docs'], description: "Move the article to the site's blog or its documentation. Omit to leave it where it is." },
         category_id: { type: 'string', description: "The article's category: the id of one of its collection's categories (list_article_categories). Required before publish_blog_post. To use a category that does not exist yet, create it with create_article_category first." },
         content_blocks: { type: 'array', minItems: 1, description: 'The whole article, in order, replacing every block. Blocks read back keep their id. The first block, when it is an image, is the cover.', items: blogContentBlockSchema },
         updated_at: { type: 'string', description: 'Required with content_blocks. Use updated_at returned by get_blog_post; stale tokens are rejected with a conflict.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
-        anyOf: ['title', 'excerpt', 'collection', 'category_id', 'content_blocks', 'visibility'].map(field => ({ required: [field] })),
+        anyOf: ['title', 'excerpt', 'seo_keywords', 'collection', 'category_id', 'content_blocks', 'visibility'].map(field => ({ required: [field] })),
         allOf: [{ if: { required: ['content_blocks'] }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],

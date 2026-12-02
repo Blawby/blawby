@@ -34,7 +34,7 @@
           :data-testid="`editor-card-${card.id}`"
           class="group flex flex-col overflow-hidden rounded-3xl bg-elevated text-highlighted shadow-[0_4px_24px_rgb(0_0_0/0.08)] transition-shadow hover:shadow-[0_6px_28px_rgb(0_0_0/0.14)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-highlighted aria-[current=page]:ring-2 aria-[current=page]:ring-highlighted"
         >
-          <img :src="card.offer.banner" alt="" width="512" height="512" class="aspect-[8/5] w-full bg-[#f9efe7] object-contain" />
+          <img :src="card.offer.illustration" alt="" width="512" height="512" class="aspect-[8/5] w-full bg-accented object-contain p-5" />
           <div class="flex flex-1 flex-col gap-3 p-5">
             <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-muted">
               {{ card.offer.name }}

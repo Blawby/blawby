@@ -5,17 +5,20 @@
       <p class="quest-card__title">{{ item.headline }}</p>
       <p v-if="item.description" class="quest-card__description">{{ item.description }}</p>
     </div>
-    <UAvatar :src="avatarSrc" alt="" :icon="item.image_icon" class="quest-card__avatar" :ui="{ icon: 'size-8', image: 'object-cover' }" aria-hidden="true" />
+    <UAvatar v-if="avatarSrc" :src="avatarSrc" alt="" class="quest-card__avatar" :ui="{ image: 'object-cover' }" />
+    <img v-else :src="illustration" alt="" width="60" height="60" class="quest-card__avatar object-contain" decoding="async">
   </NuxtLink>
 </template>
 
 <script setup lang="ts">
 import { NuxtLink } from '#components'
 import type { TodayCard } from '~/shared/dashboard-today'
+import { todayIllustration } from '~/utils/today-illustration'
 import { cfImageVariant } from '~/utils/cf-image'
 
 /** One of the visits a guest account booked, on that account's Today. */
 const props = defineProps<{ item: TodayCard }>()
+const illustration = computed(() => todayIllustration[props.item.image_icon === 'i-lucide-house' ? 'i-lucide-house' : 'i-lucide-calendar-check'])
 const avatarSrc = computed(() => cfImageVariant(props.item.image_url, { width: 160, height: 160, fit: 'cover', format: 'auto' }) || props.item.image_url || undefined)
 </script>
 

@@ -36,9 +36,7 @@
             class="rounded-lg border px-2 py-1 text-xs transition"
             :class="escButtonClass"
             @click="close"
-          >
-            Esc
-          </button>
+          > {{ $t('cms.esc') }} </button>
         </div>
 
         <div class="min-h-0 overflow-y-auto">
@@ -200,10 +198,10 @@ const resultTypeMeta: Partial<Record<PublicSearchResult['type'], { badge: string
 
 const surfaceLabel = computed(() => {
   if (props.surface === 'tenant_blog') return t('site.footer.blog')
-  if (props.surface === 'public') return 'Blawby'
-  if (props.surface === 'docs') return 'Documentation'
-  if (props.surface === 'blog') return 'Blog'
-  return 'Dashboard'
+  if (props.surface === 'public') return t('cms.blawby')
+  if (props.surface === 'docs') return t('cms.documentation')
+  if (props.surface === 'blog') return t('cms.blog')
+  return t('cms.dashboard')
 })
 
 // Blawby is a proper noun; the other surfaces read as ordinary nouns mid-sentence.
@@ -213,13 +211,13 @@ const surfacePhrase = computed(() => props.surface === 'public'
 
 const dialogTitle = computed(() => props.surface === 'tenant_blog'
   ? t('site.search.dialog_title', { surface: surfaceLabel.value })
-  : `Search ${surfacePhrase.value}`)
+  : t('cms.search_value_1', { value_1: surfacePhrase.value }))
 const searchingLabel = computed(() => props.surface === 'tenant_blog'
   ? t('site.search.searching', { surface: surfaceLabel.value })
-  : `Searching ${surfacePhrase.value}...`)
+  : t('cms.searching_value_1', { value_1: surfacePhrase.value }))
 const noResultsLabel = computed(() => props.surface === 'tenant_blog'
   ? t('site.search.no_results')
-  : 'No results found')
+  : t('cms.no_results_found'))
 
 const placeholder = computed(() => {
   if (props.surface === 'dashboard') return 'Search dashboard, docs, blog, help...'
@@ -229,13 +227,13 @@ const placeholder = computed(() => {
 
 const emptyStateHint = computed(() => {
   if (props.surface === 'tenant_blog') return t('site.search.hint')
-  if (props.surface === 'dashboard') return 'Search docs, blog posts, support answers, and dashboard destinations.'
-  return 'Search docs, blog posts, support answers, and platform pages.'
+  if (props.surface === 'dashboard') return t('cms.search_docs_blog_posts_support_answers_and_dashboard_destinations')
+  return t('cms.search_docs_blog_posts_support_answers_and_platform_pages')
 })
 
 const noResultsHint = computed(() => {
   if (props.surface === 'tenant_blog') return t('site.search.no_results_hint')
-  return 'Try a more specific task, page, or support question.'
+  return t('cms.try_a_more_specific_task_page_or_support_question')
 })
 
 const groupedResults = computed(() => {
@@ -257,12 +255,12 @@ const flatIndexById = computed(() => {
 
 function resultTypeLabel(type: PublicSearchResult['type']) {
   if (props.surface === 'tenant_blog' && type === 'blog') return t('site.search.article')
-  return resultTypeMeta[type]?.badge ?? 'Result'
+  return resultTypeMeta[type]?.badge ?? t('cms.result')
 }
 
 function groupLabel(type: PublicSearchResult['type']) {
   if (props.surface === 'tenant_blog' && type === 'blog') return t('site.search.articles')
-  return resultTypeMeta[type]?.group ?? 'Results'
+  return resultTypeMeta[type]?.group ?? t('cms.results')
 }
 
 function setResultRef(resultId: string, element: Element | ComponentPublicInstance | null) {

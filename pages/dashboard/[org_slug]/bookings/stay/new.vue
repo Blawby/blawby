@@ -3,40 +3,40 @@
     <UForm v-if="!loadError" :state="draft" :disabled="saving || Boolean(draft.attempt)" class="space-y-6" @submit="commit">
       <fieldset class="space-y-5">
         <p v-if="suppliedHome && home" class="text-base text-highlighted">{{ home.internal_name }} · {{ home.timezone }}</p>
-        <UFormField v-else label="Home" name="product_id" required>
-          <USelect v-model="draft.product_id" :items="homeItems" placeholder="Choose a home" aria-label="Home" class="w-full" />
+        <UFormField v-else :label="$t('cms.home')" name="product_id" required>
+          <USelect v-model="draft.product_id" :items="homeItems" :placeholder="$t('cms.choose_a_home')" :aria-label="$t('cms.home')" class="w-full" />
         </UFormField>
       </fieldset>
       <fieldset class="space-y-5">
-        <legend class="mb-5 text-lg font-semibold text-highlighted">Dates</legend>
+        <legend class="mb-5 text-lg font-semibold text-highlighted">{{ $t('cms.dates') }}</legend>
         <p v-if="home" class="text-sm text-muted">{{ home.internal_name }} · {{ home.timezone }}</p>
-        <UFormField label="Check-in" name="check_in_date" required><UInput v-model="draft.check_in_date" type="date" class="w-full" /></UFormField>
-        <UFormField label="Checkout" name="check_out_date" required><UInput v-model="draft.check_out_date" type="date" :min="draft.check_in_date || undefined" class="w-full" /></UFormField>
-        <UFormField label="Arrival time" name="arrival_time"><UInput v-model="draft.arrival_time" type="time" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.check_in')" name="check_in_date" required><UInput v-model="draft.check_in_date" type="date" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.checkout')" name="check_out_date" required><UInput v-model="draft.check_out_date" type="date" :min="draft.check_in_date || undefined" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.arrival_time')" name="arrival_time"><UInput v-model="draft.arrival_time" type="time" class="w-full" /></UFormField>
       </fieldset>
       <fieldset class="space-y-5">
-        <legend class="mb-5 text-lg font-semibold text-highlighted">Guest</legend>
-        <UFormField label="Name" name="guest_name" required><UInput v-model="draft.guest_name" :maxlength="200" autocomplete="name" class="w-full" /></UFormField>
-        <UFormField label="Email" name="guest_email" hint="Optional"><UInput v-model="draft.guest_email" type="email" :maxlength="254" autocomplete="email" class="w-full" /></UFormField>
-        <UFormField label="Phone" name="guest_phone"><UInput v-model="draft.guest_phone" type="tel" placeholder="+66812345678" :maxlength="40" autocomplete="tel" class="w-full" /></UFormField>
+        <legend class="mb-5 text-lg font-semibold text-highlighted">{{ $t('cms.guest') }}</legend>
+        <UFormField :label="$t('cms.name')" name="guest_name" required><UInput v-model="draft.guest_name" :maxlength="200" autocomplete="name" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.email')" name="guest_email" :hint="$t('cms.optional')"><UInput v-model="draft.guest_email" type="email" :maxlength="254" autocomplete="email" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.phone')" name="guest_phone"><UInput v-model="draft.guest_phone" type="tel" placeholder="+66812345678" :maxlength="40" autocomplete="tel" class="w-full" /></UFormField>
         <div class="grid gap-5 sm:grid-cols-3">
-          <UFormField label="Adults" name="adults" required><UInputNumber v-model="draft.adults" :min="1" :max="home?.max_guests ?? 99" class="w-full" /></UFormField>
-          <UFormField label="Children" name="children"><UInputNumber v-model="draft.children" :min="0" :max="home?.max_guests ?? 99" class="w-full" /></UFormField>
-          <UFormField label="Infants" name="infants"><UInputNumber v-model="draft.infants" :min="0" :max="99" class="w-full" /></UFormField>
+          <UFormField :label="$t('cms.adults')" name="adults" required><UInputNumber v-model="draft.adults" :min="1" :max="home?.max_guests ?? 99" class="w-full" /></UFormField>
+          <UFormField :label="$t('cms.children')" name="children"><UInputNumber v-model="draft.children" :min="0" :max="home?.max_guests ?? 99" class="w-full" /></UFormField>
+          <UFormField :label="$t('cms.infants')" name="infants"><UInputNumber v-model="draft.infants" :min="0" :max="99" class="w-full" /></UFormField>
         </div>
-        <p v-if="home" class="text-sm text-muted">Sleeps up to {{ home.max_guests }} guests, excluding infants.</p>
+        <p v-if="home" class="text-sm text-muted">{{ $t('cms.sleeps_up_to_value_1_guests_excluding_infants', { value_1: home.max_guests }) }}</p>
       </fieldset>
       <fieldset v-if="home" class="space-y-5">
-        <legend class="mb-5 text-lg font-semibold text-highlighted">Total</legend>
-        <UFormField :label="`Stay total (${home.currency})`" name="total" required><UInput v-model="draft.total" inputmode="decimal" class="w-full" /></UFormField>
-        <UFormField label="Private note" name="private_notes" help="Only your team sees this."><UTextarea v-model="draft.private_notes" :maxlength="2000" class="w-full" /></UFormField>
-        <USwitch v-model="draft.record_payment" label="Record a payment already received" />
+        <legend class="mb-5 text-lg font-semibold text-highlighted">{{ $t('cms.total') }}</legend>
+        <UFormField :label="$t('cms.stay_total_value_1', { value_1: home.currency })" name="total" required><UInput v-model="draft.total" inputmode="decimal" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.private_note')" name="private_notes" :help="$t('cms.only_your_team_sees_this')"><UTextarea v-model="draft.private_notes" :maxlength="2000" class="w-full" /></UFormField>
+        <USwitch v-model="draft.record_payment" :label="$t('cms.record_a_payment_already_received')" />
         <template v-if="draft.record_payment">
-          <p class="text-sm text-muted">Record money you received outside Blawby. This does not charge your guest.</p>
-          <UFormField :label="`Amount received (${home.currency})`" name="payment_amount" required><UInput v-model="draft.payment_amount" inputmode="decimal" class="w-full" /></UFormField>
-          <UFormField label="Method" name="payment_method" required><USelect v-model="draft.payment_method" :items="paymentMethods" placeholder="Choose a method" class="w-full" /></UFormField>
-          <UFormField label="Date received" name="payment_date" required><UInput v-model="draft.payment_date" type="date" class="w-full" /></UFormField>
-          <UFormField label="Reference" name="payment_reference"><UInput v-model="draft.payment_reference" :maxlength="200" class="w-full" /></UFormField>
+          <p class="text-sm text-muted">{{ $t('cms.record_money_you_received_outside_blawby_this_does_not_charge_your_guest') }}</p>
+          <UFormField :label="$t('cms.amount_received_value_1', { value_1: home.currency })" name="payment_amount" required><UInput v-model="draft.payment_amount" inputmode="decimal" class="w-full" /></UFormField>
+          <UFormField :label="$t('cms.method')" name="payment_method" required><USelect v-model="draft.payment_method" :items="paymentMethods" :placeholder="$t('cms.choose_a_method')" class="w-full" /></UFormField>
+          <UFormField :label="$t('cms.date_received')" name="payment_date" required><UInput v-model="draft.payment_date" type="date" class="w-full" /></UFormField>
+          <UFormField :label="$t('cms.reference')" name="payment_reference"><UInput v-model="draft.payment_reference" :maxlength="200" class="w-full" /></UFormField>
         </template>
       </fieldset>
       <p v-if="formError" role="status" class="text-sm text-error">{{ formError }}</p>
@@ -53,6 +53,8 @@ import { isValidCalendarDate, isValidTimezone, localDateAt, localDateTimeToInsta
 import { toE164 } from '~/utils/phone'
 import { ApiClientError } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', tab: 'today', back: 'dashboard-orgSlug', key: route => `stay-create:${String(route.params.org_slug)}:${String(route.query.product_id ?? '')}:${String(route.query.check_in_date ?? '')}:${String(route.query.check_out_date ?? '')}` })
 const { title, action } = newRecordLabels('stay')
@@ -71,8 +73,8 @@ const draftKey = `stay-create:${orgSlug}:${suppliedHome}:${suppliedCheckIn}:${su
 const queryError = computed(() => {
   for (const [key, label] of [['product_id', 'home'], ['check_in_date', 'check-in date'], ['check_out_date', 'checkout date']] as const) {
     const value = route.query[key]
-    if (value !== undefined && (typeof value !== 'string' || !value.trim())) return `Choose one ${label}.`
-    if (key !== 'product_id' && typeof value === 'string' && !isValidCalendarDate(value)) return `Choose a valid ${label}.`
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) return t('cms.choose_one_value_1', { value_1: label })
+    if (key !== 'product_id' && typeof value === 'string' && !isValidCalendarDate(value)) return t('cms.choose_a_valid_value_1', { value_1: label })
   }
   return null
 })
@@ -80,7 +82,7 @@ const { data, error } = await useAsyncData(`stay-create-homes:${orgSlug}`, () =>
   validate: (value): value is { homes: Home[]; manage: boolean } => isRecord(value) && typeof value.manage === 'boolean' && Array.isArray(value.homes)
     && value.homes.every(home => isRecord(home) && typeof home.product_id === 'string' && Boolean(home.product_id) && typeof home.internal_name === 'string' && isCurrencyCode(home.currency) && typeof home.timezone === 'string' && isValidTimezone(home.timezone) && (home.check_in_time === null || typeof home.check_in_time === 'string') && Number.isInteger(home.max_guests) && Number(home.max_guests) > 0),
 }))
-const loadError = computed(() => queryError.value || (error.value ? getErrorMessage(error.value, 'Homes could not be loaded') : !data.value ? 'Homes could not be loaded.' : !data.value.manage ? 'Only owners and admins can add stays.' : suppliedHome && !data.value.homes.some(home => home.product_id === suppliedHome) ? 'That home is not available in this organization.' : !data.value.homes.length ? 'Add a home in Catalog before recording a stay.' : null))
+const loadError = computed(() => queryError.value || (error.value ? getErrorMessage(error.value, t('cms.homes_could_not_be_loaded')) : !data.value ? t('cms.homes_could_not_be_loaded_81784c') : !data.value.manage ? t('cms.only_owners_and_admins_can_add_stays') : suppliedHome && !data.value.homes.some(home => home.product_id === suppliedHome) ? t('cms.that_home_is_not_available_in_this_organization') : !data.value.homes.length ? t('cms.add_a_home_in_catalog_before_recording_a_stay') : null))
 function initialDraft() {
   return {
     product_id: suppliedHome, check_in_date: suppliedCheckIn, check_out_date: suppliedCheckOut, arrival_time: '',
@@ -95,7 +97,7 @@ const homeItems = computed(() => data.value?.homes.map(home => ({ label: home.in
 watch(home, value => { if (value && (!draft.value.record_payment || !draft.value.payment_date)) draft.value.payment_date = localDateAt(new Date(), value.timezone) }, { immediate: true })
 const paymentMethods = STAY_PAYMENT_METHODS.map(value => ({ value, label: STAY_PAYMENT_METHOD_LABELS[value] }))
 function amount(value: string): number {
-  if (!home.value) throw new Error('Choose a home.')
+  if (!home.value) throw new Error(t('cms.choose_a_home_bcb013'))
   return majorAmountToMinor(value.trim(), home.value.currency)
 }
 const validation = computed<{ home: string | null; dates: string | null; guest: string | null; total: string | null }>(() => {
@@ -119,7 +121,7 @@ const validation = computed<{ home: string | null; dates: string | null; guest: 
       else if (!STAY_PAYMENT_METHODS.includes(value.payment_method as typeof STAY_PAYMENT_METHODS[number])) total = 'Choose how the payment was received.'
       else if (!isValidCalendarDate(value.payment_date)) total = 'Choose when the payment was received.'
     }
-  } catch (cause) { total = getErrorMessage(cause, 'Enter a valid stay total.') }
+  } catch (cause) { total = getErrorMessage(cause, t('cms.enter_a_valid_stay_total')) }
   return { home: home.value ? null : 'Choose a home.', dates, guest, total }
 })
 const formError = computed(() => Object.values(validation.value).find(Boolean) ?? null)
@@ -156,7 +158,7 @@ async function commit() {
     await navigateTo(`/dashboard/${encodeURIComponent(orgSlug)}/bookings/${encodeURIComponent(result.booking.booking_id)}`, { replace: true })
     clearNuxtState(draftKey, { reset: true })
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'The stay could not be created.')
+    actionError.value = getErrorMessage(cause, t('cms.the_stay_could_not_be_created'))
     if (cause instanceof ApiClientError && cause.statusCode >= 400 && cause.statusCode < 500 && cause.code !== 'IDEMPOTENCY_CONFLICT') draft.value.attempt = null
   } finally { saving.value = false }
 }

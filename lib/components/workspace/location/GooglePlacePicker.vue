@@ -8,7 +8,7 @@
       ignore-filter
       :loading="loading || selecting"
       :disabled="selecting"
-      :placeholder="placeholder ?? 'Search for your business on Google Maps'"
+      :placeholder="placeholder ?? $t('cms.search_for_your_business_on_google_maps')"
       trailing-icon="i-lucide-search"
       class="w-full"
       autofocus
@@ -22,9 +22,7 @@
            "Google Maps", Roboto 400, #5E5E5E on light and white on dark. -->
       <template #content-bottom>
         <slot name="actions" />
-        <p class="border-t border-default px-2.5 py-1.5 text-right text-xs font-normal text-[#5E5E5E] dark:text-white" style="font-family: Roboto, sans-serif;" data-google-maps-attribution>
-          Google Maps
-        </p>
+        <p class="border-t border-default px-2.5 py-1.5 text-right text-xs font-normal text-[#5E5E5E] dark:text-white" style="font-family: Roboto, sans-serif;" data-google-maps-attribution> {{ $t('cms.google_maps') }} </p>
       </template>
     </UInputMenu>
     <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
@@ -37,6 +35,8 @@ import type { OnboardingPlacePreview } from '~/composables/useOnboardingFlow'
 import type { GooglePlaceSuggestion } from '~/server/utils/google-places'
 import { validateApiShape } from '~/utils/api-validation'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 /**
  * The one business search for every surface that connects a location to a
@@ -122,7 +122,7 @@ async function search(input: string, request: number) {
   } catch (cause) {
     if (request !== latestRequest) return
     suggestions.value = []
-    error.value = getErrorMessage(cause, 'Google Maps search failed. Try again.')
+    error.value = getErrorMessage(cause, t('cms.google_maps_search_failed_try_again'))
   } finally {
     if (request === latestRequest) loading.value = false
   }
@@ -149,7 +149,7 @@ async function select(suggestion: GooglePlaceSuggestion) {
     if (request !== latestRequest) return
     // The input still shows the name; it must search again when retyped.
     chosenName = null
-    error.value = getErrorMessage(cause, 'Could not load that place from Google Maps. Try again.')
+    error.value = getErrorMessage(cause, t('cms.could_not_load_that_place_from_google_maps_try_again'))
   } finally {
     selecting.value = false
   }

@@ -1,17 +1,17 @@
 <template>
   <DashboardLeafPanel
     id="product-amenities-add"
-    :title="searching ? 'Search amenities' : 'Add amenities'"
+    :title="searching ? $t('cms.search_amenities') : $t('cms.add_amenities')"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
-    save-label="Done"
+    :save-label="$t('cms.done')"
     :error="p.loadError.value || p.saveError.value || ''"
     @cancel="p.revert"
     @save="save"
   >
     <template #right>
-      <UButton v-if="searching" label="Cancel" aria-label="Cancel search" color="neutral" variant="soft" :disabled="p.saving.value" @click="cancelSearch" />
-      <UButton v-else icon="i-lucide-search" aria-label="Search amenities" color="neutral" variant="soft" square :disabled="p.saving.value" @click="searching = true" />
+      <UButton v-if="searching" :label="$t('cms.cancel')" :aria-label="$t('cms.cancel_search')" color="neutral" variant="soft" :disabled="p.saving.value" @click="cancelSearch" />
+      <UButton v-else icon="i-lucide-search" :aria-label="$t('cms.search_amenities')" color="neutral" variant="soft" square :disabled="p.saving.value" @click="searching = true" />
     </template>
 
     <template v-if="p.product.value && !p.loadError.value">
@@ -29,7 +29,11 @@
 <script setup lang="ts">
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import StayAmenityPicker from '~/components/dashboard/StayAmenityPicker.vue'
-import { STAY_AMENITY_GROUPS } from '~/shared/stay-listing'
+import { stayAmenityGroups } from '~/shared/stay-listing'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -38,7 +42,7 @@ const level = useRouteLevel()
 const route = useRoute()
 const router = useRouter()
 const initialGroup = route.query.amenity_group
-if (initialGroup !== undefined && (typeof initialGroup !== 'string' || !Object.hasOwn(STAY_AMENITY_GROUPS, initialGroup))) throw createError({ statusCode: 400, statusMessage: 'Unknown amenity category' })
+if (initialGroup !== undefined && (typeof initialGroup !== 'string' || !Object.hasOwn(stayAmenityGroups(registryLocale.value), initialGroup))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.unknown_amenity_category') } })
 const activeGroup = ref(initialGroup ?? 'all')
 const searching = ref(false)
 watch(searching, (value) => { if (!value) activeGroup.value = 'all' })

@@ -72,12 +72,14 @@ export type PlatformIconName = keyof typeof ICONS
 </script>
 
 <script setup lang="ts">
+const { t } = useI18n()
+
 const props = defineProps<{ name: PlatformIconName }>()
 // No fallback: an unknown name is a missing icon, and rendering an empty
 // <svg> for it hides that on the page instead of on the build.
 const def = computed<IconDef>(() => {
   const icon = ICONS[props.name] as IconDef | undefined
-  if (!icon) throw new Error(`PlatformIcon: no icon named "${props.name}"`)
+  if (!icon) throw new Error(t('cms.platformicon_no_icon_named_value_1', { value_1: props.name }))
   return icon
 })
 </script>

@@ -18,7 +18,7 @@
       color="warning"
       variant="soft"
       icon="i-lucide-triangle-alert"
-      title="Needs attention"
+      :title="$t('cms.needs_attention')"
       :description="validationErrors.join(' ')"
     />
   </div>
@@ -31,6 +31,10 @@ import { tenantPageBlockFieldsForSection } from '~/utils/tenant-page-block-secti
 import { websiteSettingsKey, type TenantPageListRow } from '~/composables/useTenantPageDraft'
 import { isRecord } from '~/utils/api-clients'
 import type { TenantPageField } from '~/utils/tenant-page-blocks'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 /**
  * The controls of one leaf of one block.
@@ -56,7 +60,7 @@ defineEmits<{ splitInsert: [{ after: string; blockType: 'image' | 'faq' | 'how_t
 
 const block = useTenantPageBlock(props.organizationId, props.pageId, () => props.blockId)
 
-const fields = computed(() => tenantPageBlockFieldsForSection(block.value, props.sectionKey))
+const fields = computed(() => tenantPageBlockFieldsForSection(block.value, props.sectionKey, registryLocale.value))
 const validationErrors = computed(() => validateTenantPageBlock(block.value))
 
 // ── Records a reference field may point at ──────────────
@@ -98,7 +102,7 @@ const options = {
 function referenceOptions(field: TenantPageField, key: string) {
   if (!field.reference) return undefined
   // One location, or none: the organization-wide choice is a choice too.
-  const unscoped = field.reference === 'location' && !key.endsWith('_ids') ? [{ label: 'All locations', value: '' }] : []
+  const unscoped = field.reference === 'location' && !key.endsWith('_ids') ? [{ get label() { return t('cms.all_locations') }, value: '' }] : []
   return [...unscoped, ...options[field.reference].value]
 }
 </script>

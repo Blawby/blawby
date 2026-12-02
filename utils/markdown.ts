@@ -1,4 +1,4 @@
-import { marked, type Token, type Tokens } from "marked";
+import { marked, type MarkedOptions, type Token, type Tokens } from "marked";
 
 // marked's text renderer HTML-escapes apostrophes/quotes (e.g. "you're"
 // becomes "you&#39;re"). Stripping non-alphanumeric chars without decoding
@@ -78,9 +78,18 @@ export function markdownHeadings(markdown: string, blockIndex: number): Markdown
   return headings;
 }
 
-export function renderMarkdownToHtml(markdown: string, blockIndex?: number) {
+export function renderMarkdownToHtml(markdown: string, blockIndex?: number, linkPath?: (_href: string) => string) {
   headingSlugCounts = new Map();
-  const rendered = marked.parse(markdown, { gfm: true, breaks: true }) as string;
+  const options: MarkedOptions = { gfm: true, breaks: true };
+  if (linkPath) {
+    const renderer = Object.assign(new marked.Renderer(), marked.defaults.renderer);
+    const link = renderer.link;
+    renderer.link = function (token) {
+      return link.call(this, { ...token, href: linkPath(token.href) });
+    };
+    options.renderer = renderer;
+  }
+  const rendered = marked.parse(markdown, options) as string;
   return blockIndex === undefined ? rendered : rendered.replace(/(<h[23] id="[^"]+)(")/g, `$1-${blockIndex}$2`);
 }
 

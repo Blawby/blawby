@@ -1,3 +1,5 @@
+import { useMemoize } from '@vueuse/core'
+import { platformText } from '~/shared/platform-locales'
 import { hasPublicLocationPages } from '~/utils/site-routing'
 import { parsePricingAmount, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
 import { FAQ_BLOCK_SOURCES } from '../shared/faq-block'
@@ -160,11 +162,11 @@ export interface TenantPageBlockDefinition {
 }
 
 export const SOCIAL_POSTS_BLOCK_MAX = 12
-export const TRANSCRIPT_DEFAULT_LABEL = 'Read the transcript'
+export const transcriptDefaultLabel = useMemoize((locale: string = 'en') => (platformText(locale, 'cms_metadata.registry.read_the_transcript_bc649e')), { getKey: (locale: string = 'en') => locale })
 
 /** A transcript's control label: the author's, or the default. */
-export function transcriptLabel(data: Record<string, unknown>): string {
-  return typeof data.label === 'string' && data.label.trim() ? data.label.trim() : TRANSCRIPT_DEFAULT_LABEL
+export function transcriptLabel(data: Record<string, unknown>, locale = 'en'): string {
+  return typeof data.label === 'string' && data.label.trim() ? data.label.trim() : transcriptDefaultLabel(locale)
 }
 
 /** A transcript as search and LLM text: its label as a heading, then the transcript. */
@@ -188,318 +190,318 @@ const prose = (label: string, extra: Partial<TenantPageField> = {}): TenantPageF
 const link = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'url', label, translatable: false, section: 'button', ...extra })
 
 // Product captures retain their original file; the page owns the visible crop.
-const PRODUCT_IMAGE_FIELDS = {
-  image_ratio: { kind: 'enum', label: 'Image proportions', translatable: false, section: 'image_display', options: [
-    { value: 'original', label: 'Original' }, { value: 'portrait', label: 'Portrait (4:5)' },
-    { value: 'square', label: 'Square' }, { value: 'landscape', label: 'Landscape (6:5)' },
+const productImageFields = useMemoize((locale: string = 'en') => ({
+  image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', options: [
+    { value: 'original', label: platformText(locale, 'cms_metadata.registry.original_88d759') }, { value: 'portrait', label: platformText(locale, 'cms_metadata.registry.portrait_4_5_66a1d9') },
+    { value: 'square', label: platformText(locale, 'cms.square') }, { value: 'landscape', label: platformText(locale, 'cms_metadata.registry.landscape_6_5_a185ea') },
   ] },
-  image_position: { kind: 'enum', label: 'Image focus', translatable: false, section: 'image_display', options: [
-    { value: 'top', label: 'Top' }, { value: 'center', label: 'Centre' }, { value: 'bottom', label: 'Bottom' },
+  image_position: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_focus_8fc981'), translatable: false, section: 'image_display', options: [
+    { value: 'top', label: platformText(locale, 'cms_metadata.registry.top_d5cdfc') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centre_45c193') }, { value: 'bottom', label: platformText(locale, 'cms_metadata.registry.bottom_479ad2') },
   ] },
-} as const
+} as const), { getKey: (locale: string = 'en') => locale })
 
 // A section's band: the site's palette as the visitor's color mode picks it, or
 // always its light or always its dark colors, so a page can alternate bands.
-const TONE_FIELD = {
-  tone: { kind: 'enum', label: 'Band', translatable: false, section: 'settings', default: 'site', options: [
-    { value: 'site', label: 'Follow the site' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' },
+const toneField = useMemoize((locale: string = 'en') => ({
+  tone: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.band_0bd9ce'), translatable: false, section: 'settings', default: 'site', options: [
+    { value: 'site', label: platformText(locale, 'cms_metadata.registry.follow_the_site_9f0375') }, { value: 'light', label: platformText(locale, 'cms_metadata.account.theme_light') }, { value: 'dark', label: platformText(locale, 'cms_metadata.account.theme_dark') },
   ] },
-} as const
+} as const), { getKey: (locale: string = 'en') => locale })
 
 // How a YouTube video plays: the standard player, or muted, looping and
 // without controls, the way a background clip plays.
-const videoPlaybackField = (section: string): TenantPageField => ({
-  kind: 'enum', label: 'Playback', translatable: false, section, default: 'player', options: [
-    { value: 'player', label: 'Player' }, { value: 'background', label: 'Muted loop' },
+const videoPlaybackField = (section: string, locale = 'en'): TenantPageField => ({
+  kind: 'enum', label: platformText(locale, 'cms_metadata.registry.playback_2db1db'), translatable: false, section, default: 'player', options: [
+    { value: 'player', label: platformText(locale, 'cms_metadata.registry.player_64aee8') }, { value: 'background', label: platformText(locale, 'cms_metadata.registry.muted_loop_626712') },
   ],
 })
 
 /** A call to action is one prompt and one button, and the button needs both halves. */
-const CTA_FIELDS = {
-  layout: { kind: 'enum', label: 'Layout', translatable: false, section: 'settings', options: [
-    { value: 'centered', label: 'Centred' }, { value: 'compact', label: 'Compact', platformOnly: true },
+const ctaFields = useMemoize((locale: string = 'en') => ({
+  layout: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', options: [
+    { value: 'centered', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') }, { value: 'compact', label: platformText(locale, 'cms_metadata.registry.compact_994526'), platformOnly: true },
   ] },
-  title: text('Title'),
-  accent: text('Emphasised phrase'),
-  description: prose('Description'),
-  label: text('Button label', { section: 'button', pairedWith: 'url' }),
-  url: link('Button URL', { pairedWith: 'label' }),
+  title: text(platformText(locale, 'cms.title')),
+  accent: text(platformText(locale, 'cms_metadata.registry.emphasised_phrase_32e30b')),
+  description: prose(platformText(locale, 'cms.description')),
+  label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'url' }),
+  url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'label' }),
   // A second button, which four platform prompts already carry and no list
   // declared, so it could be written and never translated or validated.
-  secondary_label: text('Second button label', { section: 'second_button', pairedWith: 'secondary_url' }),
-  secondary_url: link('Second button URL', { section: 'second_button', pairedWith: 'secondary_label' }),
+  secondary_label: text(platformText(locale, 'cms_metadata.registry.second_button_label_5c348a'), { section: 'second_button', pairedWith: 'secondary_url' }),
+  secondary_url: link(platformText(locale, 'cms_metadata.registry.second_button_url_5ca659'), { section: 'second_button', pairedWith: 'secondary_label' }),
   // The prompt's picture behind its words, and an optional cut-out beside them.
-  media: { kind: 'media', label: 'Background image', translatable: false, section: 'image', slot: 'media' },
-  featured: { kind: 'media', label: 'Featured image', translatable: false, section: 'image', slot: 'featured' },
+  media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.background_image_f52a68'), translatable: false, section: 'image', slot: 'media' },
+  featured: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.featured_image_6cf161'), translatable: false, section: 'image', slot: 'featured' },
   // Pictures set beside and below the words, as a collage.
-  gallery: { kind: 'media', label: 'Pictures beside the words', translatable: false, section: 'image', slot: 'gallery' },
-  ...TONE_FIELD,
-} as const
+  gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.pictures_beside_the_words_28d721'), translatable: false, section: 'image', slot: 'gallery' },
+  ...toneField(locale),
+} as const), { getKey: (locale: string = 'en') => locale })
 
 // What lets a page describe its video to search engines.
-const videoUploadDateField = (section: string): TenantPageField => ({
-  kind: 'text', label: 'Upload date (YYYY-MM-DD)', translatable: false, section,
-  description: 'Required for the video to appear in search structured data. YYYY-MM-DD.',
+const videoUploadDateField = (section: string, locale = 'en'): TenantPageField => ({
+  kind: 'text', label: platformText(locale, 'cms_metadata.registry.upload_date_yyyy_mm_dd_bf7a98'), translatable: false, section,
+  description: platformText(locale, 'cms_metadata.registry.required_for_the_video_to_appear_in_search_structured_data_yyyy_mm_3aa39e'),
 })
-const videoDurationField = (section: string): TenantPageField => ({
-  kind: 'text', label: 'Duration (e.g. 12:30 or PT12M30S)', translatable: false, section,
-  description: "The video's length: h:mm:ss, mm:ss or ISO 8601 (PT#H#M#S). Stored as ISO 8601.",
+const videoDurationField = (section: string, locale = 'en'): TenantPageField => ({
+  kind: 'text', label: platformText(locale, 'cms_metadata.registry.duration_e_g_12_30_or_pt12m30s_63b5d7'), translatable: false, section,
+  description: platformText(locale, 'cms_metadata.registry.the_video_s_length_h_mm_ss_mm_ss_or_iso_8601_505bc7'),
 })
 
-const GRID_ITEM_FIELDS = {
-  title: text('Title', { required: true }),
-  description: prose('Description'),
+const gridItemFields = useMemoize((locale: string = 'en') => ({
+  title: text(platformText(locale, 'cms.title'), { required: true }),
+  description: prose(platformText(locale, 'cms.description')),
   // A card whose words are a list of links — a firm's contact methods — needs
   // rich text, not a paragraph. It was stored as `cardsContent` on a block
   // calling itself a contact CTA, which is why one page held two of those and
   // nothing could tell them apart.
-  body: { kind: 'markdown', label: 'Rich text', section: 'copy' } as TenantPageField,
+  body: { kind: 'markdown', label: platformText(locale, 'cms_metadata.registry.rich_text_650545'), section: 'copy' } as TenantPageField,
   // Declared because the item editor writes them. They were in no field list,
   // so a feature row's headline number and icon could never be translated or
   // validated.
-  value: text('Value'),
-  icon: { kind: 'enum', label: 'Icon', translatable: false, section: 'icon' } as TenantPageField,
-  media: { kind: 'media', label: 'Image', translatable: false, section: 'image', slot: 'image' } as TenantPageField,
-  label: text('Link label', { section: 'link', pairedWith: 'url' }),
-  url: link('Link URL', { section: 'link', pairedWith: 'label' }),
-} as const
+  value: text(platformText(locale, 'cms.value')),
+  icon: { kind: 'enum', label: platformText(locale, 'cms.icon'), translatable: false, section: 'icon' } as TenantPageField,
+  media: { kind: 'media', label: platformText(locale, 'cms.image'), translatable: false, section: 'image', slot: 'image' } as TenantPageField,
+  label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'url' }),
+  url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),
+} as const), { getKey: (locale: string = 'en') => locale })
 
-export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageBlockDefinition> = {
-  heading: blockDefinitionWithMetadata('heading', 'Heading', 'i-lucide-heading', 'A heading a visitor reads.', ALL_RECIPES, {
-    text: text('Heading text', { required: true, section: 'content' }),
+export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Record<TenantPageBlockType, TenantPageBlockDefinition> => ({
+  heading: blockDefinitionWithMetadata('heading', platformText(locale, 'cms_metadata.registry.heading_b34f17'), 'i-lucide-heading', platformText(locale, 'cms_metadata.registry.a_heading_a_visitor_reads_29ccea'), ALL_RECIPES, {
+    text: text(platformText(locale, 'cms_metadata.registry.heading_text_9301c4'), { required: true, section: 'content' }),
     // Writes the block's own column. See TenantPageField.store.
     level: {
-      kind: 'enum', label: 'Level', translatable: false, section: 'content', store: 'level', default: '2',
-      options: [1, 2, 3, 4, 5, 6].map(n => ({ value: String(n), label: `H${n}` })),
+      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.level_170930'), translatable: false, section: 'content', store: 'level', default: '2',
+      options: [1, 2, 3, 4, 5, 6].map(n => ({ value: String(n), label: platformText(locale, 'cms_metadata.registry.h_value_1_fa8e8f', { value_1: n }) })),
     },
   }, { accessibility: 'required', seo: 'structured' }),
 
-  markdown: blockDefinitionWithMetadata('markdown', 'Text', 'i-lucide-text', 'Paragraphs, lists and links.', ALL_RECIPES, {
-    title: text('Title'),
-    markdown: { kind: 'markdown', label: 'Text', required: true, section: 'content' },
+  markdown: blockDefinitionWithMetadata('markdown', platformText(locale, 'cms_metadata.registry.text_71988c'), 'i-lucide-text', platformText(locale, 'cms_metadata.registry.paragraphs_lists_and_links_4dbffc'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms.title')),
+    markdown: { kind: 'markdown', label: platformText(locale, 'cms_metadata.registry.text_71988c'), required: true, section: 'content' },
     // The writer requires this; it was declared nowhere, so nothing could tell
     // an author or an assistant that a text block must name its editor mode.
     editor_mode: {
-      kind: 'enum', label: 'Editor', required: true, translatable: false, section: 'content', default: 'rich',
-      options: [{ value: 'rich', label: 'Rich text' }, { value: 'source', label: 'Markdown source' }],
+      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.editor_936a16'), required: true, translatable: false, section: 'content', default: 'rich',
+      options: [{ value: 'rich', label: platformText(locale, 'cms_metadata.registry.rich_text_650545') }, { value: 'source', label: platformText(locale, 'cms_metadata.registry.markdown_source_580118') }],
     },
   }, { accessibility: 'required', seo: 'inherited' }),
 
-  image: blockDefinitionWithMetadata('image', 'Image', 'i-lucide-image', 'One picture.', ALL_RECIPES, {
-    media: { kind: 'media', label: 'Image', translatable: false, section: 'content', slot: 'media' },
-    caption: text('Caption', { section: 'content' }),
+  image: blockDefinitionWithMetadata('image', platformText(locale, 'cms.image'), 'i-lucide-image', platformText(locale, 'cms_metadata.registry.one_picture_1dcc2c'), ALL_RECIPES, {
+    media: { kind: 'media', label: platformText(locale, 'cms.image'), translatable: false, section: 'content', slot: 'media' },
+    caption: text(platformText(locale, 'cms.caption'), { section: 'content' }),
   }),
 
-  gallery: blockDefinitionWithMetadata('gallery', 'Gallery', 'i-lucide-images', 'Pictures in an order you choose.', ALL_RECIPES, {
-    media: { kind: 'media', label: 'Images', translatable: false, section: 'content', slot: 'gallery' },
-    caption: text('Caption', { section: 'content' }),
+  gallery: blockDefinitionWithMetadata('gallery', platformText(locale, 'cms.gallery'), 'i-lucide-images', platformText(locale, 'cms_metadata.registry.pictures_in_an_order_you_choose_6f5da1'), ALL_RECIPES, {
+    media: { kind: 'media', label: platformText(locale, 'cms.images'), translatable: false, section: 'content', slot: 'gallery' },
+    caption: text(platformText(locale, 'cms.caption'), { section: 'content' }),
   }),
 
   // A YouTube video, embedded. Its url may be any address YouTube gives out;
   // the upload date is what lets the page describe it to search engines.
-  video: blockDefinitionWithMetadata('video', 'Video', 'i-lucide-video', 'A YouTube video.', ALL_RECIPES, {
-    url: link('YouTube URL', { required: true, section: 'content' }),
-    title: text('Video title', { required: true, section: 'content' }),
-    caption: text('Caption', { section: 'content' }),
-    playback: videoPlaybackField('content'),
-    ...TONE_FIELD,
-    upload_date: videoUploadDateField('search'),
-    duration: videoDurationField('search'),
+  video: blockDefinitionWithMetadata('video', platformText(locale, 'cms_metadata.registry.video_d534be'), 'i-lucide-video', platformText(locale, 'cms_metadata.registry.a_youtube_video_bfd36c'), ALL_RECIPES, {
+    url: link(platformText(locale, 'cms_metadata.registry.youtube_url_60d148'), { required: true, section: 'content' }),
+    title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { required: true, section: 'content' }),
+    caption: text(platformText(locale, 'cms.caption'), { section: 'content' }),
+    playback: videoPlaybackField('content', locale),
+    ...toneField(locale),
+    upload_date: videoUploadDateField('search', locale),
+    duration: videoDurationField('search', locale),
   }, { accessibility: 'required', seo: 'structured' }),
 
-  faq: blockDefinitionWithMetadata('faq', 'Questions & answers', 'i-lucide-messages-square', 'The questions published for this page or site.', ALL_RECIPES, {
-    title: text('Title', { section: 'settings' }),
+  faq: blockDefinitionWithMetadata('faq', platformText(locale, 'cms_metadata.registry.questions_answers_170c55'), 'i-lucide-messages-square', platformText(locale, 'cms_metadata.registry.the_questions_published_for_this_page_or_site_b2f0fb'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms.title'), { section: 'settings' }),
     source: {
-      kind: 'enum', label: 'Questions', required: true, translatable: false, section: 'settings', default: 'page_qa',
-      options: [{ value: 'page_qa', label: "This page's questions" }, { value: 'organization_qa', label: "The site's questions" }],
+      kind: 'enum', label: platformText(locale, 'cms.questions'), required: true, translatable: false, section: 'settings', default: 'page_qa',
+      options: [{ value: 'page_qa', label: platformText(locale, 'cms_metadata.registry.this_page_s_questions_cd2308') }, { value: 'organization_qa', label: platformText(locale, 'cms_metadata.registry.the_site_s_questions_77a36b') }],
     },
     items: {
       kind: 'list',
-      label: 'Questions',
+      label: platformText(locale, 'cms.questions'),
       section: 'items',
       of: {
-        title: text('Question', { required: true }),
-        description: prose('Answer'),
+        title: text(platformText(locale, 'cms.question'), { required: true }),
+        description: prose(platformText(locale, 'cms.answer')),
       },
       availableWhen: { field: 'source', equals: ['page_qa'] },
     },
   }, { accessibility: 'required', seo: 'structured' }),
 
-  how_to: blockDefinitionWithMetadata('how_to', 'How-to', 'i-lucide-list-ordered', 'Steps in order.', ALL_RECIPES, {
-    title: text('Title', { section: 'settings' }),
-    description: prose('Introduction', { section: 'copy' }),
-    label: text('Label', { section: 'settings' }),
-    estimated_time: text('Estimated time', { section: 'settings' }),
+  how_to: blockDefinitionWithMetadata('how_to', platformText(locale, 'cms_metadata.registry.how_to_e6cd81'), 'i-lucide-list-ordered', platformText(locale, 'cms_metadata.registry.steps_in_order_1a2679'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms.title'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms_metadata.registry.introduction_b60535'), { section: 'copy' }),
+    label: text(platformText(locale, 'cms.label'), { section: 'settings' }),
+    estimated_time: text(platformText(locale, 'cms_metadata.registry.estimated_time_163e70'), { section: 'settings' }),
     // Their own leaf: settings held five controls, and DESIGN.md's answer to a
     // form that grows is another level, never a tighter one.
-    tool_items: { kind: 'list', label: 'Tools', section: 'materials' },
-    supply_items: { kind: 'list', label: 'Supplies', section: 'materials' },
+    tool_items: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.tools_ea93d6'), section: 'materials' },
+    supply_items: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.supplies_6be756'), section: 'materials' },
     steps: {
-      kind: 'list', label: 'Steps', required: true, min: 1, section: 'steps',
-      of: { name: text('Name', { required: true }), text: prose('Text') },
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.steps_1de3df'), required: true, min: 1, section: 'steps',
+      of: { name: text(platformText(locale, 'cms.name'), { required: true }), text: prose(platformText(locale, 'cms_metadata.registry.text_71988c')) },
     },
   }, { accessibility: 'required', seo: 'structured' }),
 
   // After a hero, a divider closes the hero section with the shield; elsewhere it is a plain break.
-  divider: blockDefinitionWithMetadata('divider', 'Divider', 'i-lucide-minus', 'A break between sections.', ALL_RECIPES, {},
+  divider: blockDefinitionWithMetadata('divider', platformText(locale, 'cms.divider'), 'i-lucide-minus', platformText(locale, 'cms_metadata.registry.a_break_between_sections_efaedd'), ALL_RECIPES, {},
     { accessibility: 'inherited', seo: 'none' }),
 
-  cta: blockDefinitionWithMetadata('cta', 'Call to action', 'i-lucide-mouse-pointer-click', 'A prompt with one button.', ALL_RECIPES, {
-    ...CTA_FIELDS,
-    status: { kind: 'enum', label: 'Visibility', translatable: false, options: [{ value: 'active', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }] },
+  cta: blockDefinitionWithMetadata('cta', platformText(locale, 'cms_metadata.registry.call_to_action_c48cd2'), 'i-lucide-mouse-pointer-click', platformText(locale, 'cms_metadata.registry.a_prompt_with_one_button_55ec2e'), ALL_RECIPES, {
+    ...ctaFields(locale),
+    status: { kind: 'enum', label: platformText(locale, 'cms.visibility'), translatable: false, options: [{ value: 'active', label: platformText(locale, 'cms_metadata.registry.visible_8411f5') }, { value: 'hidden', label: platformText(locale, 'cms_metadata.registry.hidden_7e6fef') }] },
   }),
-  contact_cta: blockDefinitionWithMetadata('contact_cta', 'Contact prompt', 'i-lucide-phone', 'A prompt to get in touch.', ALL_RECIPES, CTA_FIELDS),
+  contact_cta: blockDefinitionWithMetadata('contact_cta', platformText(locale, 'cms_metadata.registry.contact_prompt_76d456'), 'i-lucide-phone', platformText(locale, 'cms_metadata.registry.a_prompt_to_get_in_touch_82dbde'), ALL_RECIPES, ctaFields(locale)),
   // A booking prompt says what it costs and what the visitor is agreeing to.
   // Both were stored and read as `priceLine` and `notice`, which no list
   // declared, so neither could be translated — and the button was a second
   // naming of the one every other prompt uses.
-  booking_cta: blockDefinitionWithMetadata('booking_cta', 'Booking prompt', 'i-lucide-calendar-check', 'A prompt to book.', ALL_RECIPES, {
-    ...CTA_FIELDS,
-    price_line: text('Price line', { section: 'settings' }),
-    notice: prose('Small print', { section: 'settings' }),
+  booking_cta: blockDefinitionWithMetadata('booking_cta', platformText(locale, 'cms_metadata.registry.booking_prompt_64b5d7'), 'i-lucide-calendar-check', platformText(locale, 'cms_metadata.registry.a_prompt_to_book_83594b'), ALL_RECIPES, {
+    ...ctaFields(locale),
+    price_line: text(platformText(locale, 'cms_metadata.registry.price_line_f15c7b'), { section: 'settings' }),
+    notice: prose(platformText(locale, 'cms_metadata.registry.small_print_494518'), { section: 'settings' }),
   }),
 
-  callout: blockDefinitionWithMetadata('callout', 'Callout', 'i-lucide-message-square-text', 'A highlighted message.', ALL_RECIPES, {
-    title: text('Title'),
-    body: prose('Message'),
-    items: { kind: 'list', label: 'Supporting facts', section: 'items', of: GRID_ITEM_FIELDS },
+  callout: blockDefinitionWithMetadata('callout', platformText(locale, 'cms_metadata.registry.callout_14bfdc'), 'i-lucide-message-square-text', platformText(locale, 'cms_metadata.registry.a_highlighted_message_1d9dae'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms.title')),
+    body: prose(platformText(locale, 'cms.message')),
+    items: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.supporting_facts_55efc0'), section: 'items', of: gridItemFields(locale) },
     tone: {
-      kind: 'enum', label: 'Tone', translatable: false, section: 'copy', default: 'neutral',
+      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.tone_c2c8b7'), translatable: false, section: 'copy', default: 'neutral',
       options: ['neutral', 'info', 'success', 'warning', 'danger'].map(value => ({ value, label: value.replace(/^\w/, c => c.toUpperCase()) })),
     },
     // The word on the panel a callout draws beside its message — "Example",
     // "Saya Theme". Five platform callouts already carried it and no list
     // declared it, so it could be written and never translated.
-    badge: text('Badge', { section: 'settings' }),
-    buttons: { kind: 'list', label: 'Buttons', section: 'buttons', of: { label: text('Label', { required: true }), url: link('URL') } },
+    badge: text(platformText(locale, 'cms_metadata.registry.badge_002474'), { section: 'settings' }),
+    buttons: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.buttons_d45258'), section: 'buttons', of: { label: text(platformText(locale, 'cms.label'), { required: true }), url: link(platformText(locale, 'cms.url')) } },
   }),
 
-  hero: blockDefinitionWithMetadata('hero', 'Hero', 'i-lucide-panels-top-left', 'The opening of a page.', ALL_RECIPES, {
+  hero: blockDefinitionWithMetadata('hero', platformText(locale, 'cms_metadata.registry.hero_72a934'), 'i-lucide-panels-top-left', platformText(locale, 'cms_metadata.registry.the_opening_of_a_page_4f5b96'), ALL_RECIPES, {
     // The headline and the phrase inside it that carries emphasis; the rest of
     // the opening words are their own concern, because four controls is not a
     // leaf (DESIGN.md).
-    title: text('Headline', { required: true, section: 'headline' }),
-    accent: text('Emphasised phrase', { section: 'headline' }),
+    title: text(platformText(locale, 'cms.headline'), { required: true, section: 'headline' }),
+    accent: text(platformText(locale, 'cms_metadata.registry.emphasised_phrase_32e30b'), { section: 'headline' }),
     // Phrases that take turns as the headline's closing line, one at a time.
-    rotating_accents: { kind: 'list', label: 'Rotating closing phrases', section: 'headline' },
-    eyebrow: text('Eyebrow'),
-    subtitle: prose('Subheading'),
-    align: { kind: 'enum', label: 'Text alignment', translatable: false, section: 'settings', default: 'left', options: [
-      { value: 'left', label: 'Left' }, { value: 'center', label: 'Centred' },
+    rotating_accents: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.rotating_closing_phrases_4e1c67'), section: 'headline' },
+    eyebrow: text(platformText(locale, 'cms_metadata.registry.eyebrow_d821dd')),
+    subtitle: prose(platformText(locale, 'cms_metadata.registry.subheading_f593a1')),
+    align: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.text_alignment_9a5e5a'), translatable: false, section: 'settings', default: 'left', options: [
+      { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') },
     ] },
-    media: { kind: 'media', label: 'Image or video', translatable: false, section: 'image', slot: 'media', accept: 'any' },
-    featured: { kind: 'media', label: 'Product image', translatable: false, section: 'featured', slot: 'featured' },
-    caption: text('Product image caption', { section: 'featured' }),
-    ...PRODUCT_IMAGE_FIELDS,
-    cta_label: text('Button label', { section: 'button', pairedWith: 'cta_url' }),
-    cta_url: link('Button URL', { pairedWith: 'cta_label' }),
+    media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
+    featured: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'featured', slot: 'featured' },
+    caption: text(platformText(locale, 'cms_metadata.registry.product_image_caption_623b82'), { section: 'featured' }),
+    ...productImageFields(locale),
+    cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
+    cta_url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'cta_label' }),
     // A second button, which eight platform heroes already carry and no list
     // declared, so it could be written and never translated or validated.
-    secondary_label: text('Second button label', { section: 'second_button', pairedWith: 'secondary_url' }),
-    secondary_url: link('Second button URL', { section: 'second_button', pairedWith: 'secondary_label' }),
+    secondary_label: text(platformText(locale, 'cms_metadata.registry.second_button_label_5c348a'), { section: 'second_button', pairedWith: 'secondary_url' }),
+    secondary_url: link(platformText(locale, 'cms_metadata.registry.second_button_url_5ca659'), { section: 'second_button', pairedWith: 'secondary_label' }),
   }, { accessibility: 'required', seo: 'structured' }),
 
-  button_group: blockDefinitionWithMetadata('button_group', 'Buttons', 'i-lucide-mouse-pointer-click', 'A row of links.', ALL_RECIPES, {
-    layout: { kind: 'enum', label: 'Layout', translatable: false, section: 'settings', options: [
-      { value: 'buttons', label: 'Buttons' }, { value: 'links', label: 'Open links', platformOnly: true },
+  button_group: blockDefinitionWithMetadata('button_group', platformText(locale, 'cms_metadata.registry.buttons_d45258'), 'i-lucide-mouse-pointer-click', platformText(locale, 'cms_metadata.registry.a_row_of_links_101330'), ALL_RECIPES, {
+    layout: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', options: [
+      { value: 'buttons', label: platformText(locale, 'cms_metadata.registry.buttons_d45258') }, { value: 'links', label: platformText(locale, 'cms_metadata.registry.open_links_ae59cb'), platformOnly: true },
     ] },
-    buttons: { kind: 'list', label: 'Buttons', section: 'buttons', of: { label: text('Label', { required: true }), url: link('URL') } },
+    buttons: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.buttons_d45258'), section: 'buttons', of: { label: text(platformText(locale, 'cms.label'), { required: true }), url: link(platformText(locale, 'cms.url')) } },
   }),
 
-  feature_grid: blockDefinitionWithMetadata('feature_grid', 'Features', 'i-lucide-layout-grid', 'A grid you write, or rows read from your site.', ALL_RECIPES, {
-    title: text('Section title', { section: 'headline' }),
-    title_muted: text('Closing title', { section: 'headline' }),
-    eyebrow: text('Eyebrow', { section: 'copy' }),
-    description: prose('Description', { section: 'copy' }),
+  feature_grid: blockDefinitionWithMetadata('feature_grid', platformText(locale, 'cms_metadata.registry.features_5697d0'), 'i-lucide-layout-grid', platformText(locale, 'cms_metadata.registry.a_grid_you_write_or_rows_read_from_your_site_2ef22b'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'headline' }),
+    title_muted: text(platformText(locale, 'cms_metadata.registry.closing_title_7242a3'), { section: 'headline' }),
+    eyebrow: text(platformText(locale, 'cms_metadata.registry.eyebrow_d821dd'), { section: 'copy' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'copy' }),
     source: {
-      kind: 'enum', label: 'Rows', translatable: false, section: 'settings', default: 'manual',
+      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.rows_101f2f'), translatable: false, section: 'settings', default: 'manual',
       options: [
-        { value: 'manual', label: 'Items I write' },
-        { value: 'organization_posts', label: 'Published articles' },
-        { value: 'calculator', label: 'Pricing calculator' },
-        { value: 'billing_plans', label: 'Blawby plans', platformOnly: true },
-        { value: 'billing_features', label: 'Blawby plan capabilities', platformOnly: true },
+        { value: 'manual', label: platformText(locale, 'cms_metadata.registry.items_i_write_69a812') },
+        { value: 'organization_posts', label: platformText(locale, 'cms_metadata.registry.published_articles_cdca2e') },
+        { value: 'calculator', label: platformText(locale, 'cms_metadata.registry.pricing_calculator_ba8acc') },
+        { value: 'billing_plans', label: platformText(locale, 'cms_metadata.registry.blawby_plans_6fea1e'), platformOnly: true },
+        { value: 'billing_features', label: platformText(locale, 'cms_metadata.registry.blawby_plan_capabilities_8c8816'), platformOnly: true },
       ],
     },
-    items: { kind: 'list', label: 'Items', section: 'items', of: GRID_ITEM_FIELDS, availableWhen: { field: 'source', equals: ['manual'] } },
-    limit: { kind: 'number', label: 'Article count', translatable: false, section: 'settings', min: 1, availableWhen: { field: 'source', equals: ['organization_posts'] } },
+    items: { kind: 'list', label: platformText(locale, 'cms.items'), section: 'items', of: gridItemFields(locale), availableWhen: { field: 'source', equals: ['manual'] } },
+    limit: { kind: 'number', label: platformText(locale, 'cms_metadata.registry.article_count_f6022a'), translatable: false, section: 'settings', min: 1, availableWhen: { field: 'source', equals: ['organization_posts'] } },
     // How Blawby's own pages draw written items: as icon cards, or as
     // pictures with their words beneath.
     layout: {
-      kind: 'enum', label: 'Layout', translatable: false, section: 'settings', default: 'cards',
+      kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', default: 'cards',
       availableWhen: { field: 'source', equals: ['manual'] },
       options: [
-        { value: 'cards', label: 'Cards' },
-        { value: 'pictures', label: 'Pictures' },
-        { value: 'columns', label: 'Open columns' },
-        { value: 'strip', label: 'Logos' },
-        { value: 'list', label: 'List' },
+        { value: 'cards', label: platformText(locale, 'cms_metadata.registry.cards_a52fcb') },
+        { value: 'pictures', label: platformText(locale, 'cms_metadata.registry.pictures_1e6245') },
+        { value: 'columns', label: platformText(locale, 'cms_metadata.registry.open_columns_160413') },
+        { value: 'strip', label: platformText(locale, 'cms_metadata.registry.logos_2b0709') },
+        { value: 'list', label: platformText(locale, 'cms.list') },
       ],
     },
-    ...TONE_FIELD,
-    calculator: { kind: 'calculator', label: 'Calculator', translatable: false, section: 'calculator', availableWhen: { field: 'source', equals: ['calculator'] } },
+    ...toneField(locale),
+    calculator: { kind: 'calculator', label: platformText(locale, 'cms_metadata.registry.calculator_668b80'), translatable: false, section: 'calculator', availableWhen: { field: 'source', equals: ['calculator'] } },
     // The one button a practice area's feature list carries over its picture.
     // Declared here so the firm writes its words and its destination, the way
     // every other button on a page is written, rather than a template holding
     // an English label and a route no one can change.
-    cta_label: text('Button label', { section: 'button', pairedWith: 'cta_url' }),
-    cta_url: link('Button URL', { section: 'button', pairedWith: 'cta_label' }),
+    cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
+    cta_url: link(platformText(locale, 'cms.button_url'), { section: 'button', pairedWith: 'cta_label' }),
   }),
 
   // A comparison is one editorial thing — this without us, this with us — held
   // in one block. It was two feature_grids that only a `section` of
   // "comparison-against" and "comparison-for" told apart, so the document was
   // naming the component that drew it.
-  comparison: blockDefinitionWithMetadata('comparison', 'Comparison', 'i-lucide-columns-2', 'Two sides, set against each other.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    problem_title: text('Without heading', { section: 'without' }),
-    problem_label: text('Without label', { section: 'without' }),
+  comparison: blockDefinitionWithMetadata('comparison', platformText(locale, 'cms_metadata.registry.comparison_571527'), 'i-lucide-columns-2', platformText(locale, 'cms_metadata.registry.two_sides_set_against_each_other_79ce0d'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    problem_title: text(platformText(locale, 'cms_metadata.registry.without_heading_140729'), { section: 'without' }),
+    problem_label: text(platformText(locale, 'cms_metadata.registry.without_label_768a43'), { section: 'without' }),
     problem_items: {
-      kind: 'list', label: 'Without', section: 'problem_items',
-      of: { title: text('Title', { required: true }), description: prose('Description') },
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.without_7bc25f'), section: 'problem_items',
+      of: { title: text(platformText(locale, 'cms.title'), { required: true }), description: prose(platformText(locale, 'cms.description')) },
     },
-    solution_title: text('With heading', { section: 'with' }),
-    solution_label: text('With label', { section: 'with' }),
+    solution_title: text(platformText(locale, 'cms_metadata.registry.with_heading_4eeec8'), { section: 'with' }),
+    solution_label: text(platformText(locale, 'cms_metadata.registry.with_label_466d2f'), { section: 'with' }),
     solution_items: {
-      kind: 'list', label: 'With', section: 'solution_items',
-      of: { title: text('Title', { required: true }), description: prose('Description') },
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.with_b70872'), section: 'solution_items',
+      of: { title: text(platformText(locale, 'cms.title'), { required: true }), description: prose(platformText(locale, 'cms.description')) },
     },
   }),
 
   // Numbers with what they count. Items are a value and its label, which is a
   // different thing from a feature's title and its prose.
-  stat_grid: blockDefinitionWithMetadata('stat_grid', 'Stats', 'i-lucide-chart-no-axes-column-increasing', 'Figures and what they measure.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    label: text('Label', { section: 'settings' }),
+  stat_grid: blockDefinitionWithMetadata('stat_grid', platformText(locale, 'cms_metadata.registry.stats_b4a736'), 'i-lucide-chart-no-axes-column-increasing', platformText(locale, 'cms_metadata.registry.figures_and_what_they_measure_aac78a'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    label: text(platformText(locale, 'cms.label'), { section: 'settings' }),
     // A video beside the figures: the figures then sit two by two on its right.
-    video_url: link('YouTube URL beside the figures', { section: 'media' }),
-    video_title: text('Video title', { section: 'media' }),
-    video_playback: videoPlaybackField('media'),
-    ...TONE_FIELD,
+    video_url: link(platformText(locale, 'cms_metadata.registry.youtube_url_beside_the_figures_77132b'), { section: 'media' }),
+    video_title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { section: 'media' }),
+    video_playback: videoPlaybackField('media', locale),
+    ...toneField(locale),
     items: {
-      kind: 'list', label: 'Stats', section: 'items',
-      of: { value: text('Figure', { required: true }), title: text('What it measures', { required: true }) },
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.stats_b4a736'), section: 'items',
+      of: { value: text(platformText(locale, 'cms_metadata.registry.figure_1f5be6'), { required: true }), title: text(platformText(locale, 'cms_metadata.registry.what_it_measures_c276e5'), { required: true }) },
     },
   }),
 
   // Something the reader can ask an assistant to do, and what happens when they
   // do. The prompt is the content; a feature grid has nothing like it.
-  workflow_grid: blockDefinitionWithMetadata('workflow_grid', 'Workflows', 'i-lucide-workflow', 'Things to ask for, and what they do.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    label: text('Label', { section: 'settings' }),
-    prompt_heading: text('Prompt heading', { section: 'prompts' }),
-    cta_label: text('Link label', { section: 'link', pairedWith: 'cta_url' }),
-    cta_url: link('Link URL', { section: 'link', pairedWith: 'cta_label' }),
+  workflow_grid: blockDefinitionWithMetadata('workflow_grid', platformText(locale, 'cms_metadata.registry.workflows_e20736'), 'i-lucide-workflow', platformText(locale, 'cms_metadata.registry.things_to_ask_for_and_what_they_do_ce8784'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    label: text(platformText(locale, 'cms.label'), { section: 'settings' }),
+    prompt_heading: text(platformText(locale, 'cms_metadata.registry.prompt_heading_5f2e22'), { section: 'prompts' }),
+    cta_label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'cta_url' }),
+    cta_url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'cta_label' }),
     items: {
-      kind: 'list', label: 'Workflows', section: 'items',
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.workflows_e20736'), section: 'items',
       of: {
-        title: text('Title', { required: true }),
-        prompt: prose('What to ask'),
-        description: prose('What happens'),
-        icon: { kind: 'enum', label: 'Icon', translatable: false, section: 'icon' },
+        title: text(platformText(locale, 'cms.title'), { required: true }),
+        prompt: prose(platformText(locale, 'cms_metadata.registry.what_to_ask_9f87c0')),
+        description: prose(platformText(locale, 'cms_metadata.registry.what_happens_70fbb5')),
+        icon: { kind: 'enum', label: platformText(locale, 'cms.icon'), translatable: false, section: 'icon' },
       },
     },
   }),
@@ -507,14 +509,14 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
   // Statements that take turns, each shown by its own three pictures: a wide
   // one, a tall one and a wide one. The pictures are the block's placements at
   // `items.<index>.left`, `.center` and `.right`.
-  showcase: blockDefinitionWithMetadata('showcase', 'Showcase', 'i-lucide-gallery-horizontal-end', 'Statements that take turns, each with three pictures.', ALL_RECIPES, {
+  showcase: blockDefinitionWithMetadata('showcase', platformText(locale, 'cms_metadata.registry.showcase_9a15dc'), 'i-lucide-gallery-horizontal-end', platformText(locale, 'cms_metadata.registry.statements_that_take_turns_each_with_three_pictures_328213'), ALL_RECIPES, {
     items: {
-      kind: 'list', label: 'Statements', section: 'items',
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.statements_85f86d'), section: 'items',
       of: {
-        title: text('Statement', { required: true }),
-        left: { kind: 'media', label: 'Left picture (wide)', translatable: false, section: 'pictures', slot: 'left' },
-        center: { kind: 'media', label: 'Middle picture (tall)', translatable: false, section: 'pictures', slot: 'center' },
-        right: { kind: 'media', label: 'Right picture (wide)', translatable: false, section: 'pictures', slot: 'right' },
+        title: text(platformText(locale, 'cms.statement'), { required: true }),
+        left: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.left_picture_wide_3d8168'), translatable: false, section: 'pictures', slot: 'left' },
+        center: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.middle_picture_tall_4f66cc'), translatable: false, section: 'pictures', slot: 'center' },
+        right: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.right_picture_wide_d62019'), translatable: false, section: 'pictures', slot: 'right' },
       },
     },
   }),
@@ -522,48 +524,48 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
   // The languages a site is read in, each with a picture of the site in it and
   // the places its readers find it. A language's picture is the block's
   // placement at `items.<index>.image`.
-  language_reach: blockDefinitionWithMetadata('language_reach', 'Languages', 'i-lucide-languages', 'The languages your site speaks, and where each is found.', ALL_RECIPES, {
-    title: text('Section title', { section: 'copy' }),
-    subtitle: text('Card title', { section: 'copy' }),
-    description: prose('Description', { section: 'copy' }),
-    pin_label: text('Map marker label', { section: 'settings' }),
+  language_reach: blockDefinitionWithMetadata('language_reach', platformText(locale, 'cms.languages'), 'i-lucide-languages', platformText(locale, 'cms_metadata.registry.the_languages_your_site_speaks_and_where_each_is_found_97f9e7'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'copy' }),
+    subtitle: text(platformText(locale, 'cms_metadata.registry.card_title_03449f'), { section: 'copy' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'copy' }),
+    pin_label: text(platformText(locale, 'cms_metadata.registry.map_marker_label_013429'), { section: 'settings' }),
     items: {
-      kind: 'list', label: 'Languages', section: 'items',
+      kind: 'list', label: platformText(locale, 'cms.languages'), section: 'items',
       of: {
-        title: text('Language name', { required: true }),
+        title: text(platformText(locale, 'cms.language_name'), { required: true }),
         locale: {
-          kind: 'enum', label: 'Language', translatable: false, required: true,
+          kind: 'enum', label: platformText(locale, 'cms.language'), translatable: false, required: true,
           options: PLATFORM_LOCALES.map(({ locale }) => ({ value: locale, label: new Intl.DisplayNames('en', { type: 'language' }).of(locale)! })),
         },
-        image: { kind: 'media', label: 'Picture of the site in this language', translatable: false, section: 'image', slot: 'image' },
+        image: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.picture_of_the_site_in_this_language_ad3a3a'), translatable: false, section: 'image', slot: 'image' },
       },
     },
   }),
 
   // Numbered steps, each a link to where it is explained, beside two pictures
   // and one button. The pictures are the block's ordered `gallery` placement.
-  steps: blockDefinitionWithMetadata('steps', 'Steps', 'i-lucide-list-ordered', 'Numbered steps that link to how each is done.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    gallery: { kind: 'media', label: 'Pictures', translatable: false, section: 'pictures', slot: 'gallery' },
+  steps: blockDefinitionWithMetadata('steps', platformText(locale, 'cms_metadata.registry.steps_1de3df'), 'i-lucide-list-ordered', platformText(locale, 'cms_metadata.registry.numbered_steps_that_link_to_how_each_is_done_53f622'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.pictures_1e6245'), translatable: false, section: 'pictures', slot: 'gallery' },
     items: {
-      kind: 'list', label: 'Steps', section: 'items',
-      of: { title: text('Step', { required: true }), url: link('Link', { section: 'copy' }) },
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.steps_1de3df'), section: 'items',
+      of: { title: text(platformText(locale, 'cms.step'), { required: true }), url: link(platformText(locale, 'cms.link'), { section: 'copy' }) },
     },
-    cta_label: text('Button label', { section: 'button', pairedWith: 'cta_url' }),
-    cta_url: link('Button URL', { section: 'button', pairedWith: 'cta_label' }),
+    cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
+    cta_url: link(platformText(locale, 'cms.button_url'), { section: 'button', pairedWith: 'cta_label' }),
   }),
 
   // A video with the points it makes.
-  video_feature: blockDefinitionWithMetadata('video_feature', 'Video', 'i-lucide-clapperboard', 'A video and what it shows.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    video_title: text('Video title', { section: 'video' }),
-    video_url: link('YouTube URL', { section: 'video' }),
-    upload_date: videoUploadDateField('video'),
-    duration: videoDurationField('video'),
+  video_feature: blockDefinitionWithMetadata('video_feature', platformText(locale, 'cms_metadata.registry.video_d534be'), 'i-lucide-clapperboard', platformText(locale, 'cms_metadata.registry.a_video_and_what_it_shows_a417d9'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    video_title: text(platformText(locale, 'cms_metadata.registry.video_title_ff9a99'), { section: 'video' }),
+    video_url: link(platformText(locale, 'cms_metadata.registry.youtube_url_60d148'), { section: 'video' }),
+    upload_date: videoUploadDateField('video', locale),
+    duration: videoDurationField('video', locale),
     items: {
-      kind: 'list', label: 'Points', section: 'items',
-      of: { title: text('Title', { required: true }), description: prose('Description') },
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.points_77deab'), section: 'items',
+      of: { title: text(platformText(locale, 'cms.title'), { required: true }), description: prose(platformText(locale, 'cms.description')) },
     },
   }),
 
@@ -572,30 +574,30 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
   // thing and was stored as three unrelated blocks (`story.title`,
   // `story.image`, `story.body`) that the renderer re-assembled at display
   // time, in the alphabetical order the migration wrote them.
-  media_text: blockDefinitionWithMetadata('media_text', 'Image with text', 'i-lucide-panels-top-left', 'A picture and the words beside it.', ALL_RECIPES, {
-    layout: { kind: 'enum', label: 'Layout', translatable: false, section: 'settings', options: [
-      { value: 'standard', label: 'Standard' }, { value: 'editorial', label: 'Editorial', platformOnly: true },
+  media_text: blockDefinitionWithMetadata('media_text', platformText(locale, 'cms_metadata.registry.image_with_text_fd4558'), 'i-lucide-panels-top-left', platformText(locale, 'cms_metadata.registry.a_picture_and_the_words_beside_it_c8a97b'), ALL_RECIPES, {
+    layout: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', options: [
+      { value: 'standard', label: platformText(locale, 'cms_metadata.registry.standard_ef6691') }, { value: 'editorial', label: platformText(locale, 'cms_metadata.registry.editorial_5ad6a4'), platformOnly: true },
     ] },
-    tone: { kind: 'enum', label: 'Background', translatable: false, section: 'settings', options: [
-      { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' },
+    tone: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.background_ea2b8a'), translatable: false, section: 'settings', options: [
+      { value: 'light', label: platformText(locale, 'cms_metadata.account.theme_light') }, { value: 'dark', label: platformText(locale, 'cms_metadata.account.theme_dark') },
     ] },
-    ...PRODUCT_IMAGE_FIELDS,
-    title: text('Title'),
-    body: prose('Text'),
-    media: { kind: 'media', label: 'Image or video', translatable: false, section: 'image', slot: 'media', accept: 'any' },
-    label: text('Link label', { section: 'link', pairedWith: 'url' }),
-    url: link('Link URL', { section: 'link', pairedWith: 'label' }),
-    eyebrow: text('Product name'),
-    caption: text('Example caption', { section: 'examples' }),
-    example_type: { kind: 'enum', label: 'Example type', translatable: false, section: 'examples', options: [
-      { value: 'websites', label: 'Website examples' },
-      { value: 'posts', label: 'Photos and posts' },
-      { value: 'app_screens', label: 'App screenshots' },
+    ...productImageFields(locale),
+    title: text(platformText(locale, 'cms.title')),
+    body: prose(platformText(locale, 'cms_metadata.registry.text_71988c')),
+    media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
+    label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'url' }),
+    url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),
+    eyebrow: text(platformText(locale, 'cms_metadata.registry.product_name_bfa93e')),
+    caption: text(platformText(locale, 'cms_metadata.registry.example_caption_07ab52'), { section: 'examples' }),
+    example_type: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.example_type_b3042b'), translatable: false, section: 'examples', options: [
+      { value: 'websites', label: platformText(locale, 'cms_metadata.registry.website_examples_ee7dd3') },
+      { value: 'posts', label: platformText(locale, 'cms_metadata.registry.photos_and_posts_c44d83') },
+      { value: 'app_screens', label: platformText(locale, 'cms_metadata.registry.app_screenshots_52cfe0') },
     ] },
-    items: { kind: 'list', label: 'Details & examples', section: 'items', of: {
-      title: text('Title', { required: true }),
-      description: prose('Description'),
-      image: { kind: 'media', label: 'Picture', translatable: false, slot: 'image' },
+    items: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.details_examples_12a888'), section: 'items', of: {
+      title: text(platformText(locale, 'cms.title'), { required: true }),
+      description: prose(platformText(locale, 'cms.description')),
+      image: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.picture_9a1c54'), translatable: false, slot: 'image' },
     } },
   }),
 
@@ -605,61 +607,61 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
   // on a page the form sits, its heading, and optionally an offering whose
   // booking flow a visitor can enter instead (a quote request beside "book an
   // assessment").
-  contact_form: blockDefinitionWithMetadata('contact_form', 'Contact form', 'i-lucide-mail', 'A form a visitor writes in.', ['contact', 'custom', 'home', 'services', 'about'], {
-    title: text('Title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    booking_product_id: { kind: 'reference', label: 'Bookable offering', translatable: false, section: 'booking', reference: 'product' },
-    booking_label: text('Booking link label', { section: 'booking' }),
+  contact_form: blockDefinitionWithMetadata('contact_form', platformText(locale, 'cms_metadata.registry.contact_form_2520a0'), 'i-lucide-mail', platformText(locale, 'cms_metadata.registry.a_form_a_visitor_writes_in_d91b2d'), ['contact', 'custom', 'home', 'services', 'about'], {
+    title: text(platformText(locale, 'cms.title'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    booking_product_id: { kind: 'reference', label: platformText(locale, 'cms_metadata.registry.bookable_offering_a729ef'), translatable: false, section: 'booking', reference: 'product' },
+    booking_label: text(platformText(locale, 'cms_metadata.registry.booking_link_label_79ee65'), { section: 'booking' }),
   }, { accessibility: 'inherited', seo: 'none' }),
 
-  subscribe: blockDefinitionWithMetadata('subscribe', 'Newsletter signup', 'i-lucide-mail-plus', 'Visitors confirm their email to receive this business’s articles.', ALL_RECIPES, {
-    title: text('Title', { required: true }),
-    description: prose('Description'),
-    consent: prose('Consent', { required: true, description: 'Explain that the visitor agrees to receive this business’s email newsletter and can unsubscribe at any time.' }),
-    label: text('Button label', { required: true }),
-    confirmation: prose('Confirmation message', { required: true, description: 'Ask the visitor to open the confirmation email. They are subscribed only after confirming.' }),
+  subscribe: blockDefinitionWithMetadata('subscribe', platformText(locale, 'cms_metadata.registry.newsletter_signup_6e2b7b'), 'i-lucide-mail-plus', platformText(locale, 'cms_metadata.registry.visitors_confirm_their_email_to_receive_this_business_s_articles_135b1c'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms.title'), { required: true }),
+    description: prose(platformText(locale, 'cms.description')),
+    consent: prose(platformText(locale, 'cms_metadata.registry.consent_d37e0c'), { required: true, description: platformText(locale, 'cms_metadata.registry.explain_that_the_visitor_agrees_to_receive_this_business_s_email_newsletter_d00250') }),
+    label: text(platformText(locale, 'cms.button_label'), { required: true }),
+    confirmation: prose(platformText(locale, 'cms_metadata.registry.confirmation_message_b736b1'), { required: true, description: platformText(locale, 'cms_metadata.registry.ask_the_visitor_to_open_the_confirmation_email_they_are_subscribed_only_cfcf53') }),
   }, { accessibility: 'inherited', seo: 'none' }),
 
-  team_grid: blockDefinitionWithMetadata('team_grid', 'Team', 'i-lucide-users', 'The people behind the business.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
+  team_grid: blockDefinitionWithMetadata('team_grid', platformText(locale, 'cms.team'), 'i-lucide-users', platformText(locale, 'cms_metadata.registry.the_people_behind_the_business_f75e27'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
     // Large photos one person per row, or small round photos in two columns beside the title.
-    layout: { kind: 'enum', label: 'Layout', translatable: false, section: 'settings', default: 'rows', options: [
-      { value: 'rows', label: 'Large photos' }, { value: 'compact', label: 'Compact' },
+    layout: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', default: 'rows', options: [
+      { value: 'rows', label: platformText(locale, 'cms_metadata.registry.large_photos_7dc028') }, { value: 'compact', label: platformText(locale, 'cms_metadata.registry.compact_994526') },
     ] },
-    ...TONE_FIELD,
+    ...toneField(locale),
     items: {
-      kind: 'list', label: 'People', section: 'items',
+      kind: 'list', label: platformText(locale, 'vertical.agency.people'), section: 'items',
       of: {
         // A person's own name is translated too: a Japanese or Thai site writes
         // it in its own script rather than transliterating at read time.
-        first_name: text('First name', { required: true }),
-        last_name: text('Last name'),
-        title: text('Role'),
-        bio: prose('Bio'),
-        media: { kind: 'media', label: 'Photo', translatable: false, section: 'image', slot: 'image' },
+        first_name: text(platformText(locale, 'cms.first_name'), { required: true }),
+        last_name: text(platformText(locale, 'cms.last_name')),
+        title: text(platformText(locale, 'cms_metadata.registry.team_person_job_title')),
+        bio: prose(platformText(locale, 'cms.bio')),
+        media: { kind: 'media', label: platformText(locale, 'cms.photo'), translatable: false, section: 'image', slot: 'image' },
       },
     },
   }),
 
-  testimonial_grid: blockDefinitionWithMetadata('testimonial_grid', 'Reviews', 'i-lucide-quote', "The site's published reviews.", ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    ...TONE_FIELD,
+  testimonial_grid: blockDefinitionWithMetadata('testimonial_grid', platformText(locale, 'cms.reviews'), 'i-lucide-quote', platformText(locale, 'cms_metadata.registry.the_site_s_published_reviews_49a511'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    ...toneField(locale),
   }),
 
-  donation_choices: blockDefinitionWithMetadata('donation_choices', 'Donation amounts', 'i-lucide-hand-heart', 'The amounts a donor may choose.', ['donate'], {
-    title: text('Title'),
-    description: prose('Description'),
-    destination: link('Destination', { section: 'destination' }),
+  donation_choices: blockDefinitionWithMetadata('donation_choices', platformText(locale, 'cms_metadata.registry.donation_amounts_4559cc'), 'i-lucide-hand-heart', platformText(locale, 'cms_metadata.registry.the_amounts_a_donor_may_choose_6f6607'), ['donate'], {
+    title: text(platformText(locale, 'cms.title')),
+    description: prose(platformText(locale, 'cms.description')),
+    destination: link(platformText(locale, 'cms_metadata.registry.destination_293d40'), { section: 'destination' }),
     tiers: {
-      kind: 'list', label: 'Amounts', section: 'tiers',
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.amounts_eea6a2'), section: 'tiers',
       // The editor writes amount/title/description. The old declaration named a
       // `label` key that nothing writes, so no tier was ever translatable.
       of: {
-        amount: { kind: 'text', label: 'Amount', translatable: false, section: 'copy' },
-        title: text('Title', { required: true }),
-        description: prose('Description'),
+        amount: { kind: 'text', label: platformText(locale, 'cms.amount'), translatable: false, section: 'copy' },
+        title: text(platformText(locale, 'cms.title'), { required: true }),
+        description: prose(platformText(locale, 'cms.description')),
       },
     },
     // A donate page is a recipe the template guarantees, and NCLS's is stored
@@ -669,40 +671,40 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
     // recipe list above is the gate that matters.
   }, { allowedPageTypes: ['custom', 'recipe', 'system'] }),
 
-  page_grid: blockDefinitionWithMetadata('page_grid', 'Pages', 'i-lucide-files', 'Cards linking to other pages.', ['home', 'about', 'pricing', 'custom', 'services'], {
-    title: text('Section title', { section: 'settings' }),
-    accent: text('Emphasised phrase', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    page_ids: { kind: 'reference', label: 'Pages', required: true, min: 1, translatable: false, section: 'pages', reference: 'page' },
-    ...TONE_FIELD,
+  page_grid: blockDefinitionWithMetadata('page_grid', platformText(locale, 'cms.pages'), 'i-lucide-files', platformText(locale, 'cms_metadata.registry.cards_linking_to_other_pages_b1e907'), ['home', 'about', 'pricing', 'custom', 'services'], {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    accent: text(platformText(locale, 'cms_metadata.registry.emphasised_phrase_32e30b'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    page_ids: { kind: 'reference', label: platformText(locale, 'cms.pages'), required: true, min: 1, translatable: false, section: 'pages', reference: 'page' },
+    ...toneField(locale),
   }, { allowedPageTypes: ['custom', 'recipe', 'system'] }),
 
-  product_grid: blockDefinitionWithMetadata('product_grid', 'Products', 'i-lucide-package', 'Cards linking to products or the visitor’s recently viewed products.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    source: { kind: 'enum', label: 'Products to show', translatable: false, section: 'settings', default: 'manual',
-      options: [{ value: 'manual', label: 'Selected products or collection' }, { value: 'recently_viewed', label: 'Recently viewed and items left in the cart' }] },
-    collection_id: { kind: 'reference', label: 'Collection', translatable: false, section: 'products', reference: 'collection', availableWhen: { field: 'source', equals: ['manual'] } },
-    product_ids: { kind: 'reference', label: 'Products', translatable: false, section: 'products', reference: 'product', availableWhen: { field: 'source', equals: ['manual'] } },
+  product_grid: blockDefinitionWithMetadata('product_grid', platformText(locale, 'site.footer.products'), 'i-lucide-package', platformText(locale, 'cms_metadata.registry.cards_linking_to_products_or_the_visitor_s_recently_viewed_products_70db85'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    source: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.products_to_show_75661d'), translatable: false, section: 'settings', default: 'manual',
+      options: [{ value: 'manual', label: platformText(locale, 'cms_metadata.registry.selected_products_or_collection_8d4121') }, { value: 'recently_viewed', label: platformText(locale, 'cms_metadata.registry.recently_viewed_and_items_left_in_the_cart_55ed98') }] },
+    collection_id: { kind: 'reference', label: platformText(locale, 'cms.collection'), translatable: false, section: 'products', reference: 'collection', availableWhen: { field: 'source', equals: ['manual'] } },
+    product_ids: { kind: 'reference', label: platformText(locale, 'site.footer.products'), translatable: false, section: 'products', reference: 'product', availableWhen: { field: 'source', equals: ['manual'] } },
   }, { allowedPageTypes: ['custom', 'recipe', 'system'] }),
 
-  location_grid: blockDefinitionWithMetadata('location_grid', 'Locations', 'i-lucide-map-pin', 'Cards linking to locations.', ['home', 'about', 'contact', 'custom'], {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    location_ids: { kind: 'reference', label: 'Locations', translatable: false, section: 'locations', reference: 'location' },
+  location_grid: blockDefinitionWithMetadata('location_grid', platformText(locale, 'cms.locations'), 'i-lucide-map-pin', platformText(locale, 'cms_metadata.registry.cards_linking_to_locations_573783'), ['home', 'about', 'contact', 'custom'], {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    location_ids: { kind: 'reference', label: platformText(locale, 'cms.locations'), translatable: false, section: 'locations', reference: 'location' },
   }, { allowedPageTypes: ['custom', 'recipe', 'system'] }),
 
   // The organization's short posts, read from the same feed /posts shows. The
   // block holds what the author chose — its heading, how many, which location,
   // an optional button — and never a copy of a post.
-  social_posts: blockDefinitionWithMetadata('social_posts', 'Social posts', 'i-lucide-megaphone', 'The latest short posts, with their photos, dates and where else they were posted.', ALL_RECIPES, {
-    title: text('Section title', { section: 'settings' }),
-    description: prose('Description', { section: 'settings' }),
-    limit: { kind: 'number', label: 'How many posts', translatable: false, section: 'posts', min: 1, max: SOCIAL_POSTS_BLOCK_MAX, default: String(SOCIAL_POSTS_BLOCK_DEFAULT) },
-    location_id: { kind: 'reference', label: 'Location', translatable: false, section: 'posts', reference: 'location' },
+  social_posts: blockDefinitionWithMetadata('social_posts', platformText(locale, 'cms_metadata.registry.social_posts_65276e'), 'i-lucide-megaphone', platformText(locale, 'cms_metadata.registry.the_latest_short_posts_with_their_photos_dates_and_where_else_they_2d16e6'), ALL_RECIPES, {
+    title: text(platformText(locale, 'cms_metadata.registry.section_title_13666c'), { section: 'settings' }),
+    description: prose(platformText(locale, 'cms.description'), { section: 'settings' }),
+    limit: { kind: 'number', label: platformText(locale, 'cms_metadata.registry.how_many_posts_921941'), translatable: false, section: 'posts', min: 1, max: SOCIAL_POSTS_BLOCK_MAX, default: String(SOCIAL_POSTS_BLOCK_DEFAULT) },
+    location_id: { kind: 'reference', label: platformText(locale, 'cms.location'), translatable: false, section: 'posts', reference: 'location' },
     call_to_action: {
-      kind: 'record', label: 'Button', section: 'button',
-      of: { label: text('Button label', { section: 'button', pairedWith: 'url' }), url: link('Button URL', { pairedWith: 'label' }) },
+      kind: 'record', label: platformText(locale, 'cms.button'), section: 'button',
+      of: { label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'url' }), url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'label' }) },
     },
   }),
 
@@ -711,29 +713,29 @@ export const TENANT_PAGE_BLOCK_REGISTRY: Record<TenantPageBlockType, TenantPageB
   // recipe and no page type. Before this it existed only in the server's own
   // type list, so a page carrying one threw "not registered" on read instead of
   // being refused on write.
-  ai_assistance: blockDefinitionWithMetadata('ai_assistance', 'Ask AI', 'i-lucide-sparkles', 'Suggested prompts for an assistant.', [], {
-    label: text('Label', { section: 'settings' }),
-    intro: prose('Intro', { section: 'settings' }),
+  ai_assistance: blockDefinitionWithMetadata('ai_assistance', platformText(locale, 'cms_metadata.registry.ask_ai_ea9e45'), 'i-lucide-sparkles', platformText(locale, 'cms_metadata.registry.suggested_prompts_for_an_assistant_e795a8'), [], {
+    label: text(platformText(locale, 'cms.label'), { section: 'settings' }),
+    intro: prose(platformText(locale, 'cms_metadata.registry.intro_24601b'), { section: 'settings' }),
     prompts: {
-      kind: 'list', label: 'Prompts', section: 'items',
+      kind: 'list', label: platformText(locale, 'cms_metadata.registry.prompts_5f2e66'), section: 'items',
       of: {
-        title: text('Title', { required: true }),
-        prompt: prose('Prompt'),
-        description: prose('Description'),
-        copy_label: text('Copy button label'),
+        title: text(platformText(locale, 'cms.title'), { required: true }),
+        prompt: prose(platformText(locale, 'cms_metadata.registry.prompt_5c3912')),
+        description: prose(platformText(locale, 'cms.description')),
+        copy_label: text(platformText(locale, 'cms_metadata.registry.copy_button_label_e56686')),
       },
     },
   }, { allowedPageTypes: [] }),
 
   // The full transcript of the article's video, collapsed behind its label.
   // An article block like ai_assistance: no recipe and no page type.
-  transcript: blockDefinitionWithMetadata('transcript', 'Transcript', 'i-lucide-captions', "The full transcript of the article's video, collapsed until opened.", [], {
-    label: text('Label', { section: 'settings' }),
-    markdown: { kind: 'markdown', label: 'Transcript', required: true, section: 'content' },
+  transcript: blockDefinitionWithMetadata('transcript', platformText(locale, 'cms_metadata.registry.transcript_721164'), 'i-lucide-captions', platformText(locale, 'cms_metadata.registry.the_full_transcript_of_the_article_s_video_collapsed_until_opened_91a620'), [], {
+    label: text(platformText(locale, 'cms.label'), { section: 'settings' }),
+    markdown: { kind: 'markdown', label: platformText(locale, 'cms_metadata.registry.transcript_721164'), required: true, section: 'content' },
   }, { allowedPageTypes: [] }),
-}
+}), { getKey: (locale: string = 'en') => locale })
 
-const BLOCK_TYPES = new Set(Object.keys(TENANT_PAGE_BLOCK_REGISTRY))
+const BLOCK_TYPES = new Set(Object.keys(tenantPageBlockRegistry()))
 const EMBEDDED_MEDIA_FIELDS = new Set(['asset_id', 'asset_ids', 'image_url', 'public_url', 'thumbnail_url', 'media'])
 
 export function assertNoEmbeddedMediaFields(value: unknown, path = 'data'): void {
@@ -755,7 +757,7 @@ export function isTenantPageBlockAllowed(
   vertical?: string | null,
 ): boolean {
   const definition = typeof definitionOrType === 'string'
-    ? TENANT_PAGE_BLOCK_REGISTRY[definitionOrType]
+    ? tenantPageBlockRegistry()[definitionOrType]
     : definitionOrType
   const normalizedRecipe = recipe?.trim().toLowerCase() || 'custom'
   return Boolean(definition)
@@ -807,7 +809,7 @@ function blockDefinitionWithMetadata(
 
 
 export function validateContentBlockData(type: string, data: Record<string, unknown>): Record<string, unknown> {
-  const fields = TENANT_PAGE_BLOCK_REGISTRY[type as TenantPageBlockType]?.fields
+  const fields = tenantPageBlockRegistry()[type as TenantPageBlockType]?.fields
   if (!fields) throw new Error(`Block type ${type} is not registered.`)
   for (const key of Object.keys(data)) {
     const field = fields[key]
@@ -940,7 +942,7 @@ function blockTextFields(fields: Readonly<Record<string, TenantPageField>>, pref
 }
 
 export const CONTENT_BLOCK_TEXT_FIELDS = Object.fromEntries<readonly ContentBlockTextField[]>(
-  Object.entries(TENANT_PAGE_BLOCK_REGISTRY).map(([type, definition]) => [type, blockTextFields(definition.fields)]),
+  Object.entries(tenantPageBlockRegistry()).map(([type, definition]) => [type, blockTextFields(definition.fields)]),
 ) as Record<TenantPageBlockType, readonly ContentBlockTextField[]>
 
 export type ContentFieldPath = ReadonlyArray<string | number>
@@ -979,17 +981,23 @@ export interface TenantPageLocalizedTextField {
   value: string
 }
 
-function localizedFieldLabel(key: string): string {
-  return key.replace(/_/g, ' ').replace(/^\w/, character => character.toUpperCase())
-}
-
-export function tenantPageLocalizedTextFields(block: TenantPageBlock): TenantPageLocalizedTextField[] {
-  return CONTENT_BLOCK_TEXT_FIELDS[block.type].flatMap(({ path: pattern }) =>
-    expandContentFieldPath(block.data, pattern).flatMap(path => {
+export function tenantPageLocalizedTextFields(block: TenantPageBlock, locale = 'en'): TenantPageLocalizedTextField[] {
+  return CONTENT_BLOCK_TEXT_FIELDS[block.type].flatMap(({ path: pattern }) => {
+    let fields = tenantPageBlockRegistry(locale)[block.type].fields
+    let field: TenantPageField | undefined
+    for (const key of pattern) {
+      if (key === '*') continue
+      field = fields[key]
+      if (!field) throw new Error(`Unknown localized page field: ${pattern.join('.')}`)
+      fields = field.of ?? {}
+    }
+    if (!field) throw new Error('Localized page field path is empty.')
+    const label = field.label
+    return expandContentFieldPath(block.data, pattern).flatMap(path => {
       const value = readContentFieldValue(block.data, path)
-      const key = pattern.filter(segment => segment !== '*').at(-1)!
-      return typeof value === 'string' ? [{ path: [...path], label: localizedFieldLabel(key), value }] : []
-    }))
+      return typeof value === 'string' ? [{ path: [...path], label, value }] : []
+    })
+  })
 }
 
 export function writeTenantPageLocalizedText(block: TenantPageBlock, path: readonly (string | number)[], value: string): void {
@@ -1086,7 +1094,7 @@ export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
       return { asset_id: assetId, slot, sort_order: mediaIndex }
     })
     const canonicalSlot = type === 'gallery' ? 'gallery' : type === 'hero' || type === 'image' ? 'media' : null
-    const declaredSlots = Object.values(TENANT_PAGE_BLOCK_REGISTRY[type].fields)
+    const declaredSlots = Object.values(tenantPageBlockRegistry()[type].fields)
       .filter(field => field.kind === 'media').map(field => field.slot)
     if (canonicalSlot && normalizedMedia.some(item => !declaredSlots.includes(item.slot) && !(type === 'hero' && item.slot.startsWith('parallax_') && isSupportedMediaPlacement({ owner_type: 'content_block', slot: item.slot })))) {
       throw new Error(`blocks[${index}].media must use a declared media slot for ${type} blocks: ${declaredSlots.join(', ')}.`)
@@ -1109,7 +1117,7 @@ export function normalizeTenantPagePath(value: string): string {
   return path
 }
 
-export function blockDefinition(type: TenantPageBlockType): TenantPageBlockDefinition {
-  return TENANT_PAGE_BLOCK_REGISTRY[type]
+export function blockDefinition(type: TenantPageBlockType, locale = 'en'): TenantPageBlockDefinition {
+  return tenantPageBlockRegistry(locale)[type]
 }
 

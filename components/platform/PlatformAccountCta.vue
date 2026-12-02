@@ -1,5 +1,5 @@
 <template>
-  <span v-if="sessionError" role="alert" class="text-sm text-error">Unable to load account</span>
+  <span v-if="sessionError" role="alert" class="text-sm text-error">{{ $t('cms.unable_to_load_account') }}</span>
   <div v-else-if="account" v-bind="$attrs" class="flex shrink-0 items-center gap-2">
     <!-- Signed in: the avatar is the whole control, the way it is on every
          consumer app an owner already uses. No label, because a word in English
@@ -7,7 +7,7 @@
     <details v-if="user" ref="accountMenu" class="relative shrink-0">
       <summary
         class="flex size-8 shrink-0 cursor-pointer list-none items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden"
-        :aria-label="`Account: ${user.name}`"
+        :aria-label="$t('cms.account_value_1', { value_1: user.name })"
       >
         <img
           v-if="user.image"
@@ -43,26 +43,20 @@
             <div class="truncate text-[11px] text-muted">{{ user.email }}</div>
           </div>
         </div>
-        <NuxtLink :to="postLoginUrl" external class="block rounded-xl px-3 py-2 text-[13px] font-medium text-default no-underline transition-colors hover:bg-muted" @click="closeMenu">
-          Dashboard
-        </NuxtLink>
-        <NuxtLink to="/dashboard/account/profile" class="block rounded-xl px-3 py-2 text-[13px] font-medium text-default no-underline transition-colors hover:bg-muted" @click="closeMenu">
-          Account settings
-        </NuxtLink>
-        <button type="button" class="block w-full cursor-pointer rounded-xl px-3 py-2 text-left text-[13px] font-medium text-default transition-colors hover:bg-muted" @click="signOut">
-          Log out
-        </button>
+        <NuxtLink :to="postLoginUrl" external class="block rounded-xl px-3 py-2 text-[13px] font-medium text-default no-underline transition-colors hover:bg-muted" @click="closeMenu"> {{ $t('cms.dashboard') }} </NuxtLink>
+        <NuxtLink to="/dashboard/account/profile" class="block rounded-xl px-3 py-2 text-[13px] font-medium text-default no-underline transition-colors hover:bg-muted" @click="closeMenu"> {{ $t('cms.account_settings') }} </NuxtLink>
+        <button type="button" class="block w-full cursor-pointer rounded-xl px-3 py-2 text-left text-[13px] font-medium text-default transition-colors hover:bg-muted" @click="signOut"> {{ $t('cms.log_out') }} </button>
       </div>
     </details>
     <div v-else class="items-center gap-2" :class="hideSignedOutOnMobile ? 'hidden nav:flex' : 'flex'">
       <!-- Below 620px only the signed-out text link gives way; `Start free`
            and the signed-in avatar stay at every width. -->
-      <NuxtLink to="/login" class="text-[15px] font-medium no-underline [@media(max-width:620px)]:hidden">Sign in</NuxtLink>
+      <NuxtLink to="/login" class="text-[15px] font-medium no-underline [@media(max-width:620px)]:hidden">{{ $t('cms.sign_in') }}</NuxtLink>
       <PlatformButton :to="to" size="sm">{{ label }}</PlatformButton>
     </div>
   </div>
   <PlatformButton v-else :to="user ? postLoginUrl : to" :external="Boolean(user)" v-bind="$attrs">
-    {{ user && !selectedPlan ? 'Dashboard' : label }}
+    {{ user && !selectedPlan ? $t('cms.dashboard') : label }}
   </PlatformButton>
 </template>
 
@@ -71,12 +65,10 @@ import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { authClient } from '~/lib/auth-client'
 
 defineOptions({ inheritAttrs: false })
-const props = withDefaults(defineProps<{ account?: boolean, hideSignedOutOnMobile?: boolean, to?: string, label?: string }>(), {
-  account: false,
-  hideSignedOutOnMobile: false,
-  to: '/signup',
-  label: 'Start free',
-})
+const props = withDefaults(defineProps<{ account?: boolean, hideSignedOutOnMobile?: boolean, to?: string, label?: string }>(), {account: false, hideSignedOutOnMobile: false, to: '/signup'})
+const { t } = useI18n()
+const label = computed(() => props.label === undefined ? t('cms.start_free') : props.label)
+
 // The session is read on the client only: the server has none, and the
 // client's fetch can finish before this hydrates, so reading it during
 // hydration rendered "Dashboard" over the server's "Start free". Both sides

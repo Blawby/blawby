@@ -5,28 +5,28 @@
       <UAlert
         color="error"
         variant="soft"
-        :title="isNotFoundError(error) ? 'This conversation is no longer available' : 'Conversation could not be loaded'"
-        :description="isNotFoundError(error) ? 'It may have been deleted, or the link is from another business.' : getErrorMessage(error, 'Conversation request failed')"
+        :title="isNotFoundError(error) ? $t('cms.this_conversation_is_no_longer_available') : $t('cms.conversation_could_not_be_loaded')"
+        :description="isNotFoundError(error) ? $t('cms.it_may_have_been_deleted_or_the_link_is_from_another_business') : getErrorMessage(error, $t('cms.conversation_request_failed'))"
       />
     </div>
 
     <template v-else-if="thread">
       <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-default" style="overflow-anchor: none">
         <div v-if="before || olderError" class="flex flex-col items-center gap-2 pt-3">
-          <UButton v-if="before" color="neutral" variant="ghost" :loading="loadingOlder" @click="loadOlder">Earlier messages</UButton>
+          <UButton v-if="before" color="neutral" variant="ghost" :loading="loadingOlder" @click="loadOlder">{{ $t('cms.earlier_messages') }}</UButton>
           <p v-if="olderError" class="text-sm text-error" role="alert">{{ olderError }}</p>
         </div>
         <div class="flex flex-col gap-1 py-4" :class="dashboardGutterClass">
-          <p v-if="!rows.length && !pending && !error" class="py-10 text-center text-muted">Start the conversation</p>
+          <p v-if="!rows.length && !pending && !error" class="py-10 text-center text-muted">{{ $t('cms.start_the_conversation') }}</p>
           <template v-for="item in rows" :key="item.key">
             <p v-if="item.type === 'day'" class="mb-1 mt-3 text-center text-xs font-medium text-dimmed">{{ item.label }}</p>
 
             <p v-else-if="item.type === 'event'" class="my-2 text-center text-xs text-muted">
-              {{ item.text }}<template v-if="item.agreement"> · <button type="button" class="font-medium text-highlighted underline underline-offset-4" data-testid="conversation-open-agreement" @click="agreementOpen = true">View</button></template>
+              {{ item.text }}<template v-if="item.agreement"> · <button type="button" class="font-medium text-highlighted underline underline-offset-4" data-testid="conversation-open-agreement" @click="agreementOpen = true">{{ $t('cms.view') }}</button></template>
             </p>
 
             <p v-else-if="item.type === 'reservation'" class="my-2 text-center text-xs text-muted">
-              {{ item.text ? `${item.text} ` : '' }}<NuxtLink :to="item.to" class="font-medium text-highlighted underline underline-offset-4" prefetch prefetch-on="interaction" data-testid="conversation-show-reservation" :title="reservationRead.error.value?.message" @pointerenter="prefetchReservation(item.to)" @focus="prefetchReservation(item.to)">Show reservation</NuxtLink>
+              {{ item.text ? `${item.text} ` : '' }}<NuxtLink :to="item.to" class="font-medium text-highlighted underline underline-offset-4" prefetch prefetch-on="interaction" data-testid="conversation-show-reservation" :title="reservationRead.error.value?.message" @pointerenter="prefetchReservation(item.to)" @focus="prefetchReservation(item.to)">{{ $t('cms.show_reservation') }}</NuxtLink>
             </p>
 
             <!-- What Blawby says in a team conversation sits in the middle, as Airbnb's own lines and cards do: a job is a card with its Done, a reminder is a line. -->
@@ -35,25 +35,25 @@
                 <div v-if="message.job" class="w-full max-w-md rounded-[28px] bg-accented/50 p-2" :data-team-message="message.id" data-automatic data-testid="conversation-job-card">
                   <div class="rounded-3xl bg-default p-4 shadow-sm">
                     <div class="flex items-center justify-between gap-2">
-                      <p class="text-sm text-muted">Job</p>
-                      <UBadge v-if="message.job_status === 'done'" label="Done" color="success" variant="subtle" size="sm" />
-                      <UBadge v-else-if="message.job_status === 'cancelled'" label="Cancelled" color="neutral" variant="subtle" size="sm" />
-                      <UBadge v-else-if="message.job_status === 'skipped'" label="Skipped" color="neutral" variant="subtle" size="sm" />
-                      <UBadge v-else-if="message.job_confirmation === 'confirmed'" label="Confirmed" color="success" variant="subtle" size="sm" />
-                      <UBadge v-else-if="message.job_confirmation === 'not_confirmed'" label="Not confirmed yet" color="warning" variant="subtle" size="sm" />
+                      <p class="text-sm text-muted">{{ $t('cms.job') }}</p>
+                      <UBadge v-if="message.job_status === 'done'" :label="$t('cms.done')" color="success" variant="subtle" size="sm" />
+                      <UBadge v-else-if="message.job_status === 'cancelled'" :label="$t('cms.cancelled')" color="neutral" variant="subtle" size="sm" />
+                      <UBadge v-else-if="message.job_status === 'skipped'" :label="$t('cms.skipped')" color="neutral" variant="subtle" size="sm" />
+                      <UBadge v-else-if="message.job_confirmation === 'confirmed'" :label="$t('cms.confirmed')" color="success" variant="subtle" size="sm" />
+                      <UBadge v-else-if="message.job_confirmation === 'not_confirmed'" :label="$t('cms.not_confirmed_yet')" color="warning" variant="subtle" size="sm" />
                     </div>
                     <p class="mt-0.5 whitespace-pre-wrap break-words text-base font-semibold text-highlighted">{{ message.body }}</p>
                     <div v-if="message.photos.length" class="mt-3 grid gap-1" :class="message.photos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'">
-                      <button v-for="(photo, at) in message.photos" :key="photo.id" type="button" class="block overflow-hidden rounded-2xl bg-accented" :aria-label="`Open photo ${at + 1} of ${message.photos.length}`" @click="viewer = { photos: message.photos.map(item => ({ url: item.url })), at }">
+                      <button v-for="(photo, at) in message.photos" :key="photo.id" type="button" class="block overflow-hidden rounded-2xl bg-accented" :aria-label="$t('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: message.photos.length })" @click="viewer = { photos: message.photos.map(item => ({ url: item.url })), at }">
                         <img :src="photo.thumbnail_url" alt="" loading="lazy" class="size-full object-cover" :class="message.photos.length > 1 ? 'aspect-square' : 'max-h-64'">
                       </button>
                     </div>
                     <!-- A clean given to you: accept it, or hand it to the home's next cleaner. -->
                     <div v-if="data?.job_responses?.[message.id]" class="mt-3 grid grid-cols-2 gap-2">
-                      <UButton label="Accept" color="neutral" block class="rounded-xl" :loading="closing" data-testid="conversation-job-accept" @click="emit('accept', message.id)" />
-                      <UButton label="Can’t do it" color="neutral" variant="outline" block class="rounded-xl" :disabled="closing" data-testid="conversation-job-decline" @click="emit('decline', message.id)" />
+                      <UButton :label="$t('cms.accept')" color="neutral" block class="rounded-xl" :loading="closing" data-testid="conversation-job-accept" @click="emit('accept', message.id)" />
+                      <UButton :label="$t('cms.can_t_do_it')" color="neutral" variant="outline" block class="rounded-xl" :disabled="closing" data-testid="conversation-job-decline" @click="emit('decline', message.id)" />
                     </div>
-                    <UButton v-if="data?.job_actions?.[message.id]" label="Done" color="neutral" variant="soft" block class="mt-3 rounded-xl" :loading="closing" data-testid="conversation-job-done" @click="emit('done', message.id)" />
+                    <UButton v-if="data?.job_actions?.[message.id]" :label="$t('cms.done')" color="neutral" variant="soft" block class="mt-3 rounded-xl" :loading="closing" data-testid="conversation-job-done" @click="emit('done', message.id)" />
                   </div>
                 </div>
                 <p v-else class="max-w-md whitespace-pre-wrap text-center text-sm text-muted" :data-team-message="message.id" data-automatic>{{ message.body }}</p>
@@ -69,7 +69,7 @@
                 <div v-if="message.checklist" class="flex w-full min-w-0 items-start gap-2" :class="item.mine ? 'flex-row-reverse' : ''">
                   <TurnoverChecklistCard :checklist="message.checklist" :sent-at="message.sent_at" @view="(photos, at) => viewer = { photos: photos.map(photo => ({ url: photo.url })), at }" />
                   <UDropdownMenu v-if="messageActions(message, item.mine).length" :items="messageActions(message, item.mine)" :content="{ align: item.mine ? 'end' : 'start' }">
-                    <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" square size="sm" class="shrink-0 rounded-full" :aria-label="`Actions for ${message.author}'s message`" />
+                    <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" square size="sm" class="shrink-0 rounded-full" :aria-label="$t('cms.actions_for_value_1_s_message', { value_1: message.author })" />
                   </UDropdownMenu>
                 </div>
                 <div v-else-if="message.photos.length" class="grid max-w-sm gap-1" :class="[message.photos.length > 1 ? 'grid-cols-2' : 'grid-cols-1', message.sending ? 'opacity-60' : '']">
@@ -78,7 +78,7 @@
                     :key="photo.id"
                     type="button"
                     class="block overflow-hidden rounded-2xl bg-accented focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inverted"
-                    :aria-label="`Open photo ${at + 1} of ${message.photos.length} from ${message.author}`"
+                    :aria-label="$t('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: at + 1, value_2: message.photos.length, value_3: message.author })"
                     @click="viewer = { photos: message.photos.map(item => ({ url: item.url })), at }"
                   >
                     <img :src="photo.thumbnail_url" alt="" :width="photo.width ?? undefined" :height="photo.height ?? undefined" loading="lazy" class="size-full object-cover" :class="message.photos.length > 1 ? 'aspect-square' : 'max-h-80'">
@@ -91,19 +91,19 @@
                   ><template v-for="(part, index) in linkParts(message.body)" :key="index"><a v-if="part.link" :href="part.text" target="_blank" rel="noopener noreferrer" class="underline">{{ part.text }}</a><template v-else>{{ part.text }}</template></template></div>
                   <!-- What can be done with one message sits behind ⋯ beside it, as on Airbnb, not under every bubble. -->
                   <UDropdownMenu v-if="messageActions(message, item.mine).length" :items="messageActions(message, item.mine)" :content="{ align: item.mine ? 'end' : 'start' }">
-                    <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" square size="sm" class="shrink-0 rounded-full opacity-0 transition group-hover/message:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100" :aria-label="`Actions for ${message.author}'s message`" />
+                    <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" square size="sm" class="shrink-0 rounded-full opacity-0 transition group-hover/message:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100" :aria-label="$t('cms.actions_for_value_1_s_message', { value_1: message.author })" />
                   </UDropdownMenu>
                 </div>
                 <p v-if="message.unshown_files" class="mx-1 mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-                  <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0" />{{ message.unshown_files === 1 ? 'Sent a file that can’t be shown here' : `Sent ${message.unshown_files} files that can’t be shown here` }}
+                  <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0" />{{ message.unshown_files === 1 ? $t('cms.sent_a_file_that_can_t_be_shown_here') : $t('cms.sent_value_1_files_that_can_t_be_shown_here', { value_1: message.unshown_files }) }}
                 </p>
-                <p v-if="message.receipt && (message.receipt === 'Not delivered' || message.id === newestBusinessId)" class="mt-0.5 text-xs" :class="message.receipt === 'Not delivered' ? 'text-error' : 'text-muted'">
-                  {{ message.receipt }}<template v-if="message.retryable"> · <button type="button" class="underline underline-offset-2 disabled:opacity-50" :disabled="retrying" @click="retry(message.id)">Try again</button></template>
+                <p v-if="message.receipt && (conversationDeliveryFailed(message.deliveries) || message.id === newestBusinessId)" class="mt-0.5 text-xs" :class="conversationDeliveryFailed(message.deliveries) ? 'text-error' : 'text-muted'">
+                  {{ message.receipt }}<template v-if="message.retryable"> · <button type="button" class="underline underline-offset-2 disabled:opacity-50" :disabled="retrying" @click="retry(message.id)">{{ $t('cms.try_again') }}</button></template>
                 </p>
                 <div v-if="thread.kind === 'team' && failedDeliveries(message).length" class="mt-1 text-xs text-error" data-team-delivery-failure>
-                  <p>Message saved. {{ failedDeliveries(message).length === 1 ? 'A notification failed.' : `${failedDeliveries(message).length} notifications failed.` }}</p>
+                  <p>{{ $t('cms.message_saved_value_1', { value_1: failedDeliveries(message).length === 1 ? $t('cms.a_notification_failed') : $t('cms.value_1_notifications_failed', { value_1: failedDeliveries(message).length }) }) }}</p>
                   <UCollapsible v-if="failedDeliveries(message).some(delivery => delivery.error)">
-                    <UButton color="error" variant="link" size="xs" class="p-0" label="Delivery error details" trailing-icon="i-lucide-chevron-down" />
+                    <UButton color="error" variant="link" size="xs" class="p-0" :label="$t('cms.delivery_error_details')" trailing-icon="i-lucide-chevron-down" />
                     <template #content>
                       <p v-for="delivery in failedDeliveries(message).filter(delivery => delivery.error)" :key="delivery.id" class="mt-1 whitespace-pre-wrap break-words">{{ delivery.channel }}: {{ delivery.error }}</p>
                     </template>
@@ -117,13 +117,12 @@
 
       <div class="shrink-0 pb-6 pt-2" :class="dashboardGutterClass">
         <UAlert v-if="actionError || readError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="actionError ?? readError ?? undefined" class="mb-2" />
-        <UButton v-if="readError" class="mb-2" color="neutral" variant="ghost" @click="readThroughNewest">Retry read receipt</UButton>
+        <UButton v-if="readError" class="mb-2" color="neutral" variant="ghost" @click="readThroughNewest">{{ $t('cms.retry_read_receipt') }}</UButton>
 
         <!-- Suggested replies: rows above the composer, never side by side; one fills the field and does not send. -->
         <div v-if="suggestions.length" class="mb-2">
           <div class="mb-2 flex items-center gap-2 text-sm font-semibold text-highlighted">
-            <UIcon name="i-lucide-sparkles" class="size-[18px]" />Suggested replies
-            <button type="button" class="ms-auto flex size-6 items-center justify-center" aria-label="Dismiss suggested replies" @click="suggestions = []">
+            <i18n-t keypath="cms.content_1_suggested_replies" scope="global"><template #content_1><UIcon name="i-lucide-sparkles" class="size-[18px]" /></template></i18n-t> <button type="button" class="ms-auto flex size-6 items-center justify-center" :aria-label="$t('cms.dismiss_suggested_replies')" @click="suggestions = []">
               <UIcon name="i-lucide-x" class="size-4" />
             </button>
           </div>
@@ -136,17 +135,17 @@
         </div>
         <p v-if="suggestionError" class="mb-2 flex items-center gap-2 text-xs text-muted">
           {{ suggestionError }}
-          <UButton label="Retry" color="neutral" variant="link" size="xs" @click="generateSuggestions" />
+          <UButton :label="$t('cms.retry')" color="neutral" variant="link" size="xs" @click="generateSuggestions" />
         </p>
 
         <UAlert v-if="requestingChange" class="mb-3" color="info" variant="soft" :description="t(changeRequestSent ? 'booking.change_request_sent' : 'booking.change_request_help')" />
-        <MessageComposer v-model="draft" v-model:photos="chosen" v-model:send-at="sendAt" :sending="sending" :channel="thread.composer.channel" :send-later="!personalScope && thread.kind !== 'team'" :suggest-reply="suggestionsOn && !!latestGuestMessage && !personalScope" :generating-suggestions="generatingSuggestions" :placeholder="thread.kind === 'team' ? 'Message your team' : undefined" :send-label="requestingChange && !changeRequestSent ? t('booking.request_change') : guestThread ? 'Send reply' : 'Send message'" @send="sendReply" @suggest-reply="generateSuggestions" />
+        <MessageComposer v-model="draft" v-model:photos="chosen" v-model:send-at="sendAt" :sending="sending" :channel="thread.composer.channel" :send-later="!personalScope && thread.kind !== 'team'" :suggest-reply="suggestionsOn && !!latestGuestMessage && !personalScope" :generating-suggestions="generatingSuggestions" :placeholder="thread.kind === 'team' ? $t('cms.message_your_team') : undefined" :send-label="requestingChange && !changeRequestSent ? t('booking.request_change') : guestThread ? 'Send reply' : 'Send message'" @send="sendReply" @suggest-reply="generateSuggestions" />
         <MessagePhotoViewer v-model="viewer" />
         <TaskCreate v-if="data?.maintenance && conversationOrganization" :open="repairing !== null" :organization-id="conversationOrganization"
           :report="repairing ? { message_id: repairing.id, product_id: data.maintenance.product_id, location_id: data.maintenance.location_id, guest: data.maintenance.guest, photos: repairing.photos.length } : undefined"
           @update:open="value => { if (!value) repairing = null }" @created="repairing = null; toast.add({ title: 'Maintenance job created', color: 'success' })" />
         <!-- The booking's agreement, opened from its record in the thread: how a guest invited to the conversation reads and signs it. -->
-        <DashboardListItemDialog v-if="agreementOpen" v-model:open="agreementOpen" title="Agreement" :show-actions="false">
+        <DashboardListItemDialog v-if="agreementOpen" v-model:open="agreementOpen" :title="$t('cms.agreement')" :show-actions="false">
           <BookingAgreement
             :conversation-id="threadId"
             @open-signing="(agr) => {
@@ -163,13 +162,14 @@
           :agreement="signingAgreement"
           @signed="refresh()"
         />
-        <ReportDialog :open="reporting !== null" title="Report this message" :description="reporting ? `Tell Blawby what is wrong with ${reporting.author}'s message.` : ''" confirm-label="Report" :saving="reportSaving" :error="reportError" @submit="report" @close="reporting = null" />
+        <ReportDialog :open="reporting !== null" :title="$t('cms.report_this_message')" :description="reporting ? $t('cms.tell_blawby_what_is_wrong_with_value_1_s_message', { value_1: reporting.author }) : ''" confirm-label="Report" :saving="reportSaving" :error="reportError" @submit="report" @close="reporting = null" />
       </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
+import { conversationDeliveryFailed } from '~/shared/messages-contract'
 import { isConversationEntriesPage, isConversationEntry, isConversationOperation } from './guest-thread-client'
 
 // A web link in a message opens: text is split around https:// addresses and rendered as text, never as HTML.
@@ -232,7 +232,7 @@ const before = computed(() => older.value.length ? older.value[0]!.page.before :
 let olderRequest: AbortController | undefined
 
 function clearTranscript() {
-  realtime.held.take(`conversation:${props.threadId}`)
+  realtime.held.take(`conversation:${props.threadId}:${locale.value}`)
   olderRequest?.abort()
   older.value = []
   clear()
@@ -256,7 +256,7 @@ async function loadOlder() {
     if (el) el.scrollTop = top + el.scrollHeight - height
   } catch (cause) {
     if (!controller.signal.aborted) {
-      olderError.value = getErrorMessage(cause, 'Older messages could not be loaded')
+      olderError.value = getErrorMessage(cause, t('cms.older_messages_could_not_be_loaded'))
       if (isNotFoundError(cause) || (isRecord(cause) && (cause.statusCode === 401 || cause.statusCode === 403))) clearTranscript()
     }
   } finally {
@@ -310,7 +310,7 @@ async function reconcileOlder(previousHead: typeof transcriptPage.value | undefi
       if (!controller.signal.aborted) older.value = pages
     } catch (cause) {
       if (!controller.signal.aborted) {
-        olderError.value = getErrorMessage(cause, 'Loaded messages could not be refreshed')
+        olderError.value = getErrorMessage(cause, t('cms.loaded_messages_could_not_be_refreshed'))
         if (isNotFoundError(cause) || (isRecord(cause) && (cause.statusCode === 401 || cause.statusCode === 403))) clearTranscript()
       }
     }
@@ -412,8 +412,8 @@ const rows = computed<Row[]>(() => {
   }
   if (attempt.value && sending.value && !items.some(item => item.type === 'message' && settledKeys.value[item.id] === `pending:${attempt.value?.key}`)) {
     items.push({
-      type: 'message', id: `pending:${attempt.value.key}`, sequence: Number.MAX_SAFE_INTEGER, side: mineSide.value, author: 'You', author_user_id: userId.value ?? null, author_kind: mineSide.value === 'guest' ? 'guest' : 'member', automatic: false, job: false, deliveries: [], sent_at: new Date().toISOString(),
-      time: 'Sending', body: attempt.value.body || null, receipt: null, retryable: false, unshown_files: 0, sending: true,
+      type: 'message', id: `pending:${attempt.value.key}`, sequence: Number.MAX_SAFE_INTEGER, side: mineSide.value, author: t('cms.you_08b041'), author_user_id: userId.value ?? null, author_kind: mineSide.value === 'guest' ? 'guest' : 'member', automatic: false, job: false, deliveries: [], sent_at: new Date().toISOString(),
+      time: t('cms_metadata.messages.sending'), body: attempt.value.body || null, receipt: null, retryable: false, unshown_files: 0, sending: true,
       photos: attempt.value.photos.map((photo, at) => ({ id: `${attempt.value!.key}:${at}`, url: photo.url, thumbnail_url: photo.url, width: null, height: null })),
     })
   }
@@ -449,8 +449,8 @@ const rows = computed<Row[]>(() => {
     if (item.type === 'event') out.push({ type: 'event', key, text: item.text, ...(item.agreement ? { agreement: true as const } : {}) })
     else {
       const last = out.at(-1)
-      const mine = item.author === 'You' || (userId.value != null && item.author_user_id === userId.value)
-      if (item.time === null && last?.type === 'run' && last.mine === mine && last.runs[0]!.author === item.author) last.runs.push(item)
+      const mine = userId.value != null && item.author_user_id === userId.value
+      if (item.time === null && last?.type === 'run' && last.mine === mine && last.runs[0]!.author_user_id === item.author_user_id && last.runs[0]!.author === item.author) last.runs.push(item)
       else out.push({ type: 'run', key, mine, runs: [item] })
     }
   }
@@ -465,9 +465,9 @@ const titleOf = (userId: string | null) => userId === null ? null : thread.value
 function messageActions(message: MessageItem, mine: boolean) {
   return [
     ...data.value?.maintenance && message.author_kind === 'guest' && conversationOrganization.value
-      ? [{ label: 'Create maintenance job', icon: 'i-lucide-wrench', onSelect: () => { repairing.value = message } }] : [],
+      ? [{ get label() { return t('cms.create_maintenance_job') }, icon: 'i-lucide-wrench', onSelect: () => { repairing.value = message } }] : [],
     ...thread.value?.kind === 'team' && !message.automatic && !mine
-      ? [{ label: 'Report', icon: 'i-lucide-flag', onSelect: () => { reportError.value = null; reporting.value = message } }] : [],
+      ? [{ get label() { return t('cms.report') }, icon: 'i-lucide-flag', onSelect: () => { reportError.value = null; reporting.value = message } }] : [],
   ]
 }
 
@@ -504,7 +504,7 @@ async function generateSuggestions() {
     generationId.value = result.generation_id
     suggestions.value = result.suggestions
   } catch (err) {
-    if (revision === accessRevision && latestGuestMessage.value === messageId) suggestionError.value = getErrorMessage(err, 'Suggested replies could not be generated')
+    if (revision === accessRevision && latestGuestMessage.value === messageId) suggestionError.value = getErrorMessage(err, t('cms.suggested_replies_could_not_be_generated'))
   } finally {
     generatingSuggestions.value = false
   }
@@ -522,9 +522,9 @@ async function sendReply() {
       draft.value = ''
       usedSuggestion.value = null
       sendAt.value = null
-      toast.add({ title: 'Message scheduled', color: 'success' })
+      toast.add({ get title() { return t('cms.message_scheduled') }, color: 'success' })
     } catch (err) {
-      actionError.value = getErrorMessage(err, 'The message could not be scheduled')
+      actionError.value = getErrorMessage(err, t('cms.the_message_could_not_be_scheduled'))
     } finally {
       sending.value = false
     }
@@ -540,7 +540,7 @@ async function sendReply() {
   void scrollToLatest('instant')
   try {
     const { message } = await applicationFetch(path.value, {
-      method: 'POST',
+      method: 'POST', query: { locale: locale.value },
       body: photos.length ? messageReplyForm(body, photos, current.key, usedSuggestion.value)
         : { body, idempotency_key: current.key, ...(usedSuggestion.value && { suggestion: usedSuggestion.value }) },
       validate: (value): value is { message: MessageItem } => isRecord(value) && isConversationEntry(value.message) && value.message.type === 'message',
@@ -558,7 +558,7 @@ async function sendReply() {
       const listed = page.entries
       const at = listed.findIndex(entry => entry.type !== 'day' && entry.sequence > message.sequence)
       const previous = listed[at < 0 ? listed.length - 1 : at - 1]
-      const sent = previous?.type === 'message' && previous.author === message.author && previous.side === message.side
+      const sent = previous?.type === 'message' && previous.author_user_id === message.author_user_id && previous.author === message.author && previous.side === message.side
         ? message
         : { ...message, time: clockFormat.value.format(new Date(message.sent_at)) }
       data.value = {
@@ -574,7 +574,7 @@ async function sendReply() {
     chosen.value = []
   } catch (err) {
     if (revision !== accessRevision) return
-    actionError.value = getErrorMessage(err, 'Failed to send reply')
+    actionError.value = getErrorMessage(err, t('cms.failed_to_send_reply'))
     // The words and photos come back to the composer rather than vanishing with the bubble.
     if (!draft.value) draft.value = body
     if (!chosen.value.length) chosen.value = photos
@@ -607,7 +607,7 @@ async function report(reason: string) {
     })
     reportKeys.delete(message.id)
     reporting.value = null
-  } catch (cause) { reportError.value = getErrorMessage(cause, 'The report could not be sent') }
+  } catch (cause) { reportError.value = getErrorMessage(cause, t('cms.the_report_could_not_be_sent')) }
   finally { reportSaving.value = false }
 }
 
@@ -621,7 +621,7 @@ async function retry(messageId: string) {
     await dashboardApi(`${guestActions.value}/operations/retry`, { method: 'POST', body: { message_id: messageId, idempotency_key: messageId }, validate: isConversationOperation })
     if (revision === accessRevision) await refresh()
   } catch (err) {
-    actionError.value = getErrorMessage(err, 'The reply could not be sent again')
+    actionError.value = getErrorMessage(err, t('cms.the_reply_could_not_be_sent_again'))
   } finally {
     retrying.value = false
   }
@@ -648,6 +648,14 @@ function resetTranscriptState() {
   suggestions.value = []
 }
 
+// Changing language replaces presentation pages; the composer draft and selected photos remain intact.
+watch(locale, () => {
+  olderRequest?.abort()
+  older.value = []
+  olderError.value = null
+  reconcileThread()
+})
+
 // The business sees a delivery receipt under its newest message only.
 const newestBusinessId = computed(() => entries.value.findLast(entry => entry.type === 'message' && entry.side === 'business')?.id)
 
@@ -659,7 +667,9 @@ const newestBusinessId = computed(() => entries.value.findLast(entry => entry.ty
  * lands above it; those are read with the head.
  */
 function appendWrittenTail(tail: ConversationEntriesPage, written: MessageIdentity): boolean {
-  if (!isConversationEntriesPage(tail)) throw new Error('A written message arrived with an invalid transcript tail')
+  // Realtime tails use the native English representation. Other languages read the same canonical head in their own locale.
+  if (locale.value !== 'en') return false
+  if (!isConversationEntriesPage(tail)) throw new Error(t('cms.a_written_message_arrived_with_an_invalid_transcript_tail'))
   const head = data.value
   if (!head || tail.conversation_id !== props.threadId) return false
   const messages = tail.entries.filter(entry => entry.type !== 'day')
@@ -733,7 +743,7 @@ async function readThroughNewest() {
   if (!newest || newest.sequence <= (transcriptPage.value?.read_through ?? 0)) return
   const target = `${readScope.value}:${newest.id}`
   if (target === readThrough || newest.id === settledReply?.id || !entries.value.some(item =>
-    item.type !== 'day' && (item.type !== 'message' || item.author !== 'You'))) return
+    item.type !== 'day' && (item.type !== 'message' || item.author_user_id !== userId.value))) return
   markingRead = true
   try {
     await applicationFetch(`${path.value}/read`, {
@@ -743,7 +753,7 @@ async function readThroughNewest() {
     readThrough = target
     readError.value = null
     if (realtime.status.value !== 'open') refreshConversationUnread()
-  } catch (cause) { readError.value = getErrorMessage(cause, 'Message read state could not be saved') }
+  } catch (cause) { readError.value = getErrorMessage(cause, t('cms.message_read_state_could_not_be_saved')) }
   finally {
     markingRead = false
     if (!readError.value && newestShown.value?.id !== newest.id) void readThroughNewest()

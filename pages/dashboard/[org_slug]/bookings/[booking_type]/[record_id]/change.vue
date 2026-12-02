@@ -5,9 +5,9 @@
   -->
   <DashboardLeafPanel
     id="booking-change"
-    title="What do you want to change?"
-    :lead="booking ? `Nothing changes until ${b.firstName(booking.guest_name ?? '')} accepts.` : undefined"
-    save-label="Send request"
+    :title="$t('cms.what_do_you_want_to_change')"
+    :lead="booking ? $t('cms.nothing_changes_until_value_1_accepts', { value_1: b.firstName(booking.guest_name ?? '') }) : undefined"
+    :save-label="$t('cms.send_request')"
     desktop-cancel
     :saving="saving"
     :disabled="!booking || !valid || !dirty"
@@ -21,19 +21,19 @@
       </div>
 
       <section class="space-y-6 border-t border-default pt-6">
-        <h2 class="text-lg font-semibold text-highlighted">{{ b.noun.value.replace(/^./u, letter => letter.toUpperCase()) }} details</h2>
+        <h2 class="text-lg font-semibold text-highlighted">{{ $t('cms.value_1_details', { value_1: b.noun.value.replace(/^./u, letter => letter.toUpperCase()) }) }}</h2>
 
         <!-- A table may move to the business's tables at another of its locations. -->
-        <UFormField v-if="movesBetweenLocations" label="Location">
+        <UFormField v-if="movesBetweenLocations" :label="$t('cms.location')">
           <USelect v-model="draft.locationId" :items="booking.locations.map(location => ({ label: location.title, value: location.id }))" class="w-full" />
         </UFormField>
-        <UFormField label="Date">
+        <UFormField :label="$t('cms.date')">
             <UInput v-model="draft.date" type="date" class="w-full" />
           </UFormField>
-          <UFormField label="Time">
-            <DashboardContentLoading v-if="sessionsStatus === 'pending'" label="Loading open times" />
-            <UAlert v-else-if="sessionsError" color="error" variant="soft" :description="getErrorMessage(sessionsError, 'Open times could not be loaded')" />
-            <p v-else-if="!times.length" class="text-sm text-muted">No open times on this day.</p>
+          <UFormField :label="$t('cms.time')">
+            <DashboardContentLoading v-if="sessionsStatus === 'pending'" :label="$t('cms.loading_open_times')" />
+            <UAlert v-else-if="sessionsError" color="error" variant="soft" :description="getErrorMessage(sessionsError, $t('cms.open_times_could_not_be_loaded'))" />
+            <p v-else-if="!times.length" class="text-sm text-muted">{{ $t('cms.no_open_times_on_this_day') }}</p>
             <!-- The guest picker's times: a grid of pills, the chosen one filled. -->
             <div v-else class="grid grid-cols-3 gap-2 sm:grid-cols-4">
               <button
@@ -67,6 +67,10 @@ import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-d
 import { addLocalDays, formatTimestamp } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -74,8 +78,8 @@ const level = useRouteLevel()
 const api = useDashboardApi()
 const b = inject(bookingEditorKey)!
 const booking = computed(() => b.booking.value)
-const copy = computed(() => booking.value ? getVerticalCopy(booking.value.vertical) : null)
-const guestsLabel = computed(() => copy.value?.guestsLabelPlural.replace(/^./u, letter => letter.toUpperCase()) ?? 'Guests')
+const copy = computed(() => booking.value ? getVerticalCopy(booking.value.vertical, registryLocale.value) : null)
+const guestsLabel = computed(() => copy.value?.guestsLabelPlural.replace(/^./u, letter => letter.toUpperCase()) ?? t('cms.guests'))
 const recordImage = computed(() => booking.value?.resource_photo_urls[0] ?? booking.value?.locations.find(location => location.id === booking.value?.location_id)?.image_url ?? null)
 // The booked terms, as the guest read them: one line, not a setting here.
 const policyLine = computed(() => booking.value?.policy?.items.find(item => item.id === 'cancellation')?.text ?? null)
@@ -130,7 +134,7 @@ const times = computed(() => {
   }
   return [...byStart.values()].map(row => ({
     id: row.id,
-    label: formatTimestamp(row.starts_at, 'en', row.timezone, { hour: 'numeric', minute: '2-digit' }),
+    label: formatTimestamp(row.starts_at, registryLocale.value, row.timezone, { hour: 'numeric', minute: '2-digit' }),
     disabled: row.id !== record?.product_session_id && row.remaining !== null && row.remaining < draft.partySize,
   }))
 })
@@ -167,7 +171,7 @@ async function send() {
     await b.refresh()
     await navigateTo(level.to.value ?? '/dashboard')
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Change request could not be sent')
+    error.value = getErrorMessage(cause, t('cms.change_request_could_not_be_sent'))
   } finally {
     saving.value = false
   }

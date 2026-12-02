@@ -1,19 +1,19 @@
 <template>
   <div class="space-y-3">
-    <UFormField label="Note">
+    <UFormField :label="$t('cms.note')">
       <UInput :model-value="calculatorNote" class="w-full" @update:model-value="setCalculatorNote($event)" />
     </UFormField>
     <div class="grid gap-2 text-xs text-muted lg:grid-cols-4">
       <span v-for="label in PRICING_CALCULATOR_COLUMNS" :key="label">{{ label }}</span>
     </div>
     <div v-for="(row, rowIndex) in calculatorRows" :key="rowIndex" class="grid gap-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
-      <UInput :model-value="cellValue(row, 0)" type="number" min="1" max="8" aria-label="Household size" @update:model-value="setCalculatorCell(rowIndex, 0, $event)" />
-      <UInput :model-value="cellValue(row, 1)" type="number" aria-label="250 percent limit" placeholder="250%" @update:model-value="setCalculatorCell(rowIndex, 1, $event)" />
-      <UInput :model-value="cellValue(row, 2)" type="number" aria-label="350 percent limit" placeholder="350%" @update:model-value="setCalculatorCell(rowIndex, 2, $event)" />
-      <UInput :model-value="cellValue(row, 3)" type="number" aria-label="400 percent limit" placeholder="400%" @update:model-value="setCalculatorCell(rowIndex, 3, $event)" />
-      <UButton icon="i-lucide-trash-2" color="error" variant="ghost" size="xs" square aria-label="Remove calculator row" @click="removeCalculatorRow(rowIndex)" />
+      <UInput :model-value="cellValue(row, 0)" type="number" min="1" max="8" :aria-label="$t('cms.household_size')" @update:model-value="setCalculatorCell(rowIndex, 0, $event)" />
+      <UInput :model-value="cellValue(row, 1)" type="number" :aria-label="$t('cms.250_percent_limit')" placeholder="250%" @update:model-value="setCalculatorCell(rowIndex, 1, $event)" />
+      <UInput :model-value="cellValue(row, 2)" type="number" :aria-label="$t('cms.350_percent_limit')" placeholder="350%" @update:model-value="setCalculatorCell(rowIndex, 2, $event)" />
+      <UInput :model-value="cellValue(row, 3)" type="number" :aria-label="$t('cms.400_percent_limit')" placeholder="400%" @update:model-value="setCalculatorCell(rowIndex, 3, $event)" />
+      <UButton icon="i-lucide-trash-2" color="error" variant="ghost" size="xs" square :aria-label="$t('cms.remove_calculator_row')" @click="removeCalculatorRow(rowIndex)" />
     </div>
-    <UButton icon="i-lucide-plus" color="neutral" variant="soft" size="sm" @click="addCalculatorRow">Add row</UButton>
+    <UButton icon="i-lucide-plus" color="neutral" variant="soft" size="sm" @click="addCalculatorRow">{{ $t('cms.add_row') }}</UButton>
   </div>
 </template>
 

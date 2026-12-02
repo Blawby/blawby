@@ -32,7 +32,11 @@
 <script setup lang="ts">
 import EditorNavigationList from '~/components/dashboard/EditorNavigationList.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_CANCELLATION_POLICIES, STAY_LONG_TERM_CANCELLATION_POLICIES } from '~/shared/stay-listing'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -41,16 +45,16 @@ const level = useRouteLevel()
 const route = useRoute()
 const router = useRouter()
 const groups = computed(() => [{ id: 'cancellation', items: [
-  { id: 'standard', label: 'Short-term stays', summary: 'For less than 28 nights', to: p.sectionPath('cancellation/standard') },
-  { id: 'long-term', label: 'Long-term stays', summary: 'For 28 nights or more', to: p.sectionPath('cancellation/long-term') },
+  { id: 'standard', get label() { return t('cms.short_term_stays') }, get summary() { return t('cms.for_less_than_28_nights') }, to: p.sectionPath('cancellation/standard') },
+  { id: 'long-term', get label() { return t('cms.long_term_stays') }, get summary() { return t('cms.for_28_nights_or_more') }, to: p.sectionPath('cancellation/long-term') },
 ] }])
 
 function selectedPolicy(period: string): string {
   if (period === 'standard') {
     const policy = p.form.stay_cancellation_policy
-    return policy ? STAY_CANCELLATION_POLICIES[policy].label : 'Not set'
+    return policy ? stayCancellationPolicies(registryLocale.value)[policy].label : 'Not set'
   }
   const policy = p.form.stay_long_term_cancellation_policy
-  return policy ? STAY_LONG_TERM_CANCELLATION_POLICIES[policy].label : 'Not set'
+  return policy ? stayLongTermCancellationPolicies(registryLocale.value)[policy].label : 'Not set'
 }
 </script>

@@ -1,56 +1,56 @@
 <template>
   <DashboardIndexPanel v-if="isNew" id="product" :title="pageTitle" column="reading">
     <UAlert v-if="saveError || photoError" class="mb-6" color="error" variant="soft" :description="saveError || photoError || ''" />
-    <p v-if="createdProductId && saveError" class="mb-6 text-base text-muted">Your draft is saved. Finish creating it to apply the selected photo and catalog placement.</p>
+    <p v-if="createdProductId && saveError" class="mb-6 text-base text-muted">{{ $t('cms.your_draft_is_saved_finish_creating_it_to_apply_the_selected_photo') }}</p>
     <fieldset :disabled="saving || creationSubmitted" class="w-full space-y-8" data-testid="product-create-form">
-      <UFormField v-if="!suppliedKind" label="Type" required>
+      <UFormField v-if="!suppliedKind" :label="$t('cms.type')" required>
         <URadioGroup v-model="creationKind" :items="creationKinds" variant="card" indicator="hidden" />
       </UFormField>
       <template v-if="form.kind">
-        <UFormField v-if="form.kind === 'stay'" label="Location" required>
-          <p v-if="locationsError" role="alert" class="text-error">{{ getErrorMessage(locationsError, 'Locations could not be loaded') }}</p>
-          <USelect v-else v-model="form.stay_location_id" :items="creationLocations" placeholder="Choose a location" class="w-full" />
+        <UFormField v-if="form.kind === 'stay'" :label="$t('cms.location')" required>
+          <p v-if="locationsError" role="alert" class="text-error">{{ getErrorMessage(locationsError, $t('cms.locations_could_not_be_loaded')) }}</p>
+          <USelect v-else v-model="form.stay_location_id" :items="creationLocations" :placeholder="$t('cms.choose_a_location')" class="w-full" />
           <div v-if="creationHomeLocation" class="mt-2 flex flex-wrap items-center gap-x-3 text-sm text-muted">
             <span v-if="creationHomeLocation.address">{{ formatPostalAddress(creationHomeLocation.address) }}</span>
             <NuxtLink
               :to="creationHomeAddressPath"
               class="underline underline-offset-4"
-            >{{ creationHomeLocation.address ? 'Edit address' : 'Add address' }}</NuxtLink>
+            >{{ creationHomeLocation.address ? $t('cms.edit_address') : $t('cms.add_address') }}</NuxtLink>
           </div>
         </UFormField>
         <template v-if="form.kind !== 'service'">
-          <DashboardCoverPhotoField v-if="!creationSubmitted" :organization-id="organizationId" :location-id="locationId" :model-value="form.image_asset_id" :preview-url="creationPhoto?.public_url" :preview-alt="form.name" :title="`${itemLabel} photo`" testid="product-create-photo" @change="selectCreationPhoto" />
+          <DashboardCoverPhotoField v-if="!creationSubmitted" :organization-id="organizationId" :location-id="locationId" :model-value="form.image_asset_id" :preview-url="creationPhoto?.public_url" :preview-alt="form.name" :title="$t('cms.value_1_photo', { value_1: itemLabel })" testid="product-create-photo" @change="selectCreationPhoto" />
           <img v-else-if="creationPhoto?.public_url" :src="creationPhoto.public_url" :alt="form.name" class="aspect-[4/3] w-full rounded-xl object-cover">
         </template>
-        <UFormField v-if="form.kind === 'stay'" label="Internal name" description="A short name for your team." required>
-          <UInput v-model="form.internal_name" aria-label="Internal name" :maxlength="PRODUCT_LIMITS.name" class="w-full" />
+        <UFormField v-if="form.kind === 'stay'" :label="$t('cms.internal_name')" :description="$t('cms.a_short_name_for_your_team')" required>
+          <UInput v-model="form.internal_name" :aria-label="$t('cms.internal_name')" :maxlength="PRODUCT_LIMITS.name" class="w-full" />
         </UFormField>
-        <UFormField :label="form.kind === 'stay' ? 'Listing title' : 'Name'" required>
-          <UInput v-model="form.name" :aria-label="form.kind === 'stay' ? 'Listing title' : 'Name'" :maxlength="PRODUCT_LIMITS.name" class="w-full" data-testid="product-create-name" />
+        <UFormField :label="form.kind === 'stay' ? $t('cms.listing_title') : $t('cms.name')" required>
+          <UInput v-model="form.name" :aria-label="form.kind === 'stay' ? $t('cms.listing_title') : $t('cms.name')" :maxlength="PRODUCT_LIMITS.name" class="w-full" data-testid="product-create-name" />
         </UFormField>
-        <UFormField :label="creationDescriptionLabel" hint="Optional">
+        <UFormField :label="creationDescriptionLabel" :hint="$t('cms.optional')">
           <UTextarea v-model="form.description" :aria-label="creationDescriptionLabel" :maxlength="PRODUCT_LIMITS.description" :rows="4" autoresize variant="none" class="w-full" :ui="{ base: 'resize-none' }" />
         </UFormField>
-        <UFormField :label="`${form.kind === 'stay' ? 'Nightly price' : form.kind === 'service' ? 'Consultation price' : 'Price'} (${currency})`" hint="Optional" :error="creationPriceError || undefined">
+        <UFormField :label="`${form.kind === 'stay' ? $t('cms.nightly_price') : form.kind === 'service' ? $t('cms.consultation_price') : $t('cms.price')} (${currency})`" :hint="$t('cms.optional')" :error="creationPriceError || undefined">
           <UInput v-model="creationPrice" inputmode="decimal" class="w-full" data-testid="product-create-price" />
         </UFormField>
         <UCollapsible v-if="form.kind === 'service' && !creationSubmitted" class="space-y-4">
-          <UButton label="Add a photo" icon="i-lucide-image-plus" color="neutral" variant="ghost" />
+          <UButton :label="$t('cms.add_a_photo')" icon="i-lucide-image-plus" color="neutral" variant="ghost" />
           <template #content>
-            <DashboardCoverPhotoField :organization-id="organizationId" :location-id="locationId" :model-value="form.image_asset_id" :preview-url="creationPhoto?.public_url" :preview-alt="form.name" title="Practice area photo" testid="product-create-photo" @change="selectCreationPhoto" />
+            <DashboardCoverPhotoField :organization-id="organizationId" :location-id="locationId" :model-value="form.image_asset_id" :preview-url="creationPhoto?.public_url" :preview-alt="form.name" :title="$t('cms.practice_area_photo')" testid="product-create-photo" @change="selectCreationPhoto" />
           </template>
         </UCollapsible>
         <template v-if="form.kind === 'stay'">
-          <UFormField label="Looked after by" required>
-            <p v-if="schedulingMembersError" role="alert" class="text-error">{{ getErrorMessage(schedulingMembersError, 'Team members could not be loaded') }}</p>
-            <USelect v-else v-model="stayMemberChoice" :items="creationMembers" placeholder="Choose a team member" class="w-full" />
+          <UFormField :label="$t('cms.looked_after_by')" required>
+            <p v-if="schedulingMembersError" role="alert" class="text-error">{{ getErrorMessage(schedulingMembersError, $t('cms.team_members_could_not_be_loaded')) }}</p>
+            <USelect v-else v-model="stayMemberChoice" :items="creationMembers" :placeholder="$t('cms.choose_a_team_member')" class="w-full" />
           </UFormField>
           <div class="grid gap-6 sm:grid-cols-2">
-            <UFormField label="Check-in from"><UInput v-model="form.check_in_time" type="time" class="w-full" /></UFormField>
-            <UFormField label="Check-in until"><StayCheckInEndSelect v-model="form.check_in_end_time" /></UFormField>
-            <UFormField label="Checkout by"><UInput v-model="form.check_out_time" type="time" class="w-full" /></UFormField>
-            <UFormField label="Sleeps" required><UInput v-model="form.max_guests" inputmode="numeric" pattern="[0-9]*" class="w-full" /></UFormField>
-            <UFormField label="Default minimum nights" required><UInput v-model="form.min_nights" inputmode="numeric" pattern="[0-9]*" class="w-full" /></UFormField>
+            <UFormField :label="$t('cms.check_in_from')"><UInput v-model="form.check_in_time" type="time" class="w-full" /></UFormField>
+            <UFormField :label="$t('cms.check_in_until')"><StayCheckInEndSelect v-model="form.check_in_end_time" /></UFormField>
+            <UFormField :label="$t('cms.checkout_by')"><UInput v-model="form.check_out_time" type="time" class="w-full" /></UFormField>
+            <UFormField :label="$t('cms.sleeps')" required><UInput v-model="form.max_guests" inputmode="numeric" pattern="[0-9]*" class="w-full" /></UFormField>
+            <UFormField :label="$t('cms.default_minimum_nights')" required><UInput v-model="form.min_nights" inputmode="numeric" pattern="[0-9]*" class="w-full" /></UFormField>
           </div>
         </template>
       </template>
@@ -62,7 +62,7 @@
   <DashboardIndexPanel
     v-else
     id="product"
-    :title="stayEditor ? 'Listing editor' : offeringScreen?.title ?? pageTitle"
+    :title="stayEditor ? $t('cms.listing_editor') : offeringScreen?.title ?? pageTitle"
     :auto-open="autoOpenTarget"
     :paired-size="summaryCards ? 39 : undefined"
     :footer-class="summaryCards ? 'pointer-events-none absolute inset-x-0 bottom-6 border-0 py-0' : undefined"
@@ -83,29 +83,29 @@
     <DashboardEmptyState
       v-if="loadError"
       :failure="loadFailure || loadError"
-      :title="`${itemLabel} could not be loaded`"
+      :title="$t('cms.value_1_could_not_be_loaded', { value_1: itemLabel })"
       :description="loadError"
     />
     <UTabs
       v-if="stayEditor && !loadError"
       :model-value="arrivalTab ? 'arrival' : 'space'"
-      :items="[{ label: 'Your space', value: 'space', disabled: saving }, { label: 'Arrival guide', value: 'arrival', disabled: saving }]"
+      :items="[{ label: $t('cms.your_space'), value: 'space', disabled: saving }, { label: $t('cms.arrival_guide'), value: 'arrival', disabled: saving }]"
       :content="false"
       color="neutral"
       variant="pill"
       class="mb-10 w-full"
       :ui="{ list: 'rounded-full bg-muted p-1', trigger: 'h-10 grow basis-0 rounded-full text-sm font-semibold data-[state=active]:text-highlighted', indicator: 'inset-y-1 rounded-full bg-default shadow-sm' }"
-      aria-label="Listing editor sections"
+      :aria-label="$t('cms.listing_editor_sections')"
       @update:model-value="changeStayTab"
     />
-    <UAlert v-if="arrivalTab && arrivalError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" title="Arrival guide could not be loaded" :description="arrivalError" />
-    <DashboardContentLoading v-if="arrivalTab && !arrivalHome && !arrivalError" label="Loading arrival guide" />
+    <UAlert v-if="arrivalTab && arrivalError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :title="$t('cms.arrival_guide_could_not_be_loaded')" :description="arrivalError" />
+    <DashboardContentLoading v-if="arrivalTab && !arrivalHome && !arrivalError" :label="$t('cms.loading_arrival_guide')" />
     <!-- What this home costs on the plan, from the quote the write is decided by: included, billed, or past what Basic includes. -->
-    <DashboardContentLoading v-if="homeQuotePending" label="Loading home cost" />
-    <UAlert v-else-if="homeQuoteError" class="mb-6 w-full" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(homeQuoteError, 'The plan could not be read')" />
+    <DashboardContentLoading v-if="homeQuotePending" :label="$t('cms.loading_home_cost')" />
+    <UAlert v-else-if="homeQuoteError" class="mb-6 w-full" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(homeQuoteError, $t('cms.the_plan_could_not_be_read'))" />
     <p v-else-if="homeBilling" data-testid="home-billing-line" class="mb-6 w-full text-sm text-muted">
       {{ homeBilling.text }}
-      <NuxtLink v-if="homeBilling.billing" :to="homeBilling.billing" class="font-medium text-highlighted underline">Plan and billing</NuxtLink>
+      <NuxtLink v-if="homeBilling.billing" :to="homeBilling.billing" class="font-medium text-highlighted underline">{{ $t('cms.plan_and_billing') }}</NuxtLink>
     </p>
     <EditorNavigationList
       v-if="!loadError && (!arrivalTab || (arrivalHome && !arrivalError))"
@@ -117,8 +117,8 @@
     >
       <template v-if="summaryCards" #summary="{ item }">
         <span v-if="arrivalTab && item.id === 'arrival-time'" class="grid grid-cols-2 gap-4 text-base">
-          <span class="block border-r border-default pr-4"><span class="block font-medium text-highlighted">Check-in</span><span class="mt-1 block">{{ product?.stay ? stayCheckInWindow(product.stay.check_in_time, product.stay.check_in_end_time) : '' }}</span></span>
-          <span class="block"><span class="block font-medium text-highlighted">Checkout</span><span class="mt-1 block">{{ product?.stay?.check_out_time ?? 'Not set' }}</span></span>
+          <span class="block border-r border-default pr-4"><span class="block font-medium text-highlighted">{{ $t('cms.check_in') }}</span><span class="mt-1 block">{{ product?.stay ? stayCheckInWindow(product.stay.check_in_time, product.stay.check_in_end_time) : '' }}</span></span>
+          <span class="block"><span class="block font-medium text-highlighted">{{ $t('cms.checkout') }}</span><span class="mt-1 block">{{ product?.stay?.check_out_time ?? $t('cms.not_set') }}</span></span>
         </span>
         <span v-else-if="item.id === 'name'" class="block text-xl font-medium leading-snug text-highlighted">{{ item.summary }}</span>
         <template v-else-if="stayEditor && item.id === 'photo'">
@@ -132,12 +132,10 @@
               class="absolute left-1/2 top-0 h-44 w-36 rounded-3xl object-cover"
               :class="index === 0 ? 'z-20 -translate-x-1/2' : index === 1 ? 'z-10 -translate-x-[90%] rotate-[-5deg] scale-90' : 'z-0 -translate-x-[10%] rotate-[5deg] scale-90'"
             >
-            <span class="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-default px-3 py-1 text-xs text-highlighted">{{ photoAssets.length }} {{ photoAssets.length === 1 ? 'photo' : 'photos' }}</span>
+            <span class="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-default px-3 py-1 text-xs text-highlighted">{{ photoAssets.length }} {{ photoAssets.length === 1 ? $t('cms.photo_55c64d') : $t('cms.photos') }}</span>
           </span>
           <span v-else class="mt-6 flex flex-col items-center gap-3 rounded-xl bg-muted px-4 py-8 text-sm">
-            <UIcon name="i-lucide-image-plus" class="size-8 text-dimmed" aria-hidden="true" />
-            Add your first photo
-          </span>
+            <i18n-t keypath="cms.content_1_add_your_first_photo" scope="global"><template #content_1><UIcon name="i-lucide-image-plus" class="size-8 text-dimmed" aria-hidden="true" /></template></i18n-t> </span>
         </template>
         <span v-else-if="!stayEditor && item.icon" class="flex items-start gap-3">
           <UIcon :name="item.icon" class="size-6 shrink-0" aria-hidden="true" />
@@ -148,21 +146,21 @@
             <UIcon :name="amenity.icon" class="size-6 shrink-0" aria-hidden="true" />
             {{ amenity.label }}
           </span>
-          <span v-if="stayAmenityPreview.length > 3" class="block pt-3 text-muted">+ {{ stayAmenityPreview.length - 3 }} more</span>
+          <span v-if="stayAmenityPreview.length > 3" class="block pt-3 text-muted">{{ $t('cms.value_1_more', { value_1: stayAmenityPreview.length - 3 }) }}</span>
         </span>
         <span v-else-if="item.id === 'cancellation'" class="block space-y-2">
-          <span class="block">{{ item.summary }}{{ product?.stay?.cancellation_policy ? ' for short-term stays' : '' }}</span>
-          <span v-if="product?.stay?.long_term_cancellation_policy" class="block">{{ STAY_LONG_TERM_CANCELLATION_POLICIES[product.stay.long_term_cancellation_policy].label }} for long-term stays</span>
+          <span class="block">{{ item.summary }}{{ product?.stay?.cancellation_policy ? $t('cms.for_short_term_stays') : '' }}</span>
+          <span v-if="product?.stay?.long_term_cancellation_policy" class="block">{{ $t('cms.value_1_for_long_term_stays', { value_1: stayLongTermCancellationPolicies(registryLocale)[product.stay.long_term_cancellation_policy].label }) }}</span>
         </span>
         <span v-else :class="arrivalTab || !stayEditor ? 'line-clamp-4 whitespace-pre-line break-words' : item.id === 'description' ? 'line-clamp-4' : undefined">{{ item.summary }}</span>
       </template>
     </EditorNavigationList>
     <UDropdownMenu v-if="additionalDetails.length && !loadError" :items="additionalDetails">
-      <UButton label="Add detail" icon="i-lucide-plus" color="neutral" variant="ghost" class="mt-6" :disabled="saving" />
+      <UButton :label="$t('cms.add_detail')" icon="i-lucide-plus" color="neutral" variant="ghost" class="mt-6" :disabled="saving" />
     </UDropdownMenu>
     <template v-if="summaryCards && (arrivalTab ? arrivalHome && !arrivalError : canPreview)" #footer>
       <div class="flex justify-center">
-        <UButton ref="previewButton" :to="previewPath" label="View" icon="i-lucide-eye" color="neutral" class="pointer-events-auto h-12 rounded-full px-6 shadow-lg" :disabled="saving" />
+        <UButton ref="previewButton" :to="previewPath" :label="$t('cms.view')" icon="i-lucide-eye" color="neutral" class="pointer-events-auto h-12 rounded-full px-6 shadow-lg" :disabled="saving" />
       </div>
     </template>
   </DashboardIndexPanel>
@@ -178,16 +176,16 @@
     @after:leave="restorePreviewFocus"
   >
     <template v-if="arrivalTab" #default>
-      <UAlert v-if="previewFailure" color="error" variant="soft" title="Arrival guide could not be opened" :description="previewFailure" class="m-6" />
-      <DashboardContentLoading v-else-if="!arrivalHome" label="Loading arrival guide" />
+      <UAlert v-if="previewFailure" color="error" variant="soft" :title="$t('cms.arrival_guide_could_not_be_opened')" :description="previewFailure" class="m-6" />
+      <DashboardContentLoading v-else-if="!arrivalHome" :label="$t('cms.loading_arrival_guide')" />
       <div v-else class="h-full overflow-auto">
         <div class="mx-auto w-full space-y-10 p-6" :class="previewViewport === 'mobile' ? 'max-w-[390px]' : 'max-w-3xl'" data-testid="arrival-guide-preview">
-          <p class="text-sm text-muted">Private preview for your team</p>
+          <p class="text-sm text-muted">{{ $t('cms.private_preview_for_your_team') }}</p>
           <section>
-            <h2 class="text-xl font-medium text-highlighted">Check-in &amp; checkout</h2>
+            <h2 class="text-xl font-medium text-highlighted">{{ $t('cms.check_in_checkout') }}</h2>
             <dl class="mt-4 grid grid-cols-2 gap-6">
-              <div><dt class="text-sm text-muted">Check-in</dt><dd class="mt-1 text-base text-highlighted">{{ product?.stay ? stayCheckInWindow(product.stay.check_in_time, product.stay.check_in_end_time) : '' }}</dd></div>
-              <div><dt class="text-sm text-muted">Checkout by</dt><dd class="mt-1 text-base text-highlighted">{{ product?.stay?.check_out_time ?? 'Not set' }}</dd></div>
+              <div><dt class="text-sm text-muted">{{ $t('cms.check_in') }}</dt><dd class="mt-1 text-base text-highlighted">{{ product?.stay ? stayCheckInWindow(product.stay.check_in_time, product.stay.check_in_end_time) : '' }}</dd></div>
+              <div><dt class="text-sm text-muted">{{ $t('cms.checkout_by') }}</dt><dd class="mt-1 text-base text-highlighted">{{ product?.stay?.check_out_time ?? $t('cms.not_set') }}</dd></div>
             </dl>
           </section>
           <StayArrivalGuideView :guide="arrivalHome" :rules="savedHouseRules" :safety="arrivalSafety" />
@@ -196,11 +194,11 @@
     </template>
     <template v-else-if="previewNeedsLocation" #default>
       <div class="mx-auto w-full max-w-2xl p-6">
-        <h2 class="mb-8 text-2xl font-semibold text-highlighted">Choose a location to preview</h2>
-        <UAlert v-if="locationsError" color="error" :description="getErrorMessage(locationsError, 'Locations could not be loaded')" />
-        <DashboardContentLoading v-else-if="locationsPending" label="Loading locations" />
+        <h2 class="mb-8 text-2xl font-semibold text-highlighted">{{ $t('cms.choose_a_location_to_preview') }}</h2>
+        <UAlert v-if="locationsError" color="error" :description="getErrorMessage(locationsError, $t('cms.locations_could_not_be_loaded'))" />
+        <DashboardContentLoading v-else-if="locationsPending" :label="$t('cms.loading_locations')" />
         <EditorNavigationList v-else-if="previewLocationChoices[0]?.items.length" :groups="previewLocationChoices" />
-        <DashboardEmptyState v-else illustration="/images/empty-states/locations.webp" title="This dish has no locations" description="Add the dish to a location to preview its menu page." :actions="[{ label: 'Locations', to: sectionPath('locations'), color: 'neutral' }]" />
+        <DashboardEmptyState v-else illustration="/images/empty-states/locations.webp" :title="$t('cms.this_dish_has_no_locations')" :description="$t('cms.add_the_dish_to_a_location_to_preview_its_menu_page')" :actions="[{ label: $t('cms.locations'), to: sectionPath('locations'), color: 'neutral' }]" />
       </div>
     </template>
   </DashboardContentPreview>
@@ -451,8 +449,8 @@ import DashboardCoverPhotoField, { type CoverPhotoAsset } from '~/components/das
 import StayCheckInEndSelect from '~/components/dashboard/StayCheckInEndSelect.vue'
 import DashboardContentPreview from '~/components/dashboard/DashboardContentPreview.vue'
 import type { ProductDetailField, ProductDetailKey, ProductDetailValue, ProductKind } from '~/shared/product-details'
-import { productDetailFields, PRODUCT_KINDS, PRODUCT_KIND_LABELS, PRODUCT_KIND_ICONS, assertProductKind, productDetailKey, PRICING_NOTE_HANDLE, STAY_DESCRIPTION_DETAIL_KEYS, STAY_HOUSE_RULE_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
-import { STAY_SAFETY_DETAIL_KEYS, STAY_SAFETY_SECTIONS, staySafetyLines, staySafetySectionKeys, stayAlarmLines } from '~/shared/stay-safety'
+import { productDetailFields, PRODUCT_KINDS, productKindLabels, PRODUCT_KIND_ICONS, assertProductKind, productDetailKey, PRICING_NOTE_HANDLE, STAY_DESCRIPTION_DETAIL_KEYS, STAY_HOUSE_RULE_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
+import { STAY_SAFETY_DETAIL_KEYS, staySafetySections, staySafetyLines, staySafetySectionKeys, stayAlarmLines } from '~/shared/stay-safety'
 import { isCurrencyCode } from '~/shared/currencies'
 import { majorAmountToMinor, minorAmountToMajor, scopedPriceAmountPatch, selectPrice, type Price, type PriceBilling } from '~/shared/prices'
 import { MEMBERSHIP_KINDS, offeredPrice } from '~/shared/memberships'
@@ -474,21 +472,25 @@ import { getErrorMessage, isNotFoundError } from '~/utils/errors'
 import { isNavigationFailure } from 'vue-router'
 import { authClient } from '~/lib/auth-client'
 import type { organizationRoles } from '~/utils/organization-access'
-import { STAY_HOME_ACCESSIBILITY_FEATURES, isStayHomeAccessibility } from '~/shared/stay-accessibility'
+import { stayHomeAccessibilityDefinitions, isStayHomeAccessibility } from '~/shared/stay-accessibility'
 import {
-  STAY_PROPERTY_TYPES,
-  STAY_LISTING_TYPES,
-  STAY_AMENITIES,
+  stayPropertyTypes,
+  stayListingTypes,
+  stayAmenities,
   STAY_ALARM_AMENITIES,
   stayAmenityAvailability,
   isStayAmenityAnswers,
-  STAY_PROPERTY_TYPE_GROUPS,
-  STAY_CANCELLATION_POLICIES,
-  STAY_LONG_TERM_CANCELLATION_POLICIES,
+  stayPropertyTypeGroups,
+  stayCancellationPolicies,
+  stayLongTermCancellationPolicies,
   NEW_HOME_CANCELLATION_POLICIES,
-  STAY_CHECK_IN_METHODS,
+  stayCheckInMethods,
   isStayPropertyType,
 } from '~/shared/stay-listing'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 const route = useRoute()
 const { locale } = useI18n()
@@ -503,7 +505,7 @@ const locationScope = useLocationScope()
 // Online is an explicit booking scope, never a physical location or a Price location id.
 const locationId = computed(() => locationScope.value === 'online' ? null : locationScope.value)
 // A product created from a collection joins it; the URL that opened creation names it.
-if (route.query.collection_id !== undefined && (typeof route.query.collection_id !== 'string' || !route.query.collection_id.trim())) throw createError({ statusCode: 400, statusMessage: 'A menu section ID is required' })
+if (route.query.collection_id !== undefined && (typeof route.query.collection_id !== 'string' || !route.query.collection_id.trim())) throw createError({ statusCode: 400, get statusMessage() { return t('cms.a_menu_section_id_is_required') } })
 const createCollectionId = computed(() => typeof route.query.collection_id === 'string' ? route.query.collection_id : null)
 const level = useRouteLevel()
 /** The record's own URL. It is the route level's, never rebuilt from params. */
@@ -541,9 +543,9 @@ const presentation = computed(() => {
   const kind = product.value?.kind ?? form.kind
   return kind ? presentationForProduct({ kind: assertProductKind(kind) }, dashboard.organization.value?.theme_id) : null
 })
-const itemLabel = computed(() => presentation.value?.itemLabel ?? 'Product')
+const itemLabel = computed(() => presentation.value?.itemLabel ?? t('cms.product'))
 const rawCurrency = dashboard.organization.value?.default_currency
-if (!isCurrencyCode(rawCurrency)) throw createError({ statusCode: 500, statusMessage: 'Unsupported organization currency' })
+if (!isCurrencyCode(rawCurrency)) throw createError({ statusCode: 500, get statusMessage() { return t('cms.unsupported_organization_currency') } })
 const currency = rawCurrency
 
 // ── Which leaf is open ──────────────────────────────────
@@ -585,7 +587,7 @@ const sectionLabels: Record<SectionKey, string> = {
   'shipping': 'Shipping',
   // Only a product with a kind has collections to choose.
   get collections() {
-    if (!presentation.value) throw new Error('A product has no collections before its kind is chosen')
+    if (!presentation.value) throw new Error(t('cms.a_product_has_no_collections_before_its_kind_is_chosen'))
     return product.value?.kind === 'dish' ? 'Menu sections' : presentation.value.collectionGroupLabelPlural
   },
 }
@@ -597,7 +599,7 @@ const isNew = computed(() => productId.value === 'new')
 
 
 // ── Load ────────────────────────────────────────────────
-const definitions = computed(() => form.kind ? productDetailFields(form.kind) : [])
+const definitions = computed(() => form.kind ? productDetailFields(form.kind, registryLocale.value) : [])
 const mainHouseRuleKeys = STAY_HOUSE_RULE_DETAIL_KEYS.filter(key => key !== 'house_rules')
 const saveError = ref<string | null>(null)
 const photoError = ref<string | null>(null)
@@ -632,8 +634,8 @@ const { data: loaded, error: loadFailure, pending: loadPending, refresh } = awai
     const id = locationId.value
     const path = `/api/editor/organizations/${organizationId}${id ? `/locations/${encodeURIComponent(id)}` : ''}/products/${encodeURIComponent(productId.value)}`
     const response = await dashboardApi(path, { validate: isProductRead, signal, query: { editor: '1', ...(readsAgreement.value ? { include: 'agreement_template' } : {}) } })
-    if (readsAgreement.value && !isAgreementTemplateRead(response)) throw new Error('The agreement template context could not be read')
-    if (locationScope.value === 'online' && !response.product.booking?.held_online) throw createError({ statusCode: 404, statusMessage: 'This product is not held online' })
+    if (readsAgreement.value && !isAgreementTemplateRead(response)) throw new Error(t('cms.the_agreement_template_context_could_not_be_read'))
+    if (locationScope.value === 'online' && !response.product.booking?.held_online) throw createError({ statusCode: 404, get statusMessage() { return t('cms.this_product_is_not_held_online') } })
     return { collections: response.collections, product: response.product, previewToken: response.preview_token, previewUrl: response.preview_url, publicUrl: response.public_url, publicUrls: response.public_urls, hostProfilePublished: response.host_profile_published, offering: response.offering, locations: response.locations, assignedMemberName: response.assigned_member_name, agreementTemplate: isAgreementTemplateRead(response) ? response : null }
   },
 
@@ -648,8 +650,8 @@ const { priceLabel } = useCatalogPrice(computed(() => priceLocationId()), allOrg
 const stayLocation = computed(() => allOrganizationLocations.value.find(entry => entry.id === product.value?.stay?.location_id) ?? null)
 const stayLocationError = computed(() => {
   if (!product.value?.stay) return null
-  if (locationsError.value) return getErrorMessage(locationsError.value, 'The listing’s location could not be loaded')
-  return !locationsPending.value && !stayLocation.value ? 'The listing’s saved location could not be found.' : null
+  if (locationsError.value) return getErrorMessage(locationsError.value, t('cms.the_listing_s_location_could_not_be_loaded'))
+  return !locationsPending.value && !stayLocation.value ? t('cms.the_listing_s_saved_location_could_not_be_found') : null
 })
 const published = computed(() => product.value?.publications.some(entry => entry.organization_id === organizationId && entry.published) === true)
 const bookingOffering = computed(() => Boolean(product.value?.booking) || ['stay', 'experience', 'service', 'table'].includes(product.value?.kind ?? ''))
@@ -658,7 +660,7 @@ const stayEditor = computed(() => product.value?.kind === 'stay')
 const dishEditor = computed(() => product.value?.kind === 'dish')
 const experienceEditor = computed(() => product.value?.kind === 'experience')
 const legalEditor = computed(() => product.value?.kind === 'service')
-const bookingCopy = computed(() => getVerticalCopy((product.value?.kind ?? form.kind) === 'service' ? 'service' : 'experience', 'en'))
+const bookingCopy = computed(() => getVerticalCopy((product.value?.kind ?? form.kind) === 'service' ? 'service' : 'experience', locale.value))
 const summaryCards = computed(() => ['stay', 'dish', 'experience', 'service', 'item'].includes(product.value?.kind ?? ''))
 const arrivalTab = computed(() => stayEditor.value && (route.query.guide === 'arrival' || (STAY_ARRIVAL_SECTIONS as readonly string[]).includes(detailKey.value ?? '')))
 async function changeStayTab(value: string | number) {
@@ -683,7 +685,7 @@ const { data: arrivalLoaded, error: arrivalFailure, refresh: refreshArrival } = 
 )
 const arrivalHome = computed(() => arrivalLoaded.value?.home ?? null)
 const arrivalManage = computed(() => arrivalLoaded.value?.manage === true)
-const arrivalError = computed(() => arrivalFailure.value ? getErrorMessage(arrivalFailure.value, 'The arrival guide could not be loaded') : null)
+const arrivalError = computed(() => arrivalFailure.value ? getErrorMessage(arrivalFailure.value, t('cms.the_arrival_guide_could_not_be_loaded')) : null)
 const arrivalDraft = ref<StayArrivalGuide | null>(null)
 function revertArrival() {
   const home = arrivalHome.value
@@ -697,7 +699,7 @@ function arrivalChanged(fields: readonly StayArrivalField[]) {
 }
 async function saveQuestions(owner: 'booking' | 'stay', questions: readonly FormQuestionWrite[]) {
   const saved = owner === 'booking' ? product.value?.booking : product.value?.stay
-  if (!saved) throw new Error('Read the saved product before editing its questions.')
+  if (!saved) throw new Error(t('cms.read_the_saved_product_before_editing_its_questions'))
   const url = `/api/editor/organizations/${organizationId}/products/${productId.value}`
   const body = { questions, expected_questions_revision: saved.questions_revision }
   if (owner === 'booking') await dashboardApi(`${url}/booking`, { method: 'PUT', body, validate: (value: unknown): value is { success: true } => isRecord(value) && value.success === true })
@@ -710,8 +712,8 @@ async function saveArrival(fields: readonly StayArrivalField[], target?: string)
   saveError.value = null
   try {
     const draft = arrivalDraft.value
-    if (!draft || arrivalError.value) throw new Error('Load the arrival guide before saving it.')
-    if (!arrivalManage.value) throw new Error('Your role cannot edit this arrival guide.')
+    if (!draft || arrivalError.value) throw new Error(t('cms.load_the_arrival_guide_before_saving_it'))
+    if (!arrivalManage.value) throw new Error(t('cms.your_role_cannot_edit_this_arrival_guide'))
     const body: Record<string, unknown> = {}
     for (const field of fields) {
       const value = draft[field]
@@ -723,33 +725,33 @@ async function saveArrival(fields: readonly StayArrivalField[], target?: string)
       const held = realtime.held.begin(`website:${arrivalReadKey.value}`, businessChanged)
       realtime.held.hold(held, arrivalLoaded.value, Date.now() + 30_000, 16)
     } catch (error) {
-      saveError.value = getErrorMessage(error, 'The arrival guide could not be saved')
+      saveError.value = getErrorMessage(error, t('cms.the_arrival_guide_could_not_be_saved'))
       // A failed response may follow a committed write. Show the persisted
       // state again, and retain both failures if that read cannot complete.
       try {
         await refreshArrival()
         if (arrivalFailure.value) throw arrivalFailure.value
       } catch (readError) {
-        saveError.value += ` The arrival guide could not be read again: ${getErrorMessage(readError, 'Read failed')}`
+        saveError.value += ` The arrival guide could not be read again: ${getErrorMessage(readError, t('cms.read_failed'))}`
       }
       return
     }
     revertArrival()
     await (target ? navigateTo(target) : level.close())
   } catch (error) {
-    saveError.value = getErrorMessage(error, 'The arrival guide could not be saved')
+    saveError.value = getErrorMessage(error, t('cms.the_arrival_guide_could_not_be_saved'))
   } finally {
     saving.value = false
   }
 }
 const runtimeConfig = useRuntimeConfig()
-const previewTitle = computed(() => arrivalTab.value ? 'Arrival guide' : stayEditor.value ? 'Listing preview' : legalEditor.value ? 'Legal Services preview' : `${itemLabel.value} preview`)
+const previewTitle = computed(() => arrivalTab.value ? t('cms.arrival_guide') : stayEditor.value ? t('cms.listing_preview') : legalEditor.value ? t('cms.legal_services_preview') : t('cms.value_1_preview', { value_1: itemLabel.value }))
 const previewLocationId = computed(() => typeof route.query.preview_location_id === 'string' ? route.query.preview_location_id : locationId.value)
 const previewPublicUrl = computed(() => dishEditor.value ? previewLocationId.value ? loaded.value?.publicUrls[previewLocationId.value] ?? null : null : loaded.value?.publicUrl ?? null)
 const previewNeedsLocation = computed(() => canPreview.value && dishEditor.value && !previewLocationId.value)
 const previewLocationChoices = computed<EditorNavigationGroup[]>(() => [{ id: 'preview-locations', items: allOrganizationLocations.value
   .filter(entry => product.value?.locations.some(placement => placement.location_id === entry.id))
-  .map(entry => ({ id: entry.id, label: entry.title, summary: entry.status === 'active' ? 'View the saved dish at this location' : 'Location inactive',
+  .map(entry => ({ id: entry.id, label: entry.title, get summary() { return entry.status === 'active' ? t('cms.view_the_saved_dish_at_this_location') : t('cms.location_inactive_de72b0') },
     ...(entry.status === 'active' ? { to: router.resolve({ path: route.path, query: { ...route.query, preview_location_id: entry.id } }).fullPath } : {}),
   })),
 }])
@@ -775,20 +777,20 @@ const productPreviewUrl = computed(() => {
   if (experienceEditor.value && locationScope.value) url.searchParams.set('location_id', locationScope.value)
   return url.toString()
 })
-const previewSourceError = computed(() => loadError.value || (!summaryCards.value ? 'This product does not have a preview here.'
+const previewSourceError = computed(() => loadError.value || (!summaryCards.value ? t('cms.this_product_does_not_have_a_preview_here')
   : arrivalTab.value ? arrivalError.value
-    : !canPreview.value ? 'Your role does not have access to website previews.'
-    : !productPreviewUrl.value ? 'The saved page or its selected location could not be loaded for preview.' : ''))
+    : !canPreview.value ? t('cms.your_role_does_not_have_access_to_website_previews')
+    : !productPreviewUrl.value ? t('cms.the_saved_page_or_its_selected_location_could_not_be_loaded_for') : ''))
 const { previewButton, previewPath, previewOpen, previewViewport, previewFailure, changePreviewViewport, restorePreviewFocus } = useDashboardContentPreview(previewSourceError, ['preview_location_id'])
 const photoAssets = computed(() => product.value ? uniqueMediaAssets([...(product.value.image ? [product.value.image] : []), ...product.value.gallery]) : [])
 const photoRooms = computed(() => product.value?.stay?.photo_rooms ?? [])
 const stayPhotos = computed(() => photoAssets.value.map(mediaStillUrl).filter((url): url is string => Boolean(url)))
-const stayAmenityPreview = computed(() => (product.value?.stay?.amenities ?? []).map(code => ({ code, ...STAY_AMENITIES[code] })).sort((left, right) => left.label.localeCompare(right.label)))
-const savedHouseRules = computed(() => product.value?.kind === 'stay' ? stayHouseRuleLines(product.value.details, value => formatTime(value, locale.value)) : [])
-const arrivalSafety = computed(() => product.value?.stay ? [...staySafetyLines(product.value.details), ...stayAlarmLines(product.value.stay.amenity_answers, product.value.details)] : [])
+const stayAmenityPreview = computed(() => (product.value?.stay?.amenities ?? []).map(code => ({ code, ...stayAmenities(registryLocale.value)[code] })).sort((left, right) => left.label.localeCompare(right.label)))
+const savedHouseRules = computed(() => product.value?.kind === 'stay' ? stayHouseRuleLines(product.value.details, value => formatTime(value, locale.value), registryLocale.value) : [])
+const arrivalSafety = computed(() => product.value?.stay ? [...staySafetyLines(product.value.details, undefined, registryLocale.value), ...stayAlarmLines(product.value.stay.amenity_answers, product.value.details, undefined, registryLocale.value)] : [])
 const savedSafety = computed(() => product.value?.kind === 'stay' ? [
-  ...staySafetyLines(product.value.details, { includeNo: true }),
-  ...stayAlarmLines(product.value.stay!.amenity_answers, product.value.details),
+  ...staySafetyLines(product.value.details, { includeNo: true }, registryLocale.value),
+  ...stayAlarmLines(product.value.stay!.amenity_answers, product.value.details, undefined, registryLocale.value),
 ] : [])
 /**
  * A place to stay always has its stay settings. Missing or malformed ones are a
@@ -798,7 +800,7 @@ const stayConfigError = computed(() => {
   const row = product.value
   if (!row || row.kind !== 'stay') return null
   const stay = row.stay
-  if (!stay) return 'This place to stay has no stay settings.'
+  if (!stay) return t('cms.this_place_to_stay_has_no_stay_settings')
   const invalid = [
     !stay.location_id && 'location',
     !(typeof stay.internal_name === 'string' && stay.internal_name.trim()) && 'internal name',
@@ -808,12 +810,12 @@ const stayConfigError = computed(() => {
     !(Number.isInteger(stay.min_nights) && stay.min_nights >= 1 && stay.min_nights <= MAX_STAY_NIGHTS) && 'minimum nights',
     !Array.isArray(stay.photo_rooms) && 'photo tour',
     !isStayAmenityAnswers(stay.amenity_answers) && 'amenity answers',
-    !(Array.isArray(stay.accessibility) && stay.accessibility.length === Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).length && stay.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES)[index])) && 'accessibility details',
+    !(Array.isArray(stay.accessibility) && stay.accessibility.length === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value)).length && stay.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value))[index])) && 'accessibility details',
   ].filter(Boolean)
-  return invalid.length ? `This place to stay has invalid stay settings: ${invalid.join(', ')}.` : null
+  return invalid.length ? t('cms.this_place_to_stay_has_invalid_stay_settings_value_1', { value_1: invalid.join(', ') }) : null
 })
 const loadError = computed(() => (loadFailure.value && !isNotFoundError(loadFailure.value)
-  ? getErrorMessage(loadFailure.value, `Failed to load this ${itemLabel.value.toLowerCase()}`)
+  ? getErrorMessage(loadFailure.value, t('cms.failed_to_load_this_value_1', { value_1: itemLabel.value.toLowerCase() }))
   : stayConfigError.value))
 
 const editVersion = ref<string | null>(null)
@@ -862,8 +864,8 @@ const { data: scheduleData, error: scheduleFailure, refresh: refreshSchedule } =
 )
 const savedSchedule = computed<ScheduleSlotDraft[]>(() => scheduleData.value ?? [])
 const scheduleError = computed(() => scheduleUnplaced.value
-  ? 'Choose a location for the weekly schedule before adding start times.'
-  : scheduleFailure.value ? getErrorMessage(scheduleFailure.value, 'Could not load the weekly schedule') : null)
+  ? t('cms.choose_a_location_for_the_weekly_schedule_before_adding_start_times')
+  : scheduleFailure.value ? getErrorMessage(scheduleFailure.value, t('cms.could_not_load_the_weekly_schedule')) : null)
 function savedSlotsFor(weekday: number) { return savedSchedule.value.filter(slot => slot.weekday === weekday) }
 // The draft the weekday leaves edit, seeded from every read of the schedule.
 const schedule = ref<ScheduleSlotDraft[]>([])
@@ -877,7 +879,7 @@ async function reloadSchedule() {
 
 // ── The form ────────────────────────────────────────────
 
-if (route.query.kind !== undefined && !PRODUCT_KINDS.includes(route.query.kind as ProductKind)) throw createError({ statusCode: 400, statusMessage: 'Unsupported product type' })
+if (route.query.kind !== undefined && !PRODUCT_KINDS.includes(route.query.kind as ProductKind)) throw createError({ statusCode: 400, get statusMessage() { return t('cms.unsupported_product_type') } })
 const suppliedKind = route.query.kind as ProductKind | undefined
 // New entries retain only their caller's exact type, location and menu section.
 const creationScope = [suppliedKind ?? '', locationScope.value ?? '', createCollectionId.value ?? ''].map(encodeURIComponent).join(':')
@@ -920,19 +922,19 @@ const stayHasNightlyPrice = computed(() => {
 const draftStay = computed(() => stayEditor.value && !published.value && !homeLive.value)
 const { quote: homeQuote, quoteError: homeQuoteError, quotePending: homeQuotePending } = useHomesQuote(organizationId, () => homeLive.value ? 0 : 1, () => homeQuoted.value && !arrivalTab.value, { document: true })
 const homeBilling = computed<{ text: string; billing?: string } | null>(() => {
-  if (isNew.value && form.kind === 'stay') return { text: 'A new home is a free draft until it is published or synced with Airbnb.' }
+  if (isNew.value && form.kind === 'stay') return { get text() { return t('cms.a_new_home_is_a_free_draft_until_it_is_published_or') } }
   if (!homeQuoted.value || arrivalTab.value) return null
   const quote = homeQuote.value
   if (!quote) return null
-  if (!quote.adding.allowed) return { text: `Basic includes ${quote.homes.included} live ${quote.homes.included === 1 ? 'home' : 'homes'}. Choose Growth or Business to publish this one.`, billing: `/dashboard/${String(route.params.org_slug)}/billing` }
+  if (!quote.adding.allowed) return { get text() { return t('cms.basic_includes_value_1_live_value_2_choose_growth_or_business_to', { value_1: quote.homes.included, value_2: quote.homes.included === 1 ? t('cms.home_4ea140') : t('cms.homes_cd6688') }) }, billing: `/dashboard/${String(route.params.org_slug)}/billing` }
   const billed = homeLive.value ? quote.homes.used > quote.homes.included : quote.adding.additional_homes > 0
-  if (!billed) return { text: homeLive.value ? 'This home is included in Basic.' : 'Published, this home is included in Basic.' }
-  if (!quote.homes.additional_price_minor) return { text: 'This home is not billed on your current subscription.' }
+  if (!billed) return { get text() { return homeLive.value ? t('cms.this_home_is_included_in_basic') : t('cms.published_this_home_is_included_in_basic') } }
+  if (!quote.homes.additional_price_minor) return { get text() { return t('cms.this_home_is_not_billed_on_your_current_subscription') } }
   const adds = `${homeLive.value ? 'This home adds' : 'Published, this home adds'} ${formatPlanPrice(quote.homes.additional_price_minor)} per month to your plan`
   // Stripe bills no usage in a free trial: the home is billed from the period that starts when the trial ends.
-  if (quote.billing.trial_end) return { text: `${adds} once your free trial ends on ${formatExactDateTime(quote.billing.trial_end)}. It is free until then.` }
-  if (!quote.billing.period_end) throw new Error('A billed home has no billing period')
-  return { text: `${adds}, billed on your next invoice on ${formatExactDateTime(quote.billing.period_end)}.` }
+  if (quote.billing.trial_end) return { get text() { return t('cms.value_1_once_your_free_trial_ends_on_value_2_it_is', { value_1: adds, value_2: formatExactDateTime(quote.billing.trial_end) }) } }
+  if (!quote.billing.period_end) throw new Error(t('cms.a_billed_home_has_no_billing_period'))
+  return { get text() { return t('cms.value_1_billed_on_your_next_invoice_on_value_2', { value_1: adds, value_2: formatExactDateTime(quote.billing.period_end) }) } }
 })
 // One explicit creation operation survives a lost response or a failed placement.
 const createKeyName = `${draftKey}:idempotency`
@@ -954,7 +956,7 @@ onUnmounted(() => {
   if (productId.value === 'new' && !creationSubmitted.value && !editingCreationAddress) clearNuxtState([draftKey, createKeyName, `${draftKey}:created`, `${draftKey}:submitted`, `${draftKey}:photo`, `${draftKey}:price`])
 })
 const creationKind = computed({ get: () => form.kind || undefined, set: value => { form.kind = value ?? '' } })
-const creationKinds = PRODUCT_KINDS.map(value => ({ value, label: PRODUCT_KIND_LABELS[value], icon: PRODUCT_KIND_ICONS[value] }))
+const creationKinds = computed(() => (PRODUCT_KINDS.map(value => ({ value, label: productKindLabels(registryLocale.value)[value], icon: PRODUCT_KIND_ICONS[value] }))))
 const creationHomeLocation = computed(() => organizationLocations.value.find(location => location.id === form.stay_location_id))
 const creationHomeAddressPath = computed(() => creationHomeLocation.value
   ? `/dashboard/${encodeURIComponent(String(route.params.org_slug))}/locations/${encodeURIComponent(creationHomeLocation.value.slug)}/address`
@@ -962,11 +964,11 @@ const creationHomeAddressPath = computed(() => creationHomeLocation.value
 const creationLocations = computed(() => organizationLocations.value.map(entry => ({ label: entry.title, value: entry.id })))
 const creationMembers = computed(() => (schedulingMembers.value?.members ?? []).map(member => ({ label: member.name, value: member.id })))
 const stayMemberChoice = computed({ get: () => form.stay_member_id ?? undefined, set: (value: string | undefined) => { form.stay_member_id = value ?? null } })
-const creationDescriptionLabel = computed(() => form.kind === 'experience' ? 'What you’ll do' : form.kind === 'service' ? 'Short description' : 'Description')
+const creationDescriptionLabel = computed(() => form.kind === 'experience' ? t('cms.what_you_ll_do') : form.kind === 'service' ? t('cms.short_description') : t('cms.description'))
 const creationPriceError = computed(() => {
   if (!creationPrice.value.trim()) return null
   try { majorAmountToMinor(creationPrice.value.trim(), currency); return null }
-  catch (error) { return getErrorMessage(error, 'Enter a valid price') }
+  catch (error) { return getErrorMessage(error, t('cms.enter_a_valid_price')) }
 })
 function selectCreationPhoto(asset: CoverPhotoAsset | null) {
   if (creationSubmitted.value || saving.value) return
@@ -978,7 +980,7 @@ async function cancelCreation() {
   try {
     const result = await navigateTo(level.to.value ?? catalogPath.value)
     if (isNavigationFailure(result)) throw result
-  } catch (error) { saveError.value = getErrorMessage(error, 'The catalog could not be opened') }
+  } catch (error) { saveError.value = getErrorMessage(error, t('cms.the_catalog_could_not_be_opened')) }
 }
 
 
@@ -1010,14 +1012,14 @@ function prepayment(): { prepayment_minor: number | null; prepayment_basis: 'per
   const typed = form.prepayment_major.trim()
   if (!typed) return { prepayment_minor: null, prepayment_basis: null, prepayment_refundable: null }
   let minor: number
-  try { minor = majorAmountToMinor(typed, currency) } catch { throw new Error('Enter the deposit as an amount, or choose the full price.') }
-  if (minor <= 0) throw new Error('Enter the deposit as an amount, or choose the full price.')
+  try { minor = majorAmountToMinor(typed, currency) } catch { throw new Error(t('cms.enter_the_deposit_as_an_amount_or_choose_the_full_price')) }
+  if (minor <= 0) throw new Error(t('cms.enter_the_deposit_as_an_amount_or_choose_the_full_price'))
   return { prepayment_minor: minor, prepayment_basis: form.prepayment_basis, prepayment_refundable: form.prepayment_refundable }
 }
 /** The deposit a save sends; an amount that is not one never reaches it as "none". */
 function requiredDeposit(): number | null {
   const minor = depositMinor()
-  if (minor === undefined) throw new Error('Enter the deposit as an amount, or leave it empty for none.')
+  if (minor === undefined) throw new Error(t('cms.enter_the_deposit_as_an_amount_or_leave_it_empty_for_none'))
   return minor
 }
 function variantPriceMajor(variant: Product['variants'][number]): string {
@@ -1051,7 +1053,7 @@ watch(editorKey, () => {
 
 // A missing product 404s; a failed read keeps its error state.
 watchEffect(() => {
-  if (loadFailure.value && isNotFoundError(loadFailure.value)) showError(createError({ statusCode: 404, statusMessage: `${itemLabel.value} not found` }))
+  if (loadFailure.value && isNotFoundError(loadFailure.value)) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.value_1_not_found', { value_1: itemLabel.value }) } }))
 })
 function loadForm(row: Product) {
   editVersion.value = row.updated_at
@@ -1226,11 +1228,11 @@ function checkInWindowValid(): boolean {
 }
 const stayHostProfilePublished = computed(() => loaded.value?.hostProfilePublished === true)
 function stayAssigneeSummary(): string {
-  if (!form.stay_member_id) return 'Unassigned'
-  if (form.stay_member_id === product.value?.stay?.assigned_member_id) return loaded.value?.assignedMemberName ?? 'Assigned member not found in this business'
-  if (schedulingMembersError.value) return 'Team members could not be loaded'
-  if (!schedulingMembers.value) return 'Loading team members…'
-  return schedulingMembers.value.members.find(candidate => candidate.id === form.stay_member_id)?.name ?? 'Assigned member not found in this business'
+  if (!form.stay_member_id) return t('cms.unassigned')
+  if (form.stay_member_id === product.value?.stay?.assigned_member_id) return loaded.value?.assignedMemberName ?? t('cms.assigned_member_not_found_in_this_business')
+  if (schedulingMembersError.value) return t('cms.team_members_could_not_be_loaded')
+  if (!schedulingMembers.value) return t('cms.loading_team_members')
+  return schedulingMembers.value.members.find(candidate => candidate.id === form.stay_member_id)?.name ?? t('cms.assigned_member_not_found_in_this_business')
 }
 function roomsSummary(): string {
   const parts: string[] = []
@@ -1240,7 +1242,7 @@ function roomsSummary(): string {
   if (bedroomsStr) parts.push(bedroomsStr === '0' ? 'Studio' : `${bedroomsStr} ${Number(bedroomsStr) === 1 ? 'bedroom' : 'bedrooms'}`)
   if (bedsStr) parts.push(`${bedsStr} ${Number(bedsStr) === 1 ? 'bed' : 'beds'}`)
   if (bathroomsStr) parts.push(`${bathroomsStr} ${Number(bathroomsStr) === 1 ? 'bath' : 'baths'}`)
-  return parts.length ? parts.join(' · ') : 'None set'
+  return parts.length ? parts.join(' · ') : t('cms.none_set')
 }
 // A walk opened from a location's catalog creates the place to stay there.
 if (isNew.value && !form.stay_location_id && locationId.value) form.stay_location_id = locationId.value
@@ -1252,11 +1254,11 @@ const { data: schedulingMembers, error: schedulingMembersError } = useMemberSche
 /** The assignee by its loaded name; a read failure, a pending read or an unknown id says so. */
 function assignmentSummary(): string {
   const assignment = isNew.value ? form : product.value?.booking
-  if (!assignment?.assigned_member_id) return 'Unassigned'
-  if (schedulingMembersError.value) return 'Team members could not be loaded'
-  if (!schedulingMembers.value) return 'Loading team members…'
+  if (!assignment?.assigned_member_id) return t('cms.unassigned')
+  if (schedulingMembersError.value) return t('cms.team_members_could_not_be_loaded')
+  if (!schedulingMembers.value) return t('cms.loading_team_members')
   const member = schedulingMembers.value.members.find(member => member.id === assignment.assigned_member_id)
-  return member ? `${member.name}${(experienceEditor.value || legalEditor.value) && member.scheduling?.public_approved !== 1 ? ' · Profile not published' : ''}` : 'Assigned member not found in this business'
+  return member ? `${member.name}${(experienceEditor.value || legalEditor.value) && member.scheduling?.public_approved !== 1 ? t('cms.profile_not_published') : ''}` : t('cms.assigned_member_not_found_in_this_business')
 }
 
 function priceSummary(): string {
@@ -1267,17 +1269,17 @@ function priceSummary(): string {
   // Priced in words — "Contact us for group pricing" — is a price the merchant
   // set, and the public page shows it; "No price set" would call it missing.
   const note = row.details[PRICING_NOTE_HANDLE]
-  return typeof note === 'string' && note.trim() ? note : 'No price set'
+  return typeof note === 'string' && note.trim() ? note : t('cms.no_price_set')
 }
 
 function collectionsSummary(): string {
   const names = collections.value.filter(row => form.collection_ids.includes(row.id)).map(row => row.name)
-  return names.length ? names.join(', ') : 'Not in a collection'
+  return names.length ? names.join(', ') : t('cms.not_in_a_collection_9e240f')
 }
 
 function detailSummary(key: string): string {
   const value = product.value?.details[key as ProductDetailKey]
-  return Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : value === true ? 'On' : value === false ? 'Off' : 'Not provided'
+  return Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : value === true ? t('cms.on') : value === false ? t('cms.off_ca7981') : t('cms.not_provided')
 }
 
 function hasDetail(field: ProductDetailField): boolean {
@@ -1300,104 +1302,105 @@ const additionalDetails = computed(() => {
 const offeringScreen = computed(() => loaded.value?.offering ?? null)
 
 const navigationGroups = computed<EditorNavigationGroup[]>(() => {
+  const saved = product.value
   if (isNew.value) return []
   // A product that failed to load has nothing to summarize; the level shows the failure.
-  if (!product.value || loadError.value) return []
-  if (product.value.kind !== 'stay') {
+  if (!saved || loadError.value) return []
+  if (saved.kind !== 'stay') {
     const screen = offeringScreen.value
-    return screen ? [{ id: product.value.kind, items: [
+    return screen ? [{ id: saved.kind, items: [
       ...screen.rows.filter(item => !item.optional_detail),
-      ...(['table', 'service', 'experience'].includes(product.value.kind) && dashboard.organization.value?.role.split(',').includes('owner')
-        ? [{ id: 'team', label: 'Listing access', to: sectionPath('team') }] : []),
+      ...(['table', 'service', 'experience'].includes(saved.kind) && dashboard.organization.value?.role.split(',').includes('owner')
+        ? [{ id: 'team', get label() { return t('cms.listing_access') }, to: sectionPath('team') }] : []),
     ] }] : []
   }
   if (arrivalTab.value) {
     const home = arrivalHome.value
     if (!home || arrivalError.value) return []
     return [{ id: 'arrival', items: [
-      { id: 'arrival-time', label: '', summary: `${stayCheckInWindow(product.value.stay!.check_in_time, product.value.stay!.check_in_end_time)} · ${product.value.stay!.check_out_time ?? 'Checkout time not set'}`, to: sectionPath('arrival-time') },
-      { id: 'directions', label: 'Directions', summary: home.directions || 'Add details', placeholder: !home.directions, to: sectionPath('directions') },
-      { id: 'check-in-method', label: 'Check-in method', summary: home.check_in_method ? STAY_CHECK_IN_METHODS[home.check_in_method].label : 'Add details', placeholder: !home.check_in_method, to: sectionPath('check-in-method') },
-      { id: 'wifi', label: 'Wifi details', summary: home.wifi_network || 'Add details', placeholder: !home.wifi_network, to: sectionPath('wifi') },
-      { id: 'house-manual', label: 'House manual', summary: home.house_manual || 'Add details', placeholder: !home.house_manual, to: sectionPath('house-manual') },
-      { id: 'house-rules', label: 'House rules', summary: savedHouseRules.value.join('\n') || 'Add details', placeholder: !savedHouseRules.value.length, to: sectionPath('house-rules') },
-      { id: 'checkout-instructions', label: 'Checkout instructions', summary: home.checkout_instructions.length ? `${home.checkout_instructions.length} ${home.checkout_instructions.length === 1 ? 'instruction' : 'instructions'}` : 'Add details', placeholder: !home.checkout_instructions.length, to: sectionPath('checkout-instructions') },
+      { id: 'arrival-time', label: '', get summary() { return `${stayCheckInWindow(saved.stay!.check_in_time, saved.stay!.check_in_end_time)} · ${saved.stay!.check_out_time ?? t('cms.checkout_time_not_set')}` }, to: sectionPath('arrival-time') },
+      { id: 'directions', get label() { return t('cms.directions') }, get summary() { return home.directions || t('cms.add_details') }, placeholder: !home.directions, to: sectionPath('directions') },
+      { id: 'check-in-method', get label() { return t('cms.check_in_method') }, get summary() { return home.check_in_method ? stayCheckInMethods(registryLocale.value)[home.check_in_method].label : t('cms.add_details') }, placeholder: !home.check_in_method, to: sectionPath('check-in-method') },
+      { id: 'wifi', get label() { return t('cms.wifi_details') }, get summary() { return home.wifi_network || t('cms.add_details') }, placeholder: !home.wifi_network, to: sectionPath('wifi') },
+      { id: 'house-manual', get label() { return t('cms.house_manual') }, get summary() { return home.house_manual || t('cms.add_details') }, placeholder: !home.house_manual, to: sectionPath('house-manual') },
+      { id: 'house-rules', get label() { return t('cms.house_rules') }, get summary() { return savedHouseRules.value.join('\n') || t('cms.add_details') }, placeholder: !savedHouseRules.value.length, to: sectionPath('house-rules') },
+      { id: 'checkout-instructions', get label() { return t('cms.checkout_instructions') }, get summary() { return home.checkout_instructions.length ? `${home.checkout_instructions.length} ${home.checkout_instructions.length === 1 ? t('cms.instruction') : t('cms.instructions_238fa2')}` : t('cms.add_details') }, placeholder: !home.checkout_instructions.length, to: sectionPath('checkout-instructions') },
       // What a clean must leave, for the cleaning team: Done asks for it.
-      { id: 'turnover-checklist', label: 'Turnover checklist', summary: home.turnover_checklist_items ? `${home.turnover_checklist_items} ${home.turnover_checklist_items === 1 ? 'item' : 'items'}` : 'Add details', placeholder: !home.turnover_checklist_items, to: sectionPath('turnover-checklist') },
+      { id: 'turnover-checklist', get label() { return t('cms.turnover_checklist') }, get summary() { return home.turnover_checklist_items ? `${home.turnover_checklist_items} ${home.turnover_checklist_items === 1 ? t('cms.item_4a33ea') : t('cms.items_5f3c4f')}` : t('cms.add_details') }, placeholder: !home.turnover_checklist_items, to: sectionPath('turnover-checklist') },
     ] }]
   }
   const otherDetails = definitions.value.filter(field => ![PRICING_NOTE_HANDLE, 'tagline'].includes(field.key) && !isStayFocusedDetail(field.key) && hasDetail(field)).map(field => ({
-    id: field.key, label: field.name, summary: detailSummary(field.key), placeholder: product.value!.details[field.key] === undefined, to: sectionPath(`attributes/${field.id}`),
+    id: field.key, label: field.name, summary: detailSummary(field.key), placeholder: saved!.details[field.key] === undefined, to: sectionPath(`attributes/${field.id}`),
   }))
   return [{
     id: 'item',
     items: [
-      { id: 'photo', label: 'Photos', summary: photoAssets.value.length ? `${photoAssets.value.length} ${photoAssets.value.length === 1 ? 'photo' : 'photos'}` : 'No photos yet', placeholder: !photoAssets.value.length, to: sectionPath('photo') },
-      { id: 'internal-name', label: 'Internal name', summary: form.internal_name, to: sectionPath('internal-name') },
-      { id: 'name', label: 'Listing title', summary: form.name || 'Not named yet', placeholder: !form.name, to: sectionPath('name') },
-      { id: 'description', label: 'Description', summary: form.description || 'Nothing written yet', placeholder: !form.description, to: sectionPath('description') },
-      ...(product.value.page
-        ? [{ id: 'page', label: 'Page content', summary: product.value.page.title, ...(canPreview.value ? { to: `/dashboard/${String(route.params.org_slug)}/website/pages/${encodeURIComponent(product.value.page.id)}` } : {}) }]
+      { id: 'photo', get label() { return t('cms.photos_5e3147') }, get summary() { return photoAssets.value.length ? `${photoAssets.value.length} ${photoAssets.value.length === 1 ? t('cms.photo_55c64d') : t('cms.photos')}` : t('cms.no_photos_yet') }, placeholder: !photoAssets.value.length, to: sectionPath('photo') },
+      { id: 'internal-name', get label() { return t('cms.internal_name') }, summary: form.internal_name, to: sectionPath('internal-name') },
+      { id: 'name', get label() { return t('cms.listing_title') }, get summary() { return form.name || t('cms.not_named_yet') }, placeholder: !form.name, to: sectionPath('name') },
+      { id: 'description', get label() { return t('cms.description') }, get summary() { return form.description || t('cms.nothing_written_yet') }, placeholder: !form.description, to: sectionPath('description') },
+      ...(saved.page
+        ? [{ id: 'page', get label() { return t('cms.page_content') }, summary: saved.page.title, ...(canPreview.value ? { to: `/dashboard/${String(route.params.org_slug)}/website/pages/${encodeURIComponent(saved.page.id)}` } : {}) }]
         : []),
-      { id: 'price', label: 'Nightly price', summary: priceSummary(), placeholder: priceSummary() === 'No price set', to: sectionPath('price') },
+      { id: 'price', get label() { return t('cms.nightly_price') }, summary: priceSummary(), placeholder: !priceLabel(saved, true) && !(typeof saved.details[PRICING_NOTE_HANDLE] === 'string' && saved.details[PRICING_NOTE_HANDLE].trim()), to: sectionPath('price') },
       {
         id: 'property-type',
-        label: 'Property type',
-        summary: product.value.stay?.listing_type
-          ? `${STAY_LISTING_TYPES[product.value.stay.listing_type].label}${product.value.stay.property_type_group ? ` · ${STAY_PROPERTY_TYPE_GROUPS[product.value.stay.property_type_group].label}` : ''}`
-          : product.value.stay?.property_type
-            ? `${STAY_PROPERTY_TYPES[product.value.stay.property_type].label}${product.value.stay.property_type_group ? ` · ${STAY_PROPERTY_TYPE_GROUPS[product.value.stay.property_type_group].label}` : ''}`
-            : 'Choose property type',
-        placeholder: !product.value.stay?.listing_type && !product.value.stay?.property_type,
+        get label() { return t('cms.property_type') },
+        get summary() { return saved.stay?.listing_type
+          ? `${stayListingTypes(registryLocale.value)[saved.stay.listing_type].label}${saved.stay.property_type_group ? ` · ${stayPropertyTypeGroups(registryLocale.value)[saved.stay.property_type_group].label}` : ''}`
+          : saved.stay?.property_type
+            ? `${stayPropertyTypes(registryLocale.value)[saved.stay.property_type].label}${saved.stay.property_type_group ? ` · ${stayPropertyTypeGroups(registryLocale.value)[saved.stay.property_type_group].label}` : ''}`
+            : t('cms.choose_property_type') },
+        placeholder: !saved.stay?.listing_type && !saved.stay?.property_type,
         to: sectionPath('property-type'),
       },
       {
         id: 'rooms',
-        label: 'Rooms and beds',
+        get label() { return t('cms.rooms_and_beds') },
         summary: roomsSummary(),
         placeholder: !form.stay_bedrooms && !form.stay_beds && !form.stay_bathrooms,
         to: sectionPath('rooms'),
       },
       {
         id: 'amenities',
-        label: 'Amenities',
-        summary: product.value.stay!.amenities.length
-          ? `${product.value.stay!.amenities.length} ${product.value.stay!.amenities.length === 1 ? 'amenity' : 'amenities'}`
-          : 'No amenities selected',
-        placeholder: !product.value.stay!.amenities.length,
+        get label() { return t('cms.amenities') },
+        get summary() { return saved.stay!.amenities.length
+          ? `${saved.stay!.amenities.length} ${saved.stay!.amenities.length === 1 ? t('cms.amenity') : t('cms.amenities_514362')}`
+          : t('cms.no_amenities_selected') },
+        placeholder: !saved.stay!.amenities.length,
         to: sectionPath('amenities'),
       },
       {
-        id: 'accessibility', label: 'Accessibility features',
-        summary: product.value.stay!.accessibility.filter(answer => answer.available !== null).map(answer => `${STAY_HOME_ACCESSIBILITY_FEATURES[answer.feature].label}${answer.available === false ? ': Not available' : ''}`).join(', ') || 'Add details',
-        placeholder: !product.value.stay!.accessibility.some(answer => answer.available !== null),
+        id: 'accessibility', get label() { return t('cms.accessibility_features') },
+        get summary() { return saved.stay!.accessibility.filter(answer => answer.available !== null).map(answer => `${stayHomeAccessibilityDefinitions(registryLocale.value)[answer.feature].label}${answer.available === false ? ': Not available' : ''}`).join(', ') || t('cms.add_details') },
+        placeholder: !saved.stay!.accessibility.some(answer => answer.available !== null),
         to: sectionPath('accessibility'),
       },
       {
         id: 'cancellation',
-        label: 'Cancellation policy',
-        summary: product.value.stay!.cancellation_policy
-          ? STAY_CANCELLATION_POLICIES[product.value.stay!.cancellation_policy].label
-          : 'No policy set',
-        placeholder: !product.value.stay!.cancellation_policy,
+        get label() { return t('cms.cancellation_policy') },
+        get summary() { return saved.stay!.cancellation_policy
+          ? stayCancellationPolicies(registryLocale.value)[saved.stay!.cancellation_policy].label
+          : t('cms.no_policy_set') },
+        placeholder: !saved.stay!.cancellation_policy,
         to: sectionPath('cancellation'),
       },
-      { id: 'agreement', label: agreementLabel('stay'), summary: product.value.agreement_template ? 'Your template' : product.value.agreement?.file_name ?? 'None', placeholder: !product.value.agreement && !product.value.agreement_template, to: sectionPath('agreement') },
-      { id: 'availability', label: 'Availability', summary: `${product.value.stay!.min_nights} ${product.value.stay!.min_nights === 1 ? 'night' : 'nights'} minimum`, to: sectionPath('availability') },
-      { id: 'guests', label: 'Number of guests', summary: `${product.value.stay!.max_guests} ${product.value.stay!.max_guests === 1 ? 'guest' : 'guests'}`, to: sectionPath('guests') },
-      { id: 'security-deposit', label: 'Security deposit', summary: product.value.stay!.deposit_minor === null ? 'None' : `${minorAmountToMajor(product.value.stay!.deposit_minor, currency)} ${currency}`, placeholder: product.value.stay!.deposit_minor === null, to: sectionPath('security-deposit') },
-      { id: 'house-rules', label: 'House rules', summary: savedHouseRules.value.join('\n') || 'Add details', placeholder: !savedHouseRules.value.length, to: sectionPath('house-rules') },
-      { id: 'guest-safety', label: 'Guest safety', summary: savedSafety.value.join('\n') || 'Add details', placeholder: !savedSafety.value.length, to: sectionPath('guest-safety') },
-      { id: 'location', label: 'Location', summary: stayLocationError.value || (stayLocation.value ? formatPostalAddress(stayLocation.value.address) || 'Add address' : 'Loading location…'), placeholder: !stayLocation.value?.address, to: sectionPath('location') },
-      { id: 'team', label: 'Looked after by', summary: stayAssigneeSummary(), to: sectionPath('team') },
-      { id: 'questions', label: 'Questions', icon: 'i-lucide-message-square-text', summary: formQuestionsSummary(product.value.stay!.questions), placeholder: !product.value.stay!.questions.length, to: sectionPath('questions') },
+      { id: 'agreement', label: agreementLabel('stay', false, registryLocale.value), get summary() { return saved.agreement_template ? t('cms.your_template') : saved.agreement?.file_name ?? t('cms_semantics.no_agreement') }, placeholder: !saved.agreement && !saved.agreement_template, to: sectionPath('agreement') },
+      { id: 'availability', get label() { return t('cms.availability') }, get summary() { return t('cms.value_1_value_2_minimum', { value_1: saved.stay!.min_nights, value_2: saved.stay!.min_nights === 1 ? t('cms.night') : t('cms.nights') }) }, to: sectionPath('availability') },
+      { id: 'guests', get label() { return t('cms.number_of_guests') }, get summary() { return `${saved.stay!.max_guests} ${saved.stay!.max_guests === 1 ? t('cms.guest_84983c') : t('cms.guests_21d1f8')}` }, to: sectionPath('guests') },
+      { id: 'security-deposit', get label() { return t('cms.security_deposit') }, get summary() { return saved.stay!.deposit_minor === null ? t('cms_semantics.no_deposit') : `${minorAmountToMajor(saved.stay!.deposit_minor, currency)} ${currency}` }, placeholder: saved.stay!.deposit_minor === null, to: sectionPath('security-deposit') },
+      { id: 'house-rules', get label() { return t('cms.house_rules') }, get summary() { return savedHouseRules.value.join('\n') || t('cms.add_details') }, placeholder: !savedHouseRules.value.length, to: sectionPath('house-rules') },
+      { id: 'guest-safety', get label() { return t('cms.guest_safety') }, get summary() { return savedSafety.value.join('\n') || t('cms.add_details') }, placeholder: !savedSafety.value.length, to: sectionPath('guest-safety') },
+      { id: 'location', get label() { return t('cms.location') }, get summary() { return stayLocationError.value || (stayLocation.value ? formatPostalAddress(stayLocation.value.address) || t('cms.add_address') : t('cms.loading_location_f251d6')) }, placeholder: !stayLocation.value?.address, to: sectionPath('location') },
+      { id: 'team', get label() { return t('cms.looked_after_by') }, summary: stayAssigneeSummary(), to: sectionPath('team') },
+      { id: 'questions', get label() { return t('cms.questions') }, icon: 'i-lucide-message-square-text', summary: formQuestionsSummary(saved.stay!.questions, locale.value), placeholder: !saved.stay!.questions.length, to: sectionPath('questions') },
       ...otherDetails,
       ...(form.collection_ids.length ? [{ id: 'collections', label: sectionLabels.collections, summary: collectionsSummary(), to: sectionPath('collections') }] : []),
       {
         id: 'publication',
-        label: draftStay.value ? 'Complete steps to publish' : published.value ? 'Listed' : 'Unlisted',
+        get label() { return draftStay.value ? t('cms.complete_steps_to_publish') : published.value ? t('cms.listed') : t('cms.unlisted') },
         lead: draftStay.value ? { icon: 'i-lucide-list-checks' } : undefined,
-        summary: draftStay.value ? (stayHasNightlyPrice.value ? stayHostProfilePublished.value ? 'Review and publish your listing' : 'Publish your host profile' : 'Add a nightly price') : published.value ? (product.value.active ? 'Your listing is visible on your website.' : 'Your listing is visible. Bookings are paused.') : 'Your listing is hidden from your website. Publish it when you’re ready.',
+        get summary() { return draftStay.value ? (stayHasNightlyPrice.value ? stayHostProfilePublished.value ? t('cms.review_and_publish_your_listing') : t('cms.publish_your_host_profile') : t('cms.add_a_nightly_price')) : published.value ? (saved.active ? t('cms.your_listing_is_visible_on_your_website') : t('cms.your_listing_is_visible_bookings_are_paused')) : t('cms.your_listing_is_hidden_from_your_website_publish_it_when_you_re') },
         status: draftStay.value ? undefined : published.value ? 'success' as const : 'neutral' as const,
         to: sectionPath('publication'),
       },
@@ -1436,7 +1439,7 @@ const openSections = computed(() => [...navigationGroups.value.flatMap(group => 
 // moving between leaves reuses this component.
 watchEffect(() => {
   if (isNew.value) {
-    if (detailKey.value || !managesCatalog.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+    if (detailKey.value || !managesCatalog.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
     return
   }
   // A product that failed to load has no rows, and every real section would
@@ -1446,7 +1449,7 @@ watchEffect(() => {
   // read shows its own state rather than rejecting the concern being opened.
   if (arrivalTab.value && (!arrivalHome.value || arrivalError.value)) return
   if (detailKey.value && (product.value.kind === 'stay' || offeringScreen.value) && !openSections.value.includes(detailKey.value)) {
-    showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+    showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
   }
 })
 
@@ -1500,12 +1503,12 @@ function catalogShapeOf() {
 }
 
 function isSafetyConcern(concern: unknown): concern is StaySafetySection {
-  return typeof concern === 'string' && Object.hasOwn(STAY_SAFETY_SECTIONS, concern)
+  return typeof concern === 'string' && Object.hasOwn(staySafetySections(registryLocale.value), concern)
 }
 
 function payload(concern?: ProductConcern) {
   if (!isNew.value) {
-    if (!editVersion.value) throw new Error('Read the saved product before editing it.')
+    if (!editVersion.value) throw new Error(t('cms.read_the_saved_product_before_editing_it'))
     const version = { updated_at: editVersion.value }
     if (editorKey.value === 'internal-name') return { ...version, stay: { internal_name: form.internal_name.trim() } }
     if (editorKey.value === 'name') return { ...version, name: form.name.trim() }
@@ -1516,7 +1519,7 @@ function payload(concern?: ProductConcern) {
     }
     if (editorKey.value === 'attributes') {
       const field = definitions.value.find(entry => entry.id === route.params.definition_id)
-      if (!field) throw new Error('Choose a product detail before saving.')
+      if (!field) throw new Error(t('cms.choose_a_product_detail_before_saving'))
       return { ...version, details_mode: 'merge', details: { [field.key]: form.details[field.key] ?? null } }
     }
   }
@@ -1527,7 +1530,7 @@ function payload(concern?: ProductConcern) {
     if (editorKey.value === 'kind') return { ...version, kind: assertProductKind(form.kind) }
     if (editorKey.value === 'price' && typeof route.params.product_variant_id === 'string') {
       const variant = form.variants.find(entry => entry.id === route.params.product_variant_id)
-      if (!variant) throw new Error('Choose a saved variant before editing its price.')
+      if (!variant) throw new Error(t('cms.choose_a_saved_variant_before_editing_its_price'))
       const selection = { currency, location_id: priceLocationId(), at: new Date().toISOString() }
       const typed = variant.price_major.trim(), loaded = variant.loaded_price_major.trim()
       // Changing how it is charged retires the offer it was and adds the one it becomes, in the same save.
@@ -1541,7 +1544,7 @@ function payload(concern?: ProductConcern) {
         ...(form.variants.length === 1 ? { details_mode: 'merge', details: { [PRICING_NOTE_HANDLE]: form.details[PRICING_NOTE_HANDLE] || null } } : {}),
       }
     }
-    throw new Error('This product setting has its own save action.')
+    throw new Error(t('cms.this_product_setting_has_its_own_save_action'))
   }
   if (form.kind === 'stay' && !isNew.value && editorKey.value === 'amenities') return { stay: { amenities: form.stay_amenities } }
   if (form.kind === 'stay' && !isNew.value && editorKey.value === 'location' && STAY_LOCATION_DETAIL_KEYS.some(key => key === route.params.field)) {
@@ -1549,7 +1552,7 @@ function payload(concern?: ProductConcern) {
     return { details_mode: 'merge', details: { [key]: form.details[key] ?? null } }
   }
   if (isSafetyConcern(concern)) {
-    if (product.value?.kind !== 'stay') throw new Error('Guest safety requires a place to stay.')
+    if (product.value?.kind !== 'stay') throw new Error(t('cms.guest_safety_requires_a_place_to_stay'))
     return {
       details_mode: 'merge',
       details: Object.fromEntries(staySafetySectionKeys(concern).map(key => [key, form.details[key] ?? null])),
@@ -1560,12 +1563,12 @@ function payload(concern?: ProductConcern) {
     }
   }
   if (concern === 'arrival-time') {
-    if (!product.value?.stay) throw new Error('Arrival times require a place to stay.')
+    if (!product.value?.stay) throw new Error(t('cms.arrival_times_require_a_place_to_stay'))
     return { stay: { check_in_time: form.check_in_time || null, check_in_end_time: form.check_in_end_time || null, check_out_time: form.check_out_time || null } }
   }
   if (concern === 'house-rules' || concern === 'additional-rules') {
     const stay = product.value?.stay
-    if (!stay) throw new Error('House rules require a place to stay.')
+    if (!stay) throw new Error(t('cms.house_rules_require_a_place_to_stay'))
     const keys = concern === 'additional-rules' ? ['house_rules'] : mainHouseRuleKeys
     return {
       details_mode: 'merge',
@@ -1707,7 +1710,7 @@ const saveDisabled = computed(() => saving.value
     || !retryStayDefault.value && (editVersion.value !== product.value.updated_at || sectionUnchanged.value && !saveError.value)))
 const pageTitle = computed(() => isNew.value ? newTitle.value : (experienceEditor.value ? product.value?.name : form.name) || itemLabel.value)
 // Saving a draft never makes it publicly available or enables consultations.
-const saveLabel = computed(() => isNew.value ? `${createdProductId.value ? 'Finish creating' : creationSubmitted.value && saveError.value ? 'Retry creating' : 'Create'} ${creationNoun.value}` : 'Save')
+const saveLabel = computed(() => isNew.value ? `${createdProductId.value ? t('cms.finish_creating') : creationSubmitted.value && saveError.value ? t('cms.retry_creating') : t('cms.create')} ${creationNoun.value}` : t('cms.save'))
 
 const closeTo = ref<string | null>(null)
 async function save(target?: string, concern?: ProductConcern) {
@@ -1871,7 +1874,7 @@ async function commit(concern?: ProductConcern) {
       if (isNavigationFailure(result)) throw result
     }
   } catch (error) {
-    saveError.value = getErrorMessage(error, `Failed to save ${itemLabel.value.toLowerCase()}`)
+    saveError.value = getErrorMessage(error, t('cms.failed_to_save_value_1', { value_1: itemLabel.value.toLowerCase() }))
     // Only the canonical planner can prove the request never reached its write.
     // A lost response, accepted Product or failed placement keeps its intent.
     if (isNew.value && !createdProductId.value && error instanceof ApiClientError
@@ -1883,7 +1886,7 @@ async function commit(concern?: ProductConcern) {
       try {
         await reload()
         if (scheduleDraft) await reloadSchedule()
-      } catch (readError) { saveError.value += ` ${getErrorMessage(readError, 'The saved listing could not be read again')}` }
+      } catch (readError) { saveError.value += ` ${getErrorMessage(readError, t('cms.the_saved_listing_could_not_be_read_again'))}` }
       restoreDraft()
     }
   } finally {
@@ -1901,9 +1904,9 @@ async function savePublication() {
 /** The one location the Locations leaf has open: offered there, and shown there. */
 async function saveLocation() {
   const target = typeof route.params.location_id === 'string' ? route.params.location_id : null
-  if (!target) throw new Error('Choose a location.')
+  if (!target) throw new Error(t('cms.choose_a_location_9266e4'))
   const entry = form.locations[target]
-  if (!entry) throw new Error('This location has no settings to save.')
+  if (!entry) throw new Error(t('cms.this_location_has_no_settings_to_save'))
   await dashboardApi(`/api/editor/organizations/${organizationId}/products/${productId.value}/locations/${encodeURIComponent(target)}`, {
     method: 'PUT', body: { active: entry.active, published: entry.published }, validate: isRecord,
   })
@@ -1941,8 +1944,8 @@ async function saveBooking(concern: BookingConcern) {
 // ── Editing the weekly schedule ─────────────────────────
 // Product owns duration and guest limits; the weekly schedule owns start times.
 const WEEKDAYS = [
-  { value: 1, label: 'Monday' }, { value: 2, label: 'Tuesday' }, { value: 3, label: 'Wednesday' },
-  { value: 4, label: 'Thursday' }, { value: 5, label: 'Friday' }, { value: 6, label: 'Saturday' }, { value: 0, label: 'Sunday' },
+  { value: 1, get label() { return t('cms.monday') } }, { value: 2, get label() { return t('cms.tuesday') } }, { value: 3, get label() { return t('cms.wednesday') } },
+  { value: 4, get label() { return t('cms.thursday') } }, { value: 5, get label() { return t('cms.friday') } }, { value: 6, get label() { return t('cms.saturday') } }, { value: 0, get label() { return t('cms.sunday') } },
 ]
 function slotsFor(weekday: number) {
   return schedule.value.filter(slot => slot.weekday === weekday)
@@ -1957,9 +1960,9 @@ function removeSlot(slot: ScheduleSlotDraft) {
 /** Replace this weekday while retaining the other days read from the canonical writer. */
 async function saveSchedule(weekday: number) {
   const id = locationId.value
-  if (scheduleError.value || !scheduleData.value) throw new Error('Load the schedule before saving times.')
+  if (scheduleError.value || !scheduleData.value) throw new Error(t('cms.load_the_schedule_before_saving_times'))
   const day = slotsFor(weekday)
-  if (!day.every(scheduleSlotValid) || new Set(day.map(slot => slot.start_time.trim())).size !== day.length) throw new Error('Choose a different, valid start time for each session.')
+  if (!day.every(scheduleSlotValid) || new Set(day.map(slot => slot.start_time.trim())).size !== day.length) throw new Error(t('cms.choose_a_different_valid_start_time_for_each_session'))
   const { rules } = await dashboardApi(`${scheduleUrl()}?location_id=${encodeURIComponent(id ?? 'online')}`, { validate: isRuleList })
   const slots = [...rules.filter(rule => rule.weekday !== weekday).map(rule => ruleWrite(ruleDraft(rule))), ...day.map(ruleWrite)]
   await dashboardApi(scheduleUrl(), { method: 'PUT', body: { location_id: id, slots }, validate: isRecord })
@@ -2016,7 +2019,7 @@ async function createPage() {
     // The page is edited where every page is.
     await navigateTo(`/dashboard/${String(route.params.org_slug)}/website/pages/${encodeURIComponent(created.page.id)}`)
   } catch (error) {
-    saveError.value = getErrorMessage(error, 'Failed to create the page')
+    saveError.value = getErrorMessage(error, t('cms.failed_to_create_the_page'))
   } finally {
     saving.value = false
   }
@@ -2034,7 +2037,7 @@ async function setPrimaryImage(assetId: string | null) {
     await reload()
     if (product.value) loadForm(product.value)
   } catch (error) {
-    photoError.value = getErrorMessage(error, 'Failed to update the photo')
+    photoError.value = getErrorMessage(error, t('cms.failed_to_update_the_photo'))
   }
 }
 
@@ -2056,7 +2059,7 @@ async function changeGallery(change: () => Promise<void>) {
   try {
     await change()
   } catch (error) {
-    photoError.value = getErrorMessage(error, 'Failed to update the media')
+    photoError.value = getErrorMessage(error, t('cms.failed_to_update_the_media'))
   }
   choosingGalleryPhoto.value = false
   // Whatever the outcome: a failed change may have made part of its writes.
@@ -2064,7 +2067,7 @@ async function changeGallery(change: () => Promise<void>) {
     await reload()
     if (product.value) loadForm(product.value)
   } catch (error) {
-    photoError.value ??= getErrorMessage(error, 'Failed to read the media again')
+    photoError.value ??= getErrorMessage(error, t('cms.failed_to_read_the_media_again'))
   }
 }
 
@@ -2123,12 +2126,12 @@ async function changeStayPhotos(change: () => Promise<unknown>): Promise<boolean
   photoError.value = null
   let changed = false
   try {
-    if (product.value?.kind !== 'stay' || loadError.value) throw new Error('Load this listing before changing its photos.')
+    if (product.value?.kind !== 'stay' || loadError.value) throw new Error(t('cms.load_this_listing_before_changing_its_photos'))
     try {
       await change()
       changed = true
     } catch (error) {
-      photoError.value = getErrorMessage(error, 'The photos could not be saved')
+      photoError.value = getErrorMessage(error, t('cms.the_photos_could_not_be_saved'))
     }
     // Publication can fail after a placement committed. Re-read in either
     // case, while keeping the submitted draft and the original failure.
@@ -2136,12 +2139,12 @@ async function changeStayPhotos(change: () => Promise<unknown>): Promise<boolean
       await reload()
     if (product.value) loadForm(product.value)
     } catch (error) {
-      const reason = getErrorMessage(error, 'Read failed')
-      photoError.value = photoError.value ? `${photoError.value} The photos could not be read again: ${reason}` : `The photos could not be read again: ${reason}`
+      const reason = getErrorMessage(error, t('cms.read_failed'))
+      photoError.value = photoError.value ? t('cms.value_1_the_photos_could_not_be_read_again_value_2', { value_1: photoError.value, value_2: reason }) : t('cms.the_photos_could_not_be_read_again_value_1', { value_1: reason })
     }
     return changed && !photoError.value
   } catch (error) {
-    photoError.value = getErrorMessage(error, 'The photos could not be saved')
+    photoError.value = getErrorMessage(error, t('cms.the_photos_could_not_be_saved'))
     return false
   } finally {
     saving.value = false
@@ -2150,7 +2153,7 @@ async function changeStayPhotos(change: () => Promise<unknown>): Promise<boolean
 
 async function addStayPhoto(assetId: string, roomId?: string) {
   return await changeStayPhotos(async () => {
-    if (photoAssets.value.some(photo => photo.asset_id === assetId)) throw new Error('This photo is already on the listing.')
+    if (photoAssets.value.some(photo => photo.asset_id === assetId)) throw new Error(t('cms.this_photo_is_already_on_the_listing'))
     await dashboardApi(stayPhotoUrl(), { method: 'POST', body: { asset_id: assetId, ...(roomId ? { room_id: roomId } : {}) }, validate: isStayPhotoMutation })
   })
 }
@@ -2189,7 +2192,7 @@ async function createStayPhotoRoom(type: StayPhotoRoomType): Promise<StayPhotoRo
   })) return null
   const room = photoRooms.value.find(entry => entry.id === roomId)
   if (!room) {
-    photoError.value = 'The room was added, but it could not be read again.'
+    photoError.value = t('cms.the_room_was_added_but_it_could_not_be_read_again')
     return null
   }
   return room
@@ -2213,8 +2216,8 @@ async function updateStayAccessibility(accessibility: StayHomeAccessibility, exp
       if (!isRecord(value) || !isRecord(value.home)) return false
       const home = value.home
       return isStayPhotoMutation(value) && Array.isArray(home.accessibility)
-        && home.accessibility.length === Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).length
-        && home.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES)[index])
+        && home.accessibility.length === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value)).length
+        && home.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value))[index])
     },
   }))
 }
@@ -2231,8 +2234,8 @@ async function moveStayPhotos(photos: Array<{ photo_id: string; expected_room_id
 const productLocalizationFields = computed(() => {
   const row = product.value
   const fields: Array<{ key: string, label: string, source: string | readonly string[] | null | undefined, kind?: 'string-list', multiline?: boolean, rows?: number }> = [
-    { key: 'name', label: 'Name', source: row?.name },
-    { key: 'description', label: 'Description', source: row?.description, multiline: true, rows: 4 },
+    { key: 'name', get label() { return t('cms.name') }, source: row?.name },
+    { key: 'description', get label() { return t('cms.description') }, source: row?.description, multiline: true, rows: 4 },
   ]
   for (const definition of definitions.value) {
     if (!definition.localizable) continue
@@ -2284,9 +2287,9 @@ async function loadProductLocalization(locale: string): Promise<Record<string, u
 
 async function saveProductLocalization(locale: string, submitted: Record<string, unknown>): Promise<void> {
   const row = product.value
-  if (!row) throw new Error(`The ${itemLabel.value.toLowerCase()} is unavailable.`)
+  if (!row) throw new Error(t('cms.the_value_1_is_unavailable', { value_1: itemLabel.value.toLowerCase() }))
   const state = productLocalizationState
-  if (!state || state.productId !== row.id || state.locale !== locale) throw new Error('Choose the language again before saving.')
+  if (!state || state.productId !== row.id || state.locale !== locale) throw new Error(t('cms.choose_the_language_again_before_saving'))
   const values = Object.fromEntries(['name', 'description', 'marketing_features', 'unit_label', 'details', 'questions']
     .filter(key => Object.hasOwn(state.values, key)).map(key => [key, structuredClone(state.values[key])]))
   const details = isRecord(values.details) ? values.details : {}
@@ -2334,7 +2337,7 @@ provide(productEditorKey, {
   stayLocationError,
   organizationLocations,
   allOrganizationLocations: computed(() => allOrganizationLocations.value),
-  organizationLocationsError: computed(() => locationsError.value ? getErrorMessage(locationsError.value, 'Locations could not be loaded') : null),
+  organizationLocationsError: computed(() => locationsError.value ? getErrorMessage(locationsError.value, t('cms.locations_could_not_be_loaded')) : null),
   collections,
   sectionPath,
   definitions: computed(() => definitions.value.filter(field => !(STAY_HOUSE_RULE_DETAIL_KEYS as readonly string[]).includes(field.key) && !(STAY_SAFETY_DETAIL_KEYS as readonly string[]).includes(field.key))),

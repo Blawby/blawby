@@ -12,11 +12,11 @@
         color="neutral"
         variant="soft"
         square
-        aria-label="Website preferences"
+        :aria-label="$t('cms.website_preferences')"
         :to="preferencesPath"
       />
     </template>
-    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Settings could not be loaded" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="loadError" :title="$t('cms.settings_could_not_be_loaded')" :description="loadError" />
     <template v-else>
       <!-- Status card (Airbnb parity: flat #F7F7F7 background, no hover, no border, no shadow) -->
       <div v-if="surface === 'settings'" class="mb-4">
@@ -99,7 +99,7 @@
                 class="size-10 sm:size-12 text-neutral-300 dark:text-neutral-600 transition-transform duration-300 group-hover:scale-110"
               />
               <span class="absolute top-2.5 left-2.5 bg-white/95 dark:bg-neutral-900/95 text-neutral-900 dark:text-neutral-100 shadow-sm text-xs font-semibold px-2.5 py-1 rounded-full">
-                {{ pagesCount }} {{ pagesCount === 1 ? 'page' : 'pages' }}
+                {{ pagesCount }} {{ pagesCount === 1 ? $t('cms.page_366031') : $t('cms.pages_bfa062') }}
               </span>
             </div>
           </div>
@@ -161,9 +161,7 @@
             </div>
 
             <!-- + X more text if more than 3 -->
-            <p v-if="blogRemainingCount > 0" class="pt-1 text-sm text-muted font-medium">
-              + {{ blogRemainingCount }} more
-            </p>
+            <p v-if="blogRemainingCount > 0" class="pt-1 text-sm text-muted font-medium"> {{ $t('cms.value_1_more', { value_1: blogRemainingCount }) }} </p>
           </div>
           <div v-else class="mt-3 flex items-center gap-3 text-muted">
             <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#F7F7F7] dark:bg-neutral-800">
@@ -208,9 +206,7 @@
             </div>
 
             <!-- + X more text if more than 3 -->
-            <p v-if="postRemainingCount > 0" class="pt-1 text-sm text-muted font-medium">
-              + {{ postRemainingCount }} more
-            </p>
+            <p v-if="postRemainingCount > 0" class="pt-1 text-sm text-muted font-medium"> {{ $t('cms.value_1_more', { value_1: postRemainingCount }) }} </p>
           </div>
           <div v-else class="mt-3 flex items-center gap-3 text-muted">
             <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#F7F7F7] dark:bg-neutral-800">
@@ -271,7 +267,7 @@
             @click="navigateTo(`${brandPath}/logo`)"
           >
             <UIcon name="i-lucide-camera" class="size-4 text-highlighted" />
-            <span>Edit</span>
+            <span>{{ $t('cms.edit') }}</span>
           </button>
         </div>
       </div>
@@ -288,7 +284,7 @@
           @click="navigateTo(brandPath)"
           @keydown.enter="navigateTo(brandPath)"
         >
-          <h2 class="text-xl sm:text-2xl font-bold text-highlighted tracking-tight">About the business</h2>
+          <h2 class="text-xl sm:text-2xl font-bold text-highlighted tracking-tight">{{ $t('cms.about_the_business') }}</h2>
 
           <div class="mt-6 flex items-center justify-between gap-6 sm:gap-10">
             <!-- Left Column: Avatar + Brand name + Vertical -->
@@ -321,16 +317,14 @@
                 class="pb-3 rounded-xl -mx-2 px-2 transition hover:bg-[#F7F7F7] dark:hover:bg-neutral-800/60 cursor-pointer"
                 role="button"
                 tabindex="0"
-                aria-label="View reviews"
+                :aria-label="$t('cms.view_reviews')"
                 @click.stop="navigateTo(reviewsPath)"
                 @keydown.enter.stop="navigateTo(reviewsPath)"
               >
                 <div class="text-xl sm:text-2xl font-bold text-highlighted">
                   {{ brandReviewsCount }}
                 </div>
-                <div class="text-xs text-muted font-medium">
-                  Reviews
-                </div>
+                <div class="text-xs text-muted font-medium"> {{ $t('cms.reviews') }} </div>
               </div>
 
               <!-- Rating (clickable) -->
@@ -338,16 +332,14 @@
                 class="py-3 rounded-xl -mx-2 px-2 transition hover:bg-[#F7F7F7] dark:hover:bg-neutral-800/60 cursor-pointer"
                 role="button"
                 tabindex="0"
-                aria-label="View rating and reviews"
+                :aria-label="$t('cms.view_rating_and_reviews')"
                 @click.stop="navigateTo(reviewsPath)"
                 @keydown.enter.stop="navigateTo(reviewsPath)"
               >
                 <div class="flex items-center text-xl sm:text-2xl font-bold text-highlighted">
                   {{ brandRatingText }}<span v-if="brandHasRating" class="text-base sm:text-lg ml-0.5">★</span>
                 </div>
-                <div class="text-xs text-muted font-medium">
-                  Rating
-                </div>
+                <div class="text-xs text-muted font-medium"> {{ $t('cms.rating') }} </div>
               </div>
 
               <!-- Years active -->
@@ -356,7 +348,7 @@
                   {{ brandYearsActive }}
                 </div>
                 <div class="text-xs text-muted font-medium">
-                  {{ brandYearsActive === 1 ? 'Year active' : 'Years active' }}
+                  {{ brandYearsActive === 1 ? $t('cms.year_active') : $t('cms.years_active') }}
                 </div>
               </div>
             </div>
@@ -374,7 +366,7 @@
           icon="i-lucide-x"
           color="neutral"
           variant="ghost"
-          aria-label="Close"
+          :aria-label="$t('cms.close')"
           class="absolute -top-2 -left-2 size-10 rounded-full justify-center"
           @click="statusModalOpen = false"
         />
@@ -389,19 +381,19 @@
         </div>
 
         <h2 class="mt-3 text-xl sm:text-2xl font-semibold text-highlighted">
-          {{ isPublished ? 'Take your website offline?' : 'Ready to publish your website?' }}
+          {{ isPublished ? $t('cms.take_your_website_offline') : $t('cms.ready_to_publish_your_website') }}
         </h2>
         <p class="mt-2 text-sm text-muted max-w-sm mx-auto leading-relaxed">
           {{ isPublished
-            ? 'Only members with dashboard access or a preview link will be able to view the site. Visitors will see an offline notice.'
-            : 'Anyone can visit your website once it’s public.' }}
+            ? $t('cms.only_members_with_dashboard_access_or_a_preview_link_will_be_able')
+            : $t('cms.anyone_can_visit_your_website_once_it_s_public') }}
         </p>
         <p v-if="!isPublished && loadedSettings?.public_url" class="mt-3 break-all text-sm">{{ loadedSettings.public_url }}</p>
         <UAlert v-if="editorError" class="mt-4" color="error" :description="editorError" />
 
         <div class="mt-8 space-y-3">
           <UButton
-            :label="isPublished ? 'Switch to draft' : 'Make public'"
+            :label="isPublished ? $t('cms.switch_to_draft') : $t('cms.make_public')"
             color="neutral"
             variant="solid"
             size="xl"
@@ -412,7 +404,7 @@
             @click="toggleStatusFromModal"
           />
           <UButton
-            label="Cancel"
+            :label="$t('cms.cancel')"
             color="neutral"
             variant="ghost"
             size="xl"
@@ -518,7 +510,7 @@ export interface OrganizationSettingsResponse {
   /** The owner's header and footer links, or null while the site uses its automatic ones. */
   navigation: StoredSiteNavigation | null
   navigation_revision: string
-  vertical?: string
+  vertical: string
   reviews_count?: number
   average_rating?: number
   created_at?: string
@@ -576,17 +568,21 @@ export const organizationSettingsEditorKey = Symbol('organization-settings-edito
 import type { CatalogRow } from '~/shared/catalog-screen'
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
 import EditorNavigationList, { type EditorNavigationItem } from '~/components/dashboard/EditorNavigationList.vue'
-import { isLodgingConfirmationMode, type LodgingBookingChoice, type LodgingBookingPolicy, type LodgingConfirmationMode } from '~/shared/lodging-booking'
+import { isLodgingConfirmationMode, lodgingBookingChoices, type LodgingBookingChoice, type LodgingBookingPolicy, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { isCurrencyCode } from '~/shared/currencies'
-import { isOrganizationFontPreset } from '~/shared/organization-fonts'
+import { isOrganizationFontPreset, organizationFontOptions } from '~/shared/organization-fonts'
 import { parseSitePalette } from '~/shared/site-palette'
 import { getErrorMessage } from '~/utils/errors'
 import { needsWebsiteSettings } from '~/utils/dashboard-document'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
 import { isTenantPageListResponse, websiteSettingsKey, type PageTask, type TenantPageListRow } from '~/composables/useTenantPageDraft'
-import { websitePreferencesRows, type WebsiteSettingsDisplay } from '~/shared/organization-settings'
+import { websitePreferencesRows, websiteSettingsDisplay, consultationChoiceDefinitions, type WebsiteSettingsDisplay } from '~/shared/organization-settings'
 import { siteNavigationLabelKey, siteNavigationLabels } from '~/utils/site-navigation'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 const PageTasksModal = defineAsyncComponent(() => import('~/components/dashboard/PageTasksModal.vue'))
 
@@ -606,9 +602,9 @@ const panelId = computed(() => {
   return 'organization-website'
 })
 const navbarTitle = computed(() => {
-  if (surface.value === 'brand') return 'Brand'
-  if (surface.value === 'preferences') return 'Preferences'
-  return 'Website'
+  if (surface.value === 'brand') return t('cms.brand')
+  if (surface.value === 'preferences') return t('cms.preferences')
+  return t('cms.website')
 })
 // The level runs while setup is still synchronous: it injects the record the
 // `<RouterView>` above rendered, and an `await` before it would bind nothing.
@@ -643,6 +639,7 @@ const isSettingsResponse = (value: unknown): value is { success: boolean; settin
   isRecord(value) && typeof value.success === 'boolean' && isRecord(value.settings)
   && isRecord(value.settings.display) && [value.settings.display.status_label, value.settings.display.font_label, value.settings.display.vertical_label, value.settings.display.booking_title, value.settings.display.booking_summary].every(field => typeof field === 'string' && field.length > 0)
   && typeof value.settings.id === 'string' && typeof value.settings.name === 'string'
+  && typeof value.settings.vertical === 'string' && value.settings.vertical.length > 0
   && typeof value.settings.timezone === 'string' && typeof value.settings.default_currency === 'string'
   && (value.settings.subdomain === null || typeof value.settings.subdomain === 'string')
   && (value.settings.public_url === null || typeof value.settings.public_url === 'string')
@@ -701,9 +698,9 @@ const statusDotClass = computed(() => {
   return 'bg-muted'
 })
 const statusDescription = computed(() => {
-  if (form.status === 'active') return 'Anyone can visit the website, and search engines can list it.'
-  if (form.status === 'suspended') return 'Blawby has suspended this website. Contact support to restore it.'
-  return 'Your website is in draft mode and not visible to the public or search engines. Publish to go live.'
+  if (form.status === 'active') return t('cms.anyone_can_visit_the_website_and_search_engines_can_list_it')
+  if (form.status === 'suspended') return t('cms.blawby_has_suspended_this_website_contact_support_to_restore_it')
+  return t('cms.your_website_is_in_draft_mode_and_not_visible_to_the_public')
 })
 
 async function toggleStatusFromModal() {
@@ -716,39 +713,39 @@ async function toggleStatusFromModal() {
     form.status = nextStatus
     statusModalOpen.value = false
   } catch (error) {
-    editorError.value = getErrorMessage(error, 'Failed to update website status')
+    editorError.value = getErrorMessage(error, t('cms.failed_to_update_website_status'))
   } finally {
     togglingStatus.value = false
   }
 }
 const brandLocalizationFields = computed(() => [
-  { key: 'name', label: 'Brand name', source: loadedSettings.value?.name },
-  { key: 'brand_description', label: 'Description', source: loadedSettings.value?.brand_description, multiline: true, rows: 6 },
+  { key: 'name', get label() { return t('cms.brand_name') }, source: loadedSettings.value?.name },
+  { key: 'brand_description', get label() { return t('cms.description') }, source: loadedSettings.value?.brand_description, multiline: true, rows: 6 },
   // The navigation's own words; a link to a page takes the page's translated title.
-  ...siteNavigationLabels(loadedSettings.value?.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: `Navigation · ${label}`, source: label })),
+  ...siteNavigationLabels(loadedSettings.value?.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, get label() { return t('cms.navigation_value_1', { value_1: label }) }, source: label })),
 ])
 const navigationSummary = computed(() => {
   const navigation = loadedSettings.value?.navigation
-  if (!navigation) return 'Automatic'
+  if (!navigation) return t('cms.automatic')
   const parts = [navigation.header ? `${navigation.header.length} header ${navigation.header.length === 1 ? 'link' : 'links'}` : null, navigation.footer_columns ? `${navigation.footer_columns.length} footer ${navigation.footer_columns.length === 1 ? 'column' : 'columns'}` : null, navigation.header_action ? 'button' : null].filter(Boolean)
-  return parts.join(' · ') || 'Automatic'
+  return parts.join(' · ') || t('cms.automatic')
 })
 const nameCharactersRemaining = computed(() => 50 - form.name.length)
 const descriptionCharactersRemaining = computed(() => 500 - form.brand_description.length)
 
 function explicitSummary(value: string | null | undefined, empty = 'Not set') { return value?.trim() || empty }
 const brandItems = computed<EditorNavigationItem[]>(() => [
-  { id: 'name', label: 'Brand name', summary: explicitSummary(loadedSettings.value?.name), icon: 'i-lucide-building-2', to: `${brandPath.value}/name` },
-  { id: 'description', label: 'Description', summary: explicitSummary(loadedSettings.value?.brand_description), icon: 'i-lucide-file-text', to: `${brandPath.value}/description` },
-  { id: 'contact', label: 'Contact details', summary: explicitSummary(loadedSettings.value?.contact_email), icon: 'i-lucide-mail', to: `${brandPath.value}/contact` },
-  { id: 'announcement', label: 'Announcement', summary: loadedSettings.value?.announcement?.enabled ? explicitSummary(loadedSettings.value.announcement.headline) : 'Off', icon: 'i-lucide-megaphone', to: `${brandPath.value}/announcement` },
+  { id: 'name', get label() { return t('cms.brand_name') }, summary: explicitSummary(loadedSettings.value?.name), icon: 'i-lucide-building-2', to: `${brandPath.value}/name` },
+  { id: 'description', get label() { return t('cms.description') }, summary: explicitSummary(loadedSettings.value?.brand_description), icon: 'i-lucide-file-text', to: `${brandPath.value}/description` },
+  { id: 'contact', get label() { return t('cms.contact_details') }, summary: explicitSummary(loadedSettings.value?.contact_email), icon: 'i-lucide-mail', to: `${brandPath.value}/contact` },
+  { id: 'announcement', get label() { return t('cms.announcement') }, get summary() { return loadedSettings.value?.announcement?.enabled ? explicitSummary(loadedSettings.value.announcement.headline) : t('cms.off_ca7981') }, icon: 'i-lucide-megaphone', to: `${brandPath.value}/announcement` },
   // Every customer site has its colors; Blawby's own site keeps fixed ones.
-  ...(loadedSettings.value?.palette ? [{ id: 'color', label: 'Colors', summary: paletteSource.value === 'custom' ? 'Your colors' : 'Default colors', icon: 'i-lucide-palette', to: `${brandPath.value}/color` }] : []),
-  { id: 'font', label: 'Website font', summary: loadedSettings.value?.display.font_label, icon: 'i-lucide-type', to: `${brandPath.value}/font` },
-  { id: 'navigation', label: 'Navigation', summary: navigationSummary.value, icon: 'i-lucide-menu', to: `${brandPath.value}/navigation` },
-  { id: 'favicon', label: 'Favicon', summary: loadedSettings.value?.media?.some(item => item.slot === 'favicon') ? 'Icon selected' : 'Not set', icon: 'i-lucide-globe', to: `${brandPath.value}/favicon` },
-  { id: 'sharing-image', label: 'Social sharing image', summary: loadedSettings.value?.media?.some(item => item.slot === 'social_share') ? 'Image selected' : 'Not set', icon: 'i-lucide-share-2', to: `${brandPath.value}/sharing-image` },
-  { id: 'translations', label: 'Translations', summary: 'Translate the brand name, description and navigation', icon: 'i-lucide-languages', to: `${brandPath.value}?editMode=translations` },
+  ...(loadedSettings.value?.palette ? [{ id: 'color', get label() { return t('cms.colors') }, get summary() { return paletteSource.value === 'custom' ? t('cms.your_colors') : t('cms.default_colors') }, icon: 'i-lucide-palette', to: `${brandPath.value}/color` }] : []),
+  { id: 'font', get label() { return t('cms.website_font') }, summary: loadedSettings.value?.display.font_label, icon: 'i-lucide-type', to: `${brandPath.value}/font` },
+  { id: 'navigation', get label() { return t('cms.navigation') }, summary: navigationSummary.value, icon: 'i-lucide-menu', to: `${brandPath.value}/navigation` },
+  { id: 'favicon', get label() { return t('cms.favicon') }, get summary() { return loadedSettings.value?.media?.some(item => item.slot === 'favicon') ? t('cms.icon_selected') : t('cms.not_set') }, icon: 'i-lucide-globe', to: `${brandPath.value}/favicon` },
+  { id: 'sharing-image', get label() { return t('cms.social_sharing_image') }, get summary() { return loadedSettings.value?.media?.some(item => item.slot === 'social_share') ? t('cms.image_selected') : t('cms.not_set') }, icon: 'i-lucide-share-2', to: `${brandPath.value}/sharing-image` },
+  { id: 'translations', get label() { return t('cms.translations') }, get summary() { return t('cms.translate_the_brand_name_description_and_navigation') }, icon: 'i-lucide-languages', to: `${brandPath.value}?editMode=translations` },
 ])
 // The site's content lists and its Brand lead, because they are what the site is made of;
 // Pages is featured above with its 3-image fan stack;
@@ -846,7 +843,7 @@ const brandYearsActive = computed(() => {
 })
 
 const preferencesItems = computed(() => loadedSettings.value
-  ? websitePreferencesRows(String(route.params.org_slug), loadedSettings.value).filter(row => row.to) : [])
+  ? websitePreferencesRows(String(route.params.org_slug), loadedSettings.value, registryLocale.value).filter(row => row.to) : [])
 
 const navigationGroups = computed(() => {
   if (surface.value === 'brand') return [{ id: 'brand', items: brandItems.value }]
@@ -971,10 +968,13 @@ const { data: settingsResource, error: settingsResourceError, status: settingsRe
         && typeof editor.to === 'string' && editor.to.startsWith(`${settingsPath.value}/`))
       && 'source_locale' in value && typeof value.source_locale === 'string',
   }), { enabled: readsSettings })
-const loadedSettings = computed(() => settingsResource.value?.settings ?? null)
+const loadedSettings = computed(() => {
+  const saved = settingsResource.value?.settings
+  return saved ? { ...saved, display: websiteSettingsDisplay(saved, registryLocale.value) } : null
+})
 const loadError = computed(() => {
   const error = settingsResourceError.value
-  return error ? getErrorMessage(error, 'Failed to load website') : null
+  return error ? getErrorMessage(error, t('cms.failed_to_load_website')) : null
 })
 watch(settingsResource, (resource) => {
   if (!resource) return
@@ -1029,7 +1029,7 @@ async function finishSocialCardRefresh() {
     } while (next)
     await refreshSettings()
   } catch (error) {
-    editorError.value = getErrorMessage(error, 'Failed to advance the social-card refresh')
+    editorError.value = getErrorMessage(error, t('cms.failed_to_advance_the_social_card_refresh'))
   } finally {
     refreshingSocialCards.value = false
   }
@@ -1037,7 +1037,7 @@ async function finishSocialCardRefresh() {
 async function resetPalette() {
   saving.value = true
   editorError.value = null
-  try { await patchSettings({ palette: null }) } catch (error) { editorError.value = getErrorMessage(error, 'Failed to reset the colors') } finally { saving.value = false }
+  try { await patchSettings({ palette: null }) } catch (error) { editorError.value = getErrorMessage(error, t('cms.failed_to_reset_the_colors')) } finally { saving.value = false }
 }
 function mediaSummary(assetId: string | null) {
   return assetId ? loadedSettings.value?.media?.find(item => item.asset_id === assetId) ?? null : null
@@ -1075,7 +1075,7 @@ async function saveCurrentEditor() {
       case 'font': await patchSettings({ font_preset: form.font_preset }); break
       case 'contact': await patchSettings({ contact_email: form.contact_email.trim() }); break
       case 'currency': {
-        if (!form.default_currency) throw new Error('Choose the currency this organization prices in.')
+        if (!form.default_currency) throw new Error(t('cms.choose_the_currency_this_organization_prices_in'))
         await patchSettings({ default_currency: form.default_currency })
         break
       }
@@ -1087,7 +1087,7 @@ async function saveCurrentEditor() {
           break
         }
         const mode = form.consultation_mode
-        if (!loadedSettings.value?.consultation_choices?.some(choice => choice.value === mode)) throw new Error('This website has no booking to switch.')
+        if (!loadedSettings.value?.consultation_choices?.some(choice => choice.value === mode)) throw new Error(t('cms.this_website_has_no_booking_to_switch'))
         // The one writer of the consultation mode, shared with MCP's set_consultation_mode.
         const saved = await dashboardApi(`/api/editor/organizations/${organizationId}/consultation`, {
           method: 'PUT', query: { view: 'settings' }, body: { mode }, validate: (value): value is { settings: OrganizationSettingsResponse } => isSettingsResponse({ ...(isRecord(value) ? value : {}), success: true }),
@@ -1096,14 +1096,14 @@ async function saveCurrentEditor() {
         break
       }
     }
-  } catch (error) { editorError.value = getErrorMessage(error, 'Failed to save this setting') } finally { saving.value = false }
+  } catch (error) { editorError.value = getErrorMessage(error, t('cms.failed_to_save_this_setting')) } finally { saving.value = false }
 }
 async function saveInquiryQuestions(questions: readonly FormQuestionWrite[]) {
-  if (!loadedSettings.value) throw new Error('Read the website settings before editing the inquiry form.')
+  if (!loadedSettings.value) throw new Error(t('cms.read_the_website_settings_before_editing_the_inquiry_form'))
   await patchSettings({ inquiry_questions: questions, expected_inquiry_questions_revision: loadedSettings.value.inquiry_questions_revision })
 }
 async function saveNavigation(navigation: StoredSiteNavigation | null) {
-  if (!loadedSettings.value) throw new Error('Read the website settings before editing the navigation.')
+  if (!loadedSettings.value) throw new Error(t('cms.read_the_website_settings_before_editing_the_navigation'))
   await patchSettings({ navigation, expected_navigation_revision: loadedSettings.value.navigation_revision })
 }
 provide(organizationSettingsEditorKey, {
@@ -1124,10 +1124,10 @@ provide(organizationSettingsEditorKey, {
   vertical: computed(() => loadedSettings.value?.vertical ?? dashboard.organization.value?.vertical ?? null),
   paletteSource,
   resetPalette,
-  consultationChoices: computed(() => loadedSettings.value?.consultation_choices ?? []),
+  consultationChoices: computed(() => loadedSettings.value?.consultation_choices?.map(choice => consultationChoiceDefinitions(registryLocale.value)[choice.value]) ?? []),
   bookingTitle: bookingCardTitle,
-  fontChoices: computed(() => loadedSettings.value?.font_choices ?? []),
-  lodgingBookingChoices: computed(() => loadedSettings.value?.lodging_booking_choices ?? []),
+  fontChoices: computed(() => loadedSettings.value?.font_choices.map(choice => organizationFontOptions(registryLocale.value).find(option => option.value === choice.value)!) ?? []),
+  lodgingBookingChoices: computed(() => loadedSettings.value?.lodging_booking_choices?.map(choice => lodgingBookingChoices(registryLocale.value).find(option => option.value === choice.value)!) ?? []),
   mediaSummary,
   // A cancelled leaf puts the loaded settings back before it closes.
   revert: resetDraft,

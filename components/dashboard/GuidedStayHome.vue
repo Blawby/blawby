@@ -4,7 +4,7 @@
     :position="position" :total="flow?.steps.length" :next-label="step?.action" :back-label="finishing ? undefined : flow?.back_label"
     :exit-label="finishing ? undefined : flow?.exit_label ?? 'Save & exit'" :exit-disabled="uploadingPhotos || !step || draftChanged" :busy="pending || selectingAddress"
     :disabled="incomplete || uploadingPhotos || draftChanged" @next="advance" @back="back" @exit="saveAndExit">
-    <DashboardContentLoading v-if="!step && pending" label="Loading setup" />
+    <DashboardContentLoading v-if="!step && pending" :label="$t('cms.loading_setup')" />
     <fieldset v-if="step" :inert="finishing">
       <div v-if="step.id === 'address-search'" class="space-y-4">
         <GooglePlacePicker v-model="addressQuery" v-model:selecting="selectingAddress" purpose="address" :placeholder="step.search_placeholder" @select="selectAddress" />
@@ -18,12 +18,12 @@
         <UFormField v-for="field in step.fields" :key="field.key" :label="field.label" :required="field.required" class="px-4 py-2" :ui="{ label: 'text-xs text-muted' }">
           <CountrySelect
             v-if="field.key === 'country'" :model-value="textValue(field.key)" :items="countries"
-            :aria-label="field.label" variant="none" placeholder="Select country" class="w-full"
+            :aria-label="field.label" variant="none" :placeholder="$t('cms.select_country')" class="w-full"
             :ui="{ base: 'min-h-8 py-0 ps-7 pe-8', leading: 'ps-0' }" @update:model-value="setAddress(field.key, $event ?? '')"
           />
           <USelectMenu
             v-else-if="field.key === 'timezone'" :model-value="textValue(field.key)" :items="timezones"
-            value-key="value" :aria-label="field.label" variant="none" placeholder="Select time zone" class="w-full"
+            value-key="value" :aria-label="field.label" variant="none" :placeholder="$t('cms.select_time_zone')" class="w-full"
             :ui="{ base: 'min-h-8 px-0 py-0' }" @update:model-value="setAddress(field.key, $event ?? '')"
           />
           <UInput
@@ -53,21 +53,21 @@
       </div>
 
       <div v-else-if="step.id === 'pin'" class="space-y-4">
-        <p class="text-muted">Drag the map so the pin marks your place.</p>
+        <p class="text-muted">{{ $t('cms.drag_the_map_so_the_pin_marks_your_place') }}</p>
         <StaySetupMap :pin="pin" :city="textValue('city')" :region="textValue('state')" :country="textValue('country')" interactive @move="placePin" />
       </div>
 
       <div v-else-if="step.id === 'visibility'" class="space-y-6">
         <div class="flex items-start justify-between gap-6">
           <div>
-            <label for="home-specific-location" class="font-semibold">Show your home's specific location</label>
-            <p class="mt-2 text-sm text-muted">Your street address stays private until a reservation is confirmed.</p>
+            <label for="home-specific-location" class="font-semibold">{{ $t('cms.show_your_home_s_specific_location') }}</label>
+            <p class="mt-2 text-sm text-muted">{{ $t('cms.your_street_address_stays_private_until_a_reservation_is_confirmed') }}</p>
           </div>
           <USwitch id="home-specific-location" v-model="specificLocation" />
         </div>
         <figure class="overflow-hidden rounded-xl border border-default">
           <StaySetupMap :key="String(specificLocation)" :pin="publicMap.public_area?.center ?? null" :city="textValue('city')" :region="textValue('state')" :country="textValue('country')" :approximate="publicMap.public_area?.approximate" />
-          <figcaption class="p-4 text-sm text-muted">{{ publicMap.public_area?.approximate ? 'Guests see the approximate area.' : 'Guests see the precise pin.' }}</figcaption>
+          <figcaption class="p-4 text-sm text-muted">{{ publicMap.public_area?.approximate ? $t('cms.guests_see_the_approximate_area') : $t('cms.guests_see_the_precise_pin') }}</figcaption>
         </figure>
       </div>
 
@@ -87,7 +87,7 @@
       </div>
 
       <GuidedSetupPhotos v-else-if="step.id === 'photos'" v-model="photos" v-model:uploading="uploadingPhotos"
-        :limit="step.max_photos" photo-label="Listing photo" :disabled="pending" />
+        :limit="step.max_photos" :photo-label="$t('cms.listing_photo')" :disabled="pending" />
 
       <div v-else-if="step.id === 'rooms' || step.id === 'booking'">
         <div class="divide-y divide-default border-y border-default">
@@ -166,7 +166,7 @@
       </UFormField>
     </fieldset>
     <UAlert v-if="error" color="error" variant="soft" class="mt-5" :description="error" />
-    <UButton v-if="error && (!step || draftChanged)" type="button" color="neutral" variant="outline" class="mt-4" @click="load()">{{ draftChanged ? 'Reload saved answers' : 'Try again' }}</UButton>
+    <UButton v-if="error && (!step || draftChanged)" type="button" color="neutral" variant="outline" class="mt-4" @click="load()">{{ draftChanged ? $t('cms.reload_saved_answers') : $t('cms.try_again') }}</UButton>
   </GuidedSetupShell>
 </template>
 
@@ -186,6 +186,8 @@ import { getErrorMessage } from '~/utils/errors'
 import { ApiClientError } from '~/utils/api-clients'
 import { listPhoneCountries } from '~/utils/phone'
 import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+const { t, locale } = useI18n()
+
 
 type Flow = Extract<StayHomeSetupResponse, { steps: unknown }>
 
@@ -216,7 +218,7 @@ const weekendRate = computed(() => {
   if (!isCurrencyCode(currency) || !textValue('base_price').trim()) return null
   try {
     const rates = staySetupNightlyRates(textValue('base_price'), currency, numberValue('weekend_adjustment'))
-    const format = (amount: number) => new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0 }).format(Number(minorAmountToMajor(amount, currency)))
+    const format = (amount: number) => new Intl.NumberFormat(locale.value, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0 }).format(Number(minorAmountToMajor(amount, currency)))
     return format(rates.weekendPrice)
   } catch {
     return null
@@ -273,7 +275,7 @@ function setAddress(key: string, value: string) {
 function selectAddress(place: OnboardingPlacePreview) {
   const address = place.address
   if (!address) {
-    error.value = 'This result has no street address. Choose another result or enter it manually.'
+    error.value = t('cms.this_result_has_no_street_address_choose_another_result_or_enter_it')
     return
   }
   setAddress('country', address.regionCode)
@@ -309,7 +311,7 @@ async function load(initial?: Flow) {
   error.value = ''
   try {
     const response = initial ?? await request({})
-    if (!('steps' in response)) throw new Error('Home setup returned no steps.')
+    if (!('steps' in response)) throw new Error(t('cms.home_setup_returned_no_steps'))
     draftChanged.value = false
     const draft = response.draft
     answers.value = { ...(draft?.answers ?? response.defaults) }
@@ -322,10 +324,10 @@ async function load(initial?: Flow) {
     position.value = 0
     if (!draft) return
     const index = response.steps.findIndex(step => step.id === draft.step)
-    if (index === -1) throw new Error('Home setup returned an unknown saved step.')
+    if (index === -1) throw new Error(t('cms.home_setup_returned_an_unknown_saved_step'))
     position.value = index
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Could not open home setup.')
+    error.value = getErrorMessage(cause, t('cms.could_not_open_home_setup'))
   } finally {
     pending.value = false
   }
@@ -337,12 +339,12 @@ async function saveAndExit() {
   error.value = ''
   try {
     const response = await request({ ...submission(step.value.id), action: 'exit' })
-    if (!('to' in response)) throw new Error('Home setup returned no exit destination.')
+    if (!('to' in response)) throw new Error(t('cms.home_setup_returned_no_exit_destination'))
     await refreshNuxtData(`first-home-setup:${organizationId}`)
     await navigateTo(response.to, { replace: true })
   } catch (cause) {
     draftChanged.value = cause instanceof ApiClientError && cause.code === 'STAY_HOME_DRAFT_CHANGED'
-    error.value = getErrorMessage(cause, 'Could not save your progress.')
+    error.value = getErrorMessage(cause, t('cms.could_not_save_your_progress'))
   } finally {
     pending.value = false
   }
@@ -367,17 +369,17 @@ async function advance(addressSelected = false) {
     if ('next' in response) {
       if (response.suggested_description && !answers.value.description) answers.value.description = response.suggested_description
       const index = flow.value?.steps.findIndex(step => step.id === response.next) ?? -1
-      if (index < 0) throw new Error('Home setup returned an unknown step.')
+      if (index < 0) throw new Error(t('cms.home_setup_returned_an_unknown_step'))
       position.value = index
     } else if ('home' in response) {
       await refreshNuxtData([`first-home-setup:${organizationId}`, `product-catalog:${organizationId}`, `dashboard-catalog:${organizationId}:stay`, `dashboard-catalog:${organizationId}:all`])
       await navigateTo(response.to, { replace: true })
     } else {
-      throw new Error('Home setup did not advance.')
+      throw new Error(t('cms.home_setup_did_not_advance'))
     }
   } catch (cause) {
     draftChanged.value = cause instanceof ApiClientError && cause.code === 'STAY_HOME_DRAFT_CHANGED'
-    error.value = getErrorMessage(cause, 'Could not continue home setup.')
+    error.value = getErrorMessage(cause, t('cms.could_not_continue_home_setup'))
   } finally {
     pending.value = false
   }
@@ -385,11 +387,11 @@ async function advance(addressSelected = false) {
 
 const initial = await useAsyncData(`stay-home-setup:${organizationId}`, async () => {
   const response = await request({})
-  if (!('steps' in response)) throw new Error('Home setup returned no steps.')
+  if (!('steps' in response)) throw new Error(t('cms.home_setup_returned_no_steps'))
   return response
 })
 if (initial.error.value) {
-  error.value = getErrorMessage(initial.error.value, 'Could not open home setup.')
+  error.value = getErrorMessage(initial.error.value, t('cms.could_not_open_home_setup'))
   pending.value = false
 } else if (initial.data.value) await load(initial.data.value)
 </script>

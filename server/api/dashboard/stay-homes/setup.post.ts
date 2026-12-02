@@ -9,7 +9,7 @@ import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-acces
 import { planStayListing } from '~/server/utils/product-management'
 import { isRecord } from '~/server/utils/type-guards'
 import { STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_TITLE_LIMIT, stayHomeDraftInput, staySetupNightlyRates } from '~/shared/stay-home-setup'
-import { isStayAmenityCodes, parseStayMapSharing, STAY_LISTING_TYPES } from '~/shared/stay-listing'
+import { isStayAmenityCodes, parseStayMapSharing, stayListingTypes } from '~/shared/stay-listing'
 import { coordinatesFailure } from '~/utils/location-map'
 import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
@@ -87,7 +87,7 @@ export default defineHandler(async (event) => {
   if (!group) return invalid('property_type', 'Choose a property type')
   if (step.id === 'property') return next()
   const listingType = answers.listing_type
-  if (typeof listingType !== 'string' || !Object.hasOwn(STAY_LISTING_TYPES, listingType)) return invalid('listing_type', 'Choose what space guests will have')
+  if (typeof listingType !== 'string' || !Object.hasOwn(stayListingTypes(), listingType)) return invalid('listing_type', 'Choose what space guests will have')
   if (step.id === 'access') return next()
 
   const pin = { latitude: (answers.latitude ?? null) as number | null, longitude: (answers.longitude ?? null) as number | null }

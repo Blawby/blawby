@@ -1,22 +1,22 @@
 <template>
-  <DashboardIndexPanel :id="personalScope ? 'account-today' : 'org-today'" title="Today">
+  <DashboardIndexPanel :id="personalScope ? 'account-today' : 'org-today'" :title="$t('cms.today')">
     <template #center>
-      <div class="tog" role="tablist" aria-label="Work view">
+      <div class="tog" role="tablist" :aria-label="$t('cms.work_view')">
         <button v-for="item in ranges" :key="item.value" type="button" role="tab" :aria-selected="range === item.value" :tabindex="range === item.value ? 0 : -1" :data-testid="`today-range-${item.value}`" @click="range = item.value" @keydown="onRangeKeydown">{{ item.label }}</button>
       </div>
     </template>
     <template #right>
       <UDropdownMenu v-if="canCreate && canAddStay" :items="addItems" :content="{ align: 'end' }">
-        <UButton icon="i-lucide-plus" color="neutral" variant="soft" square aria-label="Add" />
+        <UButton icon="i-lucide-plus" color="neutral" variant="soft" square :aria-label="$t('cms.add')" />
       </UDropdownMenu>
-      <UButton v-else-if="canCreate" icon="i-lucide-plus" color="neutral" variant="soft" square aria-label="Add task" data-testid="today-add-task" @click="createOpen = true" />
-      <UButton v-else-if="canAddStay" :to="addStayPath" icon="i-lucide-plus" color="neutral" variant="soft" square aria-label="Add stay" />
+      <UButton v-else-if="canCreate" icon="i-lucide-plus" color="neutral" variant="soft" square :aria-label="$t('cms.add_task')" data-testid="today-add-task" @click="createOpen = true" />
+      <UButton v-else-if="canAddStay" :to="addStayPath" icon="i-lucide-plus" color="neutral" variant="soft" square :aria-label="$t('cms.add_stay')" />
     </template>
 
     <div class="mx-auto w-full" :class="personalScope ? 'max-w-[640px]' : 'max-w-[1200px]'">
-      <UAlert v-if="doneError" class="mb-6" color="error" variant="soft" title="The task could not be updated" :description="getErrorMessage(doneError, 'The request failed')" />
-      <DashboardEmptyState v-if="loadError" :failure="loadError" class="mb-6" :title="`${range === 'today' ? 'Today' : 'Upcoming'} could not be loaded`" :description="getErrorMessage(loadError, 'The request failed')">
-        <template #actions><UButton color="error" variant="soft" size="xs" @click="() => refresh()">Retry</UButton></template>
+      <UAlert v-if="doneError" class="mb-6" color="error" variant="soft" :title="$t('cms.the_task_could_not_be_updated')" :description="getErrorMessage(doneError, $t('cms.the_request_failed'))" />
+      <DashboardEmptyState v-if="loadError" :failure="loadError" class="mb-6" :title="$t('cms.value_1_could_not_be_loaded', { value_1: range === 'today' ? $t('cms.today') : $t('cms.upcoming') })" :description="getErrorMessage(loadError, $t('cms.the_request_failed'))">
+        <template #actions><UButton color="error" variant="soft" size="xs" @click="() => refresh()">{{ $t('cms.retry') }}</UButton></template>
       </DashboardEmptyState>
 
       <!-- A guest account's own visits. -->
@@ -24,7 +24,7 @@
         <ul v-if="visits.length" class="space-y-4" role="list" data-testid="today-list">
           <li v-for="item in visits" :key="item.id"><TodayAgendaCard :item="item" /></li>
         </ul>
-        <DashboardEmptyState v-else-if="!pending && !loadError" illustration="/images/empty-states/calendar.webp" :title="range === 'today' ? 'No bookings today' : 'No upcoming bookings'" />
+        <DashboardEmptyState v-else-if="!pending && !loadError" illustration="/images/empty-states/calendar.webp" :title="range === 'today' ? $t('cms.no_bookings_today') : $t('cms.no_upcoming_bookings')" />
       </template>
 
       <!-- The business's one list for the person looking. -->
@@ -47,7 +47,7 @@
         </DashboardSurface>
       </template>
 
-      <DashboardContentLoading v-if="pending && !loadError" label="Loading agenda" />
+      <DashboardContentLoading v-if="pending && !loadError" :label="$t('cms.loading_agenda')" />
     </div>
     <TaskCreate v-if="canCreate && organizationId" v-model:open="createOpen" :organization-id="organizationId" :assignees="business?.assignees ?? []" :claim-options="business?.claim_options ?? null" @created="() => refresh()" />
   </DashboardIndexPanel>
@@ -64,12 +64,14 @@ import { agendaToTodayCard, todayFeedSchema, type BusinessToday, type TodayCard,
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import type { AgendaPayload } from '~/server/utils/dashboard-agenda'
 import { addLocalDays, localDateAt } from '~/utils/timezone'
+const { t, locale } = useI18n()
 
-useSeoMeta({ title: 'Today | Blawby', robots: 'noindex, nofollow' })
+
+useSeoMeta({ title: () => t('cms.today_blawby'), robots: 'noindex, nofollow' })
 
 const props = defineProps<{ personalScope?: boolean }>()
 type Range = 'today' | 'upcoming'
-const ranges: Array<{ label: string; value: Range }> = [{ label: 'Today', value: 'today' }, { label: 'Upcoming', value: 'upcoming' }]
+const ranges: Array<{ label: string; value: Range }> = [{ get label() { return t('cms.today') }, value: 'today' }, { get label() { return t('cms.upcoming') }, value: 'upcoming' }]
 
 const route = useRoute()
 const router = useRouter()
@@ -82,8 +84,8 @@ const canCreate = computed(() => !props.personalScope && business.value?.actions
 const createOpen = ref(false)
 const addStayPath = computed(() => `/dashboard/${encodeURIComponent(orgSlug.value)}/bookings/stay/new`)
 const addItems = computed(() => [
-  { label: 'Add task', icon: 'i-lucide-list-plus', onSelect: () => { createOpen.value = true } },
-  { label: 'Add stay', icon: 'i-lucide-bed-double', to: addStayPath.value },
+  { get label() { return t('cms.add_task') }, icon: 'i-lucide-list-plus', onSelect: () => { createOpen.value = true } },
+  { get label() { return t('cms.add_stay') }, icon: 'i-lucide-bed-double', to: addStayPath.value },
 ])
 
 // A task someone added is done in one tap from its card.
@@ -124,7 +126,7 @@ const isBusinessToday = (value: unknown): value is BusinessToday => isRecord(val
 const isFeed = (value: unknown): value is TodayFeedPayload => todayFeedSchema.safeParse(value).success
 const isAgenda = (value: unknown): value is AgendaPayload => isRecord(value) && Array.isArray(value.items)
 
-const todayKey = () => `today:${orgSlug.value}:${range.value}`
+const todayKey = () => `today:${orgSlug.value}:${range.value}:${locale.value}`
 const { data, pending, error: loadError, refresh } = await useAsyncData(
   todayKey,
   async (_app, { signal }): Promise<{ business: BusinessToday | null; visits: TodayCard[] }> => {
@@ -132,23 +134,23 @@ const { data, pending, error: loadError, refresh } = await useAsyncData(
       if (import.meta.server) {
         const provider = useRequestEvent()?.context.dashboardDocumentProvider as { today: (orgSlug: string) => Promise<unknown> } | undefined
         const business = await provider?.today(orgSlug.value)
-        if (!isBusinessToday(business)) throw createError({ statusCode: 502, statusMessage: 'Invalid Today response' })
+        if (!isBusinessToday(business)) throw createError({ statusCode: 502, get statusMessage() { return t('cms.invalid_today_response') } })
         return { business, visits: [] }
       }
       const key = todayKey()
       realtime.held.take(key)
       const reading = realtime.held.begin(key, businessChanged)
-      const business = await dashboardApi<BusinessToday>('/api/dashboard/today', { query: { range: range.value }, validate: isBusinessToday, signal })
+      const business = await dashboardApi<BusinessToday>('/api/dashboard/today', { query: { range: range.value, locale: locale.value }, validate: isBusinessToday, signal })
       realtime.held.hold(reading, business, Date.now() + 30_000, 2)
       return { business, visits: [] }
     }
-    if (range.value === 'today') return { business: null, visits: (await applicationFetch<TodayFeedPayload>('/api/account/today', { validate: isFeed, signal })).cards }
+    if (range.value === 'today') return { business: null, visits: (await applicationFetch<TodayFeedPayload>('/api/account/today', { query: { locale: locale.value }, validate: isFeed, signal })).cards }
     // A guest's upcoming visits: the next year of their own agenda, after today.
     const now = new Date()
     // From yesterday's UTC date, so every zone's tomorrow is inside; each visit is then compared in its own zone.
     const from = addLocalDays(now.toISOString().slice(0, 10), -1)
     const agenda = await applicationFetch<AgendaPayload>('/api/account/agenda', { query: { from, to: addLocalDays(from, 364), kinds: 'booking,stay' }, validate: isAgenda, signal })
-    return { business: null, visits: agenda.items.filter(item => item.day_key > localDateAt(now, item.timezone)).map(item => agendaToTodayCard(item, { resolved_at: now.toISOString() })) }
+    return { business: null, visits: agenda.items.filter(item => item.day_key > localDateAt(now, item.timezone)).map(item => agendaToTodayCard(item, { resolved_at: now.toISOString(), locale: locale.value })) }
   },
   {
     getCachedData(key, app, ctx) {

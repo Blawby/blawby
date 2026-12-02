@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel
     id="product-room-privacy"
-    title="Bedroom privacy"
-    lead="Is there a bathroom attached to this bedroom that’s just for its guests?"
+    :title="$t('cms.bedroom_privacy')"
+    :lead="$t('cms.is_there_a_bathroom_attached_to_this_bedroom_that_s_just_for')"
     :saving="p.saving.value"
     :disabled="!room || !changed || Boolean(p.loadError.value)"
     :error="p.loadError.value || p.photoError.value || ''"
@@ -11,17 +11,17 @@
     @save="save"
   >
     <template #right>
-      <UButton label="Clear details" color="neutral" variant="ghost" :disabled="p.saving.value || draft === null" @click="draft = null" />
+      <UButton :label="$t('cms.clear_details')" color="neutral" variant="ghost" :disabled="p.saving.value || draft === null" @click="draft = null" />
     </template>
     <template v-if="room">
       <div v-if="draft === null" class="mb-6 space-y-3">
-        <p class="text-sm text-muted" role="status">Privacy details aren’t specified.</p>
-        <UButton label="No private attached bathroom" color="neutral" variant="soft" :disabled="p.saving.value" @click="draft = false" />
+        <p class="text-sm text-muted" role="status">{{ $t('cms.privacy_details_aren_t_specified') }}</p>
+        <UButton :label="$t('cms.no_private_attached_bathroom')" color="neutral" variant="soft" :disabled="p.saving.value" @click="draft = false" />
       </div>
-      <UButton v-if="p.photoError.value" label="Use saved details" color="neutral" variant="soft" :disabled="p.saving.value || Boolean(p.loadError.value)" class="mb-6" @click="reset" />
+      <UButton v-if="p.photoError.value" :label="$t('cms.use_saved_details')" color="neutral" variant="soft" :disabled="p.saving.value || Boolean(p.loadError.value)" class="mb-6" @click="reset" />
       <div class="flex items-center justify-between gap-6 py-6">
-        <label for="stay-room-private-bathroom" class="text-base text-highlighted">Private attached bathroom</label>
-        <USwitch id="stay-room-private-bathroom" :model-value="draft === true" :disabled="p.saving.value" aria-label="Private attached bathroom" @update:model-value="draft = $event" />
+        <label for="stay-room-private-bathroom" class="text-base text-highlighted">{{ $t('cms.private_attached_bathroom') }}</label>
+        <USwitch id="stay-room-private-bathroom" :model-value="draft === true" :disabled="p.saving.value" :aria-label="$t('cms.private_attached_bathroom')" @update:model-value="draft = $event" />
       </div>
     </template>
   </DashboardLeafPanel>
@@ -31,6 +31,8 @@
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -53,7 +55,7 @@ function reset() {
 }
 
 watch(room, () => {
-  if (room.value && room.value.type !== 'bedroom') showError(createError({ statusCode: 404, statusMessage: 'Bedroom not found' }))
+  if (room.value && room.value.type !== 'bedroom') showError(createError({ statusCode: 404, get statusMessage() { return t('cms.bedroom_not_found') } }))
   if (version.value === null && room.value) reset()
 }, { immediate: true })
 watch(roomId, () => { version.value = null; reset() })
@@ -66,7 +68,7 @@ async function save() {
     const result = await navigateTo(level.to.value!)
     if (isNavigationFailure(result)) throw result
   } catch (error) {
-    p.photoError.value = getErrorMessage(error, 'The privacy details were saved, but the room could not be opened')
+    p.photoError.value = getErrorMessage(error, t('cms.the_privacy_details_were_saved_but_the_room_could_not_be_opened'))
   }
 }
 

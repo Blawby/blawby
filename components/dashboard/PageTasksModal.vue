@@ -2,20 +2,18 @@
   <UModal v-model:open="modelValue" :ui="{ content: 'divide-y-0 max-w-md p-6 sm:p-7 rounded-3xl' }">
     <template #content>
       <div class="flex items-center justify-between mb-2">
-        <h3 class="text-lg sm:text-xl font-semibold text-highlighted">Page tasks</h3>
+        <h3 class="text-lg sm:text-xl font-semibold text-highlighted">{{ $t('cms.page_tasks') }}</h3>
         <UButton
           icon="i-lucide-x"
           color="neutral"
           variant="ghost"
           square
           size="sm"
-          aria-label="Close"
+          :aria-label="$t('cms.close')"
           @click="modelValue = false"
         />
       </div>
-      <p class="text-xs sm:text-sm text-muted mb-5 leading-relaxed">
-        Complete these tasks to make sure your pages are ready for visitors.
-      </p>
+      <p class="text-xs sm:text-sm text-muted mb-5 leading-relaxed"> {{ $t('cms.complete_these_tasks_to_make_sure_your_pages_are_ready_for_visitors') }} </p>
 
       <div v-if="tasks.length" class="space-y-3.5">
         <div
@@ -48,7 +46,7 @@
           <button
             type="button"
             class="absolute top-3 right-3 size-7 rounded-full flex items-center justify-center text-muted hover:text-highlighted hover:bg-accented transition"
-            aria-label="Dismiss task"
+            :aria-label="$t('cms.dismiss_task')"
             @click="emit('dismiss', task.id)"
           >
             <UIcon name="i-lucide-x" class="size-4" />
@@ -58,8 +56,8 @@
 
       <div v-else class="text-center py-8">
         <UIcon name="i-lucide-check-circle" class="size-10 text-success mx-auto mb-2" />
-        <p class="text-sm font-medium text-highlighted">All page tasks complete</p>
-        <p class="text-xs text-muted mt-1">Your website pages are up to date and ready for visitors.</p>
+        <p class="text-sm font-medium text-highlighted">{{ $t('cms.all_page_tasks_complete') }}</p>
+        <p class="text-xs text-muted mt-1">{{ $t('cms.your_website_pages_are_up_to_date_and_ready_for_visitors') }}</p>
       </div>
     </template>
   </UModal>

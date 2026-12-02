@@ -1,6 +1,7 @@
+import { websiteSettingsDisplay } from '~/shared/organization-settings'
 import { HTTPError } from 'nitro'
 import { websiteContentEditors } from '~/config/cms-registry'
-import { isLodgingConfirmationMode, LODGING_BOOKING_CHOICES } from '~/shared/lodging-booking'
+import { isLodgingConfirmationMode, lodgingBookingChoices } from '~/shared/lodging-booking'
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
 import { publicConsultationChoices, publicConsultationFromJson } from '~/server/utils/professional-services'
@@ -9,7 +10,7 @@ import { createSystemSubdomain, isSystemSubdomainSpent } from '~/server/utils/do
 import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
-import { ORGANIZATION_FONT_OPTIONS, ORGANIZATION_FONT_PRESETS, isOrganizationFontPreset, resolveOrganizationFontPreset } from '~/shared/organization-fonts'
+import { organizationFontOptions, ORGANIZATION_FONT_PRESETS, isOrganizationFontPreset, resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { purgeOrganizationCaches, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
 import { integrationSummary, integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
@@ -28,7 +29,7 @@ import { pageTasks, prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
 import { recentPostCardsQuery } from '~/server/utils/post-management'
 import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
-import { ALL_VERTICALS, getVerticalLabel, type OrganizationVertical } from '~/utils/vertical-copy'
+import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { newsletterOrganizationQuery, newsletterIndexCount, type NewsletterOrganization } from '~/server/domain/newsletter'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
@@ -205,21 +206,14 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     const media = groupMediaPlacements(placements!.results).get(id) ?? []
     const questions = updatedOrganization.questions === null ? [] : parseStoredFormQuestions(updatedOrganization.questions)
     const navigation = updatedOrganization.navigation_json === null ? null : parseSiteNavigation(JSON.parse(updatedOrganization.navigation_json))
-    const status_label = ({ active: 'Published', inactive: 'Draft', suspended: 'Suspended' } as Record<string, string>)[updatedOrganization.status]
-    if (!status_label) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
+    if (!['active', 'inactive', 'suspended'].includes(updatedOrganization.status)) throw new HTTPError({ statusCode: 409, message: 'The website status is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'status' } })
     if (!ALL_VERTICALS.includes(updatedOrganization.vertical as OrganizationVertical)) throw new HTTPError({ statusCode: 409, message: 'The website business type is invalid', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'vertical' } })
     const lodging_booking = updatedOrganization.vertical === 'lodging' ? lodgingBookingPolicy(id, updatedOrganization) : null
-    const lodgingChoice = lodging_booking ? LODGING_BOOKING_CHOICES.find(choice => choice.value === lodging_booking.confirmation_mode) : null
+    const lodgingChoice = lodging_booking ? lodgingBookingChoices().find(choice => choice.value === lodging_booking.confirmation_mode) : null
     if (lodging_booking && !lodgingChoice) throw new HTTPError({ statusCode: 409, message: 'The stay confirmation choice is missing', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'lodging_booking.confirmation_mode' } })
-    const display = {
-      status_label,
-      font_label: ORGANIZATION_FONT_OPTIONS.find(option => option.value === font_preset)!.label,
-      vertical_label: getVerticalLabel(updatedOrganization.vertical),
-      booking_title: consultation ? 'Consultation settings' : updatedOrganization.vertical === 'restaurant' ? 'Reservation settings' : 'Booking settings',
-      booking_summary: consultation
-        ? { native: 'Accepting consultation requests online', native_disabled: 'Inquiries only (offline scheduling)', external_url: 'Scheduling through an external website' }[consultation.mode]
-        : lodgingChoice ? lodgingChoice.label : questions.length ? `${questions.length} intake ${questions.length === 1 ? 'question' : 'questions'} configured` : 'Contact fields only',
-    }
+    const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
+    const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
+      font_preset, consultation_mode: consultation?.mode ?? null, consultation_choices, lodging_booking, inquiry_questions: questions })
 
     return {
       id: updatedOrganization.id,
@@ -253,16 +247,16 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       canonical_url: updatedOrganization.canonical_url,
       // The website's booking switch exists only where consultation settings do.
       consultation_mode: consultation?.mode ?? updatedOrganization.consultation_mode,
-      consultation_choices: consultation ? publicConsultationChoices(consultation) : null,
+      consultation_choices,
       ...(updatedOrganization.vertical === 'lodging' ? {
         lodging_booking: lodging_booking!,
-        lodging_booking_choices: LODGING_BOOKING_CHOICES,
+        lodging_booking_choices: lodgingBookingChoices(),
       } : {}),
       ...(consultation ? { address_visibility: updatedOrganization.address_visibility === 'visible' ? 'visible' as const : 'hidden' as const } : {}),
       palette: site !== 'platform' ? resolveSitePalette(siteConfig.palette) : null,
       palette_source: site !== 'platform' ? (siteConfig.palette ? 'custom' : 'default') : null,
       font_preset,
-      font_choices: ORGANIZATION_FONT_OPTIONS,
+      font_choices: organizationFontOptions(),
       // A choice the site has not made reads as absent: the Default applies.
       ...parseSiteRecipe(siteConfig),
       default_currency: updatedOrganization.default_currency,

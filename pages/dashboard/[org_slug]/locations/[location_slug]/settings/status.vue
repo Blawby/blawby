@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="location-status"
-    title="Status"
+    :title="$t('cms.status')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? ''"
@@ -15,6 +15,8 @@
 
 <script setup lang="ts">
 import { useLocationEditor } from '~/lib/components/workspace/settings/LocationSettingsPage.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -23,7 +25,7 @@ const organizationId = useDashboardOrganizationId()
 const editor = await useLocationEditor(organizationId, dashboardLocation.currentLocationId, 'status')
 
 const STATUS_ITEMS = [
-  { value: 'active', label: 'Published', description: 'Visible to guests on your website.' },
-  { value: 'inactive', label: 'Draft', description: 'Hidden from your website. Only team members can see it.' },
+  { value: 'active', get label() { return t('cms.published') }, get description() { return t('cms.visible_to_guests_on_your_website') } },
+  { value: 'inactive', get label() { return t('cms.draft') }, get description() { return t('cms.hidden_from_your_website_only_team_members_can_see_it') } },
 ]
 </script>

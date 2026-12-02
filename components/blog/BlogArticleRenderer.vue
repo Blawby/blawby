@@ -198,13 +198,13 @@
           <a v-if="safeUrl(block.data.url)" :href="safeUrl(block.data.url)!" class="mt-4 inline-flex rounded-lg bg-current px-4 py-2 font-semibold text-white no-underline"><span class="mix-blend-difference">{{ block.data.label || 'Learn more' }}</span></a>
         </div>
         <div v-else-if="block.type === 'transcript' && editable" class="space-y-2 rounded-xl border border-dashed border-current/25 p-4">
-          <UInput :model-value="String(block.data.label || '')" :placeholder="TRANSCRIPT_DEFAULT_LABEL" aria-label="Transcript label" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
+          <UInput :model-value="String(block.data.label || '')" :placeholder="transcriptDefaultLabel(registryLocale)" aria-label="Transcript label" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
           <UTextarea :model-value="String(block.data.markdown || '')" :rows="6" autoresize placeholder="Paste the video's transcript" aria-label="Transcript" class="w-full" @update:model-value="value => updateBlockData(index, 'markdown', String(value))" />
         </div>
         <!-- Closed until opened, and in the server's HTML either way: crawlers and screen readers get every word. -->
         <details v-else-if="block.type === 'transcript' && isRenderable(block)" class="group/transcript rounded-xl border border-current/15">
           <summary class="flex cursor-pointer list-none items-center justify-between gap-3 p-5 font-semibold [&::-webkit-details-marker]:hidden">
-            {{ transcriptLabel(block.data) }}
+            {{ transcriptLabel(block.data, registryLocale) }}
             <UIcon name="i-lucide-chevron-down" class="size-5 shrink-0 transition-transform group-open/transcript:rotate-180" />
           </summary>
           <!-- eslint-disable-next-line vue/no-v-html -->
@@ -233,12 +233,14 @@ import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
-import { TRANSCRIPT_DEFAULT_LABEL, transcriptLabel, TENANT_PAGE_BLOCK_REGISTRY, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+import { transcriptDefaultLabel, transcriptLabel, tenantPageBlockRegistry, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
+const { locale: registryLocale, localePath } = useI18n()
+
 function subscribeBlock(block: BlogEditorBlock) {
   if (!block.id) throw new Error('A public newsletter signup requires its persisted block ID')
   return normalizeTenantPageBlocks([block])[0]!
 }
-const subscribeFields = Object.entries(TENANT_PAGE_BLOCK_REGISTRY.subscribe.fields)
+const subscribeFields = computed(() => (Object.entries(tenantPageBlockRegistry(registryLocale.value).subscribe.fields)))
 
 const props = withDefaults(defineProps<{
   title: string
@@ -354,7 +356,7 @@ function isBlockEmpty(block: BlogEditorBlock) {
   return false
 }
 const DOMPurify = import.meta.client ? await loadDomPurify() : { sanitize: sanitizeHtmlForSsr }
-function renderMarkdown(value: string, index: number) { return DOMPurify.sanitize(renderMarkdownToHtml(value, index)) }
+function renderMarkdown(value: string, index: number) { return DOMPurify.sanitize(renderMarkdownToHtml(value, index, localePath)) }
 function textValue(block: BlogEditorBlock) { return String(block.data[block.type === 'heading' ? 'text' : 'markdown'] || '') }
 function updateText(index: number, block: BlogEditorBlock, event: Event) {
   const key = block.type === 'heading' ? 'text' : 'markdown'

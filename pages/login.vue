@@ -1,31 +1,33 @@
 <template>
   <div>
-    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Sign in</h1>
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('cms.sign_in') }}</h1>
 
     <UAlert v-if="notice" color="success" variant="soft" :description="notice" class="mt-4" />
     <UAlert v-if="operationError" color="error" variant="soft" :description="operationError" class="mt-4" />
 
     <div class="mt-6 space-y-3">
-      <AuthGoogleButton label="Sign in with Google" :loading="googleLoading" :last-used="lastUsedMethod === 'google'" @activate="signInWithGoogle(postLoginUrl)" />
-      <AuthAppleButton label="Sign in with Apple" :loading="googleLoading" :last-used="lastUsedMethod === 'apple'" @activate="signInWithApple(postLoginUrl)" />
-      <USeparator label="or" />
+      <AuthGoogleButton :label="$t('cms.sign_in_with_google')" :loading="googleLoading" :last-used="lastUsedMethod === 'google'" @activate="signInWithGoogle(postLoginUrl)" />
+      <AuthAppleButton :label="$t('cms.sign_in_with_apple')" :loading="googleLoading" :last-used="lastUsedMethod === 'apple'" @activate="signInWithApple(postLoginUrl)" />
+      <USeparator :label="$t('cms.or')" />
       <AuthEmailSignInForm :key="queryEmail" :callback-url="postLoginUrl" :initial-email="queryEmail" :last-used="lastUsedMethod === 'email'" @verification-required="showVerification" />
       <AuthTermsNotice />
 
-      <UAlert v-if="verificationEmail" color="neutral" variant="soft" description="Verify your email before signing in.">
+      <UAlert v-if="verificationEmail" color="neutral" variant="soft" :description="$t('cms.verify_your_email_before_signing_in')">
         <template #actions>
-          <UButton variant="outline" :loading="resending" @click="resendVerification">Resend verification</UButton>
+          <UButton variant="outline" :loading="resending" @click="resendVerification">{{ $t('cms.resend_verification') }}</UButton>
         </template>
       </UAlert>
     </div>
 
-    <p class="mt-6 text-center text-sm text-muted">Don't have an account? <NuxtLink :to="signupUrl" class="font-semibold text-primary">Sign up</NuxtLink></p>
+    <p class="mt-6 text-center text-sm text-muted"><i18n-t keypath="cms.don_t_have_an_account_content_1" scope="global"><template #content_1><NuxtLink :to="signupUrl" class="font-semibold text-primary">{{ $t('cms.sign_up') }}</NuxtLink></template></i18n-t></p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
 import { buildPostLoginUrl, validatedInternalPath } from '~/shared/auth/return-target'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'access', auth: false })
 // A page about the business: its image is the organization's.
@@ -35,8 +37,8 @@ useSocialMetadata({
   schema: false,
   path: '/login',
   socialImage: organizationSocialImage,
-  title: 'Sign in',
-  description: 'Sign in to your Blawby account to manage your site, bookings and content.',
+  get title() { return t('cms.sign_in') },
+  get description() { return t('cms.sign_in_to_your_blawby_account_to_manage_your_site_bookings_and') },
   discoverability: isPlatform ? 'listed' : 'private',
 })
 
@@ -59,7 +61,7 @@ const { loading: googleLoading, error: googleError, signInWithGoogle, signInWith
 watch(googleError, value => { operationError.value = value })
 
 // Better Auth returns a link it refused to the same callback with `error` added.
-if (route.query.verified === '1' && route.query.error) operationError.value = 'This verification link has expired or was already used. Sign in to get a new one.'
+if (route.query.verified === '1' && route.query.error) operationError.value = t('cms.this_verification_link_has_expired_or_was_already_used_sign_in_to')
 else if (route.query.verified === '1') notice.value = 'Your email is verified. You can sign in now.'
 else if (route.query.reset === 'success') notice.value = 'Your password was updated. Sign in with your new password.'
 
@@ -70,7 +72,7 @@ const session = await readSession()
 async function readSession() {
   if (import.meta.server) {
     const event = useRequestEvent()
-    if (!event) throw new Error('Sign-in requires the current request.')
+    if (!event) throw new Error(t('cms.sign_in_requires_the_current_request'))
     const [{ getAuthSession }, { cloudflareEnv }] = await Promise.all([
       import('~/server/utils/auth'),
       import('~/server/utils/api-response'),
@@ -102,10 +104,10 @@ async function resendVerification() {
   operationError.value = null
   try {
     const result = await authClient.sendVerificationEmail({ email: verificationEmail.value, callbackURL: verificationCallback() })
-    if (result?.error) operationError.value = result.error.message || 'Could not resend verification email.'
+    if (result?.error) operationError.value = result.error.message || t('cms.could_not_resend_verification_email')
     else notice.value = `If ${verificationEmail.value} is registered, a fresh verification email is on the way.`
   } catch (error) {
-    operationError.value = error instanceof Error ? error.message : 'Could not resend verification email.'
+    operationError.value = error instanceof Error ? error.message : t('cms.could_not_resend_verification_email')
   } finally {
     resending.value = false
   }

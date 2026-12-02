@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { normalizeVertical } from '~/utils/vertical-copy'
 import type { ProductKind } from '~/shared/product-details'
 
@@ -31,46 +32,27 @@ export interface BookingPresentation {
 }
 
 
-function formatPresentationCount(nounSingular: string, nounPlural: string, count: number | string, isMinimum?: boolean): string {
-	const raw = String(count).trim()
-	const hasPlus = isMinimum || raw.endsWith('+')
-	const num = parseInt(raw, 10)
-	if (isNaN(num)) return raw
-	const word = num === 1 && !hasPlus ? nounSingular : nounPlural
-	return `${num}${hasPlus ? '+' : ''} ${word}`
+function formatPresentationCount(locale: string, key: string, count: number | string, isMinimum?: boolean): string {
+  const raw = String(count).trim()
+  const hasPlus = isMinimum || raw.endsWith('+')
+  const number = parseInt(raw, 10)
+  if (Number.isNaN(number)) return raw
+  return platformText(locale, key, { count: hasPlus ? Math.max(2, number) : number, value: `${number}${hasPlus ? '+' : ''}` })
 }
 
-const RESERVATION: BookingPresentation = {
-	noun: 'reservation',
-	nounPlural: 'reservations',
-	label: 'Reservation',
-	labelPlural: 'Reservations',
-	counterpartyNoun: 'guest',
-	counterpartyLabel: 'Guest',
-	partyLabel: 'Party size',
-	formatCount: (count, isMinimum) => formatPresentationCount('guest', 'guests', count, isMinimum),
-}
-
-const CONSULTATION: BookingPresentation = {
-	noun: 'consultation',
-	nounPlural: 'consultations',
-	label: 'Consultation',
-	labelPlural: 'Consultations',
-	counterpartyNoun: 'client',
-	counterpartyLabel: 'Client',
-	partyLabel: 'Clients',
-	formatCount: (count, isMinimum) => formatPresentationCount('client', 'clients', count, isMinimum),
-}
-
-const BOOKING: BookingPresentation = {
-	noun: 'booking',
-	nounPlural: 'bookings',
-	label: 'Booking',
-	labelPlural: 'Bookings',
-	counterpartyNoun: 'guest',
-	counterpartyLabel: 'Guest',
-	partyLabel: 'Guests',
-	formatCount: (count, isMinimum) => formatPresentationCount('guest', 'guests', count, isMinimum),
+function bookingPresentation(kind: 'reservation' | 'consultation' | 'booking', locale: string): BookingPresentation {
+  const consultation = kind === 'consultation'
+  const counterparty = consultation ? 'client' : 'guest'
+  return {
+    noun: kind === 'consultation' ? platformText(locale, 'cms.consultation') : kind === 'reservation' ? platformText(locale, 'cms.reservation') : platformText(locale, 'cms_metadata.stay.booking'),
+    nounPlural: kind === 'consultation' ? platformText(locale, 'cms_metadata.stay.consultations_noun') : kind === 'reservation' ? platformText(locale, 'cms.reservations') : platformText(locale, 'cms.bookings'),
+    label: kind === 'consultation' ? platformText(locale, 'cms_metadata.stay.consultation') : kind === 'reservation' ? platformText(locale, 'cms_metadata.stay.reservation') : platformText(locale, 'cms_metadata.registry.booking_948e03'),
+    labelPlural: kind === 'consultation' ? platformText(locale, 'cms_metadata.stay.consultations') : kind === 'reservation' ? platformText(locale, 'cms_metadata.stay.reservations') : platformText(locale, 'cms_metadata.stay.bookings'),
+    counterpartyNoun: consultation ? platformText(locale, 'cms_metadata.stay.client_noun') : platformText(locale, 'cms_metadata.stay.guest'),
+    counterpartyLabel: consultation ? platformText(locale, 'cms_metadata.stay.client') : platformText(locale, 'cms.guest'),
+    partyLabel: consultation ? platformText(locale, 'cms.clients') : kind === 'reservation' ? platformText(locale, 'cms.party_size') : platformText(locale, 'cms.guests'),
+    formatCount: (count, isMinimum) => formatPresentationCount(locale, counterparty === 'client' ? 'cms_metadata.stay.value_client_value_clients' : 'cms_metadata.stay.value_guest_value_guests', count, isMinimum),
+  }
 }
 
 /**
@@ -79,9 +61,13 @@ const BOOKING: BookingPresentation = {
  * a table and a *booking* for an experience, so the kind has to lead —
  * deriving from the site's vertical alone would call both of them reservations.
  */
-export function resolveBookingPresentation(productKind: ProductKind, vertical: string | null | undefined): BookingPresentation {
-	if (!vertical?.trim()) throw new Error('Cannot resolve booking vocabulary: missing vertical')
-	return normalizeVertical(vertical) === 'service' ? CONSULTATION : productKind === 'table' ? RESERVATION : BOOKING
+function bookingKind(productKind: ProductKind, vertical: string | null | undefined): 'consultation' | 'reservation' | 'booking' {
+  if (!vertical?.trim()) throw new Error('Cannot resolve booking vocabulary: missing vertical')
+  return normalizeVertical(vertical) === 'service' ? 'consultation' : productKind === 'table' ? 'reservation' : 'booking'
+}
+
+export function resolveBookingPresentation(productKind: ProductKind, vertical: string | null | undefined, locale: string = 'en'): BookingPresentation {
+  return bookingPresentation(bookingKind(productKind, vertical), locale)
 }
 
 /**
@@ -91,12 +77,13 @@ export function resolveBookingPresentation(productKind: ProductKind, vertical: s
  */
 export function resolveAggregateBookingPresentation(
 	entries: Array<{ kind: ProductKind; vertical: string | null | undefined }>,
+  locale: string = 'en',
 ): BookingPresentation {
 	const distinct = new Map<string, BookingPresentation>()
 	for (const entry of entries) {
-		const presentation = resolveBookingPresentation(entry.kind, entry.vertical)
-		distinct.set(presentation.noun, presentation)
-		if (distinct.size > 1) return BOOKING
+		const presentation = resolveBookingPresentation(entry.kind, entry.vertical, locale)
+		distinct.set(bookingKind(entry.kind, entry.vertical), presentation)
+		if (distinct.size > 1) return bookingPresentation('booking', locale)
 	}
-	return distinct.values().next().value ?? BOOKING
+	return distinct.values().next().value ?? bookingPresentation('booking', locale)
 }

@@ -10,7 +10,7 @@
   >
     <template v-if="entry && !removing">
       <LocationHoursException v-model:entry="editor.hoursForm.value.specialHours![index!]!" />
-      <UButton v-if="!creating" class="mt-8" color="error" variant="soft" icon="i-lucide-trash-2" label="Remove exception" :loading="editor.saving.value" @click="remove" />
+      <UButton v-if="!creating" class="mt-8" color="error" variant="soft" icon="i-lucide-trash-2" :label="$t('cms.remove_exception')" :loading="editor.saving.value" @click="remove" />
     </template>
   </DashboardLeafPanel>
 </template>
@@ -20,6 +20,8 @@ import LocationHoursException from '~/lib/components/workspace/location/Location
 import { exceptionLabel } from '~/lib/components/workspace/location/hours'
 import { useLocationEditor } from '~/lib/components/workspace/settings/LocationSettingsPage.vue'
 import { localNow } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -54,7 +56,7 @@ watch(param, () => {
 
 // A date the location does not have is not a page (DESIGN.md).
 watchEffect(() => {
-  if (index.value !== null && !entry.value && !removing.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (index.value !== null && !entry.value && !removing.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 
 async function save() {

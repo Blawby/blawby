@@ -14,16 +14,16 @@
         <header class="flex items-center justify-between gap-3 py-2">
           <h2 class="min-w-0 truncate text-base font-semibold text-highlighted">{{ windowLabel }}</h2>
           <div class="flex items-center gap-1">
-            <UButton icon="i-lucide-chevrons-left" color="neutral" variant="ghost" square class="hidden size-10 justify-center rounded-full sm:inline-flex" aria-label="Previous month" @click="step(-30)" />
-            <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" aria-label="Previous week" @click="step(-7)" />
-            <UButton label="Today" color="neutral" variant="ghost" class="h-10 rounded-full px-4" @click="goToToday" />
-            <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" aria-label="Next week" @click="step(7)" />
-            <UButton icon="i-lucide-chevrons-right" color="neutral" variant="ghost" square class="hidden size-10 justify-center rounded-full sm:inline-flex" aria-label="Next month" @click="step(30)" />
+            <UButton icon="i-lucide-chevrons-left" color="neutral" variant="ghost" square class="hidden size-10 justify-center rounded-full sm:inline-flex" :aria-label="$t('cms.previous_month')" @click="step(-30)" />
+            <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" :aria-label="$t('cms.previous_week')" @click="step(-7)" />
+            <UButton :label="$t('cms.today')" color="neutral" variant="ghost" class="h-10 rounded-full px-4" @click="goToToday" />
+            <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" :aria-label="$t('cms.next_week')" @click="step(7)" />
+            <UButton icon="i-lucide-chevrons-right" color="neutral" variant="ghost" square class="hidden size-10 justify-center rounded-full sm:inline-flex" :aria-label="$t('cms.next_month')" @click="step(30)" />
           </div>
         </header>
-        <DashboardEmptyState v-if="error" :failure="error" :title="words.loadError" :description="getErrorMessage(error, 'Calendar request failed')" :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => refresh() }]" />
-        <DashboardContentLoading v-else-if="status === 'pending' && !windowData" label="Loading calendar" />
-        <DashboardEmptyState v-else-if="windowData && !rows.length && status === 'success' && hasRequestedWindow" :illustration="search ? '/images/empty-states/search-empty.webp' : homesView ? '/images/empty-states/homes.webp' : '/images/empty-states/locations.webp'" :title="search ? `No results for “${search}”` : words.none" />
+        <DashboardEmptyState v-if="error" :failure="error" :title="words.loadError" :description="getErrorMessage(error, $t('cms.calendar_request_failed'))" :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: () => refresh() }]" />
+        <DashboardContentLoading v-else-if="status === 'pending' && !windowData" :label="$t('cms.loading_calendar')" />
+        <DashboardEmptyState v-else-if="windowData && !rows.length && status === 'success' && hasRequestedWindow" :illustration="search ? '/images/empty-states/search-empty.webp' : homesView ? '/images/empty-states/homes.webp' : '/images/empty-states/locations.webp'" :title="search ? $t('cms.no_results_for_value_1', { value_1: search }) : words.none" />
         <!-- The grid is its own scroller on both axes, edge to edge like Airbnb's multi-calendar: the day header pins to its top and the home column to its left, the corner over both. -->
         <div v-else-if="windowData" class="-mx-4 min-h-0 overflow-auto overscroll-contain border-y border-default sm:-mx-6" :aria-busy="status === 'pending'" :inert="!hasRequestedWindow" :data-testid="`${words.testId}-grid`">
           <div
@@ -38,7 +38,7 @@
             <div role="row" class="contents">
               <div role="columnheader" class="sticky left-0 top-0 z-30 border-b border-r border-default bg-default" />
               <div v-for="day in dates" :key="day" role="columnheader" :data-date="day" class="sticky top-0 z-20 border-b border-default px-1 py-1 text-center text-xs sm:py-2" :class="day === todayKey ? 'bg-[color-mix(in_oklab,var(--ui-primary)_10%,var(--ui-bg))]' : 'bg-default'">
-                <span class="block text-muted">{{ day.endsWith('-01') || day === dates[0] ? formatCalendarDate(day, 'en', { month: 'short' }) : formatCalendarDate(day, 'en', { weekday: 'short' }) }}</span>
+                <span class="block text-muted">{{ day.endsWith('-01') || day === dates[0] ? formatCalendarDate(day, interfaceLocale, { month: 'short' }) : formatCalendarDate(day, interfaceLocale, { weekday: 'short' }) }}</span>
                 <span class="block font-semibold" :class="day === todayKey ? 'text-primary' : 'text-highlighted'">{{ Number(day.slice(-2)) }}</span>
               </div>
             </div>
@@ -47,12 +47,12 @@
                 <div v-if="row.home" class="relative size-8 shrink-0">
                   <img v-if="row.home.photos[0]" :src="row.home.photos[0].url" alt="" loading="lazy" class="size-8 rounded-md object-cover">
                   <UIcon v-else name="i-lucide-house" class="size-8 rounded-md bg-elevated p-1.5 text-muted" aria-hidden="true" />
-                  <UCheckbox v-if="selection" :model-value="selectedRow(row.id)" :aria-label="`Include ${row.name}`" class="absolute -right-1 -bottom-1 rounded bg-default" :disabled="editor.busy.value" @update:model-value="includeRow(row.id, Boolean($event))" />
+                  <UCheckbox v-if="selection" :model-value="selectedRow(row.id)" :aria-label="$t('cms.include_value_1', { value_1: row.name })" class="absolute -right-1 -bottom-1 rounded bg-default" :disabled="editor.busy.value" @update:model-value="includeRow(row.id, Boolean($event))" />
                 </div>
-                <UCheckbox v-else-if="selection" :model-value="selectedRow(row.id)" :aria-label="`Include ${row.name}`" :disabled="editor.busy.value" @update:model-value="includeRow(row.id, Boolean($event))" />
+                <UCheckbox v-else-if="selection" :model-value="selectedRow(row.id)" :aria-label="$t('cms.include_value_1', { value_1: row.name })" :disabled="editor.busy.value" @update:model-value="includeRow(row.id, Boolean($event))" />
                 <NuxtLink :to="row.to" class="flex min-w-0 flex-1 flex-col hover:underline" :data-home="row.home?.product_id" :data-place="row.place ? `${row.place.kind}:${row.place.id}` : undefined">
                   <span class="truncate text-sm font-medium text-highlighted" :title="row.name">{{ row.name }}</span>
-                  <span v-if="row.home" class="text-xs text-muted">Min {{ row.home.min_nights }}</span>
+                  <span v-if="row.home" class="text-xs text-muted">{{ $t('cms.min_value_1', { value_1: row.home.min_nights }) }}</span>
                   <span v-if="row.place" class="hidden truncate text-xs text-muted sm:block" :title="row.place.detail">{{ row.place.detail }}</span>
                 </NuxtLink>
               </div>
@@ -117,7 +117,7 @@
                   @focus="reservationRead.prefetch(bar.stayId)"
                 >
                   <ChannelMark v-if="bar.channel" :channel="bar.channel" class="-ml-1.5" />
-                  <span v-if="bar.owed" class="size-2.5 shrink-0 rounded-full bg-error ring-2 ring-white" aria-label="Payment overdue" role="img" />
+                  <span v-if="bar.owed" class="size-2.5 shrink-0 rounded-full bg-error ring-2 ring-white" :aria-label="$t('cms.payment_overdue')" role="img" />
                   <span class="truncate">{{ bar.label }}</span>
                 </NuxtLink>
               </div>
@@ -130,16 +130,16 @@
       </aside>
     </div>
     <div v-if="selection && !pane && !drawerOpen" class="fixed inset-x-3 bottom-20 z-30 flex items-center justify-between gap-3 rounded-xl bg-inverted px-4 py-3 text-sm font-medium text-inverted shadow-lg" :data-testid="`${words.testId}-hint`">
-      <span class="min-w-0 truncate">{{ awaitingEnd ? `${formatCalendarDate(selection.from, 'en', { weekday: 'short', month: 'short', day: 'numeric' })} · tap the last ${words.unit}` : `${selectionLabel} · ${scopeLabel}` }}</span>
+      <span class="min-w-0 truncate">{{ awaitingEnd ? $t('cms.value_1_tap_the_last_value_2', { value_1: formatCalendarDate(selection.from, interfaceLocale, { weekday: 'short', month: 'short', day: 'numeric' }), value_2: words.unit }) : `${selectionLabel} · ${scopeLabel}` }}</span>
       <div class="flex shrink-0 items-center gap-1">
-        <UButton label="Edit" color="neutral" variant="solid" class="bg-default text-highlighted hover:bg-elevated" @click="drawerOpen = true" />
-        <UButton label="Cancel" color="neutral" variant="link" class="text-inverted" @click="clearSelection" />
+        <UButton :label="$t('cms.edit')" color="neutral" variant="solid" class="bg-default text-highlighted hover:bg-elevated" @click="drawerOpen = true" />
+        <UButton :label="$t('cms.cancel')" color="neutral" variant="link" class="text-inverted" @click="clearSelection" />
       </div>
     </div>
     <UDrawer
       v-if="selection && !pane && targets.length"
       :open="drawerOpen"
-      :title="`Selected ${words.units}`"
+      :title="$t('cms.selected_value_1', { value_1: words.units })"
       :description="`${selectionLabel} · ${scopeLabel}`"
       :dismissible="!editor.busy.value"
       no-body-styles
@@ -156,7 +156,7 @@
       v-model:open="datesOpen"
       :first-night="firstSelectableNight"
       :selection="selection"
-      past-message="Choose today or a future night in the selected homes’ timezones."
+      :past-message="$t('cms.choose_today_or_a_future_night_in_the_selected_homes_timezones')"
       :select="chooseExactNights"
     />
   </div>
@@ -172,7 +172,7 @@ import type { Place, PlaceDay } from '~/server/domain/places'
 import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS, parseStayCalendarRules, type StayChannel } from '~/shared/bookings'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import ChannelMark from '~/lib/components/workspace/messages/ChannelMark.vue'
-import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
+import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, isValidCalendarDate, isValidTimezone } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
@@ -180,6 +180,8 @@ import { CHANNEL_MARKS, channelNote, isBookedNight, isPlaceDay, isStayNight, nig
 import StayNightInspector from './StayNightInspector.vue'
 import StayNightMinimum from './StayNightMinimum.vue'
 import StayNightRangeDialog from './StayNightRangeDialog.vue'
+const { t, locale: interfaceLocale } = useI18n()
+
 
 type Home = Pick<StayHome, 'product_id' | 'name' | 'internal_name' | 'timezone' | 'currency' | 'base_price_minor' | 'min_nights' | 'calendar_rules' | 'address' | 'photos'>
 // A manager reads each stay's channel; a member's turnover has none.
@@ -206,7 +208,7 @@ const orgSlug = String(route.params.org_slug)
 const api = useDashboardApi()
 const pane = useDashboardPane()
 const todayKey = today(useDashboardOrganization().organization.value?.timezone ?? getLocalTimeZone()).toString()
-if (Object.hasOwn(route.query, 'from') && (typeof route.query.from !== 'string' || !isValidCalendarDate(route.query.from))) throw createError({ statusCode: 400, statusMessage: `Choose a valid first ${words.unit}.` })
+if (Object.hasOwn(route.query, 'from') && (typeof route.query.from !== 'string' || !isValidCalendarDate(route.query.from))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_first_value_1', { value_1: words.unit }) } })
 const from = computed(() => typeof route.query.from === 'string' ? route.query.from : todayKey)
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
 // The page's search narrows the rows, but not under a save that is reading back the homes it wrote.
@@ -219,7 +221,7 @@ const selection = computed(() => {
   if (rowsQuery === undefined && spanQuery === undefined) return null
   const [first, end] = typeof spanQuery === 'string' ? spanQuery.split('..') : []
   const ids = typeof rowsQuery === 'string' ? rowsQuery.split(',').filter(Boolean) : []
-  if (!ids.length || !first || !end || !isValidCalendarDate(first) || !isValidCalendarDate(end) || end <= first) throw createError({ statusCode: 400, statusMessage: `Choose valid ${words.rows} and ${words.units}.` })
+  if (!ids.length || !first || !end || !isValidCalendarDate(first) || !isValidCalendarDate(end) || end <= first) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_valid_value_1_and_value_2', { value_1: words.rows, value_2: words.units }) } })
   return { rows: ids, from: first, to: end }
 })
 const windowDays = computed(() => {
@@ -234,7 +236,7 @@ const weekdays = computed<number[] | null>(() => {
   const value = route.query.weekdays
   if (value === undefined) return null
   const days = typeof value === 'string' ? value.split(',').map(part => part ? Number(part) : NaN) : []
-  if (!days.length || days.some(day => !Number.isInteger(day) || day < 0 || day > 6) || new Set(days).size !== days.length) throw createError({ statusCode: 400, statusMessage: 'Choose valid weekdays.' })
+  if (!days.length || days.some(day => !Number.isInteger(day) || day < 0 || day > 6) || new Set(days).size !== days.length) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_valid_weekdays') } })
   return [...days].sort()
 })
 
@@ -306,23 +308,29 @@ const guestCount = (stay: GridStay) => `${stay.adults + stay.children} ${stay.ad
 const addressOf = (home: Home) => home.address ? [home.address.address, home.address.city].filter(Boolean).join(', ') : 'No address'
 const matches = (name: string, detail: string) => matchesSearch(appliedSearch.value, [name, detail])
 const staysById = computed(() => new Map((homesData.value?.bookings ?? []).map(stay => [stay.booking_id, stay])))
+const staysByHome = computed(() => Map.groupBy(homesData.value?.bookings ?? [], stay => stay.product_id))
 const stayTo = (id: string) => router.resolve({
   path: bookingEditorPath(orgSlug, id),
   query: { from: from.value, q: search.value || undefined },
 }).fullPath
 // A stay's bar spans the run of nights it holds on screen; a run cut by the window's edge still names its guest.
 const homeRows = computed<GridRow[]>(() => {
+  const locale = interfaceLocale.value
+  const nightDates = dates.value.map(date => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' }))
+  const prices = new Map<string, { exact: string; compact: string }>()
+  const formatters = new Map<CurrencyCode, Intl.NumberFormat>()
   return (homesData.value?.homes ?? [])
     .filter(entry => matches(entry.home.internal_name, addressOf(entry.home)))
     .map(({ home, nights }) => {
       const bars: GridBar[] = []
-      const checkouts = new Set((homesData.value?.bookings ?? []).filter(stay => stay.product_id === home.product_id).map(stay => stay.check_out_date))
+      const stays = staysByHome.value.get(home.product_id) ?? []
+      const checkouts = new Set(stays.map(stay => stay.check_out_date))
       // A stay checking out on the first day shows only its checkout morning.
-      for (const stay of homesData.value?.bookings ?? []) {
-        if (stay.product_id !== home.product_id || stay.check_out_date !== nights[0]?.date) continue
+      for (const stay of stays) {
+        if (stay.check_out_date !== nights[0]?.date) continue
         const label = `${guestName(stay)} · ${guestCount(stay)}`
         bars.push({ key: `${stay.booking_id}:checkout`, date: stay.check_out_date, stayId: stay.booking_id, channel: stay.channel ?? null, column: 1, span: 1, checkoutOnly: true, label: '',
-          owed: (stay.owed_minor ?? 0) > 0, to: stayTo(stay.booking_id), title: `${label} · checks out ${formatCalendarDate(stay.check_out_date, 'en', { month: 'short', day: 'numeric' })}` })
+          owed: (stay.owed_minor ?? 0) > 0, to: stayTo(stay.booking_id), get title() { return t('cms.value_1_checks_out_value_2', { value_1: label, value_2: formatCalendarDate(stay.check_out_date, interfaceLocale.value, { month: 'short', day: 'numeric' }) }) } })
       }
       nights.forEach((night, index) => {
         const holder = night.booking_id
@@ -335,7 +343,7 @@ const homeRows = computed<GridRow[]>(() => {
         const owed = (stay?.owed_minor ?? 0) > 0
         bars.push({ key: `${holder}:${night.date}`, date: night.date, stayId: holder, channel: stay?.channel ?? null, column: index + 1, span: 1, label, owed,
           to: stayTo(holder),
-          title: stay ? `${[label, ...(stay.channel ? [STAY_CHANNEL_LABELS[stay.channel]] : []), ...(owed ? ['Payment overdue'] : [])].join(' · ')} · ${formatCalendarDate(stay.check_in_date, 'en', { month: 'short', day: 'numeric' })} – ${formatCalendarDate(stay.check_out_date, 'en', { month: 'short', day: 'numeric' })}` : label })
+          get title() { return stay ? `${[label, ...(stay.channel ? [STAY_CHANNEL_LABELS[stay.channel]] : []), ...(owed ? ['Payment overdue'] : [])].join(' · ')} · ${formatCalendarDate(stay.check_in_date, interfaceLocale.value, { month: 'short', day: 'numeric' })} – ${formatCalendarDate(stay.check_out_date, interfaceLocale.value, { month: 'short', day: 'numeric' })}` : label } })
       })
       // A stay arrives a third into its check-in day and leaves a third into its checkout day,
       // so the checkout morning reads on the calendar and a same-day turnover meets end to end.
@@ -346,18 +354,28 @@ const homeRows = computed<GridRow[]>(() => {
         bar.departs = nights[bar.column - 1 + bar.span]?.date === stay.check_out_date
       }
       const gaps = unbookableGaps(nights)
-      const compactPrice = new Intl.NumberFormat('en-US', {
+      const compactPrice = formatters.get(home.currency) ?? new Intl.NumberFormat(locale, {
         style: 'currency', currency: home.currency, currencyDisplay: 'narrowSymbol',
         minimumFractionDigits: 0, maximumFractionDigits: currencyFractionDigits(home.currency),
       })
-      const cells = nights.map((night, index): GridCell => ({
-        date: night.date, open: night.available, held: isBookedNight(night), strike: night.closed, mark: channelState(night),
-        // A checkout day: the leaving stay's bar covers the night's first third, so its price starts after it.
-        departure: checkouts.has(night.date),
-        minimumOverride: night.min_stay_arrival === home.min_nights ? undefined : night.min_stay_arrival,
-        label: isBookedNight(night) ? '' : night.price_minor === null ? 'No price' : compactPrice.format(Number(minorAmountToMajor(night.price_minor, home.currency))),
-        title: nightTitle(home, night, gaps.get(index)?.text),
-      }))
+      formatters.set(home.currency, compactPrice)
+      const cells = nights.map((night, index): GridCell => {
+        const amount = night.price_minor
+        const key = `${home.currency}:${amount}`
+        let price = prices.get(key)
+        if (!price && amount !== null) {
+          price = { exact: formatMinorAmount(amount, home.currency), compact: compactPrice.format(Number(minorAmountToMajor(amount, home.currency))) }
+          prices.set(key, price)
+        }
+        return {
+          date: night.date, open: night.available, held: isBookedNight(night), strike: night.closed, mark: channelState(night),
+          // A checkout day: the leaving stay's bar covers the night's first third, so its price starts after it.
+          departure: checkouts.has(night.date),
+          minimumOverride: night.min_stay_arrival === home.min_nights ? undefined : night.min_stay_arrival,
+          label: isBookedNight(night) ? '' : price?.compact ?? t('cms.no_price'),
+          title: nightTitle(home, night, nightDates[index]!, price?.exact ?? 'No price', gaps.get(index)?.text),
+        }
+      })
       return { id: home.product_id, name: home.internal_name, to: homeTo(home.product_id), cells, bars, gaps, home, nights }
     })
 })
@@ -367,11 +385,11 @@ const placeRows = computed<GridRow[]>(() => (placesData.value?.places ?? [])
   .map(({ place, days }) => {
     const id = `${place.kind}:${place.id}`
     const scope = place.kind === 'location' ? { location_id: place.id } : { product_id: place.id }
-    const bars = days.flatMap((day, index): GridBar[] => day.booked ? [{ key: `${id}:${day.date}`, date: day.date, stayId: null, channel: null, column: index + 1, span: 1, label: `${day.booked} booked`, title: day.held?.kind === 'booked' ? day.held.text : `${day.booked} booked`, to: { path: `/dashboard/${orgSlug}/calendar/${day.date}`, query: scope } }] : [])
+    const bars = days.flatMap((day, index): GridBar[] => day.booked ? [{ key: `${id}:${day.date}`, date: day.date, stayId: null, channel: null, column: index + 1, span: 1, get label() { return t('cms.value_1_booked', { value_1: day.booked }) }, get title() { return day.held?.kind === 'booked' ? day.held.text : t('cms.value_1_booked', { value_1: day.booked }) }, to: { path: `/dashboard/${orgSlug}/calendar/${day.date}`, query: scope } }] : [])
     const cells = days.map((day): GridCell => {
       const label = day.held?.kind === 'hours' || day.held?.kind === 'inactive' ? 'Closed' : day.closed ? 'Blocked' : day.free ? `${day.free} free` : ''
       return { date: day.date, open: !day.closed && day.held?.kind !== 'unscheduled', held: day.held !== null, strike: day.closed && !day.held, mark: null, label,
-        title: `${place.name} · ${formatCalendarDate(day.date, 'en', { weekday: 'short', month: 'short', day: 'numeric' })} · ${day.held ? day.held.text : day.closed ? 'Blocked' : 'Available'}${day.free ? ` · ${day.free} free` : ''}${day.places_left ? ` · ${day.places_left} ${day.places_left === 1 ? 'place' : 'places'} left` : ''}` }
+        get title() { return `${place.name} · ${formatCalendarDate(day.date, interfaceLocale.value, { weekday: 'short', month: 'short', day: 'numeric' })} · ${day.held ? day.held.text : day.closed ? t('cms.blocked') : t('cms.available')}${day.free ? t('cms.value_1_free', { value_1: day.free }) : ''}${day.places_left ? t('cms.value_1_value_2_left_3d28aa', { value_1: day.places_left, value_2: day.places_left === 1 ? t('cms.place') : t('cms.places_a48fcb') }) : ''}` } }
     })
     return { id, name: place.name, to: { path: `/dashboard/${orgSlug}/calendar`, query: scope }, cells, bars, gaps: new Map(), place, days }
   }))
@@ -395,14 +413,13 @@ function unbookableGaps(nights: StayNight[]) {
   return gaps
 }
 
-const windowLabel = computed(() => `${formatCalendarDate(dates.value[0]!, 'en', { month: 'short', day: 'numeric' })} – ${formatCalendarDate(dates.value.at(-1)!, 'en', { month: 'short', day: 'numeric', year: 'numeric' })}`)
+const windowLabel = computed(() => `${formatCalendarDate(dates.value[0]!, interfaceLocale.value, { month: 'short', day: 'numeric' })} – ${formatCalendarDate(dates.value.at(-1)!, interfaceLocale.value, { month: 'short', day: 'numeric', year: 'numeric' })}`)
 /** A night the channel has not confirmed: still queued for it, or refused and needing review. */
 const channelState = (night: StayNight) => night.channel?.state === 'pending' || night.channel?.state === 'needs_review' ? night.channel.state : null
-function nightTitle(home: Home, night: StayNight, gap?: string) {
+function nightTitle(home: Home, night: StayNight, date: string, price: string, gap?: string) {
   const state = night.booking_id ? 'Booked' : night.closed ? 'Blocked' : 'Available'
-  const note = channelNote(night)
-  const price = night.price_minor === null ? 'No price' : formatMinorAmount(night.price_minor, home.currency)
-  return `${home.internal_name} · ${formatCalendarDate(night.date, 'en', { weekday: 'short', month: 'short', day: 'numeric' })} · ${state} · ${price} · ${nightMinimumLabel(night.min_stay_arrival)}${gap ? ` · ${gap}` : ''}${note ? ` · ${note}` : night.channel?.state === 'pushed' ? ' · On Airbnb' : ''}`
+  const note = channelNote(night, interfaceLocale.value)
+  return `${home.internal_name} · ${date} · ${state} · ${price} · ${nightMinimumLabel(night.min_stay_arrival, interfaceLocale.value)}${gap ? ` · ${gap}` : ''}${note ? ` · ${note}` : night.channel?.state === 'pushed' ? t('cms.on_airbnb') : ''}`
 }
 function homeTo(productId: string, date?: string) {
   return { path: `/dashboard/${orgSlug}/calendar`, query: { product_id: productId, ...(date ? { month: date.slice(0, 7), date } : {}) } }
@@ -564,7 +581,7 @@ const selectionLabel = computed(() => {
   const first = dates.value[span.value.start]!
   const last = dates.value[span.value.end - 1]!
   const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
-  return `${formatCalendarDate(first, 'en', options)}${first === last ? '' : ` – ${formatCalendarDate(last, 'en', options)}`}`
+  return `${formatCalendarDate(first, interfaceLocale.value, options)}${first === last ? '' : ` – ${formatCalendarDate(last, interfaceLocale.value, options)}`}`
 })
 const countLabel = (count: number) => `${count} ${count === 1 ? words.unit : words.units}`
 const scopeLabel = computed(() => `${targets.value.length === 1 ? ('internal_name' in targets.value[0]!.home ? targets.value[0]!.home.internal_name : targets.value[0]!.home.name) : `${targets.value.length} ${words.rows}`} · ${countLabel(dayCount.value)}`)
@@ -580,10 +597,10 @@ const blocker = computed(() => {
   const held = slice(row.days!).find(day => day.held && day.held.kind !== 'booked')?.held
   if (!held) return null
   const action = place.kind === 'location'
-    ? { label: 'Edit hours', to: `/dashboard/${orgSlug}/locations/${place.slug}/hours` }
+    ? { get label() { return t('cms.edit_hours') }, to: `/dashboard/${orgSlug}/locations/${place.slug}/hours` }
     : place.provider
-      ? { label: 'Bookable times', to: `/dashboard/${orgSlug}/team/${place.provider.member_id}/hours` }
-      : { label: 'Repeating times', to: `/dashboard/${orgSlug}/products/${place.id}/booking/schedule` }
+      ? { get label() { return t('cms.bookable_times') }, to: `/dashboard/${orgSlug}/team/${place.provider.member_id}/hours` }
+      : { get label() { return t('cms.repeating_times') }, to: `/dashboard/${orgSlug}/products/${place.id}/booking/schedule` }
   return { text: held.text, gap: null, rowIndex: -1, action }
 })
 async function fixBlocker() {
@@ -629,7 +646,7 @@ function pills(row: number) {
   }
   const free = slice(cells).filter(cell => !cell.held)
   const chosen = free.filter(cell => chosenWeekday(cell.date)).length
-  if (pieces[0]) pieces[0].label = weekdays.value ? `${chosen} of ${countLabel(free.length)}` : countLabel(free.length)
+  if (pieces[0]) pieces[0].label = weekdays.value ? t('cms.value_1_of_value_2', { value_1: chosen, value_2: countLabel(free.length) }) : countLabel(free.length)
   return pieces
 }
 // Filters can remove the row the keyboard cursor was on; keep one day in the tab order.

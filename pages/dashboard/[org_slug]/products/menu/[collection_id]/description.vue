@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="menu-section-description"
-    title="Description"
+    :title="$t('cms.description')"
     :saving="c.saving.value"
     :disabled="c.saveDisabled.value"
     :save-label="c.saveLabel.value"
@@ -9,8 +9,8 @@
     @cancel="c.revert"
     @save="c.save"
   >
-    <p class="mb-2 text-sm font-semibold text-muted">{{ charactersRemaining }}/2000 available</p>
-    <UTextarea ref="descriptionTextarea" v-model="c.form.description" aria-label="Description" variant="none" :rows="1" :maxlength="PRODUCT_LIMITS.collectionDescription" :ui="{ base: 'resize-none' }" autofocus class="w-full" />
+    <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_2000_available', { value_1: charactersRemaining }) }}</p>
+    <UTextarea ref="descriptionTextarea" v-model="c.form.description" :aria-label="$t('cms.description')" variant="none" :rows="1" :maxlength="PRODUCT_LIMITS.collectionDescription" :ui="{ base: 'resize-none' }" autofocus class="w-full" />
   </DashboardLeafPanel>
 </template>
 

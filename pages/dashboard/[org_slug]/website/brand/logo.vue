@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="organization-logo"
-    title="Logo"
+    :title="$t('cms.logo')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? ''"
@@ -24,8 +24,8 @@
           @change="asset => { if (asset) pickedUrls[asset.asset_id] = mediaStillUrl(asset) }"
         />
         <template v-if="urlFor(logo)">
-          <UFormField label="Shape">
-            <div class="flex gap-2" role="radiogroup" :aria-label="`${logo.title} shape`">
+          <UFormField :label="$t('cms.shape')">
+            <div class="flex gap-2" role="radiogroup" :aria-label="$t('cms.value_1_shape', { value_1: logo.title })">
               <UButton
                 v-for="shape in SHAPES"
                 :key="shape.value"
@@ -39,11 +39,11 @@
               />
             </div>
           </UFormField>
-          <UFormField v-if="editor.form[logo.presentationKey].shape !== 'original'" label="Focus">
+          <UFormField v-if="editor.form[logo.presentationKey].shape !== 'original'" :label="$t('cms.focus')">
             <button
               type="button"
               class="relative block w-full max-w-xs overflow-hidden rounded-lg border border-default bg-muted"
-              :aria-label="`Set the ${logo.title.toLowerCase()} focus`"
+              :aria-label="$t('cms.set_the_value_1_focus', { value_1: logo.title.toLowerCase() })"
               @click="event => setFocus(logo, event)"
             >
               <img :src="urlFor(logo)!" alt="" class="block w-full">
@@ -57,7 +57,7 @@
       </section>
 
       <section v-if="previewUrl" class="space-y-3">
-        <h2 class="text-base font-semibold text-highlighted">Preview</h2>
+        <h2 class="text-base font-semibold text-highlighted">{{ $t('cms.preview') }}</h2>
         <div v-for="mode in MODES" :key="mode" class="overflow-hidden rounded-lg border border-default" :style="{ background: mode === 'light' ? '#ffffff' : '#0b0b0d' }" :data-testid="`logo-preview-${mode}`">
           <div v-for="width in WIDTHS" :key="width.label" class="flex items-center gap-3 border-b border-default/40 px-4 py-3 last:border-b-0">
             <span class="w-20 shrink-0 text-xs" :class="mode === 'light' ? 'text-zinc-500' : 'text-zinc-400'">{{ width.label }}</span>
@@ -83,24 +83,26 @@
 import MediaPicker from '~/lib/components/workspace/media/MediaPicker.vue'
 import { organizationSettingsEditorKey } from '~/lib/components/workspace/settings/OrganizationSettingsPage.vue'
 import { mediaStillUrl, type LogoPresentation, type LogoShape } from '~/shared/media-placement-contract'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
 const editor = inject(organizationSettingsEditorKey)!
 
 const logos = [
-  { slot: 'logo', title: 'Logo', hint: 'Shown in the header and footer.', pickerTitle: 'Select logo', assetKey: 'logoAssetId', presentationKey: 'logoPresentation' },
-  { slot: 'logo_dark', title: 'Logo for dark backgrounds', hint: 'Optional. Shown instead in dark mode, for a logo that is dark itself.', pickerTitle: 'Select logo for dark backgrounds', assetKey: 'logoDarkAssetId', presentationKey: 'logoDarkPresentation' },
+  { slot: 'logo', get title() { return t('cms.logo') }, get hint() { return t('cms.shown_in_the_header_and_footer') }, pickerTitle: 'Select logo', assetKey: 'logoAssetId', presentationKey: 'logoPresentation' },
+  { slot: 'logo_dark', get title() { return t('cms.logo_for_dark_backgrounds') }, get hint() { return t('cms.optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark') }, pickerTitle: 'Select logo for dark backgrounds', assetKey: 'logoDarkAssetId', presentationKey: 'logoDarkPresentation' },
 ] as const
 type LogoEntry = typeof logos[number]
 
 const SHAPES: Array<{ value: LogoShape; label: string; icon: string }> = [
-  { value: 'original', label: 'Whole logo', icon: 'i-lucide-rectangle-horizontal' },
-  { value: 'square', label: 'Square', icon: 'i-lucide-square' },
-  { value: 'circle', label: 'Circle', icon: 'i-lucide-circle' },
+  { value: 'original', get label() { return t('cms.whole_logo') }, icon: 'i-lucide-rectangle-horizontal' },
+  { value: 'square', get label() { return t('cms.square') }, icon: 'i-lucide-square' },
+  { value: 'circle', get label() { return t('cms.circle') }, icon: 'i-lucide-circle' },
 ]
 const MODES = ['light', 'dark'] as const
-const WIDTHS = [{ label: 'Phone', max: '10rem' }, { label: 'Desktop', max: '16rem' }]
+const WIDTHS = [{ get label() { return t('cms.phone') }, max: '10rem' }, { get label() { return t('cms.desktop') }, max: '16rem' }]
 
 // A logo just picked has no saved URL yet; the picker hands over its own, kept
 // by asset so reverting to the saved logo shows the saved one.

@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel
     id="product-turnover-checklist"
-    title="Turnover checklist"
-    lead="What a clean must leave. Done asks the cleaner for each item, with a photo where you need one."
+    :title="$t('cms.turnover_checklist')"
+    :lead="$t('cms.what_a_clean_must_leave_done_asks_the_cleaner_for_each_item')"
     desktop-cancel
     :saving="saving"
     :disabled="!manage || !changed || saving"
@@ -20,52 +20,52 @@
             <p class="mt-1 text-sm text-muted">{{ itemSummary(item) }}</p>
           </button>
           <div v-if="manage" class="flex shrink-0 gap-1">
-            <UButton icon="i-lucide-arrow-up" color="neutral" variant="ghost" square size="sm" :disabled="index === 0 || saving" :aria-label="`Move ${item.title} up`" @click="move(index, -1)" />
-            <UButton icon="i-lucide-arrow-down" color="neutral" variant="ghost" square size="sm" :disabled="index === draft.length - 1 || saving" :aria-label="`Move ${item.title} down`" @click="move(index, 1)" />
+            <UButton icon="i-lucide-arrow-up" color="neutral" variant="ghost" square size="sm" :disabled="index === 0 || saving" :aria-label="$t('cms.move_value_1_up', { value_1: item.title })" @click="move(index, -1)" />
+            <UButton icon="i-lucide-arrow-down" color="neutral" variant="ghost" square size="sm" :disabled="index === draft.length - 1 || saving" :aria-label="$t('cms.move_value_1_down', { value_1: item.title })" @click="move(index, 1)" />
           </div>
         </li>
       </ul>
-      <DashboardEmptyState v-else illustration="/images/empty-states/tasks.webp" title="No checklist yet. Done stays one tap until you add an item." />
+      <DashboardEmptyState v-else illustration="/images/empty-states/tasks.webp" :title="$t('cms.no_checklist_yet_done_stays_one_tap_until_you_add_an_item')" />
       <div v-if="manage" class="mt-6 flex flex-col gap-3">
-        <UButton label="Add item" icon="i-lucide-plus" color="neutral" variant="outline" class="w-full justify-center rounded-xl py-4" :disabled="saving || draft.length >= CHECKLIST_LIMITS.items" data-testid="turnover-checklist-add" @click="openItem(null)" />
-        <UButton v-if="saved?.items.length && otherHomes.length" label="Copy to other homes" icon="i-lucide-copy" color="neutral" variant="ghost" class="w-full justify-center" :disabled="saving || changed" @click="copyOpen = true" />
+        <UButton :label="$t('cms.add_item')" icon="i-lucide-plus" color="neutral" variant="outline" class="w-full justify-center rounded-xl py-4" :disabled="saving || draft.length >= CHECKLIST_LIMITS.items" data-testid="turnover-checklist-add" @click="openItem(null)" />
+        <UButton v-if="saved?.items.length && otherHomes.length" :label="$t('cms.copy_to_other_homes')" icon="i-lucide-copy" color="neutral" variant="ghost" class="w-full justify-center" :disabled="saving || changed" @click="copyOpen = true" />
       </div>
     </template>
 
-    <DashboardListItemDialog v-model:open="itemOpen" :title="editing === null ? 'Add item' : 'Edit item'" :removable="editing !== null" :save-disabled="!itemValid || uploading" :error="itemError" save-label="Done" @save="commitItem" @remove="removeItem">
+    <DashboardListItemDialog v-model:open="itemOpen" :title="editing === null ? $t('cms.add_item') : $t('cms.edit_item')" :removable="editing !== null" :save-disabled="!itemValid || uploading" :error="itemError" :save-label="$t('cms.done')" @save="commitItem" @remove="removeItem">
       <div v-if="item" class="flex flex-col gap-5">
-        <UFormField label="Item" required>
-          <UInput v-model="item.title" :maxlength="CHECKLIST_LIMITS.title" placeholder="Bath towels" class="w-full" autofocus />
+        <UFormField :label="$t('cms.item')" required>
+          <UInput v-model="item.title" :maxlength="CHECKLIST_LIMITS.title" :placeholder="$t('cms.bath_towels')" class="w-full" autofocus />
         </UFormField>
-        <UFormField label="Instructions" hint="Optional">
-          <UTextarea :model-value="item.instructions ?? ''" variant="none" :maxlength="CHECKLIST_LIMITS.instructions" placeholder="Folded on the bed, one set per guest" :rows="2" class="w-full" @update:model-value="value => item!.instructions = value ? String(value) : null" />
+        <UFormField :label="$t('cms.instructions')" :hint="$t('cms.optional')">
+          <UTextarea :model-value="item.instructions ?? ''" variant="none" :maxlength="CHECKLIST_LIMITS.instructions" :placeholder="$t('cms.folded_on_the_bed_one_set_per_guest')" :rows="2" class="w-full" @update:model-value="value => item!.instructions = value ? String(value) : null" />
         </UFormField>
-        <URadioGroup v-model="item.type" variant="card" :items="[{ value: 'confirm', label: 'Done or not' }, { value: 'count', label: 'A number to count' }]" />
+        <URadioGroup v-model="item.type" variant="card" :items="[{ value: 'confirm', label: $t('cms.done_or_not') }, { value: 'count', label: $t('cms.a_number_to_count') }]" />
         <template v-if="item.type === 'count'">
-          <SettingRow v-model="item.per_guest" label="Per arriving guest" description="Counted against the guests arriving next" />
-          <UFormField :label="item.per_guest ? 'Per guest' : 'At least'">
+          <SettingRow v-model="item.per_guest" :label="$t('cms.per_arriving_guest')" :description="$t('cms.counted_against_the_guests_arriving_next')" />
+          <UFormField :label="item.per_guest ? $t('cms.per_guest') : $t('cms.at_least')">
             <UInputNumber v-model="item.minimum" :min="0" :max="CHECKLIST_LIMITS.count" class="w-full" />
           </UFormField>
-          <UFormField v-if="item.per_guest" label="When no arrival is booked">
+          <UFormField v-if="item.per_guest" :label="$t('cms.when_no_arrival_is_booked')">
             <UInputNumber v-model="item.baseline" :min="0" :max="CHECKLIST_LIMITS.count" class="w-full" />
           </UFormField>
         </template>
-        <SettingRow v-model="item.photo_required" label="Photo required" description="Done waits for a photo of this item" />
+        <SettingRow v-model="item.photo_required" :label="$t('cms.photo_required')" :description="$t('cms.done_waits_for_a_photo_of_this_item')" />
         <div>
-          <p class="text-base font-medium text-highlighted">Reference photo</p>
-          <p class="mt-1 text-sm text-muted">How it should look. Only your team sees it.</p>
+          <p class="text-base font-medium text-highlighted">{{ $t('cms.reference_photo') }}</p>
+          <p class="mt-1 text-sm text-muted">{{ $t('cms.how_it_should_look_only_your_team_sees_it') }}</p>
           <div class="mt-3 flex items-center gap-3">
             <img v-if="item.reference_photo" :src="item.reference_photo.thumbnail_url" alt="" class="size-20 rounded-lg object-cover">
-            <UButton :label="item.reference_photo ? 'Replace' : 'Add photo'" icon="i-lucide-image-plus" color="neutral" variant="outline" :loading="uploading" @click="pickReference" />
-            <UButton v-if="item.reference_photo" label="Remove" color="neutral" variant="ghost" @click="item.reference_photo = null" />
+            <UButton :label="item.reference_photo ? $t('cms.replace') : $t('cms.add_photo')" icon="i-lucide-image-plus" color="neutral" variant="outline" :loading="uploading" @click="pickReference" />
+            <UButton v-if="item.reference_photo" :label="$t('cms.remove')" color="neutral" variant="ghost" @click="item.reference_photo = null" />
             <input ref="referenceInput" type="file" accept="image/*" class="hidden" @change="uploadReference">
           </div>
         </div>
       </div>
     </DashboardListItemDialog>
 
-    <DashboardListItemDialog v-model:open="copyOpen" title="Copy checklist" :saving="copying" :save-disabled="!copyTargets.length" save-label="Copy" :error="copyError" @save="copy">
-      <p class="mb-4 text-sm text-muted">Each home you choose gets this checklist in place of its own.</p>
+    <DashboardListItemDialog v-model:open="copyOpen" :title="$t('cms.copy_checklist')" :saving="copying" :save-disabled="!copyTargets.length" :save-label="$t('cms.copy')" :error="copyError" @save="copy">
+      <p class="mb-4 text-sm text-muted">{{ $t('cms.each_home_you_choose_gets_this_checklist_in_place_of_its_own') }}</p>
       <UCheckboxGroup v-model="copyTargets" :items="otherHomes" />
     </DashboardListItemDialog>
   </DashboardLeafPanel>
@@ -76,6 +76,8 @@ import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDia
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { CHECKLIST_LIMITS, isHomeTurnoverChecklist, type ChecklistPhoto, type HomeTurnoverChecklist } from '~/shared/turnover-checklist'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
@@ -111,7 +113,7 @@ function itemSummary(item: DraftItem): string {
 }
 
 const saving = ref(false)
-const error = ref<string | null>(readError.value ? getErrorMessage(readError.value, 'The checklist could not be loaded') : null)
+const error = ref<string | null>(readError.value ? getErrorMessage(readError.value, t('cms.the_checklist_could_not_be_loaded')) : null)
 async function save() {
   if (!draft.value || saving.value) return
   saving.value = true
@@ -120,7 +122,7 @@ async function save() {
     data.value = await dashboardApi(url.value, { method: 'PUT', body: { items: toWrite(draft.value), expected_revision: saved.value!.revision }, validate: isRead })
     await p.refreshArrival()
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'The checklist could not be saved')
+    error.value = getErrorMessage(cause, t('cms.the_checklist_could_not_be_saved'))
   } finally {
     saving.value = false
   }
@@ -177,11 +179,11 @@ async function uploadReference(event: Event) {
   itemError.value = null
   try {
     const uploaded = await upload(file, { checklistProductId: productId.value })
-    if (!uploaded) throw new Error('Only an image can be a reference photo')
+    if (!uploaded) throw new Error(t('cms.only_an_image_can_be_a_reference_photo'))
     const photo: ChecklistPhoto = { id: uploaded.asset_id, url: uploaded.url, thumbnail_url: uploaded.thumbnail_url ?? uploaded.url }
     item.value.reference_photo = photo
   } catch (cause) {
-    itemError.value = getErrorMessage(cause, 'The photo could not be uploaded')
+    itemError.value = getErrorMessage(cause, t('cms.the_photo_could_not_be_uploaded'))
   }
 }
 
@@ -195,11 +197,11 @@ async function copy() {
   try {
     const result = await dashboardApi(`${url.value}/copy`, { method: 'POST', body: { product_ids: copyTargets.value },
       validate: (value: unknown): value is { product_ids: string[] } => isRecord(value) && Array.isArray(value.product_ids) })
-    toast.add({ title: `Copied to ${result.product_ids.length} ${result.product_ids.length === 1 ? 'home' : 'homes'}`, color: 'success' })
+    toast.add({ get title() { return t('cms.copied_to_value_1_value_2', { value_1: result.product_ids.length, value_2: result.product_ids.length === 1 ? t('cms.home_4ea140') : t('cms.homes_cd6688') }) }, color: 'success' })
     copyOpen.value = false
     copyTargets.value = []
   } catch (cause) {
-    copyError.value = getErrorMessage(cause, 'The checklist could not be copied')
+    copyError.value = getErrorMessage(cause, t('cms.the_checklist_could_not_be_copied'))
   } finally {
     copying.value = false
   }

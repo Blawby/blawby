@@ -1,3 +1,4 @@
+import { conversationLocale } from '~/server/utils/conversation-request'
 import { defineHandler, HTTPError } from 'nitro'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
@@ -9,7 +10,8 @@ import { agendaToTodayCard, todayFeedSchema } from '~/shared/dashboard-today'
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event), session = await getAuthSession(event, env)
   if (!session) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your bookings' })
+  const locale = conversationLocale(event)
   const today = await listTodayAgenda(env.DB, { buyerUserId: session.user.id }, {})
-  const feed = todayFeedSchema.parse({ cards: today.items.map(item => agendaToTodayCard(item, { resolved_at: today.resolved_at })), resolved_at: today.resolved_at })
+  const feed = todayFeedSchema.parse({ cards: today.items.map(item => agendaToTodayCard(item, { resolved_at: today.resolved_at, locale })), resolved_at: today.resolved_at })
   return jsonResponse(finalizeRequestMetrics(event, 'account-today', feed), { headers: { 'cache-control': 'private, no-store' } })
 })

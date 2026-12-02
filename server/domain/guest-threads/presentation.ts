@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 /*
   How the inbox says a time, a date range and a person, formatted once here on
   the server for every surface: the web list and conversation, the iOS tab and
@@ -12,10 +13,11 @@
 
 import { formatCalendarDate, formatCalendarRange } from '~/utils/timezone'
 
-const LOCALE = 'en-US'
+// Numeric date keys remain Gregorian ASCII independently of presentation language.
+const DATE_KEY_LOCALE = 'en-US'
 
 function dateParts(timeZone: string) {
-  const formatter = new Intl.DateTimeFormat(LOCALE, { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  const formatter = new Intl.DateTimeFormat(DATE_KEY_LOCALE, { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
   return (instant: Date) => {
     const values = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]))
     return { year: Number(values.year), key: `${values.year}-${values.month}-${values.day}` }
@@ -33,46 +35,46 @@ export function localDateKey(instant: string, timeZone: string): string {
 }
 
 /** "2:33 PM". */
-export function clockTime(instant: string, timeZone: string): string {
-  return new Intl.DateTimeFormat(LOCALE, { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))
+export function clockTime(instant: string, timeZone: string, locale: string = 'en'): string {
+  return new Intl.DateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))
 }
 
-function monthDay(instant: Date, timeZone: string, withYear: boolean): string {
-  return new Intl.DateTimeFormat(LOCALE, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) }).format(instant)
+function monthDay(instant: Date, timeZone: string, withYear: boolean, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) }).format(instant)
 }
 
 /** The list row's time: "2:33 PM", "Yesterday", "Mon", "Nov 2", "Nov 2, 2025". */
-export function listTime(instant: string, timeZone: string, now: Date): string {
+export function listTime(instant: string, timeZone: string, now: Date, locale: string = 'en'): string {
   const at = new Date(instant)
   const parts = dateParts(timeZone)
   const date = parts(at)
   const today = parts(now)
   const days = daysBefore(date.key, today.key)
-  if (days <= 0) return clockTime(instant, timeZone)
-  if (days === 1) return 'Yesterday'
-  if (days < 7) return new Intl.DateTimeFormat(LOCALE, { timeZone, weekday: 'short' }).format(at)
-  return monthDay(at, timeZone, date.year !== today.year)
+  if (days <= 0) return clockTime(instant, timeZone, locale)
+  if (days === 1) return platformText(locale, 'cms_metadata.messages.yesterday')
+  if (days < 7) return new Intl.DateTimeFormat(locale, { timeZone, weekday: 'short' }).format(at)
+  return monthDay(at, timeZone, date.year !== today.year, locale)
 }
 
 /** A transcript uses the same timezone and current day for every message. */
-export function transcriptDays(timeZone: string, now: Date) {
+export function transcriptDays(timeZone: string, now: Date, locale: string = 'en') {
   const parts = dateParts(timeZone)
   const today = parts(now)
-  const clock = new Intl.DateTimeFormat(LOCALE, { timeZone, hour: 'numeric', minute: '2-digit' })
-  const weekday = new Intl.DateTimeFormat(LOCALE, { timeZone, weekday: 'long' })
+  const clock = new Intl.DateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' })
+  const weekday = new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long' })
   const labels = new Map<boolean, Intl.DateTimeFormat>()
   return {
     date: parts,
     time: (at: Date) => clock.format(at),
     label(at: Date, date: ReturnType<typeof parts>) {
       const days = daysBefore(date.key, today.key)
-      if (days <= 0) return 'Today'
-      if (days === 1) return 'Yesterday'
+      if (days <= 0) return platformText(locale, 'cms.today')
+      if (days === 1) return platformText(locale, 'cms_metadata.messages.yesterday')
       if (days < 7) return weekday.format(at)
       const withYear = date.year !== today.year
       let formatter = labels.get(withYear)
       if (!formatter) {
-        formatter = new Intl.DateTimeFormat(LOCALE, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) })
+        formatter = new Intl.DateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) })
         labels.set(withYear, formatter)
       }
       return formatter.format(at)
@@ -81,8 +83,8 @@ export function transcriptDays(timeZone: string, now: Date) {
 }
 
 /** One calendar date: "Jul 20". */
-export function calendarDate(date: string): string {
-  return formatCalendarDate(date, LOCALE, { month: 'short', day: 'numeric' })
+export function calendarDate(date: string, locale: string = 'en'): string {
+  return formatCalendarDate(date, locale, { month: 'short', day: 'numeric' })
 }
 
 /**
@@ -90,13 +92,13 @@ export function calendarDate(date: string): string {
  * row would, "In 3 days" before an arrival this week and "Check out tomorrow"
  * on the last night.
  */
-export function stayWhen(checkIn: string, checkOut: string, now: Date, timeZone: string): string {
+export function stayWhen(checkIn: string, checkOut: string, now: Date, timeZone: string, locale: string = 'en'): string {
   const today = dateParts(timeZone)(now).key
   const until = (date: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
   const arrival = until(checkIn)
-  if (arrival >= 2 && arrival <= 6) return `In ${arrival} days`
-  if (arrival <= 0 && until(checkOut) === 1) return 'Check out tomorrow'
-  return formatCalendarRange(checkIn, checkOut, LOCALE)
+  if (arrival >= 2 && arrival <= 6) return platformText(locale, 'cms_metadata.messages.in_count_days', { count: arrival })
+  if (arrival <= 0 && until(checkOut) === 1) return platformText(locale, 'cms_metadata.messages.check_out_tomorrow')
+  return formatCalendarRange(checkIn, checkOut, locale)
 }
 
 /** The first word of a name, which is what Airbnb and the inbox call a person. */

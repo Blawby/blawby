@@ -1,10 +1,12 @@
+import { presentStaffInvite } from '~/shared/staff-invite'
+import { platformText } from '~/shared/platform-locales'
 import { HTTPError } from 'nitro'
 import { staffAccessWritesEnabled, staffListings } from '~/server/domain/listing-access'
 import { organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
 import { listAllOrganizationMembers, organizationAdapter, roleAllows } from '~/server/utils/member-access'
 import { createDb, queryAll, type DbClient } from '~/server/db'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
-import { listingAccessLevels, organizationRoleCards, organizationRoleLabel, rolesForVertical } from '~/utils/organization-access'
+import { organizationRoleDefinitions, organizationRoleLabel, rolesForVertical } from '~/utils/organization-access'
 import type { GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
 
 type InvitationDelivery = Pick<GuestThreadDeliveryRow, 'status' | 'provider' | 'provider_message_id' | 'error'>
@@ -37,11 +39,11 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
   const creatorRole = organizationOptions.creatorRole
   const hasCreatorRole = (role: string) => role.split(',').map(value => value.trim()).includes(creatorRole)
   const canGrantOwner = hasCreatorRole(organization.role)
-  const memberRoles = rolesForVertical(organization.vertical).filter(role => staffAccessWritesEnabled(env) || !organizationRoleCards[role].vertical)
+  const memberRoles = rolesForVertical(organization.vertical).filter(role => staffAccessWritesEnabled(env) || !organizationRoleDefinitions()[role].vertical)
   const roleChoices = memberRoles
     .filter(role => role !== creatorRole || canGrantOwner)
     .map(value => ({ value, label: organizationRoleLabel(value) }))
-  const inviteRoles = canInvite ? roleChoices.filter(({ value }) => !organizationRoleCards[value].vertical) : []
+  const inviteRoles = canInvite ? roleChoices.filter(({ value }) => !organizationRoleDefinitions()[value].vertical) : []
   const canViewInvitations = canInvite || canCancel
   const adapter = await organizationAdapter(env)
   const [memberRows, invitationRows] = await Promise.all([
@@ -74,7 +76,7 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
         role: invitation.role,
         roleLabel: organizationRoleLabel(invitation.role),
         expiresAt: invitation.expiresAt,
-        statusLabel: 'Pending',
+        statusLabel: platformText('en', 'cms_metadata.registry.pending_331551'),
         canResend: canInvite && (!hasCreatorRole(invitation.role) || canGrantOwner),
         canCancel,
         delivery: {
@@ -93,22 +95,14 @@ export async function getStaffInviteScreen(env: CloudflareEnv, db: DbClient, org
   if (!canInvite) throw new HTTPError({ statusCode: 403, message: 'You cannot invite staff to this workspace', data: { code: 'FORBIDDEN' } })
   const enabled = staffAccessWritesEnabled(env)
   const roles = rolesForVertical(organization.vertical)
-    .filter(role => enabled || !organizationRoleCards[role].vertical)
+    .filter(role => enabled || !organizationRoleDefinitions()[role].vertical)
     .filter(role => role !== 'owner' || organization.role.split(',').some(value => value.trim() === 'owner'))
     .map(value => {
-      const { label, description, access } = organizationRoleCards[value]
-      return { value, label, description, access: (enabled ? access : []).map(level => ({ value: level, label: listingAccessLevels[level] })) }
+      const { access } = organizationRoleDefinitions()[value]
+      return { value, access: (enabled ? access : []).map(value => ({ value })) }
     })
-  return {
-    organization_id: organization.id,
-    title: 'Invite a team member',
-    email_label: 'Email address',
-    role_label: 'Role',
-    listing_label: 'Listing access',
-    no_access_label: 'No additional access',
-    save_label: 'Send invite',
-    resend_label: 'Resend invite',
-    roles,
+  return presentStaffInvite({
+    organization_id: organization.id, roles,
     listings: enabled ? await staffListings(db, organization) : [],
-  }
+  })
 }

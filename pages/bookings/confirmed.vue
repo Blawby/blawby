@@ -141,7 +141,7 @@ const receiptRows = computed(() => {
   }
   if (isTable.value) rows.push({ label: copy.value.nameLabel, value: confirmation.value.guestName })
   if (confirmation.value.requests) rows.push({ label: copy.value.specialRequestsLabel, value: confirmation.value.requests, wide: true })
-  if (confirmation.value.paid) rows.push({ label: t('payment.paid'), value: paymentMoney(confirmation.value.paid.amount, confirmation.value.paid.currency) })
+  if (confirmation.value.paid) rows.push({ label: t('payment.paid'), value: paymentMoney(confirmation.value.paid.amount, confirmation.value.paid.currency, locale.value) })
   return rows
 })
 

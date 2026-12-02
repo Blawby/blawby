@@ -1,12 +1,12 @@
 <template>
   <section class="kc-pricing-comparison" data-parity-section="comparison">
     <div class="kc-pricing-comparison__inner">
-      <h2>{{ blockText(block?.data.title) || 'Compare the details.' }}</h2>
-      <p>Paid capabilities require an eligible subscription. Some features also need setup, permissions or a connected provider.</p>
-      <div class="kc-pricing-comparison__scroll" tabindex="0" aria-label="Scrollable plan comparison">
+      <h2>{{ blockText(block?.data.title) || $t('cms.compare_the_details') }}</h2>
+      <p>{{ $t('cms.paid_capabilities_require_an_eligible_subscription_some_features_also_need_setup_permissions') }}</p>
+      <div class="kc-pricing-comparison__scroll" tabindex="0" :aria-label="$t('cms.scrollable_plan_comparison')">
         <table>
-          <caption class="sr-only">Features and availability by plan</caption>
-          <thead><tr><th scope="col">Feature</th><th v-for="plan in plans" :key="plan.id" scope="col">{{ plan.name }}</th></tr></thead>
+          <caption class="sr-only">{{ $t('cms.features_and_availability_by_plan') }}</caption>
+          <thead><tr><th scope="col">{{ $t('cms.feature') }}</th><th v-for="plan in plans" :key="plan.id" scope="col">{{ plan.name }}</th></tr></thead>
           <tbody v-for="group in PRICING_COMPARISON" :key="group.title">
             <tr class="kc-pricing-comparison__group"><th :colspan="plans.length + 1" scope="colgroup">{{ group.title }}</th></tr>
             <tr v-for="row in group.rows" :key="row.label" :data-feature-id="row.id">

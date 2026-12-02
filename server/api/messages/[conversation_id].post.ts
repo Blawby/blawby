@@ -1,7 +1,7 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
-import { conversationRequest } from '~/server/utils/conversation-request'
+import { conversationLocale, conversationRequest } from '~/server/utils/conversation-request'
 import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
 import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { sendConversationMessage } from '~/server/domain/send-conversation-message'
@@ -34,7 +34,7 @@ export default defineHandler(async event => {
   const idempotencyKey = text('idempotency_key')
   const suggestion = role === 'member' && conversation.kind !== 'team' ? parseSuggestionUse(form ? form.get('suggestion') : json?.suggestion) : null
   const draft = suggestion ? await suggestedDraft(db, { organizationId: conversation.organization_id, threadId: conversation.id, suggestion }) : null
-  const message = await sendConversationMessage(env, { conversation, role, userId: user.id, senderName: user.name, body, photos, idempotencyKey })
+  const message = await sendConversationMessage(env, { conversation, role, userId: user.id, senderName: user.name, body, photos, idempotencyKey, locale: conversationLocale(event) })
   if (draft) await recordSuggestionAccepted(db, { organizationId: conversation.organization_id, threadId: conversation.id, userId: user.id, body, draft })
   return jsonResponse(finalizeRequestMetrics(event, 'messages-send', { message }))
 })

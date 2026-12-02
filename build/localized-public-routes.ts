@@ -1,9 +1,8 @@
-import { readdirSync } from 'node:fs'
+import { PLATFORM_LOCALES } from '../shared/platform-locales'
 
 import { isLocalizedPublicAliasPath, DOCUMENT_ONLY_PUBLIC_PATHS } from '../shared/public-locale-routes'
 
-const localizedCatalogLocales = readdirSync(new URL('../i18n/catalogs/', import.meta.url))
-  .flatMap(file => /^([a-z]{2}(?:-[A-Z]{2})?)\.json$/.exec(file)?.[1] ?? [])
+const localizedCatalogLocales = PLATFORM_LOCALES.filter(item => item.locale !== 'en').map(item => item.locale)
 
 if (!localizedCatalogLocales.length) throw new Error('At least one reviewed localized platform catalog is required')
 

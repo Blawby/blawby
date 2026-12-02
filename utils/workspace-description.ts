@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { isLegalPractice } from '~/utils/site-routing'
 import { isOrganizationWideRole, rolesAllowing } from '~/utils/organization-access'
-import { getVerticalLabel } from '~/utils/vertical-copy'
+import { ALL_VERTICALS, getVerticalLabel } from '~/utils/vertical-copy'
+import { platformText } from '~/shared/platform-locales'
 
 /**
  * What a workspace is, for whoever draws it: its business type's name and the
@@ -11,12 +12,12 @@ import { getVerticalLabel } from '~/utils/vertical-copy'
  * appears in both without either keeping a list of its own.
  */
 const SECTIONS = {
-  today: { label: 'Today', icon: 'i-lucide-bookmark', symbol: 'bookmark' },
-  calendar: { label: 'Calendar', icon: 'i-lucide-calendar-days', symbol: 'calendar' },
+  today: { icon: 'i-lucide-bookmark', symbol: 'bookmark' },
+  calendar: { icon: 'i-lucide-calendar-days', symbol: 'calendar' },
   // Everything the organization offers, whatever its kind; Airbnb's Listings tab.
-  catalog: { label: 'Catalog', icon: 'i-lucide-layout-grid', symbol: 'square.grid.2x2' },
-  messages: { label: 'Messages', icon: 'i-lucide-message-square', symbol: 'bubble.left' },
-  menu: { label: 'Menu', icon: 'i-lucide-menu', symbol: 'line.3.horizontal' },
+  catalog: { icon: 'i-lucide-layout-grid', symbol: 'square.grid.2x2' },
+  messages: { icon: 'i-lucide-message-square', symbol: 'bubble.left' },
+  menu: { icon: 'i-lucide-menu', symbol: 'line.3.horizontal' },
 } as const
 export type WorkspaceSectionId = keyof typeof SECTIONS
 
@@ -40,8 +41,8 @@ export function catalogAccess(role: string): 'products' | 'menu' | 'none' {
   return roles.some(value => productRoles.has(value)) ? 'products' : roles.some(value => kitchenRoles.has(value)) ? 'menu' : 'none'
 }
 
-export function locationIndexTitle(vertical: string | null) {
-  return isLegalPractice(vertical) ? 'Offices' : 'Locations'
+export function locationIndexTitle(vertical: string | null, locale = 'en') {
+  return platformText(locale, isLegalPractice(vertical) ? 'cms_metadata.menu.offices' : 'cms_metadata.menu.locations')
 }
 
 export function organizationLocationIndex<T>(organization: { vertical: string | null; role: string; onboarding_status: string }, locations: T[]) {
@@ -51,7 +52,16 @@ export function organizationLocationIndex<T>(organization: { vertical: string | 
   }
 }
 
-export function describeWorkspace(organization: { vertical: string | null; role: string }): WorkspaceDescription {
+export function describeWorkspace(organization: { vertical: string | null; role: string }, locale = 'en'): WorkspaceDescription {
   const ids: WorkspaceSectionId[] = ['today', 'calendar', ...(catalogAccess(organization.role) === 'none' ? [] : ['catalog' as const]), 'messages', 'menu']
-  return { label: getVerticalLabel(organization.vertical), sections: ids.map(id => ({ id, ...SECTIONS[id] })) }
+  return { label: getVerticalLabel(organization.vertical, locale), sections: ids.map(id => ({ id, ...SECTIONS[id], label: platformText(locale, `cms_metadata.workspace.${id}`) })) }
+}
+
+/** The server owns the available sections; a web language change changes their wording only. */
+export function localizeWorkspaceDescription(description: WorkspaceDescription, locale: string): WorkspaceDescription {
+  const vertical = [...ALL_VERTICALS, 'business'].find(kind => getVerticalLabel(kind) === description.label)
+  if (!vertical) throw new Error('Workspace business label is unsupported')
+  return { label: getVerticalLabel(vertical, locale), sections: description.sections.map(section => ({ ...section,
+    label: platformText(locale, `cms_metadata.workspace.${section.id}`),
+  })) }
 }

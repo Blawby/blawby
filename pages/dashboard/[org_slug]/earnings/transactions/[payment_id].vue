@@ -4,13 +4,15 @@
 </template>
 
 <script setup lang="ts">
+const { t } = useI18n()
+
 definePageMeta({ layout: 'dashboard' })
 
 const route = useRoute()
 const api = useDashboardApi()
 const paymentId = String(route.params.payment_id || '')
 // Raised, not thrown: a nested page's setup throw leaves a blank screen (DESIGN.md).
-if (!paymentId) showError(createError({ statusCode: 404, statusMessage: 'Transaction not found' }))
+if (!paymentId) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.transaction_not_found') } }))
 else {
   try {
     const destination = await api<{ to: string }>('/api/dashboard/payments', {
@@ -20,7 +22,7 @@ else {
     await navigateTo(destination.to, { replace: true })
   } catch (cause) {
     const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : 500
-    showError(createError({ statusCode: status, statusMessage: getErrorMessage(cause, 'Transaction could not be loaded') }))
+    showError(createError({ statusCode: status, statusMessage: getErrorMessage(cause, t('cms.transaction_could_not_be_loaded')) }))
   }
 }
 </script>

@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="product-name"
-    :title="stayTitle ? 'Listing title' : p.sectionLabels['name']"
+    :title="stayTitle ? $t('cms.listing_title') : p.sectionLabels['name']"
     :desktop-cancel="!p.isNew.value"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
@@ -11,8 +11,8 @@
     @save="p.save"
   >
     <template v-if="p.isNew.value || p.product.value">
-      <p class="mb-2 text-sm font-semibold text-muted">{{ charactersRemaining }}/240 available</p>
-      <UInput v-model="p.form.name" :aria-label="stayTitle ? 'Listing title' : 'Name'" maxlength="240" autofocus class="w-full" />
+      <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_240_available', { value_1: charactersRemaining }) }}</p>
+      <UInput v-model="p.form.name" :aria-label="stayTitle ? $t('cms.listing_title') : $t('cms.name')" maxlength="240" autofocus class="w-full" />
     </template>
   </DashboardLeafPanel>
 </template>

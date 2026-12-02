@@ -2,41 +2,41 @@
   <div class="templates-page">
     <section class="templates-intro">
       <div class="templates-intro__heading">
-        <p class="templates-eyebrow">Website templates</p>
-        <h1>Your business.<br>Its own kind of beautiful.</h1>
+        <p class="templates-eyebrow">{{ $t('cms.website_templates') }}</p>
+        <h1>{{ $t('cms.your_business') }}<br>{{ $t('cms.its_own_kind_of_beautiful') }}</h1>
       </div>
       <div class="templates-intro__copy">
-        <p>A table worth booking. An experience worth finding. A place worth staying. A lawyer you can trust. Start with a website that understands your business.</p>
-        <PlatformAccountCta label="Start free" size="xl" class="template-start" />
-        <p class="templates-note">Both templates are included on every plan.</p>
+        <p>{{ $t('cms.a_table_worth_booking_an_experience_worth_finding_a_place_worth_staying') }}</p>
+        <PlatformAccountCta :label="$t('cms.start_free')" size="xl" class="template-start" />
+        <p class="templates-note">{{ $t('cms.both_templates_are_included_on_every_plan') }}</p>
       </div>
     </section>
 
-    <section class="templates-collection" aria-label="Choose a website template">
+    <section class="templates-collection" :aria-label="$t('cms.choose_a_website_template')">
       <article v-for="(template, index) in templates" :key="template.slug" class="template-row" :class="`template-row--${template.slug}`">
         <div class="template-row__copy">
           <p class="templates-eyebrow">0{{ index + 1 }} / {{ template.supportedVerticals.join(' & ') }}</p>
           <h2>{{ template.displayName }}</h2>
           <p class="template-row__tagline">{{ template.tagline }}</p>
           <p class="template-row__summary">{{ template.summary }}</p>
-          <NuxtLink :to="`/templates/${template.slug}`" class="templates-link">Explore {{ template.displayName }} <span aria-hidden="true">↗</span></NuxtLink>
+          <NuxtLink :to="`/templates/${template.slug}`" class="templates-link"><i18n-t keypath="cms.explore_value_1_content_1" scope="global"><template #value_1>{{ template.displayName }}</template><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></NuxtLink>
         </div>
-        <NuxtLink :to="`/templates/${template.slug}`" class="template-row__visual" :aria-label="`Explore the ${template.displayName} website template`">
-          <img :src="template.previewImageUrl" width="2048" :height="template.slug === 'saya' ? 1340 : 1466" :alt="template.slug === 'saya' ? 'Kikuzuki restaurant website, built with Saya' : 'North Carolina Legal Services website, built with Blawby Legal'" loading="lazy" decoding="async" class="template-row__desktop">
-          <img v-if="template.slug === 'saya'" src="/images/products/pottery-phone.png" width="946" height="1884" alt="Pottery House Krabi experience website on a phone, built with Saya" loading="lazy" decoding="async" class="template-row__phone">
+        <NuxtLink :to="`/templates/${template.slug}`" class="template-row__visual" :aria-label="$t('cms.explore_the_value_1_website_template', { value_1: template.displayName })">
+          <img :src="template.previewImageUrl" width="2048" :height="template.slug === 'saya' ? 1340 : 1466" :alt="template.slug === 'saya' ? $t('cms.kikuzuki_restaurant_website_built_with_saya') : $t('cms.north_carolina_legal_services_website_built_with_blawby_legal')" loading="lazy" decoding="async" class="template-row__desktop">
+          <img v-if="template.slug === 'saya'" src="/images/products/pottery-phone.png" width="946" height="1884" :alt="$t('cms.pottery_house_krabi_experience_website_on_a_phone_built_with_saya')" loading="lazy" decoding="async" class="template-row__phone">
         </NuxtLink>
       </article>
     </section>
 
     <section class="templates-more">
       <div>
-        <p class="templates-eyebrow">A familiar way to make it yours</p>
-        <h2>Your business.<br>Your AI agent.</h2>
+        <p class="templates-eyebrow">{{ $t('cms.a_familiar_way_to_make_it_yours') }}</p>
+        <h2>{{ $t('cms.your_business') }}<br>{{ $t('cms.your_ai_agent') }}</h2>
       </div>
       <div class="templates-more__copy">
-        <p>Choose your template, add your story, and run your business from the dashboard or your favorite AI app. Blawby connects ChatGPT, Claude, and other compatible AI apps to your business records and supported actions.</p>
-        <NuxtLink to="/plugin" class="templates-link">Explore AI agent <span aria-hidden="true">↗</span></NuxtLink>
-        <NuxtLink to="/pricing" class="templates-more__pricing">Compare plans and what’s included →</NuxtLink>
+        <p>{{ $t('cms.choose_your_template_add_your_story_and_run_your_business_from_the') }}</p>
+        <NuxtLink to="/plugin" class="templates-link"><i18n-t keypath="cms.explore_ai_agent_content_1" scope="global"><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></NuxtLink>
+        <NuxtLink to="/pricing" class="templates-more__pricing">{{ $t('cms.compare_plans_and_what_s_included') }}</NuxtLink>
       </div>
     </section>
   </div>
@@ -44,6 +44,8 @@
 
 <script setup lang="ts">
 import { listPublishedTemplateMarketing } from '~/utils/template-marketing'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'platform' })
 
@@ -54,12 +56,12 @@ const organizationUrl = config.public.siteUrl
 
 // A page about the business: its image is the organization's.
 const { social_image: organizationSocialImage, site: organizationSite } = useTenantOrganization().organization
-if (organizationSite.slug !== 'platform') throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+if (organizationSite.slug !== 'platform') throw createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') }, fatal: true })
 useSocialMetadata({
   path: '/templates',
   socialImage: organizationSocialImage,
-  title: 'Templates',
-  description: 'Website templates for restaurants, experiences, lodging, and law firms. Explore Saya and Blawby Legal, see real websites, and start free with Blawby.',
+  get title() { return t('cms.templates') },
+  get description() { return t('cms.website_templates_for_restaurants_experiences_lodging_and_law_firms_explore_saya_and') },
   schemaPageType: 'CollectionPage',
   breadcrumbs: [
     { name: 'Home', url: '/' },

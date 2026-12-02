@@ -57,7 +57,7 @@
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
 import PushAsk from '~/components/dashboard/PushAsk.vue'
-import { NOTIFICATION_CATEGORY_LABELS } from '~/shared/notification-categories'
+import { notificationCategoryLabels } from '~/shared/notification-categories'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { normalizeApiError } from '~/utils/api-clients'
 
@@ -68,6 +68,7 @@ useSeoMeta({ title: 'Accept invitation | Blawby', robots: 'noindex, nofollow' })
 type Invitation = { email: string; organizationName: string; organizationSlug: string; role: string; expiresAt: string }
 
 const route = useRoute()
+const { locale } = useI18n()
 const invitationId = String(route.params.invitation_id || '')
 const invitationPath = '/accept-invitation/' + encodeURIComponent(invitationId)
 const loginUrl = buildLoginUrl({ redirect: invitationPath })
@@ -138,7 +139,7 @@ const accept = () => step(async () => {
     await preferences.load(true)
     askingPush.value = true
   }
-  const labels = preferences.labels.value ?? NOTIFICATION_CATEGORY_LABELS
+  const labels = preferences.labels.value ?? notificationCategoryLabels([], locale.value)
   joined.value = {
     organizationName,
     destination,

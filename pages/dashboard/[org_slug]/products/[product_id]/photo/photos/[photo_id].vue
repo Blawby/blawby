@@ -2,18 +2,18 @@
   <DashboardIndexPanel id="product-photo-detail" :title="title">
     <template #leading><DashboardNavbarLeading :disabled="p.saving.value" /></template>
     <template v-if="photo" #right>
-      <UButton v-if="!cover" label="Make cover photo" color="neutral" variant="soft" :loading="p.saving.value && !removing" :disabled="p.saving.value" @click="makeCover" />
-      <UButton icon="i-lucide-trash-2" aria-label="Remove photo" color="neutral" variant="soft" square :loading="removing" :disabled="p.saving.value" @click="removePhoto" />
+      <UButton v-if="!cover" :label="$t('cms.make_cover_photo')" color="neutral" variant="soft" :loading="p.saving.value && !removing" :disabled="p.saving.value" @click="makeCover" />
+      <UButton icon="i-lucide-trash-2" :aria-label="$t('cms.remove_photo')" color="neutral" variant="soft" square :loading="removing" :disabled="p.saving.value" @click="removePhoto" />
     </template>
     <UAlert v-if="p.loadError.value || p.photoError.value" color="error" variant="soft" :description="p.loadError.value || p.photoError.value || ''" class="mb-6" />
     <div v-if="photo" class="mx-auto w-full max-w-3xl" data-testid="stay-photo-detail">
       <div class="relative overflow-hidden rounded-2xl bg-elevated">
         <img v-if="mediaStillUrl(photo)" :src="mediaStillUrl(photo) || undefined" :alt="photo.alt_text || ''" class="max-h-[65dvh] min-h-48 w-full object-contain">
         <span v-else class="flex aspect-[4/3] items-center justify-center"><UIcon name="i-lucide-image" class="size-12 text-muted" /></span>
-        <span v-if="cover" class="absolute left-4 top-4 rounded-full bg-default px-3 py-1.5 text-sm font-medium text-highlighted">Cover photo</span>
+        <span v-if="cover" class="absolute left-4 top-4 rounded-full bg-default px-3 py-1.5 text-sm font-medium text-highlighted">{{ $t('cms.cover_photo') }}</span>
         <UButton
           :to="p.sectionPath(`photo/photos/${encodeURIComponent(photo.asset_id)}/visual-description`)"
-          :label="photo.alt_text ? 'Edit visual description' : 'Add a visual description'"
+          :label="photo.alt_text ? $t('cms.edit_visual_description') : $t('cms.add_a_visual_description')"
           :icon="photo.alt_text ? 'i-lucide-pencil' : 'i-lucide-plus'"
           color="neutral"
           variant="solid"
@@ -21,7 +21,7 @@
           :disabled="p.saving.value"
         />
       </div>
-      <UButton :label="`Move from ${roomName}?`" trailing-icon="i-lucide-chevron-right" color="neutral" variant="ghost" class="mt-6 w-full justify-between px-0 py-4 text-base" :disabled="p.saving.value" @click="openMove" />
+      <UButton :label="$t('cms.move_from_value_1', { value_1: roomName })" trailing-icon="i-lucide-chevron-right" color="neutral" variant="ghost" class="mt-6 w-full justify-between px-0 py-4 text-base" :disabled="p.saving.value" @click="openMove" />
     </div>
   </DashboardIndexPanel>
   <StayPhotoRoomDialog v-model:open="moving" :photos="moveDraft" />
@@ -34,6 +34,8 @@ import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
 import { stayPhotoRoomName } from '~/shared/stay-photos'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', dashboardFrame: true })
 
@@ -45,7 +47,7 @@ const photo = computed(() => p.photoAssets.value.find(asset => asset.asset_id ==
 const cover = computed(() => p.product.value?.image?.asset_id === photoId.value)
 const title = computed(() => {
   const index = p.photoAssets.value.findIndex(asset => asset.asset_id === photoId.value)
-  return index >= 0 ? `Photo ${index + 1}` : 'Photo'
+  return index >= 0 ? t('cms.photo_value_1', { value_1: index + 1 }) : t('cms.photo')
 })
 const removing = ref(false)
 const moving = ref(false)
@@ -73,7 +75,7 @@ async function removePhoto() {
       if (isNavigationFailure(result)) throw result
     }
   } catch (error) {
-    p.photoError.value = getErrorMessage(error, 'The photo was removed, but the photo grid could not be opened')
+    p.photoError.value = getErrorMessage(error, t('cms.the_photo_was_removed_but_the_photo_grid_could_not_be_opened'))
   } finally {
     removing.value = false
   }
@@ -81,6 +83,6 @@ async function removePhoto() {
 
 watch(photoId, () => { p.photoError.value = null })
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && !p.saving.value && !removing.value && !p.photoError.value && !photo.value) showError(createError({ statusCode: 404, statusMessage: 'Photo not found' }))
+  if (p.product.value && !p.loadError.value && !p.saving.value && !removing.value && !p.photoError.value && !photo.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.photo_not_found') } }))
 })
 </script>

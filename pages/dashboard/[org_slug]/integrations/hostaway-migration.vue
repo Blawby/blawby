@@ -1,16 +1,16 @@
 <template>
-  <DashboardIndexPanel id="hostaway-migration" title="Migrate from Hostaway" :create="context ? walk.firstStep.value : null" lead="Move existing stays and blocked dates, then check your connected calendars.">
-    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Homes could not be loaded" :description="getErrorMessage(loadError, 'Could not load your homes.')" class="mb-6" />
+  <DashboardIndexPanel id="hostaway-migration" :title="$t('cms.migrate_from_hostaway')" :create="context ? walk.firstStep.value : null" :lead="$t('cms.move_existing_stays_and_blocked_dates_then_check_your_connected_calendars')">
+    <DashboardEmptyState v-if="loadError" :failure="loadError" :title="$t('cms.homes_could_not_be_loaded')" :description="getErrorMessage(loadError, $t('cms.could_not_load_your_homes'))" class="mb-6" />
     <template v-else-if="context">
-      <p class="mb-6 text-base text-muted">This is a one-time move using your export. Your Hostaway account stays private.</p>
+      <p class="mb-6 text-base text-muted">{{ $t('cms.this_is_a_one_time_move_using_your_export_your_hostaway_account') }}</p>
       <EditorNavigationList :groups="[{ id: 'migration', items: stepItems }]" :active-item="openKey" :inert="busy" />
       <div v-if="context.recent_import" class="mt-8 border-t border-default pt-6 text-sm text-muted">
-        <p class="font-medium text-highlighted">Previous import</p>
-        <p class="mt-2">{{ context.recent_import.receipt.imported }} imported · {{ context.recent_import.receipt.existing }} already here · {{ context.recent_import.receipt.failed }} need attention</p>
-        <p class="mt-2">Upload the same export to resume. Existing stays are checked before anything is added.</p>
+        <p class="font-medium text-highlighted">{{ $t('cms.previous_import') }}</p>
+        <p class="mt-2">{{ $t('cms.value_1_imported_value_2_already_here_value_3_need_attention', { value_1: context.recent_import.receipt.imported, value_2: context.recent_import.receipt.existing, value_3: context.recent_import.receipt.failed }) }}</p>
+        <p class="mt-2">{{ $t('cms.upload_the_same_export_to_resume_existing_stays_are_checked_before_anything') }}</p>
       </div>
     </template>
-    <DashboardContentLoading v-else label="Loading your homes" />
+    <DashboardContentLoading v-else :label="$t('cms.loading_your_homes')" />
   </DashboardIndexPanel>
 </template>
 
@@ -28,8 +28,10 @@ export const migrationKey = Symbol('hostaway-migration') as InjectionKey<{
 
 <script setup lang="ts">
 import EditorNavigationList, { type EditorNavigationItem } from '~/components/dashboard/EditorNavigationList.vue'
+const { t } = useI18n()
+
 definePageMeta({ layout: 'dashboard', key: route => `hostaway-migration:${route.params.org_slug}` })
-useSeoMeta({ title: 'Migrate from Hostaway | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.migrate_from_hostaway_blawby'), robots: 'noindex, nofollow' })
 const route = useRoute()
 const orgSlug = String(route.params.org_slug)
 const dashboardApi = useDashboardApi(computed(() => ({ orgSlug })))
@@ -67,7 +69,7 @@ const walk = useCreateWalk({
 const stepItems = computed<EditorNavigationItem[]>(() => steps.map(key => ({
   id: key, label: labels[key], to: `${base.value}/${key}`, mark: (key === 'upload' && draft.value.csv && draft.value.paused) || (key === 'columns' && confirmedColumns.value) || (key === 'homes' && confirmedHomes.value) || (key === 'review' && importComplete.value) || (key === 'verify' && verification.value?.state === 'verified' && unpaused.value) ? 'met' : 'open',
 })))
-const saveLabel = computed(() => openKey.value === 'verify' ? 'Check calendars again' : openKey.value === 'review' ? dirty.value || !preview.value?.can_import ? 'Update preview' : receipt.value?.failed ? 'Retry import' : 'Import stays' : `Next: ${labels[steps[steps.indexOf(openKey.value) + 1]!]}`)
+const saveLabel = computed(() => openKey.value === 'verify' ? t('cms.check_calendars_again') : openKey.value === 'review' ? dirty.value || !preview.value?.can_import ? t('cms.update_preview') : receipt.value?.failed ? t('cms.retry_import') : t('cms.import_stays') : t('cms.next_value_1', { value_1: labels[steps[steps.indexOf(openKey.value) + 1]!] }))
 const disabled = computed(() => busy.value || Boolean(loadError.value) || !context.value || (openKey.value === 'upload' ? !draft.value.csv || !draft.value.paused : openKey.value === 'columns' ? !draft.value.columns.source_id || !draft.value.columns.source_listing || !draft.value.date_format || !draft.value.decimal_format : openKey.value === 'homes' ? !manualBlocksReady.value : openKey.value === 'review' ? !preview.value : !importComplete.value || dirty.value))
 
 function invalidate() {
@@ -95,7 +97,7 @@ async function readFile(event: Event) {
   preview.value = null; lastPreview.value = ''
   receipt.value = null; verification.value = null; unpaused.value = false
   confirmedColumns.value = false; confirmedHomes.value = false
-  if (file.size > MIGRATION_MAX_CSV_BYTES) { error.value = `Choose a CSV file no larger than ${MIGRATION_MAX_CSV_BYTES / 1_000_000} MB.`; return }
+  if (file.size > MIGRATION_MAX_CSV_BYTES) { error.value = t('cms.choose_a_csv_file_no_larger_than_value_1_mb', { value_1: MIGRATION_MAX_CSV_BYTES / 1_000_000 }); return }
   busy.value = true
   try {
     const csv = await file.text()
@@ -105,7 +107,7 @@ async function readFile(event: Event) {
     if (!active) return
     draft.value.columns = { ...first.suggested_columns }
     await refreshPreview()
-  } catch (cause) { error.value = getErrorMessage(cause, 'The export could not be read.') }
+  } catch (cause) { error.value = getErrorMessage(cause, t('cms.the_export_could_not_be_read')) }
   finally { busy.value = false }
 }
 async function importStays() {
@@ -119,22 +121,22 @@ async function importStays() {
     for (const outcome of result.outcomes) if (outcome.state === 'imported') importedIds.add(outcome.source_id)
     receipt.value = { ...result, imported: importedIds.size, existing: result.outcomes.filter(outcome => outcome.state === 'existing' && !importedIds.has(outcome.source_id)).length }
     if (result.failed || result.blocks.some(block => block.state === 'failed')) {
-      error.value = 'Some records need attention. Saved stays are retained; update the preview before retrying.'
+      error.value = t('cms.some_records_need_attention_saved_stays_are_retained_update_the_preview_before')
       await refreshPreview()
       return
     }
     if (!result.has_more) break
     const progressed = result.outcomes.some(outcome => outcome.committed && ['imported', 'existing'].includes(outcome.state) && !outcome.completion_pending) || result.blocks.some(block => block.state === 'saved' && block.committed)
-    if (!progressed || (previousRemaining !== null && result.remaining >= previousRemaining)) throw new Error('The remaining records could not advance. Saved records are retained; resolve the reported delivery issues and retry the import.')
+    if (!progressed || (previousRemaining !== null && result.remaining >= previousRemaining)) throw new Error(t('cms.the_remaining_records_could_not_advance_saved_records_are_retained_resolve_the'))
     previousRemaining = result.remaining
   }
   if (!active) return
-  if (!importComplete.value) { error.value = 'Some imported records still need delivery. Return to this review and retry the import before checking the handover.'; await refreshPreview(); return }
+  if (!importComplete.value) { error.value = t('cms.some_imported_records_still_need_delivery_return_to_this_review_and_retry'); await refreshPreview(); return }
   await navigateTo(`${base.value}/verify`)
   await checkCalendars()
 }
 async function checkCalendars() {
-  if (!importComplete.value) throw new Error('Finish or retry the incomplete import from Review your move before checking the handover.')
+  if (!importComplete.value) throw new Error(t('cms.finish_or_retry_the_incomplete_import_from_review_your_move_before_checking'))
   verification.value = null; unpaused.value = false
   const payload = { ...(JSON.parse(signature.value) as MigrationInput), fingerprint: preview.value!.fingerprint }
   const allIds = [...new Set([...Object.values(payload.homes), ...payload.blocks_reviewed, ...payload.blocks.map(block => block.product_id)])].sort()
@@ -143,7 +145,7 @@ async function checkCalendars() {
   for (let offset = 0; offset < allIds.length && active; offset += 5) {
     const result = await dashboardApi('/api/dashboard/stays/migration/verify', { method: 'POST', body: { ...payload, product_ids: allIds.slice(offset, offset + 5) }, validate: isMigrationVerification })
     if (!active) return
-    if (result.fingerprint !== payload.fingerprint || JSON.stringify([...result.all_product_ids].sort()) !== JSON.stringify(allIds)) throw new Error('The verification scope changed. Update your preview and check the calendars again.')
+    if (result.fingerprint !== payload.fingerprint || JSON.stringify([...result.all_product_ids].sort()) !== JSON.stringify(allIds)) throw new Error(t('cms.the_verification_scope_changed_update_your_preview_and_check_the_calendars_again'))
     for (const home of result.homes) checked.set(home.product_id, home)
     for (const issue of result.issues) issues.add(issue)
     const complete = allIds.every(id => checked.has(id))
@@ -163,7 +165,7 @@ async function save() {
     if (openKey.value === 'homes') { await refreshPreview(); if (active) { confirmedHomes.value = true; await navigateTo(`${base.value}/review`) }; return }
     if (dirty.value || !preview.value?.can_import) { await refreshPreview(); return }
     await walk.save()
-  } catch (cause) { error.value = getErrorMessage(cause, 'The migration could not be completed.') }
+  } catch (cause) { error.value = getErrorMessage(cause, t('cms.the_migration_could_not_be_completed')) }
   finally { busy.value = false }
 }
 provide(migrationKey, { draft, context, preview, receipt, verification, openKey, labels, base, busy, error, unpaused, dirty, importComplete, saveLabel, disabled, save, readFile, invalidate, editRow })

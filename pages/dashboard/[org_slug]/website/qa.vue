@@ -6,6 +6,8 @@
 
 <script setup lang="ts">
 import QaList from '~/components/dashboard/QaList.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -15,5 +17,5 @@ if (route.query.tab === 'reviews') {
   await navigateTo(`/dashboard/${encodeURIComponent(String(route.params.org_slug))}/website/reviews${locationQuery}`, { replace: true })
 }
 
-useSeoMeta({ title: 'Q&A | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.q_a_blawby'), robots: 'noindex, nofollow' })
 </script>

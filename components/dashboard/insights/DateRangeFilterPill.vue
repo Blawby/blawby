@@ -6,21 +6,21 @@
       :class="isCustomRange ? 'ring-1 ring-primary border-primary' : ''"
       data-testid="insights-date-range-pill"
     >
-      <time :datetime="range?.start_date">{{ range?.start_label ?? 'Start' }}</time>
+      <time :datetime="range?.start_date">{{ range?.start_label ?? $t('cms.start') }}</time>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" class="size-2.5 stroke-current stroke-[3]" fill="none" aria-hidden="true">
         <path d="M28 16H2M17 4l11.3 11.3a1 1 0 0 1 0 1.4L17 28" />
       </svg>
-      <time :datetime="range?.end_date">{{ range?.end_label ?? 'End' }}</time>
-      <span v-if="isCustomRange" class="size-1.5 rounded-full bg-primary" title="Custom filter active" />
+      <time :datetime="range?.end_date">{{ range?.end_label ?? $t('cms.end') }}</time>
+      <span v-if="isCustomRange" class="size-1.5 rounded-full bg-primary" :title="$t('cms.custom_filter_active')" />
     </button>
 
     <template #content>
-      <div class="w-80 space-y-4 p-4 text-sm" role="dialog" aria-label="Date range selection">
+      <div class="w-80 space-y-4 p-4 text-sm" role="dialog" :aria-label="$t('cms.date_range_selection')">
         <div class="flex items-center justify-between border-b border-default pb-3">
-          <p class="font-semibold text-highlighted">Date range</p>
+          <p class="font-semibold text-highlighted">{{ $t('cms.date_range') }}</p>
           <UButton
             v-if="isCustomRange"
-            label="Reset"
+            :label="$t('cms.reset')"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -30,7 +30,7 @@
 
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1">
-            <label for="start-date-input" class="text-xs font-medium text-muted uppercase tracking-wider">Start date</label>
+            <label for="start-date-input" class="text-xs font-medium text-muted uppercase tracking-wider">{{ $t('cms.start_date') }}</label>
             <UInput
               id="start-date-input"
               v-model="draftStart"
@@ -40,7 +40,7 @@
             />
           </div>
           <div class="space-y-1">
-            <label for="end-date-input" class="text-xs font-medium text-muted uppercase tracking-wider">End date</label>
+            <label for="end-date-input" class="text-xs font-medium text-muted uppercase tracking-wider">{{ $t('cms.end_date') }}</label>
             <UInput
               id="end-date-input"
               v-model="draftEnd"
@@ -52,8 +52,8 @@
         </div>
 
         <div class="flex items-center justify-end gap-2 border-t border-default pt-3">
-          <UButton label="Cancel" color="neutral" variant="ghost" size="sm" @click="cancel" />
-          <UButton label="Apply" color="primary" variant="solid" size="sm" :disabled="!isValidRange" @click="apply" />
+          <UButton :label="$t('cms.cancel')" color="neutral" variant="ghost" size="sm" @click="cancel" />
+          <UButton :label="$t('cms.apply')" color="primary" variant="solid" size="sm" :disabled="!isValidRange" @click="apply" />
         </div>
       </div>
     </template>

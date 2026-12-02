@@ -6,18 +6,18 @@
     the same linked Google account, which is not a row. A row the plan lacks
     says which plan includes it; its leaf makes the offer.
   -->
-  <DashboardIndexPanel id="organization-integrations" title="Connections" :auto-open="items[0]?.to ?? null">
+  <DashboardIndexPanel id="organization-integrations" :title="$t('cms.connections')" :auto-open="items[0]?.to ?? null">
     <template v-if="error">
       <DashboardEmptyState
         v-if="level.child.value !== 'google-maps'"
         :failure="error"
-        title="Connections could not be loaded"
+        :title="$t('cms.value_1_could_not_be_loaded', { value_1: $t('cms.connections') })"
         :description="failure"
-        :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => refresh() }]"
+        :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: () => refresh() }]"
       />
     </template>
     <template v-else>
-      <p class="mb-6 text-base text-muted">Connect the accounts you already use. A sync keeps both sides in step for you.</p>
+      <p class="mb-6 text-base text-muted">{{ $t('cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }}</p>
       <UTabs v-model="plan" :items="planTabs" :content="false" color="neutral" variant="pill" size="sm" class="mb-6" />
       <EditorNavigationList :groups="groups" :active-item="level.child.value" />
     </template>
@@ -81,8 +81,10 @@ export const integrationsKey = Symbol('integrations') as InjectionKey<{
 <script setup lang="ts">
 import EditorNavigationList from '~/components/dashboard/EditorNavigationList.vue'
 import type { CatalogRow, CatalogScreen } from '~/shared/catalog-screen'
+const { t } = useI18n()
+
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })
-useSeoMeta({ title: 'Connections | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.connections_blawby_dashboard'), robots: 'noindex, nofollow' })
 const route = useRoute()
 const level = useRouteLevel()
 const dashboardApi = useDashboardApi()
@@ -97,7 +99,7 @@ const { data, error, refresh } = await useLazyAsyncData(
   () => dashboardApi('/api/dashboard/settings', { query: { connections: '1' }, validate: isSummaryResponse }),
 )
 const summary = computed(() => data.value?.settings.integrations)
-const failure = computed(() => error.value ? getErrorMessage(error.value, 'Could not load connections.') : '')
+const failure = computed(() => error.value ? getErrorMessage(error.value, t('cms.could_not_load_connections')) : '')
 const plan = ref('all')
 const planTabs = computed(() => data.value?.connectionFilters ?? [])
 const items = computed(() => (data.value?.connections ?? [])

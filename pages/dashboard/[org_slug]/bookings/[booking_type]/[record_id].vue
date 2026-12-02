@@ -5,9 +5,11 @@
 <script setup lang="ts">
 import BookingDetails from '~/components/dashboard/BookingDetails.vue'
 import { showNotFound } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', key: route => `${route.params.org_slug}:${route.params.booking_type ?? ''}:${route.params.record_id}` })
-useSeoMeta({ title: 'Booking details | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.booking_details_blawby'), robots: 'noindex, nofollow' })
 
 const route = useRoute()
 const level = useRouteLevel()

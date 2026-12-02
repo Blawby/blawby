@@ -2,7 +2,7 @@
   <DashboardLeafPanel
     id="product-location"
     :title="location?.title ?? ''"
-    :lead="legal ? 'Choose whether this offering is visible and available at this office. Edit the office’s address and hours in Offices.' : 'Choose whether this location shows it and takes orders or bookings for it. The location’s own address and hours stay as they are.'"
+    :lead="legal ? $t('cms.choose_whether_this_offering_is_visible_and_available_at_this_office_edit') : $t('cms.choose_whether_this_location_shows_it_and_takes_orders_or_bookings_for')"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
     :save-label="p.saveLabel.value"
@@ -11,8 +11,8 @@
     @save="p.save(level.to.value ?? undefined)"
   >
     <template v-if="p.product.value && entry">
-      <SettingRow v-model="entry.published" :label="legal ? 'Show at this office' : 'Show at this location'" />
-      <SettingRow v-model="entry.active" :label="legal ? 'Available at this office' : 'Accept at this location'" />
+      <SettingRow v-model="entry.published" :label="legal ? $t('cms.show_at_this_office') : $t('cms.show_at_this_location')" />
+      <SettingRow v-model="entry.active" :label="legal ? $t('cms.available_at_this_office') : $t('cms.accept_at_this_location')" />
     </template>
   </DashboardLeafPanel>
 </template>
@@ -20,6 +20,8 @@
 <script setup lang="ts">
 import SettingRow from '~/components/dashboard/SettingRow.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -39,6 +41,6 @@ const entry = computed(() => (location.value ? p.form.locations[locationId.value
 // A location this organization does not have is not a page.
 watchEffect(() => {
   if (level.mode.value === 'yield' || !p.product.value || p.loadError.value || p.organizationLocationsError.value) return
-  if (p.allOrganizationLocations.value.length && !location.value) showError(createError({ statusCode: 404, statusMessage: 'Location not found' }))
+  if (p.allOrganizationLocations.value.length && !location.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.location_not_found') } }))
 })
 </script>

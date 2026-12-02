@@ -6,7 +6,7 @@
       : 'grid grid-cols-[1fr_auto]'"
     data-testid="dashboard-top-nav"
   >
-    <NuxtLink prefetch-on="interaction" :to="homeTo" aria-label="Blawby dashboard" class="group flex w-fit shrink-0 items-center gap-2.5 no-underline">
+    <NuxtLink prefetch-on="interaction" :to="homeTo" :aria-label="$t('cms.blawby_dashboard')" class="group flex w-fit shrink-0 items-center gap-2.5 no-underline">
       <img
         src="/platform/blawby.svg"
         alt=""
@@ -14,12 +14,10 @@
         height="36"
         class="size-8 rounded-[9px] transition-transform duration-200 group-hover:rotate-12"
       >
-      <span class="kc-wordmark hidden text-xl lg:inline">
-        Blawby
-      </span>
+      <span class="kc-wordmark hidden text-xl lg:inline"> {{ $t('cms.blawby') }} </span>
     </NuxtLink>
 
-    <nav v-if="items.length" class="flex items-center justify-center gap-6" aria-label="Dashboard">
+    <nav v-if="items.length" class="flex items-center justify-center gap-6" :aria-label="$t('cms.dashboard')">
       <NuxtLink
         v-for="item in items"
         :key="item.key"
@@ -34,8 +32,8 @@
       >
         <!-- The label is the link's name; the dot describes it, so Messages stays "Messages". -->
         <span data-testid="dashboard-nav-label">{{ item.label }}</span>
-        <UIcon v-if="item.badgeUnavailable" :id="`top-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="ms-1.5 size-3.5 align-[-2px] text-warning" aria-hidden="true" aria-label="Unread messages could not be loaded" data-testid="dashboard-nav-unread-unavailable" />
-        <span v-else-if="item.badge" :id="`top-nav-unread-${item.key}`" class="ms-1.5 inline-block size-2 rounded-full bg-error align-middle" aria-hidden="true" aria-label="Unread" data-testid="dashboard-nav-unread" />
+        <UIcon v-if="item.badgeUnavailable" :id="`top-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="ms-1.5 size-3.5 align-[-2px] text-warning" aria-hidden="true" :aria-label="$t('cms.unread_messages_could_not_be_loaded')" data-testid="dashboard-nav-unread-unavailable" />
+        <span v-else-if="item.badge" :id="`top-nav-unread-${item.key}`" class="ms-1.5 inline-block size-2 rounded-full bg-error align-middle" aria-hidden="true" :aria-label="$t('cms.unread')" data-testid="dashboard-nav-unread" />
       </NuxtLink>
     </nav>
 
@@ -74,7 +72,7 @@
         square
         class="rounded-full"
         icon="i-lucide-menu"
-        aria-label="Open menu"
+        :aria-label="$t('cms.open_menu')"
         :aria-current="menuActive ? 'page' : undefined"
         data-testid="dashboard-top-nav-menu-button"
         @click="$emit('menu')"

@@ -5,19 +5,19 @@
     there. Nothing is created by opening this.
   -->
   <DashboardIndexPanel id="product-page" :title="p.sectionLabels['page']">
-    <DashboardEmptyState v-if="p.loadError.value" :failure="p.loadError.value" title="Page could not be loaded" :description="p.loadError.value" />
-    <DashboardContentLoading v-else-if="p.loadPending.value && !p.product.value" label="Loading page" />
+    <DashboardEmptyState v-if="p.loadError.value" :failure="p.loadError.value" :title="$t('cms.page_could_not_be_loaded')" :description="p.loadError.value" />
+    <DashboardContentLoading v-else-if="p.loadPending.value && !p.product.value" :label="$t('cms.loading_page')" />
     <DashboardEmptyState
       v-else-if="p.product.value?.page"
       illustration="/images/empty-states/pages.webp"
       :title="p.product.value.page.title"
-      :actions="[{ label: 'Edit page content', to: `/dashboard/${String(route.params.org_slug)}/website/pages/${encodeURIComponent(p.product.value.page.id)}` }]"
+      :actions="[{ label: $t('cms.edit_page_content'), to: `/dashboard/${String(route.params.org_slug)}/website/pages/${encodeURIComponent(p.product.value.page.id)}` }]"
     />
     <DashboardEmptyState
       v-else-if="p.product.value"
       illustration="/images/empty-states/pages.webp"
-      title="No page"
-      :actions="[{ label: 'Create page', icon: 'i-lucide-plus', loading: p.saving.value, onClick: p.createPage }]"
+      :title="$t('cms.no_page')"
+      :actions="[{ label: $t('cms.create_page'), icon: 'i-lucide-plus', loading: p.saving.value, onClick: p.createPage }]"
     >
       <template #footer><UAlert v-if="p.saveError.value" class="text-left" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="p.saveError.value" /></template>
     </DashboardEmptyState>

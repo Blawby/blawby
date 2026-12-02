@@ -33,7 +33,7 @@
       </dl>
       <div v-if="text(block.data.caption)" class="kc-product-story__caption">
         <p>{{ text(block.data.caption) }}</p>
-        <ul v-if="examples.length > 1 && block.data.example_type !== 'posts'" :aria-label="appScreens ? 'App screens' : 'Featured businesses'">
+        <ul v-if="examples.length > 1 && block.data.example_type !== 'posts'" :aria-label="appScreens ? $t('cms.app_screens') : $t('cms.featured_businesses')">
           <li v-for="(example, index) in examples" :key="index">{{ example.title }}</li>
         </ul>
       </div>

@@ -9,8 +9,8 @@ import { transcriptDays } from './guest-threads/presentation'
 import type { TaskStatus } from './tasks'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 
-export function groupConversationEntries(entries: Exclude<ConversationEntry, { type: 'day' }>[], timeZone: string, now: Date): ConversationEntry[] {
-  const dates = transcriptDays(timeZone, now)
+export function groupConversationEntries(entries: Exclude<ConversationEntry, { type: 'day' }>[], timeZone: string, now: Date, locale: string = 'en'): ConversationEntry[] {
+  const dates = transcriptDays(timeZone, now, locale)
   const rows: ConversationEntry[] = []
   let day: string | undefined
   let previous: ConversationMessage | undefined

@@ -1,9 +1,7 @@
 <template>
   <div class="space-y-4">
     <!-- Subtitle matching Airbnb Photo tour header -->
-    <p class="text-sm text-muted leading-relaxed">
-      Manage pages and add sections. Guests and clients will only see content you publish.
-    </p>
+    <p class="text-sm text-muted leading-relaxed"> {{ $t('cms.manage_pages_and_add_sections_guests_and_clients_will_only_see_content') }} </p>
 
     <!-- Airbnb Parity: Task Banner (amber dot, "View your tasks", opens Page tasks modal) -->
     <button
@@ -15,14 +13,14 @@
     >
       <div class="flex items-center gap-2.5">
         <span class="size-2.5 rounded-full bg-amber-500 shrink-0" />
-        <span class="text-sm sm:text-base font-semibold text-highlighted">View your tasks ({{ tasks.length }})</span>
+        <span class="text-sm sm:text-base font-semibold text-highlighted">{{ $t('cms.view_your_tasks_value_1', { value_1: tasks.length }) }}</span>
       </div>
       <UIcon name="i-lucide-chevron-right" class="size-5 text-muted shrink-0" />
     </button>
 
     <!-- Empty State -->
-    <DashboardEmptyState v-if="!listItems.length && editor.status.value === 'success' && !editor.editorError.value" illustration="/images/empty-states/pages.webp" title="No pages yet" description="Create your first page to start customizing your storefront.">
-      <template #actions><UButton icon="i-lucide-plus" color="neutral" label="Add a page" :to="`${level.path.value}/new`" /></template>
+    <DashboardEmptyState v-if="!listItems.length && editor.status.value === 'success' && !editor.editorError.value" illustration="/images/empty-states/pages.webp" :title="$t('cms.no_pages_yet')" :description="$t('cms.create_your_first_page_to_start_customizing_your_storefront')">
+      <template #actions><UButton icon="i-lucide-plus" color="neutral" :label="$t('cms.add_a_page')" :to="`${level.path.value}/new`" /></template>
     </DashboardEmptyState>
 
     <!-- Airbnb Portrait Image Cards Grid -->

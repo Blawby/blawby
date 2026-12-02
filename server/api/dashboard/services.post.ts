@@ -5,7 +5,7 @@ import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { agreeToService, endService, isService, listServices } from '~/server/utils/organization-services'
 import { endStrategy, isAttemptId, readStrategy, startStrategy } from '~/server/utils/strategy-service'
-import { SERVICES as offers } from '~/shared/billing-model'
+import { services as offers } from '~/shared/billing-model'
 
 /** Starting or ending a service uses the shared billing permission, from the dashboard itself. */
 export default defineHandler(async (event) => {
@@ -26,7 +26,7 @@ export default defineHandler(async (event) => {
     else await endService(db, env, organization.id, body.service, userId)
   }
   const [agreements, strategy] = await Promise.all([listServices(db, organization.id), readStrategy(env, db, organization.id)])
-  return jsonResponse({ success: true, services: { ...agreements, strategy }, offers })
+  return jsonResponse({ success: true, services: { ...agreements, strategy }, offers: offers() })
   } catch (cause) {
     if (cause instanceof HTTPError) throw cause
     throw new HTTPError({ statusCode: 502, statusMessage: 'Service change could not be verified; read the current status before trying again', data: { code: 'SERVICE_CHANGE_UNVERIFIED', field: 'service' }, cause })

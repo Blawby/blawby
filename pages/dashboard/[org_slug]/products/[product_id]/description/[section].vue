@@ -11,8 +11,8 @@
     @save="p.save(level.to.value ?? undefined)"
   >
     <template v-if="validSection && p.product.value && !p.loadError.value">
-      <UButton v-if="p.saveError.value" label="Use saved details" color="neutral" variant="outline" :disabled="p.saving.value" class="mb-5" @click="p.revert()" />
-      <p class="mb-2 text-sm font-semibold text-muted" data-testid="stay-description-counter">{{ PRODUCT_LIMITS.description - value.length }}/{{ PRODUCT_LIMITS.description }} available</p>
+      <UButton v-if="p.saveError.value" :label="$t('cms.use_saved_details')" color="neutral" variant="outline" :disabled="p.saving.value" class="mb-5" @click="p.revert()" />
+      <p class="mb-2 text-sm font-semibold text-muted" data-testid="stay-description-counter">{{ $t('cms.value_1_value_2_available', { value_1: PRODUCT_LIMITS.description - value.length, value_2: PRODUCT_LIMITS.description }) }}</p>
       <UTextarea
         ref="descriptionTextarea"
         v-model="value"
@@ -26,7 +26,7 @@
         autofocus
         class="w-full"
       />
-      <UFormField v-if="listingDescription && introduction" label="Short introduction" hint="Optional" class="mt-8">
+      <UFormField v-if="listingDescription && introduction" :label="$t('cms.short_introduction')" :hint="$t('cms.optional')" class="mt-8">
         <UInput :model-value="p.textValue(introduction)" class="w-full" @update:model-value="p.setDetail(introduction, $event)" />
       </UFormField>
     </template>
@@ -38,6 +38,10 @@ import { useTextareaAutosize } from '@vueuse/core'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -45,11 +49,11 @@ const p = inject(productEditorKey)!
 const route = useRoute()
 const level = useRouteLevel()
 const section = computed(() => String(route.params.section))
-const descriptionFields = productDetailFields('stay').filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key))
-const definition = computed(() => descriptionFields.find(field => field.key === section.value) ?? null)
+const descriptionFields = computed(() => (productDetailFields('stay', registryLocale.value).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key))))
+const definition = computed(() => descriptionFields.value.find(field => field.key === section.value) ?? null)
 const listingDescription = computed(() => section.value === 'listing-description')
 const validSection = computed(() => p.product.value?.kind === 'stay' && (listingDescription.value || Boolean(definition.value)))
-const title = computed(() => listingDescription.value ? 'Listing description' : definition.value?.name ?? '')
+const title = computed(() => listingDescription.value ? t('cms.listing_description') : definition.value?.name ?? '')
 const descriptionTextarea = useTemplateRef('descriptionTextarea')
 const introduction = computed(() => p.definitions.value.find(field => field.key === 'tagline'))
 const value = computed({
@@ -62,7 +66,7 @@ const value = computed({
 useTextareaAutosize({ element: computed(() => descriptionTextarea.value?.textareaRef), input: value })
 
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && !validSection.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (p.product.value && !p.loadError.value && !validSection.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 
 onBeforeRouteLeave(() => { p.revert() })

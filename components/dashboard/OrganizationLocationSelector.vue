@@ -44,7 +44,7 @@
           >
             <img
               :src="cfImageVariant(item.imageUrl, { width: 560, height: 532, fit: 'cover', format: 'auto' }) || item.imageUrl"
-              :alt="`${item.label} preview`"
+              :alt="$t('cms.value_1_preview', { value_1: item.label })"
               class="size-full"
               :class="item.imageFit === 'contain' ? 'scale-[0.45] object-contain' : 'object-cover'"
               loading="lazy"
@@ -67,7 +67,7 @@
               :class="[rowsOnMobile ? 'size-4 lg:size-6' : 'size-6', item.fallbackIcon || rowsOnMobile ? 'text-muted' : 'text-error']"
             />
             <p v-if="!item.fallbackIcon" :class="rowsOnMobile ? 'text-xs text-muted lg:text-sm lg:font-medium lg:text-highlighted' : 'text-sm font-medium text-highlighted'">
-              {{ item.missingImageLabel ?? missingImageLabel }}<span :class="rowsOnMobile ? 'hidden lg:inline' : undefined"> for {{ item.label }}</span>
+              {{ item.missingImageLabel ?? missingImageLabel }}<span :class="rowsOnMobile ? 'hidden lg:inline' : undefined"> {{ $t('cms.for_value_1', { value_1: item.label }) }}</span>
             </p>
             <p v-if="!item.fallbackIcon" class="text-xs text-muted" :class="rowsOnMobile ? 'hidden lg:block' : undefined">{{ missingImageHint }}</p>
           </div>
@@ -118,7 +118,7 @@
           square
           class="absolute"
           :class="rowsOnMobile ? 'right-7 top-1/2 -translate-y-1/2 lg:right-3 lg:top-3 lg:translate-y-0' : 'right-3 top-3'"
-          :aria-label="`${item.label} actions`"
+          :aria-label="$t('cms.value_1_actions', { value_1: item.label })"
           :data-testid="`selector-actions-${item.id}`"
         />
       </UDropdownMenu>

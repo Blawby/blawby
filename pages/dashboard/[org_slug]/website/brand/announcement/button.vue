@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="organization-announcement-button"
-    title="Button"
+    :title="$t('cms.button')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? editor.validationMessage.value ?? ''"
@@ -9,11 +9,11 @@
     @save="editor.save"
   >
     <div class="space-y-6">
-      <UFormField label="Button label" hint="Optional">
-        <UInput v-model="editor.form.announcementCtaLabel" placeholder="Learn more" autofocus class="w-full" />
+      <UFormField :label="$t('cms.button_label')" :hint="$t('cms.optional')">
+        <UInput v-model="editor.form.announcementCtaLabel" :placeholder="$t('cms.learn_more')" autofocus class="w-full" />
       </UFormField>
-      <UFormField label="Button URL" hint="Optional">
-        <UInput v-model="editor.form.announcementCtaUrl" type="url" placeholder="https://..." class="w-full" />
+      <UFormField :label="$t('cms.button_url')" :hint="$t('cms.optional')">
+        <UInput v-model="editor.form.announcementCtaUrl" type="url" :placeholder="$t('cms.https_e98a62')" class="w-full" />
       </UFormField>
     </div>
   </DashboardLeafPanel>

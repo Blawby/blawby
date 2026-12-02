@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
 import { isRecord } from '~/utils/api-clients'
 
@@ -14,17 +15,17 @@ export type AgreementEvent = typeof AGREEMENT_EVENTS[number]
 
 /** What each kind of booking calls the document its guests sign. */
 const AGREEMENT_LABELS: Partial<Record<ProductKind, string>> = {
-  stay: 'Rental agreement',
-  service: 'Engagement letter',
-  experience: 'Waiver',
-  table: 'Event contract',
+  stay: 'cms_metadata.messages.rental_agreement',
+  service: 'cms_metadata.messages.engagement_letter',
+  experience: 'cms_metadata.messages.waiver',
+  table: 'cms_metadata.messages.event_contract',
 }
 
-export function agreementLabel(kind: ProductKind, isLongTerm = false): string {
-  if (kind === 'stay' && isLongTerm) return 'Lease'
+export function agreementLabel(kind: ProductKind, isLongTerm = false, locale: string = 'en'): string {
+  if (kind === 'stay' && isLongTerm) return platformText(locale, 'cms_metadata.messages.lease')
   const label = AGREEMENT_LABELS[kind]
   if (!label) throw new Error(`A ${kind} is not booked, so it has no agreement`)
-  return label
+  return platformText(locale, label)
 }
 
 /** Where one signer's signature or date goes: fractions of the page, from its top-left corner, on a 1-based page. */

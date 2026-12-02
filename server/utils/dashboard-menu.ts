@@ -15,9 +15,11 @@ import { paymentMoney } from '~/shared/payment-display'
 import { offerDestination, offerSummary, planOffers } from '~/shared/offers'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
+import { platformText } from '~/shared/platform-locales'
 
 
-export function prepareDashboardMenu(native = false) {
+export function prepareDashboardMenu(native = false, locale = 'en') {
+  const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms_metadata.menu.${key}`, values)
   const month = new Date().toISOString().slice(0, 7), year = Number(month.slice(0, 4))
   const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const readsAnalytics = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ analytics: ['read'] }))
@@ -62,31 +64,31 @@ export function prepareDashboardMenu(native = false) {
     illustration: offered.illustration, to: offerDestination(offered, base) } : null
   const destination = (id: string, label: string, icon: string, native: string, to = `${base}/${id}`) => ({ id, label, icon, native, to })
   const navigation = [
-    ...(await roleAllows({ ...principal, permissions: { content: ['read'] } }) ? [destination('website', 'Website', 'i-lucide-panels-top-left', 'website')] : []),
+    ...(await roleAllows({ ...principal, permissions: { content: ['read'] } }) ? [destination('website', text('website'), 'i-lucide-panels-top-left', 'website')] : []),
     ...(await roleAllows({ ...principal, permissions: { locations: ['read'] } }) || await roleAllows({ ...principal, permissions: { locations: ['assigned'] } })
-      ? [destination('locations', locationIndexTitle(organization.vertical), 'i-lucide-map-pin', 'business-locations')] : []),
-    ...(permissions.team ? [destination('team', 'Team', 'i-lucide-users', 'team')] : []),
-    ...(await roleAllows({ ...principal, permissions: { integrations: ['read'] } }) ? [destination('integrations', 'Connections', 'i-lucide-plug', 'connections')] : []),
-    ...(permissions.billing ? [destination('billing', 'Plan and billing', 'i-lucide-receipt', 'billing')] : []),
-    ...(canOpenPlatformAccounts(organization, user.role) ? [destination('platform-accounts', 'Platform accounts', 'i-lucide-shield-user', 'platform-accounts')] : []),
-    ...(canOpenPlatformReports(organization, user.role) ? [destination('platform-reports', 'Platform reports', 'i-lucide-flag', 'platform-reports')] : []),
-    destination('account', 'Account settings', 'i-lucide-user-round-cog', 'account', '/dashboard/account/profile'),
+      ? [destination('locations', locationIndexTitle(organization.vertical, locale), 'i-lucide-map-pin', 'business-locations')] : []),
+    ...(permissions.team ? [destination('team', text('team'), 'i-lucide-users', 'team')] : []),
+    ...(await roleAllows({ ...principal, permissions: { integrations: ['read'] } }) ? [destination('integrations', text('connections'), 'i-lucide-plug', 'connections')] : []),
+    ...(permissions.billing ? [destination('billing', text('billing'), 'i-lucide-receipt', 'billing')] : []),
+    ...(canOpenPlatformAccounts(organization, user.role) ? [destination('platform-accounts', text('platform_accounts'), 'i-lucide-shield-user', 'platform-accounts')] : []),
+    ...(canOpenPlatformReports(organization, user.role) ? [destination('platform-reports', text('platform_reports'), 'i-lucide-flag', 'platform-reports')] : []),
+    destination('account', text('account'), 'i-lucide-user-round-cog', 'account', '/dashboard/account/profile'),
     ...native ? [
-      { id: 'workspaces', label: 'Switch workspace', subtitle: organization.name, icon: 'i-lucide-repeat-2', native: 'workspaces', action: {} },
-      { id: 'help', label: 'Help', icon: 'i-lucide-circle-help', native: 'help', external_url: options!.help_url },
-      ...await roleAllows({ ...principal, permissions: { payments: ['integration'] } }) ? [destination('payments', 'Payments', 'i-lucide-credit-card', 'payments')] : [],
-      ...hasPlatformAdminPermission(user.role, { user: ['impersonate'] }) && !options!.impersonated ? [{ id: 'support-access', label: 'Support access', icon: 'i-lucide-shield', native: 'support-access', action: {} }] : [],
-    ] : [{ id: 'switch-personal', label: 'Switch to Personal', icon: 'i-lucide-repeat-2', native: 'switch-personal', action: {} }],
-    { id: 'log-out', label: 'Log out', icon: 'i-lucide-log-out', native: 'sign-out', action: {} },
+      { id: 'workspaces', label: text('switch_workspace'), subtitle: organization.name, icon: 'i-lucide-repeat-2', native: 'workspaces', action: {} },
+      { id: 'help', label: text('help'), icon: 'i-lucide-circle-help', native: 'help', external_url: options!.help_url },
+      ...await roleAllows({ ...principal, permissions: { payments: ['integration'] } }) ? [destination('payments', text('payments'), 'i-lucide-credit-card', 'payments')] : [],
+      ...hasPlatformAdminPermission(user.role, { user: ['impersonate'] }) && !options!.impersonated ? [{ id: 'support-access', label: text('support_access'), icon: 'i-lucide-shield', native: 'support-access', action: {} }] : [],
+    ] : [{ id: 'switch-personal', label: text('switch_personal'), icon: 'i-lucide-repeat-2', native: 'switch-personal', action: {} }],
+    { id: 'log-out', label: text('log_out'), icon: 'i-lucide-log-out', native: 'sign-out', action: {} },
   ]
   const primary_action = features.includes('stays') && await roleAllows({ ...principal, permissions: { products: ['create'] } })
-    ? { ...destination('add-listing', 'Create a new listing', 'i-lucide-plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: 'Host a home on Blawby.' } : null
+    ? { ...destination('add-listing', text('create_listing'), 'i-lucide-plus', 'create-stay', `${base}/products/new?kind=stay&setup=guided`), detail: text('host_home') } : null
   return {
-    title: 'Menu', navigation, permissions, primary_action, promo,
+    title: text('menu'), navigation, permissions, primary_action, promo,
     presentation: dashboardPresentation,
     cards: [
-      ...(totals.length ? [{ id: 'earnings', photos: [], title: 'Earnings', value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency)}`).join(' · '), detail: `Total for ${new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))}`, symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.total) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
-      ...(index ? [{ id: 'insights', photos, title: 'Insights', value: reviews.rating === null ? 'No ratings yet' : `★ ${reviews.rating.toFixed(2)}`, detail: `${reviews.count} ${reviews.count === 1 ? 'review' : 'reviews'}`, symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
+      ...(totals.length ? [{ id: 'earnings', photos: [], title: text('earnings'), value: totals.map(total => `${single ? '' : `${total.currency} `}${paymentMoney(total.amount, total.currency, locale)}`).join(' · '), detail: text('total_for', { month: new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`)) }), symbol: 'chart.bar.fill', bars: single ? monthly[0]!.months.map(row => row.total) : [], months: single ? monthly[0]!.months : [], month, currency: single?.currency ?? null, amount: single?.amount ?? null, totals }] : []),
+      ...(index ? [{ id: 'insights', photos, title: text('insights'), value: reviews.rating === null ? text('no_ratings') : `★ ${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(reviews.rating)}`, detail: text('review_count', { count: reviews.count }), symbol: 'star.bubble.fill', bars: [], months: [] }] : []),
     ],
     insights: index,
   }

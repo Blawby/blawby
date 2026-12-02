@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel
     id="organization-qa-visibility"
-    title="Status"
-    lead="A published question appears on your site. A draft question is hidden."
+    :title="$t('cms.status')"
+    :lead="$t('cms.a_published_question_appears_on_your_site_a_draft_question_is_hidden')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :save-label="editor.saveLabel.value"
@@ -10,7 +10,7 @@
     @cancel="editor.revert"
     @save="editor.save"
   >
-    <SettingRow v-model="editor.form.published" label="Published" description="A published question appears on the page it is filed under." />
+    <SettingRow v-model="editor.form.published" :label="$t('cms.published')" :description="$t('cms.a_published_question_appears_on_the_page_it_is_filed_under')" />
   </DashboardLeafPanel>
 </template>
 

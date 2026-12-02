@@ -28,7 +28,7 @@ import { sendPasswordResetEmail, sendVerificationEmail } from '~/server/utils/au
 import { validatePassword } from '~/utils/password-validation'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
-import { organizationAccessControl, organizationRoleCards, organizationRoles } from '~/utils/organization-access'
+import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
 import { platformAdminAccessControl, platformAdminRoles } from '~/utils/platform-admin-access'
 import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
 import { handleStripeGa4Event } from '~/server/utils/stripe-ga4'
@@ -477,7 +477,7 @@ function buildAuth(env: CloudflareEnv) {
   // changed what Product News eligibility reads.
   const productNewsEligibilityChanged = new WeakSet<object>()
   const verifyNewStaffAccess = (roles: (keyof typeof organizationRoles)[], grants?: unknown) => {
-    if (!staffAccessWritesEnabled(env) && (roles.some(role => organizationRoleCards[role].vertical) || grants != null)) {
+    if (!staffAccessWritesEnabled(env) && (roles.some(role => organizationRoleDefinitions()[role].vertical) || grants != null)) {
       throw new APIError('SERVICE_UNAVAILABLE', { code: 'STAFF_ACCESS_ROLLOUT', message: 'New staff access is not available yet.' })
     }
   }

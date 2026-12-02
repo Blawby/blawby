@@ -4,16 +4,16 @@
     breadcrumb, each with its own page. A list of records, so nothing opens on
     arrival; each row opens the category.
   -->
-  <DashboardIndexPanel id="organization-blog-categories" title="Categories">
+  <DashboardIndexPanel id="organization-blog-categories" :title="$t('cms.categories')">
     <div class="space-y-6">
       <DashboardListEditor
         v-model:editing="editing"
-        title="Categories"
+        :title="$t('cms.categories')"
         :items="listItems"
         :error="loadError"
-        empty-title="No categories yet"
+        :empty-title="$t('cms.no_categories_yet')"
         empty-illustration="/images/empty-states/collections.webp"
-        add-label="Add a category"
+        :add-label="$t('cms.add_a_category')"
         reorderable
         :removing-id="removingId"
         @add="adding = true"
@@ -21,7 +21,7 @@
         @move="moveCategory"
       >
         <template v-if="isPlatform" #filters>
-          <DashboardFilterPills id="category-collection" v-model="collection" label="Collection" :items="collectionTabs" />
+          <DashboardFilterPills id="category-collection" v-model="collection" :label="$t('cms.collection')" :items="collectionTabs" />
         </template>
         <template #item="{ item }">
           <!-- A subcategory sits indented under its parent, the way the site's sidebar reads it. -->
@@ -37,14 +37,14 @@
     <!-- Adding asks for what names the category; its description is a field of the category once it exists. -->
     <DashboardListItemDialog
       v-model:open="adding"
-      title="New category"
+      :title="$t('cms.new_category')"
       :removable="false"
       :saving="creating"
       :save-disabled="!newName.trim()"
-      save-label="Create"
+      :save-label="$t('cms.create')"
       @save="createCategory"
     >
-      <UFormField label="Name" required>
+      <UFormField :label="$t('cms.name')" required>
         <UInput v-model="newName" autofocus class="w-full" @keydown.enter.prevent="newName.trim() && createCategory()" />
       </UFormField>
     </DashboardListItemDialog>
@@ -58,10 +58,12 @@ import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDia
 import { isCategoryResponse, isCategoriesResponse, type DashboardArticleCategory } from '~/composables/useArticleCategories'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { getErrorMessage } from '~/utils/errors'
+const { t, locale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', key: route => String(route.params.org_slug) })
 const confirmDialog = useOverlay().create(DashboardConfirmDialog)
-useSeoMeta({ title: 'Categories | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.categories_blawby_dashboard'), robots: 'noindex, nofollow' })
 
 const dashboardApi = useDashboardApi()
 const route = useRoute()
@@ -71,7 +73,7 @@ const level = useRouteLevel()
 const isPlatform = computed(() => route.params.org_slug === 'platform')
 
 const collectionTabs = ARTICLE_COLLECTION_SLUGS.map(slug => ({ value: slug, label: ARTICLE_COLLECTIONS[slug].label }))
-if (route.query.collection !== undefined && !isArticleCollection(route.query.collection)) throw createError({ statusCode: 400, statusMessage: 'Choose an article collection' })
+if (route.query.collection !== undefined && !isArticleCollection(route.query.collection)) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_an_article_collection') } })
 const collection = ref<ArticleCollection>(isArticleCollection(route.query.collection) ? route.query.collection : 'blog')
 const { data, error, refresh } = await useArticleCategories(organizationId, collection, true, () => typeof route.params.category_id === 'string' ? route.params.category_id : null)
 watch(data, rows => {
@@ -108,9 +110,9 @@ const categories = computed(() => {
 const listItems = computed(() => categories.value.map(({ row, depth }) => ({ id: row.id, title: row.name, to: router.resolve({ path: `${level.path.value}/${row.id}`, query: { collection: collection.value } }).fullPath, row, depth })))
 function formatCategoryUpdated(iso?: string | null): string {
   if (!iso) return ''
-  return `Updated ${new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+  return t('cms.updated_value_1', { value_1: new Date(iso).toLocaleDateString(locale.value, { month: 'short', day: 'numeric', year: 'numeric' }) })
 }
-const loadError = computed(() => error.value ? getErrorMessage(error.value, 'Categories could not be loaded') : null)
+const loadError = computed(() => error.value ? getErrorMessage(error.value, t('cms.categories_could_not_be_loaded')) : null)
 
 const adding = ref(false)
 const creating = ref(false)
@@ -127,7 +129,7 @@ async function createCategory() {
     await refresh()
     await navigateTo({ path: `${level.path.value}/${category.id}`, query: { collection: collection.value } })
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'The category could not be created')
+    actionError.value = getErrorMessage(cause, t('cms.the_category_could_not_be_created'))
   } finally {
     creating.value = false
   }
@@ -135,14 +137,14 @@ async function createCategory() {
 
 // A category that still has articles is refused by the server with how many; the owner moves them first.
 async function removeCategory(item: { row: DashboardArticleCategory }) {
-  if (!await confirmDialog.open({ title: `Delete ${item.row.name}`, description: 'Articles must be moved out of a category before it can be deleted.', confirmLabel: 'Delete category', cancelLabel: 'Keep category' })) return
+  if (!await confirmDialog.open({ get title() { return t('cms.delete_value_1', { value_1: item.row.name }) }, get description() { return t('cms.articles_must_be_moved_out_of_a_category_before_it_can_be') }, get confirmLabel() { return t('cms.delete_category') }, get cancelLabel() { return t('cms.keep_category') } })) return
   removingId.value = item.row.id
   actionError.value = null
   try {
     await dashboardApi(`/api/editor/organizations/${organizationId}/blog/categories/${item.row.id}`, { method: 'DELETE', validate: isRecord })
     await refresh()
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'The category could not be deleted')
+    actionError.value = getErrorMessage(cause, t('cms.the_category_could_not_be_deleted'))
   } finally {
     removingId.value = null
   }
@@ -172,7 +174,7 @@ watch(editing, async (value, previous) => {
       })).categories
     }
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'The new order could not be saved')
+    actionError.value = getErrorMessage(cause, t('cms.the_new_order_could_not_be_saved'))
     await refresh()
   } finally {
     localSiblings.value = null

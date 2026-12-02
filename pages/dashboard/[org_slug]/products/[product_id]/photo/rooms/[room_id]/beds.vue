@@ -1,26 +1,26 @@
 <template>
   <DashboardLeafPanel
     id="product-room-beds"
-    title="Sleeping arrangements"
+    :title="$t('cms.sleeping_arrangements')"
     :lead="lead"
     :saving="p.saving.value"
     :disabled="!room || !changed || invalid || overCapacity || Boolean(p.loadError.value)"
-    :error="p.loadError.value || p.photoError.value || (invalid ? 'Choose a whole number for each bed type.' : '')"
+    :error="p.loadError.value || p.photoError.value || (invalid ? $t('cms.choose_a_whole_number_for_each_bed_type') : '')"
     desktop-cancel
     @cancel="reset"
     @save="save"
   >
     <template #right>
-      <UButton label="Clear details" color="neutral" variant="ghost" :disabled="p.saving.value || draft === null" @click="clear" />
+      <UButton :label="$t('cms.clear_details')" color="neutral" variant="ghost" :disabled="p.saving.value || draft === null" @click="clear" />
     </template>
     <template v-if="room">
-      <UButton :to="p.sectionPath('rooms')" label="Edit listing bed count" color="neutral" variant="link" :disabled="p.saving.value" class="mb-6 px-0 underline" />
+      <UButton :to="p.sectionPath('rooms')" :label="$t('cms.edit_listing_bed_count')" color="neutral" variant="link" :disabled="p.saving.value" class="mb-6 px-0 underline" />
       <div v-if="draft === null" class="mb-6 space-y-3">
-        <p class="text-sm text-muted" role="status">Sleeping arrangements aren’t specified.</p>
-        <UButton label="No beds in this room" color="neutral" variant="soft" :disabled="p.saving.value" @click="noBeds" />
+        <p class="text-sm text-muted" role="status">{{ $t('cms.sleeping_arrangements_aren_t_specified') }}</p>
+        <UButton :label="$t('cms.no_beds_in_this_room')" color="neutral" variant="soft" :disabled="p.saving.value" @click="noBeds" />
       </div>
-      <UAlert v-if="overCapacity" color="error" variant="soft" description="These beds exceed the listing’s total. Update the listing bed count or remove beds from a room." class="mb-6" />
-      <UButton v-if="p.photoError.value" label="Use saved details" color="neutral" variant="soft" :disabled="p.saving.value || Boolean(p.loadError.value)" class="mb-6" @click="reset" />
+      <UAlert v-if="overCapacity" color="error" variant="soft" :description="$t('cms.these_beds_exceed_the_listing_s_total_update_the_listing_bed_count')" class="mb-6" />
+      <UButton v-if="p.photoError.value" :label="$t('cms.use_saved_details')" color="neutral" variant="soft" :disabled="p.saving.value || Boolean(p.loadError.value)" class="mb-6" @click="reset" />
       <div class="divide-y divide-default">
         <div v-for="bed in bedTypes" :key="bed.type" class="flex items-center justify-between gap-6 py-6">
           <label :for="`stay-room-bed-${bed.type}`" class="text-base text-highlighted">{{ bed.label }}</label>
@@ -46,9 +46,13 @@
 
 <script setup lang="ts">
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { MAX_STAY_BEDS_PER_TYPE, STAY_BED_TYPES, type StayBedType, type StaySleepingArrangement } from '~/shared/stay-photos'
+import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, type StayBedType, type StaySleepingArrangement } from '~/shared/stay-photos'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -57,7 +61,7 @@ const route = useRoute()
 const level = useRouteLevel()
 const roomId = computed(() => String(route.params.room_id))
 const room = computed(() => p.photoRooms.value.find(entry => entry.id === roomId.value))
-const bedTypes = Object.entries(STAY_BED_TYPES).map(([type, bed]) => ({ type: type as StayBedType, label: bed.label }))
+const bedTypes = computed(() => (Object.entries(stayBedTypes(registryLocale.value)).map(([type, bed]) => ({ type: type as StayBedType, label: bed.label }))))
 const draft = ref<StaySleepingArrangement[] | null>(null)
 const original = ref<StaySleepingArrangement[] | null>(null)
 const version = ref<number | null>(null)
@@ -99,7 +103,7 @@ function setQuantity(type: StayBedType, count: number | null | undefined) {
   invalidTypes.value.delete(type)
   const next = [...(draft.value ?? []).filter(bed => bed.type !== type)]
   if (count > 0) next.push({ type, count })
-  draft.value = bedTypes.flatMap(bed => next.filter(entry => entry.type === bed.type))
+  draft.value = bedTypes.value.flatMap(bed => next.filter(entry => entry.type === bed.type))
 }
 
 function reset() {
@@ -122,7 +126,7 @@ async function save() {
     const result = await navigateTo(level.to.value!)
     if (isNavigationFailure(result)) throw result
   } catch (error) {
-    p.photoError.value = getErrorMessage(error, 'The sleeping arrangements were saved, but the room could not be opened')
+    p.photoError.value = getErrorMessage(error, t('cms.the_sleeping_arrangements_were_saved_but_the_room_could_not_be_opened'))
   }
 }
 

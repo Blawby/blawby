@@ -15,7 +15,7 @@
 
     <!-- Before anything is connected: what the connection gets the business, each line tied to something Blawby does with it. -->
     <section v-if="state === 'not_connected'" class="space-y-4">
-      <h2 class="text-lg font-semibold text-highlighted">What you get</h2>
+      <h2 class="text-lg font-semibold text-highlighted">{{ $t('cms.what_you_get') }}</h2>
       <ul class="space-y-4">
         <li v-for="gain in definition.gains" :key="gain.title" class="flex items-start gap-3.5">
           <UIcon :name="gain.icon" class="size-6 shrink-0 text-highlighted" aria-hidden="true" />
@@ -32,16 +32,16 @@
     <!-- The account: whose account this is, its picture, and the state the host would act on. -->
     <slot v-if="connection" name="account">
       <section class="space-y-3.5">
-        <h2 class="text-lg font-semibold text-highlighted">Account</h2>
+        <h2 class="text-lg font-semibold text-highlighted">{{ $t('cms.account') }}</h2>
         <div class="flex items-center gap-3.5">
           <UAvatar :src="connection.image ?? undefined" :alt="connection.name" aria-hidden="true" :ui="{ root: 'size-14 text-xl' }" />
           <div class="min-w-0 flex-1">
             <p class="truncate text-[17px] font-semibold text-highlighted">{{ connection.name }}</p>
             <p class="text-sm text-muted">
-              <template v-if="state === 'choosing'">Signed in just now. Choose below to finish.</template>
+              <template v-if="state === 'choosing'">{{ $t('cms.signed_in_just_now_choose_below_to_finish') }}</template>
               <template v-else>
-                <template v-if="connection.through?.email">Linked by {{ connection.through.email }} · </template>
-                <template v-if="connectedOn">Connected {{ connectedOn }} · </template>
+                <template v-if="connection.through?.email">{{ $t('cms.linked_by_value_1', { value_1: connection.through.email }) }} </template>
+                <template v-if="connectedOn">{{ $t('cms.connected_value_1', { value_1: connectedOn }) }} </template>
                 <span :class="accountState.tone === 'warning' ? 'text-warning' : ''">{{ accountState.label }}</span>
               </template>
             </p>
@@ -59,26 +59,26 @@
         <!-- Where the items stand: a failed change, changes in progress, or how many sync. Retry sits with the items it retries. -->
         <div v-if="itemsStatus" class="mt-1 flex flex-wrap items-center gap-3.5">
           <p class="text-sm" :class="itemsStatus.tone === 'warning' ? 'text-warning' : 'text-muted'" data-testid="integration-items-status">{{ itemsStatus.text }}</p>
-          <UButton v-if="itemsStatus.retryable" color="neutral" variant="soft" size="sm" :loading="applying" data-testid="integration-retry" @click="emit('retryFailed')">Retry</UButton>
+          <UButton v-if="itemsStatus.retryable" color="neutral" variant="soft" size="sm" :loading="applying" data-testid="integration-retry" @click="emit('retryFailed')">{{ $t('cms.retry') }}</UButton>
         </div>
       </div>
 
-      <DashboardContentLoading v-if="itemsLoading" :label="`Finding your ${definition.items.plural}`" />
-      <DashboardEmptyState v-else-if="itemsError" :failure="itemsError" title="Connection could not be loaded" :description="itemsError" />
+      <DashboardContentLoading v-if="itemsLoading" :label="$t('cms.finding_your_value_1', { value_1: definition.items.plural })" />
+      <DashboardEmptyState v-else-if="itemsError" :failure="itemsError" :title="$t('cms.connection_could_not_be_loaded')" :description="itemsError" />
       <p v-else-if="!items.length" class="text-sm text-muted">{{ itemsEmpty }}</p>
 
       <!-- Rows that each act on their own (a Vrbo home): no choice, a button per row. -->
       <div v-else-if="!selectable" class="divide-y divide-default">
         <div v-for="item in items" :key="item.id" class="flex items-center gap-3.5 py-3.5" :data-testid="`integration-item-${item.id}`">
           <ReuseRow :item="item" />
-          <UButton v-for="action in item.actions ?? []" :key="action" color="neutral" variant="soft" class="shrink-0" :loading="busyItem === item.id" :disabled="applying" @click="emit('act', item.id, action)">{{ action }}</UButton>
+          <UButton v-for="action in item.actions ?? []" :key="action.id" color="neutral" variant="soft" class="shrink-0" :loading="busyItem === item.id" :disabled="applying" @click="emit('act', item.id, action.id)">{{ action.label }}</UButton>
         </div>
       </div>
 
       <template v-else-if="definition.items.selection === 'many'">
         <div class="flex items-center gap-3.5">
-          <UButton color="neutral" variant="soft" size="sm" :disabled="applying" data-testid="integration-select-all" @click="selectAll">{{ allSelected ? 'Select none' : 'Select all' }}</UButton>
-          <span class="text-sm text-muted">{{ selected.length }} of {{ items.length }} selected</span>
+          <UButton color="neutral" variant="soft" size="sm" :disabled="applying" data-testid="integration-select-all" @click="selectAll">{{ allSelected ? $t('cms.select_none') : $t('cms.select_all') }}</UButton>
+          <span class="text-sm text-muted">{{ $t('cms.value_1_of_value_2_selected', { value_1: selected.length, value_2: items.length }) }}</span>
         </div>
         <div class="divide-y divide-default">
           <div v-for="item in items" :key="item.id" class="flex items-center gap-3.5" :data-testid="`integration-item-${item.id}`">
@@ -93,8 +93,8 @@
             >
               <template #label><ReuseRow :item="item" /></template>
             </UCheckbox>
-            <UButton v-for="action in item.actions ?? []" :key="action" color="neutral" variant="soft" size="sm" class="shrink-0" :disabled="applying" @click="emit('act', item.id, action)">{{ action }}</UButton>
-            <NuxtLink v-if="item.to" :to="item.to" class="group -me-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-elevated" :aria-label="`Open ${item.title}`">
+            <UButton v-for="action in item.actions ?? []" :key="action.id" color="neutral" variant="soft" size="sm" class="shrink-0" :disabled="applying" @click="emit('act', item.id, action.id)">{{ action.label }}</UButton>
+            <NuxtLink v-if="item.to" :to="item.to" class="group -me-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-elevated" :aria-label="$t('cms.open_value_1', { value_1: item.title })">
               <UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform group-hover:translate-x-0.5" />
             </NuxtLink>
           </div>
@@ -115,28 +115,33 @@
       </URadioGroup>
 
       <!-- Signed in with an account that has nothing it can choose (none listed, or every row says why not): sign in with another. -->
-      <UButton v-if="state === 'choosing' && buttonLabel && !itemsLoading && (itemsError || !items.some(choosable))" color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="connecting" @click="emit('connect')">Use another account</UButton>
+      <UButton v-if="state === 'choosing' && buttonLabel && !itemsLoading && (itemsError || !items.some(choosable))" color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="connecting" @click="emit('connect')">{{ $t('cms.use_another_account') }}</UButton>
     </section>
 
     <!-- The one approval line: what the provider asks for, under the one button. -->
     <section v-if="state === 'not_connected'" class="space-y-3.5">
       <UButton v-if="buttonLabel" size="xl" block :loading="connecting" @click="emit('connect')">{{ buttonLabel }}</UButton>
-      <p class="text-sm text-muted">{{ definition.asks }}<template v-if="buttonLabel"> You can disconnect any time.</template></p>
+      <p class="text-sm text-muted">{{ definition.asks }}<template v-if="buttonLabel"> {{ $t('cms.you_can_disconnect_any_time') }}</template></p>
     </section>
 
     <slot v-if="state === 'connected'" name="connected" />
 
     <slot v-if="state === 'connected'" name="disconnect">
       <div>
-        <UButton color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="disconnecting" :disabled="applying" @click="emit('disconnect')">Disconnect {{ integrationShortName(definition) }}</UButton>
+        <UButton color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="disconnecting" :disabled="applying" @click="emit('disconnect')">{{ $t('cms.disconnect_value_1', { value_1: integrationShortName(definition) }) }}</UButton>
       </div>
     </slot>
   </div>
 </template>
 
 <script setup lang="ts">
+
+
 import { createReusableTemplate } from '@vueuse/core'
 import { integrationDefinition, integrationShortName, type IntegrationKey } from '~/shared/integrations'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 
 /*
   The one connection leaf, drawn the way Airbnb draws a settings page: no
@@ -185,7 +190,7 @@ export interface IntegrationLeafItem {
   /** Its detail here, when it has one: an imported listing's home. */
   to?: string
   /** Steps the host takes on this row, each emitted through `act` with its label. */
-  actions?: string[]
+  actions?: Array<{ id: string; label: string }>
 }
 
 export type IntegrationLeafState = 'not_connected' | 'choosing' | 'connected'
@@ -231,24 +236,24 @@ const emit = defineEmits<{
   choose: [id: string, chosen: boolean]
 }>()
 
-const definition = computed(() => integrationDefinition(props.integration))
-const buttonLabel = computed(() => props.connectLabel === undefined ? `Connect ${integrationShortName(definition.value)}` : props.connectLabel)
+const definition = computed(() => integrationDefinition(props.integration, presentationLocale.value))
+const buttonLabel = computed(() => props.connectLabel === undefined ? t('cms.connect_value_1', { value_1: integrationShortName(definition.value) }) : props.connectLabel)
 const connectedOn = computed(() => props.connection?.connectedAt
-  ? new Date(props.connection.connectedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })
+  ? new Date(props.connection.connectedAt).toLocaleDateString(presentationLocale.value, { dateStyle: 'medium' })
   : '')
 const accountState = computed<{ label: string; tone?: 'warning' }>(() => {
   switch (props.connection?.status) {
-    case 'active': return { label: 'Active' }
-    case 'disabled': return { label: 'Not active yet', tone: 'warning' }
-    case 'error': return { label: 'Needs attention', tone: 'warning' }
+    case 'active': return { get label() { return t('cms.active') } }
+    case 'disabled': return { get label() { return t('cms.not_active_yet') }, tone: 'warning' }
+    case 'error': return { get label() { return t('cms.needs_attention') }, tone: 'warning' }
     // A connection that reports no status of its own is established once it has a date; a note says where one still connecting stands.
-    default: return props.connection?.note ? { label: props.connection.note, tone: 'warning' } : { label: 'Active' }
+    default: return props.connection?.note ? { label: props.connection.note, tone: 'warning' } : { get label() { return t('cms.active') } }
   }
 })
 /** "Which Page is this business?" while choosing; the plural noun once connected. */
 const defaultItemsTitle = computed(() => {
   const { noun, plural, selection } = definition.value.items!
-  if (props.state === 'choosing') return selection === 'many' ? `Which ${plural} are this business?` : `Which ${noun} is this business?`
+  if (props.state === 'choosing') return selection === 'many' ? t('cms.which_value_1_are_this_business', { value_1: plural }) : t('cms.which_value_1_is_this_business', { value_1: noun })
   const heading = selection === 'many' ? plural : noun
   return `${heading.charAt(0).toUpperCase()}${heading.slice(1)}`
 })

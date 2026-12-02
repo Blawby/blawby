@@ -4,15 +4,15 @@
     removing are edits to the page draft, committed once from this level's own
     footer — never a write per press. A section is a level below this one.
   -->
-  <DashboardIndexPanel id="organization-page-sections" title="Sections">
+  <DashboardIndexPanel id="organization-page-sections" :title="$t('cms.sections')">
     <UAlert v-if="errorMessage" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="errorMessage" />
     <DashboardListEditor
       v-model:editing="editing"
-      title="Sections"
+      :title="$t('cms.sections')"
       :items="listItems"
-      empty-title="No sections yet"
+      :empty-title="$t('cms.no_sections_yet')"
       empty-illustration="/images/empty-states/pages.webp"
-      add-label="Add a section"
+      :add-label="$t('cms.add_a_section')"
       reorderable
       @add="navigateTo(`${level.path.value}/new`)"
       @remove="remove"
@@ -42,7 +42,11 @@
 import DashboardListEditor from '~/components/dashboard/DashboardListEditor.vue'
 import { getErrorMessage } from '~/utils/errors'
 import { tenantPageBlockSummary } from '~/utils/tenant-page-editor'
-import { TENANT_PAGE_BLOCK_REGISTRY } from '~/utils/tenant-page-blocks'
+import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 const props = defineProps<{ organizationId: string; pageId: string }>()
 
@@ -55,11 +59,11 @@ const errorMessage = ref('')
 
 const listItems = computed(() => draft.value.blocks.map(block => ({
   id: block.id,
-  title: TENANT_PAGE_BLOCK_REGISTRY[block.type].label,
-  icon: TENANT_PAGE_BLOCK_REGISTRY[block.type].icon,
+  title: tenantPageBlockRegistry(registryLocale.value)[block.type].label,
+  icon: tenantPageBlockRegistry(registryLocale.value)[block.type].icon,
   image: block.media.find(media => media.slot === 'media' || media.slot === 'gallery')?.thumbnail_url
     || block.media.find(media => media.kind === 'image' && (media.slot === 'media' || media.slot === 'gallery'))?.public_url,
-  summary: tenantPageBlockSummary(block),
+  summary: tenantPageBlockSummary(block, registryLocale.value),
   to: `${level.path.value}/${block.id}`,
 })))
 
@@ -90,7 +94,7 @@ async function save() {
   try {
     await commit()
   } catch (cause) {
-    errorMessage.value = getErrorMessage(cause, 'Failed to save this page')
+    errorMessage.value = getErrorMessage(cause, t('cms.failed_to_save_this_page'))
   } finally {
     saving.value = false
   }

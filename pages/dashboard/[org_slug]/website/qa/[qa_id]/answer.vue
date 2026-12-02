@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="organization-qa-answer"
-    title="Answer"
+    :title="$t('cms.answer')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :save-label="editor.saveLabel.value"
@@ -9,7 +9,7 @@
     @cancel="editor.revert"
     @save="editor.save"
   >
-    <UTextarea v-model="editor.form.answer" aria-label="Answer" variant="none" :rows="1" autoresize autofocus class="w-full" />
+    <UTextarea v-model="editor.form.answer" :aria-label="$t('cms.answer')" variant="none" :rows="1" autoresize autofocus class="w-full" />
   </DashboardLeafPanel>
 </template>
 

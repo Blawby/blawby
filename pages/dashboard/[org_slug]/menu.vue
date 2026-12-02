@@ -13,11 +13,11 @@
     Airbnb's does too.
   -->
   <!-- A menu is a column, not the page: alone on a wide screen it keeps a phone's measure. -->
-  <DashboardIndexPanel id="organization-settings" title="Menu" column="leaf" class="dashboard-themed" :style="dashboardThemeStyle(dashboardPresentation)">
+  <DashboardIndexPanel id="organization-settings" :title="$t('cms.menu')" column="leaf" class="dashboard-themed" :style="dashboardThemeStyle(dashboardPresentation)">
     <template #right>
       <UButton
         icon="i-lucide-search"
-        aria-label="Search"
+        :aria-label="$t('cms.search')"
         color="neutral"
         variant="soft"
         square
@@ -33,9 +33,11 @@
 import { dashboardPresentation, dashboardThemeStyle } from '~/shared/dashboard-presentation'
 import DashboardMenuContent from '~/lib/components/workspace/dashboard/DashboardMenuContent.vue'
 import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', tab: 'menu' })
-useSeoMeta({ title: 'Menu | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.menu_blawby_dashboard'), robots: 'noindex, nofollow' })
 
 const openDashboardSearch = inject(dashboardSearchOpenKey)!
 </script>

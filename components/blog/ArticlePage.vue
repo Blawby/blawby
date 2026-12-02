@@ -89,7 +89,7 @@ const indexPath = computed(() => localePath(ARTICLE_COLLECTIONS[props.collection
 const indexLabel = computed(() => props.collection === 'docs' ? t('site.footer.docs') : t('site.footer.blog'))
 const articlePath = computed(() => localePath(tenantBlogPostPath(post.value.slug, props.collection)))
 // The article's Markdown mirror (server/routes/{collection}-md), for readers and assistants that want the text without the page.
-const markdownPath = computed(() => post.value.visibility !== 'listed' ? null : `/${props.collection}-md/${encodeURIComponent(post.value.slug)}.md`)
+const markdownPath = computed(() => post.value.visibility !== 'listed' ? null : localePath(`/${props.collection}-md/${encodeURIComponent(post.value.slug)}.md`))
 useHead(() => ({ link: markdownPath.value ? [{ rel: 'alternate', type: 'text/markdown', href: markdownPath.value }] : [] }))
 // The index, the article's category, the article: the category is a page of its own.
 const breadcrumbs = computed(() => [

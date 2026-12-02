@@ -40,7 +40,7 @@ export async function connectionRows(
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/integrations`
   const maps = summary.google_maps
   const mapped = maps.filter(location => location.google_place_id).length
-  const rows = INTEGRATIONS.filter(item => (!item.feature || features.includes(item.feature))
+  const rows = INTEGRATIONS().filter(item => (!item.feature || features.includes(item.feature))
     && (item.key !== 'vrbo' || vrboEnabled(env))).map((item): ConnectionRow => {
     const state = target(summary, item.key)
     const plan = plans.find(plan => !item.entitlement || getPlanEntitlements(plan)[item.entitlement] === true) ?? BUSINESS_PLAN_ID

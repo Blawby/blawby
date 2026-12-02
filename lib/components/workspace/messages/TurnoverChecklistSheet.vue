@@ -1,11 +1,11 @@
 <template>
   <!-- Done on a turnover with a checklist: each item, its reference photo, a yes/no or a number, and a photo where required. -->
-  <DashboardListItemDialog v-model:open="open" title="Turnover checklist" :saving="submitting" save-label="Done" :error="error" data-testid="turnover-checklist-sheet" @save="submit">
+  <DashboardListItemDialog v-model:open="open" :title="$t('cms.turnover_checklist')" :saving="submitting" :save-label="$t('cms.done')" :error="error" data-testid="turnover-checklist-sheet" @save="submit">
     <p class="mb-4 text-sm text-muted">{{ checklist.arrival_label }}</p>
     <ul class="divide-y divide-default">
       <li v-for="item in checklist.items" :key="item.id" class="py-5" :data-checklist-item="item.id">
         <div class="flex items-start gap-3">
-          <button v-if="item.reference_photo" type="button" class="shrink-0" :aria-label="`How ${item.title} should look`" @click="viewer = { photos: [{ url: item.reference_photo.url }], at: 0 }">
+          <button v-if="item.reference_photo" type="button" class="shrink-0" :aria-label="$t('cms.how_value_1_should_look', { value_1: item.title })" @click="viewer = { photos: [{ url: item.reference_photo.url }], at: 0 }">
             <img :src="item.reference_photo.thumbnail_url" alt="" class="size-16 rounded-lg object-cover">
           </button>
           <div class="min-w-0 flex-1">
@@ -15,25 +15,25 @@
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-3">
           <template v-if="item.type === 'confirm'">
-            <UButton label="Done" color="neutral" :variant="answers[item.id]?.confirmed === true ? 'solid' : 'outline'" @click="answers[item.id] = { confirmed: true }" />
-            <UButton label="Not done" color="neutral" :variant="answers[item.id]?.confirmed === false ? 'solid' : 'outline'" @click="answers[item.id] = { confirmed: false }" />
+            <UButton :label="$t('cms.done')" color="neutral" :variant="answers[item.id]?.confirmed === true ? 'solid' : 'outline'" @click="answers[item.id] = { confirmed: true }" />
+            <UButton :label="$t('cms.not_done')" color="neutral" :variant="answers[item.id]?.confirmed === false ? 'solid' : 'outline'" @click="answers[item.id] = { confirmed: false }" />
           </template>
           <template v-else>
-            <UInputNumber :model-value="answers[item.id]?.counted ?? undefined" :min="0" :aria-label="`${item.title} counted`" class="w-36" @update:model-value="value => answers[item.id] = { counted: value ?? undefined }" />
-            <span class="text-sm text-muted">of {{ item.required }} required</span>
-            <span v-if="shortage(item) > 0" class="text-sm font-medium text-error">Short by {{ shortage(item) }}</span>
+            <UInputNumber :model-value="answers[item.id]?.counted ?? undefined" :min="0" :aria-label="$t('cms.value_1_counted', { value_1: item.title })" class="w-36" @update:model-value="value => answers[item.id] = { counted: value ?? undefined }" />
+            <span class="text-sm text-muted">{{ $t('cms.of_value_1_required', { value_1: item.required }) }}</span>
+            <span v-if="shortage(item) > 0" class="text-sm font-medium text-error">{{ $t('cms.short_by_value_1', { value_1: shortage(item) }) }}</span>
           </template>
           <span class="ms-auto flex items-center gap-2">
             <img v-if="previews[item.id]" :src="previews[item.id]" alt="" class="size-12 rounded-lg object-cover">
-            <UButton :label="photos[item.id] ? 'Replace photo' : item.photo_required ? 'Add photo' : 'Photo'" icon="i-lucide-camera" color="neutral" :variant="item.photo_required && !photos[item.id] ? 'solid' : 'ghost'" size="sm" @click="pick(item.id)" />
+            <UButton :label="photos[item.id] ? $t('cms.replace_photo') : item.photo_required ? $t('cms.add_photo') : $t('cms.photo')" icon="i-lucide-camera" color="neutral" :variant="item.photo_required && !photos[item.id] ? 'solid' : 'ghost'" size="sm" @click="pick(item.id)" />
           </span>
         </div>
       </li>
     </ul>
-    <UFormField label="Note" hint="Optional" class="mt-4">
-      <UTextarea v-model="note" variant="none" :rows="2" placeholder="Anything the host should know" class="w-full" />
+    <UFormField :label="$t('cms.note')" :hint="$t('cms.optional')" class="mt-4">
+      <UTextarea v-model="note" variant="none" :rows="2" :placeholder="$t('cms.anything_the_host_should_know')" class="w-full" />
     </UFormField>
-    <UButton v-if="checklist.close_without" label="Close without the checklist" color="neutral" variant="link" class="mt-4 px-0" :disabled="submitting" data-testid="turnover-checklist-close-without" @click="closeWithout" />
+    <UButton v-if="checklist.close_without" :label="$t('cms.close_without_the_checklist')" color="neutral" variant="link" class="mt-4 px-0" :disabled="submitting" data-testid="turnover-checklist-close-without" @click="closeWithout" />
     <input ref="fileInput" type="file" accept="image/*" capture="environment" class="hidden" @change="chosen">
     <MessagePhotoViewer v-model="viewer" />
   </DashboardListItemDialog>
@@ -44,6 +44,8 @@ import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDia
 import MessagePhotoViewer, { type MessagePhotoViewerState } from './MessagePhotoViewer.vue'
 import type { TaskChecklist } from '~/shared/turnover-checklist'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 const props = defineProps<{ checklist: TaskChecklist; path: string }>()
 const emit = defineEmits<{ done: [] }>()
@@ -78,7 +80,7 @@ async function shrink(file: File): Promise<File> {
   canvas.height = Math.round(bitmap.height * scale)
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
-  if (!blob) throw new Error(`${file.name} could not be read as a photo`)
+  if (!blob) throw new Error(t('cms.value_1_could_not_be_read_as_a_photo', { value_1: file.name }))
   return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
 }
 
@@ -94,7 +96,7 @@ async function chosen(event: Event) {
     if (previews[id]) URL.revokeObjectURL(previews[id])
     previews[id] = URL.createObjectURL(photos[id])
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'The photo could not be read')
+    error.value = getErrorMessage(cause, t('cms.the_photo_could_not_be_read'))
   }
 }
 onBeforeUnmount(() => Object.values(previews).forEach(url => URL.revokeObjectURL(url)))
@@ -108,7 +110,7 @@ async function closeWithout() {
     open.value = false
     emit('done')
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Done could not be saved')
+    error.value = getErrorMessage(cause, t('cms.done_could_not_be_saved'))
   } finally {
     submitting.value = false
   }
@@ -128,7 +130,7 @@ async function submit() {
     open.value = false
     emit('done')
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Done could not be saved')
+    error.value = getErrorMessage(cause, t('cms.done_could_not_be_saved'))
   } finally {
     submitting.value = false
   }

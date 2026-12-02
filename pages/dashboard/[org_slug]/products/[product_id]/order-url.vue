@@ -3,7 +3,7 @@
     id="product-order-url"
     :desktop-cancel="!p.isNew.value"
     :title="p.sectionLabels['order-url']"
-    lead="Customers continue to this website to order or book. Adding a link replaces the booking action on your website."
+    :lead="$t('cms.customers_continue_to_this_website_to_order_or_book_adding_a_link')"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
     :save-label="p.saveLabel.value"
@@ -12,8 +12,8 @@
     @save="p.save"
   >
     <template v-if="p.isNew.value || p.product.value">
-      <UFormField label="Website address" hint="Optional">
-        <UInput v-model="p.form.order_url" type="url" placeholder="https://…" class="w-full" />
+      <UFormField :label="$t('cms.website_address')" :hint="$t('cms.optional')">
+        <UInput v-model="p.form.order_url" type="url" :placeholder="$t('cms.https')" class="w-full" />
       </UFormField>
     </template>
   </DashboardLeafPanel>

@@ -1,56 +1,56 @@
 <template>
-  <DashboardIndexPanel id="menu-section" :title="collection?.name ?? 'Collection'">
+  <DashboardIndexPanel id="menu-section" :title="collection?.name ?? $t('cms.collection')">
     <EditorNavigationList v-if="collection" class="mb-10" :groups="rows" :active-item="level.child.value" variant="cards" />
-    <h2 class="mb-4 text-xl font-semibold text-highlighted">Items</h2>
+    <h2 class="mb-4 text-xl font-semibold text-highlighted">{{ $t('cms.items') }}</h2>
     <DashboardListEditor
       v-model:editing="editing"
       v-model:selected="selected"
-      :title="collection?.name ?? 'Collection'"
+      :title="collection?.name ?? $t('cms.collection')"
       :items="listItems"
       :loading="catalog.pending.value"
       :error="loadError"
       :disabled="busy || Boolean(loadError)"
       :addable="!editing"
-      :empty-title="`No items in this ${noun} yet`"
+      :empty-title="$t('cms.no_items_in_this_value_1_yet', { value_1: noun })"
       empty-illustration="/images/empty-states/collections.webp"
-      :add-label="menuSection ? 'Add dish' : 'Add item'"
+      :add-label="menuSection ? $t('cms.add_dish') : $t('cms.add_item')"
       reorderable
       selectable
       @add="openAdd"
       @move="moveProduct"
     >
       <template #selection-actions>
-        <UButton label="Move" color="neutral" variant="soft" data-testid="product-move-open" :disabled="busy || Boolean(loadError)" @click="moveDialogOpen = true" />
-        <UButton :label="`Remove from ${noun}`" color="neutral" variant="soft" :loading="removing" :disabled="busy || Boolean(loadError)" data-testid="product-remove-from-section" @click="removeSelected" />
+        <UButton :label="$t('cms.move')" color="neutral" variant="soft" data-testid="product-move-open" :disabled="busy || Boolean(loadError)" @click="moveDialogOpen = true" />
+        <UButton :label="$t('cms.remove_from_value_1', { value_1: noun })" color="neutral" variant="soft" :loading="removing" :disabled="busy || Boolean(loadError)" data-testid="product-remove-from-section" @click="removeSelected" />
       </template>
       <template #item="{ item }">
         <span class="flex w-full items-center gap-4 text-left" :data-testid="'product-' + item.id">
           <DashboardMediaThumb :asset="item.row.image" :label="item.row.name" fallback-icon="i-lucide-image" size="lg" />
           <span class="min-w-0 flex-1">
             <span class="block text-base font-semibold text-highlighted">{{ item.row.name }}</span>
-            <span class="mt-1 block text-sm tabular-nums text-muted">{{ priceLabel(item.row) || 'No price set' }}</span>
-            <span class="mt-2 block text-sm text-muted">{{ item.status }}<span v-if="!item.row.image"> · No photo</span></span>
+            <span class="mt-1 block text-sm tabular-nums text-muted">{{ priceLabel(item.row) || $t('cms.no_price_set') }}</span>
+            <span class="mt-2 block text-sm text-muted">{{ item.status }}<span v-if="!item.row.image"> {{ $t('cms.no_photo') }}</span></span>
           </span>
         </span>
       </template>
     </DashboardListEditor>
     <div v-if="orderError" class="mt-4 space-y-3">
       <UAlert color="error" variant="soft" :description="orderError" />
-      <UButton label="Use current items" color="neutral" variant="soft" :disabled="busy || Boolean(loadError)" @click="resetEditing" />
+      <UButton :label="$t('cms.use_current_items')" color="neutral" variant="soft" :disabled="busy || Boolean(loadError)" @click="resetEditing" />
     </div>
 
     <DashboardListItemDialog
       v-model:open="addDialogOpen"
-      :title="menuSection ? 'Add dishes' : 'Add items'"
+      :title="menuSection ? $t('cms.add_dishes') : $t('cms.add_items')"
       :removable="false"
       :saving="adding"
       :save-disabled="!addSelected.length || busy"
-      save-label="Add"
+      :save-label="$t('cms.add')"
       :error="addError"
       @save="addExisting"
     >
-      <UButton :to="newProductTo" :label="menuSection ? 'Create new dish' : 'Create new item'" color="neutral" variant="soft" block :disabled="busy || Boolean(loadError)" @click="addDialogOpen = false" />
-      <UInput v-model="addSearch" :aria-label="menuSection ? 'Search dishes' : 'Search items'" :placeholder="menuSection ? 'Search dishes' : 'Search items'" class="w-full" :disabled="busy || Boolean(loadError)" />
+      <UButton :to="newProductTo" :label="menuSection ? $t('cms.create_new_dish') : $t('cms.create_new_item')" color="neutral" variant="soft" block :disabled="busy || Boolean(loadError)" @click="addDialogOpen = false" />
+      <UInput v-model="addSearch" :aria-label="menuSection ? $t('cms.search_dishes') : $t('cms.search_items')" :placeholder="menuSection ? $t('cms.search_dishes') : $t('cms.search_items')" class="w-full" :disabled="busy || Boolean(loadError)" />
       <ul v-if="addCandidates.length" class="divide-y divide-default">
         <li v-for="dish in addCandidates" :key="dish.id" class="flex items-center gap-3 py-3">
           <DashboardMediaThumb :asset="dish.image" :label="dish.name" fallback-icon="i-lucide-image" />
@@ -64,7 +64,7 @@
           />
         </li>
       </ul>
-      <p v-else class="text-sm text-muted">{{ addSearch.trim() ? `No ${menuSection ? 'dishes' : 'items'} match your search.` : `Every existing ${menuSection ? 'dish' : 'item'} is already in this ${noun}.` }}</p>
+      <p v-else class="text-sm text-muted">{{ addSearch.trim() ? $t('cms.no_value_1_match_your_search', { value_1: menuSection ? $t('cms.dishes') : $t('cms.items_5f3c4f') }) : $t('cms.every_existing_value_1_is_already_in_this_value_2', { value_1: menuSection ? $t('cms.dish') : $t('cms.item_4a33ea'), value_2: noun }) }}</p>
     </DashboardListItemDialog>
 
     <CollectionMoveDialog
@@ -93,6 +93,8 @@ import CollectionMoveDialog from '~/components/dashboard/CollectionMoveDialog.vu
 import type { CatalogProduct } from '~/server/types/products'
 import { getErrorMessage } from '~/utils/errors'
 import { groupProductsByCollection } from '~/utils/product-presentation'
+const { t } = useI18n()
+
 
 defineProps<{ rows: EditorNavigationGroup[] }>()
 
@@ -111,8 +113,8 @@ const { locations, error: locationsError } = await useOrganizationLocations({ in
 const { priceLabel } = useCatalogPrice(locationId, locations)
 const loadError = computed(() => {
   const cause = catalog.error.value ?? locationsError.value
-  if (cause) return getErrorMessage(cause, 'The section could not be loaded')
-  return catalog.load.status.value === 'success' && !collection.value ? 'This section could not be found.' : null
+  if (cause) return getErrorMessage(cause, t('cms.the_section_could_not_be_loaded'))
+  return catalog.load.status.value === 'success' && !collection.value ? t('cms.this_section_could_not_be_found') : null
 })
 const catalogPath = computed(() => '/dashboard/' + String(route.params.org_slug) + '/products')
 const scoped = (path: string, query: Record<string, string | undefined> = {}) => router.resolve({ path, query: { location_id: locationId.value ?? undefined, kind: route.query.kind === 'dish' ? 'dish' : undefined, ...query } }).fullPath
@@ -184,7 +186,7 @@ async function commitOrder(): Promise<boolean> {
     resetEditing()
     return true
   } catch (error) {
-    orderError.value = getErrorMessage(error, 'The new order could not be saved')
+    orderError.value = getErrorMessage(error, t('cms.the_new_order_could_not_be_saved'))
     return false
   } finally { committing.value = false }
 }
@@ -211,7 +213,7 @@ async function removeSelected() {
   } catch (error) {
     // Error rollback: restore previous local order
     localOrder.value = previousLocalOrder
-    orderError.value = getErrorMessage(error, 'The items could not be removed from this section')
+    orderError.value = getErrorMessage(error, t('cms.the_items_could_not_be_removed_from_this_section'))
   } finally { removing.value = false }
 }
 
@@ -245,7 +247,7 @@ async function addExisting() {
     await catalog.setCollectionProducts(sourceId, [...expected, ...additions], expected)
     addDialogOpen.value = false
     resetEditing()
-  } catch (error) { addError.value = getErrorMessage(error, 'The items could not be added') }
+  } catch (error) { addError.value = getErrorMessage(error, t('cms.the_items_could_not_be_added')) }
   finally { adding.value = false }
 }
 

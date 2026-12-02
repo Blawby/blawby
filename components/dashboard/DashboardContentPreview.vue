@@ -11,13 +11,13 @@
     <template #actions>
       <UTabs
         :model-value="viewport ?? undefined"
-        :items="[{ label: 'Desktop view', value: 'desktop', icon: 'i-lucide-monitor' }, { label: 'Mobile view', value: 'mobile', icon: 'i-lucide-smartphone' }]"
+        :items="[{ label: $t('cms.desktop_view'), value: 'desktop', icon: 'i-lucide-monitor' }, { label: $t('cms.mobile_view'), value: 'mobile', icon: 'i-lucide-smartphone' }]"
         :content="false"
         size="sm"
         color="neutral"
         variant="link"
         :ui="{ label: 'sr-only', list: 'border-0 gap-1 p-0', trigger: 'size-10 rounded-lg data-[state=active]:bg-elevated', indicator: 'hidden', leadingIcon: 'size-5' }"
-        aria-label="Preview device"
+        :aria-label="$t('cms.preview_device')"
         class="hidden col-start-2 row-start-1 lg:block"
         @update:model-value="emit('update:viewport', $event)"
       />
@@ -27,7 +27,7 @@
     </template>
     <template #body>
       <slot>
-        <UAlert v-if="error" color="error" variant="soft" :title="`${title} could not be opened`" :description="error" class="m-6" />
+        <UAlert v-if="error" color="error" variant="soft" :title="$t('cms.value_1_could_not_be_opened', { value_1: title })" :description="error" class="m-6" />
         <div v-else class="flex h-full min-h-0 justify-center overflow-auto bg-muted">
           <iframe
             v-if="open && src"

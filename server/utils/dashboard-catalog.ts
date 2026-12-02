@@ -10,7 +10,7 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
 import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
-import { PRICING_NOTE_HANDLE, PRODUCT_KINDS, PRODUCT_KIND_LABELS } from '~/shared/product-details'
+import { PRICING_NOTE_HANDLE, PRODUCT_KINDS, productKindLabels } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import type { CatalogRow, CatalogScreen } from '~/shared/catalog-screen'
 import type { Product } from '~/server/types/products'
@@ -98,7 +98,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     return {
       id: 'create-offering', native: 'create-offering', label: sectionId ? 'Create a dish' : 'Add offering',
       query: { ...(location ? { location_id: location.id } : {}), ...(sectionId ? { section_id: sectionId } : {}) },
-      kind_options: kinds.map(value => ({ value, label: PRODUCT_KIND_LABELS[value] })),
+      kind_options: kinds.map(value => ({ value, label: productKindLabels()[value] })),
     }
   }
   if (query.view === 'menu' || query.view === 'section') {

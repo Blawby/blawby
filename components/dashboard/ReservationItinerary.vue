@@ -1,17 +1,17 @@
 <template>
   <DashboardListItemDialog
     v-model:open="open"
-    title="Get a PDF for visa purposes"
-    save-label="Print or save as PDF"
+    :title="$t('cms.get_a_pdf_for_visa_purposes')"
+    :save-label="$t('cms.print_or_save_as_pdf')"
     :save-disabled="!!nameError"
     :saving="preparing"
     :error="printError"
     @save="printItinerary"
   >
-    <UFormField label="Who’s coming?" :error="nameError" hint="Optional" class="w-full">
-      <UTextarea v-model="guestNames" placeholder="One full name per line" :rows="3" autoresize class="w-full" />
+    <UFormField :label="$t('cms.who_s_coming_60ab32')" :error="nameError" :hint="$t('cms.optional')" class="w-full">
+      <UTextarea v-model="guestNames" :placeholder="$t('cms.one_full_name_per_line')" :rows="3" autoresize class="w-full" />
     </UFormField>
-    <UFormField label="Itinerary language" class="w-full">
+    <UFormField :label="$t('cms.itinerary_language')" class="w-full">
       <USelect v-model="documentLocale" :items="languages" class="w-full" />
     </UFormField>
   </DashboardListItemDialog>
@@ -65,49 +65,40 @@ export type ReservationItineraryDetails = {
 <script setup lang="ts">
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import { paymentMoney } from '~/shared/payment-display'
+import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
 import { getErrorMessage } from '~/utils/errors'
 import { formatCalendarDate, formatTime, formatTimestamp } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 const props = defineProps<{ itinerary: ReservationItineraryDetails; confirmationCode: string }>()
 const open = defineModel<boolean>('open', { required: true })
 const { locale } = useI18n()
 
-const translations = {
-  en: {
-    title: 'Travel itinerary', confirmation: 'Confirmation code', checkIn: 'Check-in', checkout: 'Checkout',
-    starts: 'Starts', ends: 'Ends',
-    guests: 'Guests', names: 'Guest names', hostedBy: 'Hosted by', paid: 'Amount paid', houseManual: 'House manual', houseRules: 'House rules',
-  },
-  ja: {
-    title: '旅行日程表', confirmation: '予約確認コード', checkIn: 'チェックイン', checkout: 'チェックアウト',
-    starts: '開始', ends: '終了',
-    guests: '宿泊人数', names: '宿泊者名', hostedBy: 'ホスト', paid: '支払い済み金額', houseManual: 'ハウスマニュアル', houseRules: 'ハウスルール',
-  },
-  th: {
-    title: 'กำหนดการเดินทาง', confirmation: 'รหัสยืนยันการจอง', checkIn: 'เช็คอิน', checkout: 'เช็คเอาท์',
-    starts: 'เริ่ม', ends: 'สิ้นสุด',
-    guests: 'จำนวนผู้เข้าพัก', names: 'ชื่อผู้เข้าพัก', hostedBy: 'เจ้าของที่พัก', paid: 'ยอดชำระแล้ว', houseManual: 'คู่มือที่พัก', houseRules: 'กฎของที่พัก',
-  },
-  vi: {
-    title: 'Lịch trình chuyến đi', confirmation: 'Mã xác nhận', checkIn: 'Nhận phòng', checkout: 'Trả phòng',
-    starts: 'Bắt đầu', ends: 'Kết thúc',
-    guests: 'Số khách', names: 'Tên khách', hostedBy: 'Chủ nhà', paid: 'Số tiền đã thanh toán', houseManual: 'Hướng dẫn sử dụng nhà', houseRules: 'Nội quy nhà',
-  },
-} as const
-
-const languages: { label: string; value: keyof typeof translations }[] = [
-  { label: 'English', value: 'en' },
-  { label: '日本語', value: 'ja' },
-  { label: 'ไทย', value: 'th' },
-  { label: 'Tiếng Việt', value: 'vi' },
-]
-const documentLocale = ref(languages.find(language => language.value === locale.value)?.value ?? 'en')
-const labels = computed(() => translations[documentLocale.value])
+const languages = PLATFORM_LOCALES.map(language => ({ label: language.label, value: language.locale }))
+const documentLocale = ref(locale.value)
+const labels = computed(() => {
+  const text = (key: string) => platformText(documentLocale.value, key)
+  return {
+    title: text('cms.travel_itinerary'),
+    confirmation: text('cms.confirmation_code'),
+    checkIn: text('cms.check_in'),
+    checkout: text('cms.checkout'),
+    starts: text('cms.starts'),
+    ends: text('cms.ends'),
+    guests: text('cms.guests'),
+    names: text('cms_metadata.itinerary.guest_names'),
+    hostedBy: text('cms_metadata.itinerary.hosted_by'),
+    paid: text('cms.amount_paid'),
+    houseManual: text('cms.house_manual'),
+    houseRules: text('cms.house_rules'),
+  }
+})
 const guestNames = ref('')
 const names = computed(() => guestNames.value.split('\n').map(name => name.trim()).filter(Boolean))
 const nameError = computed(() => {
-  if (names.value.length > props.itinerary.partySize) return `Enter up to ${props.itinerary.partySize} names for this reservation.`
-  if (names.value.some(name => name.length > 160)) return 'Each name must be 160 characters or fewer.'
+  if (names.value.length > props.itinerary.partySize) return t('cms.enter_up_to_value_1_names_for_this_reservation', { value_1: props.itinerary.partySize })
+  if (names.value.some(name => name.length > 160)) return t('cms.each_name_must_be_160_characters_or_fewer')
   return undefined
 })
 const cover = ref<HTMLImageElement | null>(null)
@@ -156,7 +147,7 @@ async function printItinerary() {
     await document.fonts.ready
     if (open.value) window.print()
   } catch (cause) {
-    printError.value = getErrorMessage(cause, 'The itinerary could not be printed')
+    printError.value = getErrorMessage(cause, t('cms.the_itinerary_could_not_be_printed'))
   } finally {
     preparing.value = false
   }

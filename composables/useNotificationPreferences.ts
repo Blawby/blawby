@@ -36,32 +36,34 @@ function isPreferencesResponse(value: unknown): value is PreferencesResponse {
  * behind it says, and two fetches would let those disagree.
  */
 export function useNotificationPreferences(userId: MaybeRefOrGetter<string | null | undefined>) {
+  const { locale } = useI18n()
   // Keyed by account. A sign-out followed by a sign-in without a document
   // reload keeps the old key's payload alive, and an unscoped key would show —
   // and then save — one person's settings under another person's session. The
   // key is read on every access because the session often arrives after mount,
   // and a response is written under the account that asked for it.
-  type Entry = { preferences: NotificationPreferenceMap | null; labels: NotificationCategoryLabelMap | null; bounced_email: BouncedEmail | null; error: string | null }
+  type Entry = { preferences: NotificationPreferenceMap | null; labels: Record<string, NotificationCategoryLabelMap>; bounced_email: BouncedEmail | null; error: string | null }
   const accounts = useState<Record<string, Entry>>('account-notification-preferences', () => ({}))
   const key = () => toValue(userId) ?? 'anonymous'
   const write = (owner: string, entry: Partial<Entry>) => {
-    accounts.value[owner] = { preferences: null, labels: null, bounced_email: null, error: null, ...accounts.value[owner], ...entry }
+    accounts.value[owner] = { preferences: null, labels: {}, bounced_email: null, error: null, ...accounts.value[owner], ...entry }
   }
   const state = computed(() => accounts.value[key()]?.preferences ?? null)
-  const labels = computed(() => accounts.value[key()]?.labels ?? null)
+  const labels = computed(() => accounts.value[key()]?.labels[locale.value] ?? null)
   const error = computed(() => accounts.value[key()]?.error ?? null)
   const bounced_email = computed(() => accounts.value[key()]?.bounced_email ?? null)
 
   async function load(force = false) {
-    if (state.value && !force) return
+    if (state.value && labels.value && !force) return
     const owner = key()
+    const language = locale.value
     write(owner, { error: null })
     try {
       const response = await applicationFetch<PreferencesResponse>(
         '/api/user/notification-preferences',
-        { validate: isPreferencesResponse },
+        { query: { locale: language }, validate: isPreferencesResponse },
       )
-      write(owner, { preferences: response.preferences, labels: response.labels, bounced_email: response.bounced_email ?? null })
+      write(owner, { preferences: response.preferences, labels: { ...accounts.value[owner]?.labels, [language]: response.labels }, bounced_email: response.bounced_email ?? null })
     } catch (cause) {
       write(owner, { error: cause instanceof Error ? cause.message : 'Could not load your notification settings.' })
     }
@@ -69,12 +71,15 @@ export function useNotificationPreferences(userId: MaybeRefOrGetter<string | nul
 
   async function save(category: NotificationCategory, setting: NotificationCategorySetting) {
     const owner = key()
+    const language = locale.value
     const response = await applicationFetch<PreferencesResponse>(
       '/api/user/notification-preferences',
-      { method: 'PATCH', body: { category, ...setting }, validate: isPreferencesResponse },
+      { method: 'PATCH', query: { locale: language }, body: { category, ...setting }, validate: isPreferencesResponse },
     )
-    write(owner, { preferences: response.preferences, labels: response.labels })
+    write(owner, { preferences: response.preferences, labels: { ...accounts.value[owner]?.labels, [language]: response.labels } })
   }
+
+  watch(locale, () => { if (toValue(userId)) void load() })
 
   return { preferences: state, labels, bounced_email, error, load, save }
 }

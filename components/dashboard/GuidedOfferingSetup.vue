@@ -4,7 +4,7 @@
     :next-label="screen?.step.next_label" :back-label="screen?.back_label" :exit-label="screen?.exit_label"
     :busy="saving" :exit-disabled="uploading" :disabled="incomplete || uploading"
     @next="submit('next')" @back="goBack" @exit="submit('exit')">
-    <DashboardContentLoading v-if="pending && !screen" label="Loading setup" />
+    <DashboardContentLoading v-if="pending && !screen" :label="$t('cms.loading_setup')" />
     <fieldset v-if="screen" class="space-y-4" :disabled="saving">
       <OnboardingAddressFields v-if="addressCountry"
         :fields="screen.step.fields.map(field => ({ ...field, value: answers[field.key] ?? '', required: !field.optional }))"
@@ -20,7 +20,7 @@
           <USelect v-else-if="field.kind === 'select'" v-model="answers[field.key]" :items="field.choices"
             :aria-label="field.label" :placeholder="field.placeholder" size="xl" class="w-full" />
           <USelectMenu v-else-if="field.kind === 'timezone'" v-model="answers[field.key]" :items="field.choices ?? timezones" value-key="value"
-            :aria-label="field.label" placeholder="Select time zone" size="xl" class="w-full" />
+            :aria-label="field.label" :placeholder="$t('cms.select_time_zone')" size="xl" class="w-full" />
           <div v-else-if="field.kind === 'money'" class="flex items-center gap-1 rounded-2xl border border-default bg-elevated/40 p-5">
             <span class="text-3xl font-bold sm:text-4xl" aria-hidden="true">{{ field.symbol }}</span>
             <UInput v-model="answers[field.key]" :aria-label="field.label" inputmode="decimal" placeholder="0" size="xl"
@@ -37,8 +37,8 @@
       </template>
     </fieldset>
     <UAlert v-if="loadError || saveError" color="error" variant="soft" class="mt-5"
-      :description="saveError || getErrorMessage(loadError, 'Setup could not be loaded.')" />
-    <UButton v-if="loadError" type="button" color="neutral" variant="outline" class="mt-4" @click="refresh()">Try again</UButton>
+      :description="saveError || getErrorMessage(loadError, $t('cms.setup_could_not_be_loaded'))" />
+    <UButton v-if="loadError" type="button" color="neutral" variant="outline" class="mt-4" @click="refresh()">{{ $t('cms.try_again') }}</UButton>
   </GuidedSetupShell>
 </template>
 
@@ -50,6 +50,8 @@ import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { isOfferingSetupPath, offeringReturnTo, offeringSetupResponse, withOfferingReturnTo, type OfferingSetupResponse } from '~/shared/offering-setup'
 import { getErrorMessage } from '~/utils/errors'
 import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 const route = useRoute()
 const api = useDashboardApi()
@@ -96,7 +98,7 @@ async function goTo(to: string) {
     if (isNavigationFailure(navigation, NavigationFailureType.duplicated)) await refresh()
     else if (isNavigationFailure(navigation)) throw navigation
   } catch (cause) {
-    saveError.value = getErrorMessage(cause, 'The next screen could not be opened.')
+    saveError.value = getErrorMessage(cause, t('cms.the_next_screen_could_not_be_opened'))
   }
 }
 
@@ -119,11 +121,11 @@ async function submit(action: 'next' | 'exit') {
       },
       validate,
     })
-    if (!('to' in result)) throw new Error('The server did not return a setup destination.')
+    if (!('to' in result)) throw new Error(t('cms.the_server_did_not_return_a_setup_destination'))
     if (!result.guide) await refreshNuxtData(`product-catalog:${organizationId}`)
     await goTo(result.to)
   } catch (cause) {
-    saveError.value = getErrorMessage(cause, 'Could not save your answer.')
+    saveError.value = getErrorMessage(cause, t('cms.could_not_save_your_answer'))
   } finally {
     saving.value = false
   }

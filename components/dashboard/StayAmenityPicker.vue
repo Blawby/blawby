@@ -4,8 +4,8 @@
       v-if="searching"
       v-model="query"
       type="search"
-      aria-label="Search amenities"
-      placeholder="Search amenities"
+      :aria-label="$t('cms.search_amenities')"
+      :placeholder="$t('cms.search_amenities')"
       icon="i-lucide-search"
       autofocus
       class="mb-8 w-full"
@@ -15,8 +15,8 @@
       v-else
       :id="id"
       v-model="filter"
-      label="Amenity filters"
-      :items="filters"
+      :label="$t('cms.amenity_filters')"
+          :items="filters"
       selected-variant="outline"
       class="mb-8"
     />
@@ -54,33 +54,35 @@
         </button>
       </li>
     </ul>
-    <DashboardEmptyState v-else title="No amenities found" illustration="/images/empty-states/search-empty.webp" />
+    <DashboardEmptyState v-else :title="$t('cms.no_amenities_found')" illustration="/images/empty-states/search-empty.webp" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { STAY_AMENITIES, STAY_AMENITY_GROUPS, type StayAmenity } from '~/shared/stay-listing'
+import { stayAmenities, stayAmenityGroups, type StayAmenity } from '~/shared/stay-listing'
+const { locale: registryLocale } = useI18n()
 
-const props = withDefaults(defineProps<{
+
+const props = defineProps<{
   id: string
   disabled?: boolean
   checkboxes?: boolean
   filters?: Array<{ value: string; label: string; amenities?: readonly StayAmenity[] }>
-}>(), {
-  filters: () => [
-    { value: 'all', label: 'All' },
-    ...Object.entries(STAY_AMENITY_GROUPS).map(([value, group]) => ({ value, label: group.label, amenities: group.amenities })),
-  ],
-})
+}>()
+const { t } = useI18n()
+const filters = computed(() => props.filters ?? [
+    { value: 'all', label: t('cms.all') },
+    ...Object.entries(stayAmenityGroups(registryLocale.value)).map(([value, group]) => ({ value, label: group.label, amenities: group.amenities })),
+  ])
 const selected = defineModel<StayAmenity[]>({ required: true })
 const searching = defineModel<boolean>('searching', { default: false })
 const filter = defineModel<string>('filter', { default: 'all' })
 const query = ref('')
 const visibleAmenities = computed(() => {
-  const codes = !searching.value && props.filters.find(item => item.value === filter.value)?.amenities
-    || Object.keys(STAY_AMENITIES) as StayAmenity[]
+  const codes = !searching.value && filters.value.find(item => item.value === filter.value)?.amenities
+    || Object.keys(stayAmenities(registryLocale.value)) as StayAmenity[]
   const search = query.value.trim().toLocaleLowerCase()
-  return codes.map(code => ({ code, ...STAY_AMENITIES[code] }))
+  return codes.map(code => ({ code, ...stayAmenities(registryLocale.value)[code] }))
     .filter(item => !searching.value || item.label.toLocaleLowerCase().includes(search))
     .sort((left, right) => left.label.localeCompare(right.label))
 })

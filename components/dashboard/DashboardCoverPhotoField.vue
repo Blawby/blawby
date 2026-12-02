@@ -27,19 +27,19 @@
         <div>
           <UIcon name="i-lucide-images" class="mx-auto size-8 text-muted" />
           <p class="mt-2 text-sm font-medium text-highlighted">{{ emptyLabel }}</p>
-          <p class="mt-1 text-xs text-muted">Browse your media library</p>
+          <p class="mt-1 text-xs text-muted">{{ $t('cms.browse_your_media_library') }}</p>
         </div>
       </div>
       <span
         v-if="previewUrl"
         class="absolute bottom-3 right-3 rounded-full bg-default/90 px-3 py-1.5 text-xs font-medium text-highlighted shadow-sm"
-      >Change</span>
+      >{{ $t('cms.change') }}</span>
     </div>
   </MediaPicker>
 
   <UButton
     v-if="previewUrl"
-    label="Remove photo"
+    :label="$t('cms.remove_photo')"
     color="neutral"
     variant="ghost"
     size="xs"
@@ -72,15 +72,11 @@ const props = withDefaults(defineProps<{
   title?: string
   emptyLabel?: string
   testid?: string
-}>(), {
-  previewUrl: null,
-  previewAlt: '',
-  locationId: null,
-  accept: 'image',
-  title: 'Select a photo',
-  emptyLabel: 'Add a photo',
-  testid: undefined,
-})
+}>(), {previewUrl: null, previewAlt: '', locationId: null, accept: 'image', testid: undefined})
+const { t } = useI18n()
+const title = computed(() => props.title === undefined ? t('cms.default_select_a_photo') : props.title)
+const emptyLabel = computed(() => props.emptyLabel === undefined ? t('cms.add_a_photo') : props.emptyLabel)
+
 
 const emit = defineEmits<{
   'update:modelValue': [assetId: string | null]

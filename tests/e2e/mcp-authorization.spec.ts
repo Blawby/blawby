@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { loginAs } from './helpers/auth'
+import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
+import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
 
@@ -97,4 +98,103 @@ test('Google Ads diagnostics are read-only tools for the selected Growth tenant'
     status: 400,
     message: expect.stringContaining('Google Ads is not connected for this organization'),
   })
+})
+
+
+test('order operations follow the permissions of the selected business', async ({ playwright, request, baseURL }) => {
+  const base = baseURL!
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(base).hostname), 'Uses an isolated local workspace')
+  const other = seededTenant('experience')
+  const headers = authRequestHeaders(base)
+  await loginAs(request, base)
+  const slug = `e2e-order-access-${crypto.randomUUID().slice(0, 8)}`
+  const created = await request.post('/api/auth/organization/create', {
+    headers, data: { name: slug, slug, default_currency: 'USD', timezone: 'America/New_York', keepCurrentActiveOrganization: true },
+  })
+  expect(created.status(), await created.text()).toBe(200)
+  const { id: organizationId } = await created.json() as { id: string }
+  const conversationId = crypto.randomUUID()
+  const roles = [
+    ['restaurant_manager', 'user-e2e-demo-owner', true],
+    ['admin', 'user-e2e-demo-role-owner', true],
+    ['member', 'user-e2e-pottery-owner', false],
+    ['kitchen', 'user-e2e-pottery-location-owner', false],
+    ['host', 'user-e2e-ncls-owner', false],
+  ] as const
+  try {
+    const provisioned = await request.post('/api/organizations', {
+      headers, data: { organization_id: organizationId, name: slug, subdomain: slug, vertical: 'restaurant', source_locale: 'en' },
+    })
+    expect(provisioned.status(), await provisioned.text()).toBe(200)
+    for (const [role, userId, allowed] of roles) {
+      const actor = findE2eAuthFixture(userId)
+      const workspace = await playwright.request.newContext({ baseURL: base })
+      try {
+        await loginAs(workspace, base, actor.id)
+        const invitation = await request.post('/api/auth/organization/invite-member', {
+          headers, data: { organizationId, email: actor.email, role },
+        })
+        expect(invitation.status(), await invitation.text()).toBe(200)
+        const { id: invitationId } = await invitation.json() as { id: string }
+        await acceptOrganizationInvitation(workspace, base, invitationId)
+
+        const orders = await workspace.get('/api/dashboard/orders', { params: { org: slug, conversation_id: conversationId } })
+        expect.soft(orders.status(), role).toBe(allowed ? 200 : 403)
+        if (orders.ok()) expect.soft(await orders.json()).toMatchObject({ order: null })
+
+        const catalog = await mcpRequest(workspace, base, { method: 'tools/list', organizationId })
+        const { result } = await catalog.json()
+        const tools = result.tools.map((tool: { name: string }) => tool.name)
+        for (const name of ['list_orders', 'fulfill_order', 'mark_order_ready']) expect.soft(tools.includes(name), role).toBe(allowed)
+        const list = await mcpRequest(workspace, base, {
+          method: 'tools/call', toolName: 'list_orders', args: { organization_id: organizationId, conversation_id: conversationId },
+        })
+        const { result: read } = await list.json()
+        expect.soft(read.isError, role).toBe(!allowed)
+        if (read.isError) expect.soft(JSON.parse(read.content[0].text), role).toMatchObject({ status: 403, code: 'INSUFFICIENT_PERMISSIONS' })
+        else expect.soft(read.structuredContent).toMatchObject({ orders: [] })
+
+        const missingOrder = crypto.randomUUID()
+        const fulfill = await workspace.post(`/api/dashboard/orders/${missingOrder}/fulfill`, { params: { org: slug }, data: {} })
+        expect.soft(fulfill.status(), role).toBe(allowed ? 404 : 403)
+        const fulfillment = await mcpRequest(workspace, base, {
+          method: 'tools/call', toolName: 'fulfill_order', args: { organization_id: organizationId, order_id: missingOrder },
+        })
+        const { result: write } = await fulfillment.json()
+        expect.soft(write.isError).toBe(true)
+        expect.soft(JSON.parse(write.content[0].text), role).toMatchObject({
+          status: allowed ? 404 : 403, code: allowed ? 'ORDER_NOT_FOUND' : 'INSUFFICIENT_PERMISSIONS',
+        })
+
+        if (role === 'restaurant_manager') {
+          const foreignList = await workspace.get('/api/dashboard/orders', { params: { org: other.slug, conversation_id: conversationId } })
+          expect.soft(foreignList.status()).toBe(404)
+          expect.soft(tools).not.toContain('set_pickup')
+          expect.soft(tools).not.toContain('save_shipping_zone')
+          const params = { org: slug }
+          for (const [path, status] of [
+            ['/api/dashboard/shipping', 404],
+            ['/api/dashboard/payments', 404],
+            ['/api/dashboard/payments?view=payouts', 403],
+            ['/api/dashboard/members?view=invite', 403],
+            ['/api/billing/status', 403],
+          ] as const) {
+            const denied = await workspace.get(path, { params })
+            expect.soft(denied.status(), path).toBe(status)
+          }
+          const refund = await workspace.post('/api/dashboard/payments/refund', {
+            params, headers, data: { action: 'prepare', payment_id: 'missing-payment', amount: 1 },
+          })
+          expect.soft(refund.status()).toBe(404)
+        }
+      } finally {
+        await workspace.dispose()
+      }
+    }
+  } finally {
+    const removed = await request.post('/api/auth/organization/delete', { headers, data: { organizationId } })
+    expect(removed.status(), await removed.text()).toBe(200)
+    const inaccessible = await request.get('/api/dashboard/orders', { params: { org: slug, conversation_id: conversationId } })
+    expect(inaccessible.status()).toBe(404)
+  }
 })

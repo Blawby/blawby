@@ -2,7 +2,7 @@
   <!--
     The order a buyer's conversation is about, as Shopify's order page shows
     it: what was bought, where it goes and by when, what was paid, and the one
-    action left — mark it shipped with its tracking, or collected. It folds to
+    action left — mark it shipped with its tracking, ready for pickup or collected. It folds to
     its one-line summary so the conversation stays in reach on a short screen.
   -->
   <UAlert v-if="!order" color="error" variant="soft" :description="error" class="shrink-0" />
@@ -33,7 +33,7 @@
         <p v-if="order.fulfilled_at && order.delivery_method === 'shipping'" class="text-sm text-muted">
           {{ order.carrier }}<template v-if="order.tracking_number"> · <a v-if="order.tracking_url" :href="order.tracking_url" target="_blank" rel="noopener noreferrer" class="font-medium text-highlighted underline">{{ order.tracking_number }}</a><template v-else>{{ order.tracking_number }}</template></template>
         </p>
-        <form v-else-if="!order.fulfilled_at && order.status === 'paid'" class="space-y-3" @submit.prevent="fulfil">
+        <form v-else-if="(capabilities?.can_fulfill_order || capabilities?.can_mark_order_ready) && !order.fulfilled_at" class="space-y-3" @submit.prevent="fulfil">
           <template v-if="order.delivery_method === 'shipping'">
             <UFormField :error="fieldErrors.carrier">
               <UInput v-model="carrier" placeholder="Carrier, such as Thailand Post EMS" aria-label="Carrier" class="w-full" @update:model-value="fieldErrors.carrier = undefined" />
@@ -46,10 +46,10 @@
             </UFormField>
           </template>
           <UButton type="submit" size="xl" block :loading="saving" :disabled="order.delivery_method === 'shipping' && !carrier.trim()">
-            {{ order.delivery_method === 'shipping' ? 'Mark as shipped' : 'Mark as collected' }}
+            {{ order.delivery_method === 'shipping' ? 'Mark as shipped' : canMarkReady ? t('order.mark_ready') : 'Mark as collected' }}
           </UButton>
         </form>
-        <div v-if="order.payment && !paymentPage" class="border-t border-default pt-2">
+        <div v-if="capabilities?.can_read_payment && order.payment && !paymentPage" class="border-t border-default pt-2">
           <a v-if="order.payment.receipt_url" :href="order.payment.receipt_url" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 py-2 text-sm font-medium text-highlighted">
             <UIcon name="i-lucide-receipt" class="size-4 shrink-0" /><span class="min-w-0 flex-1">Get receipt</span><UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" />
           </a>
@@ -64,30 +64,38 @@
 
 <script setup lang="ts">
 import { formatMinorAmount } from '~/shared/prices'
-import { shippingAddressLines } from '~/shared/goods'
+import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '~/shared/goods'
 import { formatCalendarDate } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
 import { ApiClientError, isRecord } from '~/utils/api-clients'
 
-interface Order {
-  id: string; number: number; status: string; location_title: string; location_address: string | null; delivery_method: 'shipping' | 'pickup'
+interface Order extends OrderFulfillment {
+  id: string; number: number; location_title: string; location_address: string | null
   shipping_details: { name: string; phone: string | null; address: { line1: string; line2: string | null; city: string | null; state: string | null; postal_code: string | null; country: string } } | null
   shipping_rate_name: string | null; shipping_amount: number; currency: string; subtotal_amount: number; ship_by: string | null
-  carrier: string | null; tracking_number: string | null; tracking_url: string | null; fulfilled_at: string | null
+  carrier: string | null; tracking_number: string | null; tracking_url: string | null
   payment: { id: string; captured_amount: number; refunded_amount: number; receipt_url: string | null } | null
   lines: Array<{ id: string; title: string; variant_title: string | null; quantity: number; unit_amount: number; made_to_order_quantity: number }>
 }
 // On its payment page the order opens in full and leaves the receipt and refund to that page.
 const props = defineProps<{ conversationId: string; paymentPage?: boolean }>()
-const emit = defineEmits<{ fulfilled: [] }>()
+const emit = defineEmits<{ updated: [] }>()
+const { t } = useI18n()
 const dashboardApi = useDashboardApi()
 const order = ref<Order | null>(null)
 const error = ref('')
-const isOrder = (value: unknown): value is { order: Order | null } => isRecord(value) && (value.order === null || isRecord(value.order))
+interface OrderCapabilities { can_fulfill_order: boolean; can_mark_order_ready: boolean; can_read_payment: boolean }
+const capabilities = ref<OrderCapabilities>()
+const isOrderCapabilities = (value: unknown): value is OrderCapabilities => isRecord(value)
+  && typeof value.can_fulfill_order === 'boolean' && typeof value.can_mark_order_ready === 'boolean' && typeof value.can_read_payment === 'boolean'
+const isOrder = (value: unknown): value is { order: Order | null; capabilities: OrderCapabilities } =>
+  isRecord(value) && (value.order === null || isRecord(value.order)) && isOrderCapabilities(value.capabilities)
 async function load() {
   error.value = ''
   try {
-    order.value = (await dashboardApi('/api/dashboard/orders', { query: { conversation_id: props.conversationId }, validate: isOrder })).order
+    const result = await dashboardApi('/api/dashboard/orders', { query: { conversation_id: props.conversationId }, validate: isOrder })
+    order.value = result.order
+    capabilities.value = result.capabilities
     if (!order.value) error.value = 'This order could not be found'
   } catch (cause) { error.value = getErrorMessage(cause, 'The order could not be loaded') }
 }
@@ -105,7 +113,9 @@ const statusLine = computed(() => {
   const current = order.value
   if (!current) return ''
   if (current.status === 'cancelled') return ['Cancelled', current.payment?.refunded_amount ? `Refunded ${money(current.payment.refunded_amount)}` : null].filter(Boolean).join(' · ')
-  if (current.fulfilled_at) return current.delivery_method === 'shipping' ? 'Shipped' : 'Collected'
+  const pickup = pickupOrderStatus(current)
+  if (pickup && pickup !== 'shop.order_paid') return t(pickup)
+  if (current.fulfilled_at) return t('shop.order_shipped')
   return ['Paid', current.ship_by ? `${current.delivery_method === 'shipping' ? 'Ship' : 'Ready'} by ${day(current.ship_by)}` : null].filter(Boolean).join(' · ')
 })
 const address = computed(() => {
@@ -118,6 +128,7 @@ const carrier = ref('')
 const tracking = ref('')
 const trackingUrl = ref('')
 const saving = ref(false)
+const canMarkReady = computed(() => capabilities.value?.can_mark_order_ready === true)
 // A field the server refused is said under that field until it is edited.
 const fieldErrors = reactive<Partial<Record<'carrier' | 'tracking_number' | 'tracking_url', string>>>({})
 async function fulfil() {
@@ -130,12 +141,15 @@ async function fulfil() {
   saving.value = true
   error.value = ''
   try {
-    const saved = await dashboardApi(`/api/dashboard/orders/${encodeURIComponent(order.value.id)}/fulfill`, {
-      method: 'POST', body: { carrier: carrier.value.trim() || null, tracking_number: tracking.value.trim() || null, tracking_url: trackingUrl.value.trim() || null },
-      validate: (value): value is { order: Order } => isRecord(value) && isRecord(value.order),
+    const action = canMarkReady.value ? 'ready' : 'fulfill'
+    const saved = await dashboardApi(`/api/dashboard/orders/${encodeURIComponent(order.value.id)}/${action}`, {
+      method: 'POST', ...(action === 'fulfill' ? { body: { carrier: carrier.value.trim() || null, tracking_number: tracking.value.trim() || null, tracking_url: trackingUrl.value.trim() || null } } : {}),
+      validate: (value): value is { order: Order; capabilities?: OrderCapabilities } =>
+        isRecord(value) && isRecord(value.order) && (action === 'fulfill' || isOrderCapabilities(value.capabilities)),
     })
     order.value = saved.order
-    emit('fulfilled')
+    if (saved.capabilities) capabilities.value = saved.capabilities
+    emit('updated')
   } catch (cause) {
     const field = cause instanceof ApiClientError && cause.code === 'VALIDATION_ERROR' && isRecord(cause.data.data) ? cause.data.data.field : null
     const message = getErrorMessage(cause, 'The order could not be updated')

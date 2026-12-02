@@ -132,7 +132,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
       annotations: toolDef.annotations,
       _meta: {
         securitySchemes: toolDef.securitySchemes,
-        'blawby/toolInfo': { domain: toolDef.domain, minimumRole: toolDef.minimumRole },
+        'blawby/toolInfo': { domain: toolDef.domain, minimumRole: toolDef.minimumRole, required_permissions: toolDef.requiredPermissions },
         ...(toolDef.fileParams?.length ? { 'openai/fileParams': toolDef.fileParams } : {}),
       },
     }, async (rawArgs) => {
@@ -258,7 +258,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     const roleAllowsTool = new Map<string, boolean>()
     if (hasOrganizationIdParam && organizationId && organizationCtx) {
       await Promise.all(visibleSurfaceTools.map(async (tool) => {
-        roleAllowsTool.set(tool.name, await roleSatisfies(organizationCtx.organizationId, organizationCtx.role, tool.minimumRole))
+        roleAllowsTool.set(tool.name, await roleSatisfies(organizationCtx.organizationId, organizationCtx.role, tool.requiredPermissions ?? tool.minimumRole))
       }))
     }
 
@@ -276,7 +276,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
       const baseTool = {
         name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema, _meta: {
           securitySchemes: tool.securitySchemes, "blawby/toolInfo": {
-            domain: tool.domain, minimumRole: tool.minimumRole, }, ...(tool.fileParams?.length ? { "openai/fileParams": tool.fileParams } : {}), }, };
+            domain: tool.domain, minimumRole: tool.minimumRole, required_permissions: tool.requiredPermissions, }, ...(tool.fileParams?.length ? { "openai/fileParams": tool.fileParams } : {}), }, };
       return { ...baseTool, outputSchema: tool.outputSchema, annotations: tool.annotations, securitySchemes: tool.securitySchemes };
     });
 

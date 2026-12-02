@@ -174,9 +174,12 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   }
   const layout = !isMenu && organization.vertical === 'lodging' && (kind === 'stay' || kind === 'all' && products.every(product => product.kind === 'stay')) ? 'listings' : 'catalog'
   const listing_context = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
-  // How what it sells reaches buyers, Shopify's Shipping and delivery: the Catalog's own settings, for a business that sells physical items.
-  const settings = products.some(product => product.kind === 'item') && await roleAllows({ ...organization, permissions: { products: ['update'] } })
-    ? { label: 'Shipping and pickup', to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping` } : null
+  const ships = products.some(product => product.kind === 'item')
+  const pickup = products.some(product => product.kind === 'dish')
+  const settings = wide && (ships || pickup) ? {
+    label: ships ? 'Shipping and pickup' : 'Local pickup',
+    to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping${ships ? '' : '/pickup'}`,
+  } : null
   return { screen, filters, kind, can_create, has_stays: offers('stay'), settings, layout, listing_context }
 }
 

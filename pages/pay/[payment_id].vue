@@ -162,7 +162,7 @@
 </template>
 
 <script setup lang="ts">
-import { shippingAddressLines } from '~/shared/goods'
+import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from '@stripe/stripe-js'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
@@ -185,6 +185,7 @@ const { t, locale, localePath } = useI18n()
 const route = useRoute()
 const { organization } = useTenantOrganization()
 const paidReceipt = usePaidBookingReceipt()
+const cart = useCart(organization.id)
 const paymentId = String(route.params.payment_id)
 // A method that left the site comes back here from Stripe, the claim in its return URL's query.
 const returned = typeof route.query.claim === 'string'
@@ -200,8 +201,10 @@ const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value
   && (value.billing_details === null || (isRecord(value.billing_details) && typeof value.billing_details.name === 'string' && typeof value.billing_details.email === 'string' && (value.billing_details.phone === undefined || typeof value.billing_details.phone === 'string')))
 const isReview = (value: unknown): value is Review => isRecord(value) && typeof value.payment_method_id === 'string' && [value.subtotal, value.tax, value.tax_included, value.surcharge].every(Number.isSafeInteger) && value.total === (value.subtotal as number) + (value.tax as number) + (value.surcharge as number) && isRecord(value.method)
 const isConfirmation = (value: unknown): value is Confirmation => isRecord(value) && typeof value.status === 'string' && typeof value.requires_action === 'boolean' && typeof value.taken === 'boolean'
+const isPickupCart = (value: unknown) => isRecord(value) && typeof value.location_id === 'string' && cartLinesSchema.safeParse(value.lines).success
 const isReturn = (value: unknown): value is PaymentReturn => isRecord(value) && (value.state === 'processing' || value.state === 'taken' || value.state === 'expired' || (value.state === 'paid' && (
-  ((value.kind === 'stay' || value.kind === 'order') && typeof value.activity_id === 'string' && typeof value.receipt_token === 'string')
+  ((value.kind === 'stay' || (value.kind === 'order' && (value.pickup_cart === undefined || isPickupCart(value.pickup_cart))))
+    && typeof value.activity_id === 'string' && typeof value.receipt_token === 'string')
   || (value.kind === 'booking' && typeof value.conversation_id === 'string' && typeof value.cancellation_token === 'string'))))
 
 const { data: handoff, status, error, execute: loadHandoff } = await useAsyncData(`payment-handoff:${paymentId}`, () => publicApiRequest<Handoff>(`/api/public/payments/${encodeURIComponent(paymentId)}`, { query: { claim: claim.value }, validate: isHandoff }), { server: false, immediate: Boolean(claim.value) && !returned })
@@ -214,6 +217,7 @@ const mount = ref<HTMLElement | null>(null)
 const ready = ref(false)
 const working = ref(false)
 const actionError = ref('')
+const orderChanged = ref(false)
 // Paid, but its receipt is another account's (paid from a browser signed in as someone else) or its return window closed: the confirmation email and the booking account hold it.
 const receiptElsewhere = ref(false)
 const platformDomain = useRuntimeConfig().public.platformDomain
@@ -245,6 +249,8 @@ const screen = computed<InstanceType<typeof CheckoutState>['$props'] | null>(() 
   // Stripe reports this payment failed or was cancelled: nothing was taken.
   if (checkoutState.value === 'failed') return { state: 'not_completed', title: t('checkout_state.not_completed'), help: t('checkout_state.not_charged'), action: again && { ...again, label: t('checkout_state.try_again') } }
   if (checkoutState.value !== 'open') return { state: 'expired', title: t('payment.expired'), help: t('payment.expired_help'), action: again }
+  if (orderChanged.value) return { state: 'not_completed', title: t('checkout_state.not_completed'), help: actionError.value,
+    action: { label: t('shop.cart'), to: localePath('/cart') } }
   // Confirming failed with Stripe's reason (a declined card); trying again returns to the form.
   if (actionError.value) return { state: 'not_completed', title: t('checkout_state.not_completed'), help: actionError.value, action: { label: t('checkout_state.try_again'), onClick: () => { actionError.value = ''; if (!stripe) mountAttempt.value++ } } }
   return null
@@ -469,6 +475,8 @@ async function pay() {
     paid.value = true
   } catch (cause) {
     actionError.value = getErrorMessage(cause, t('payment.declined'))
+    const code = normalizeApiError(cause).code
+    orderChanged.value = code === 'ORDER_QUOTE_CHANGED' || code === 'PICKUP_UNAVAILABLE' || code === 'ITEM_UNAVAILABLE' || code === 'ITEM_UNPRICED' || code === 'OUT_OF_STOCK'
     // A decline leaves the intent waiting for another method; the review it was for is over.
     review.value = null
     if (elements && handoff.value) elements.update({ amount: handoff.value.subtotal })
@@ -499,8 +507,12 @@ async function complete(): Promise<true | undefined> {
     }
     confirmed.value = true
     if (done.kind === 'stay') await navigateTo({ path: localePath('/bookings/stay'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
-    else if (done.kind === 'order') await navigateTo({ path: localePath('/orders/confirmed'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
-    else {
+    else if (done.kind === 'order') {
+      const purchased = done.pickup_cart
+      if (purchased && purchased.location_id === cart.locationId.value && purchased.lines.length === cart.lines.value.length
+        && purchased.lines.every((line, index) => line.product_variant_id === cart.lines.value[index]?.product_variant_id && line.quantity === cart.lines.value[index]?.quantity)) cart.clear()
+      await navigateTo({ path: localePath('/orders/confirmed'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
+    } else {
       if (done.booking && organization?.id) {
         paidReceipt.value = { organizationId: organization.id, id: done.conversation_id, token: done.cancellation_token, booking: done.booking }
       }

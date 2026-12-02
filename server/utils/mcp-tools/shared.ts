@@ -2,6 +2,7 @@ import { contentBlockDataSchema, contentBlockSchemaDefinitions, CONTENT_BLOCK_TY
 import { timezoneSchema } from '~/utils/timezone'
 import { POSTAL_REGION_CODE_PATTERN } from '~/utils/postal-address'
 import { openingHoursSchema, specialHoursSchema } from '~/shared/reservation-hours'
+import type { OrganizationPermissions } from '~/utils/organization-access'
 import type { McpToolRole } from '~/server/utils/mcp-auth'
 import { STAY_MAP_SHARING_MODES } from '~/shared/stay-listing'
 import { INDEXED_MEDIA_PLACEMENT_SLOTS, MEDIA_PLACEMENT_SLOTS, isEditableMediaPlacement, isSingleMediaPlacement, type EditableMediaPlacementOwnerType } from '~/shared/media-placement-contract'
@@ -12,6 +13,7 @@ export interface McpToolDefinition {
   description: string
   domain: string
   minimumRole: McpToolRole
+  requiredPermissions?: OrganizationPermissions
   annotations: McpToolAnnotations
   securitySchemes: McpToolSecurityScheme[]
   requiredEntitlement?: string
@@ -651,6 +653,7 @@ export function organizationTool(definition: Omit<RawMcpToolDefinition, 'inputSc
     description: definition.description,
     domain: definition.domain,
     minimumRole: definition.minimumRole,
+    requiredPermissions: definition.requiredPermissions,
     requiredEntitlement: definition.requiredEntitlement,
     inputSchema: {
       type: 'object',
@@ -929,6 +932,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   delete_shipping_zone: D,
   set_pickup: D,
   list_orders: R,
+  mark_order_ready: { ...W, openWorldHint: true, idempotentHint: true },
   // Emails the buyer.
   // Closes the order's ship task and takes it off the open list, and tells the buyer.
   fulfill_order: { ...D, openWorldHint: true },

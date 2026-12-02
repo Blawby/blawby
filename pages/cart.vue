@@ -6,10 +6,11 @@
       <h1 class="tenant-display text-3xl sm:text-4xl text-default">{{ t('shop.cart') }}</h1>
       <div v-if="!cart.lines.value.length" class="mt-8 space-y-4">
         <p class="text-muted">{{ t('shop.cart_empty') }}</p>
-        <NuxtLink :to="localePath('/products')" class="text-sm font-semibold text-default underline">{{ t('shop.continue_shopping') }}</NuxtLink>
+        <NuxtLink :to="localePath(organization.vertical === 'restaurant' ? '/menu' : '/products')" class="text-sm font-semibold text-default underline">{{ t('shop.continue_shopping') }}</NuxtLink>
       </div>
       <div v-else-if="quote" class="mt-8 grid min-w-0 gap-10 lg:grid-cols-12">
         <form class="min-w-0 space-y-8 lg:col-span-7" @submit.prevent="checkout">
+          <p v-if="reviewChanged" role="status" class="text-sm font-medium text-default">{{ t('shop.review_changed') }}</p>
           <section class="space-y-3">
             <h2 class="text-lg font-semibold text-default">{{ t('shop.delivery') }}</h2>
             <div class="grid grid-cols-2 gap-3">
@@ -104,7 +105,7 @@ const { organization } = useTenantOrganization()
 const { site } = organization
 const cart = useCart(organization.id)
 
-const isQuote = (value: unknown): value is OrderQuote => isRecord(value) && Array.isArray(value.lines) && typeof value.subtotal === 'number'
+const isQuote = (value: unknown): value is OrderQuote => isRecord(value) && Array.isArray(value.lines) && typeof value.subtotal === 'number' && typeof value.quote_revision === 'string'
 const money = (amount: number) => quote.value ? formatMinorAmount(amount, quote.value.currency, locale.value) : ''
 
 const quote = ref<OrderQuote | null>(null)
@@ -125,8 +126,9 @@ async function price() {
   const request = ++priceRequest
   quoteFailure.value = null
   if (!cart.lines.value.length) { quote.value = null; return }
+  const delivery = cart.locationId.value ? { method: 'pickup', location_id: cart.locationId.value } : undefined
   try {
-    const next = await publicApiMutation('/api/public/orders/quote', { method: 'POST', body: { lines: cart.lines.value }, validate: isQuote })
+    const next = await publicApiMutation('/api/public/orders/quote', { method: 'POST', body: { lines: cart.lines.value, delivery }, validate: isQuote })
     if (request === priceRequest) quote.value = next
   } catch (cause) {
     if (request !== priceRequest) return
@@ -147,7 +149,8 @@ function lineStock(line: OrderQuote['lines'][number]) {
   return line.available !== null ? t('shop.in_stock', { count: line.available }) : ''
 }
 
-const method = ref<'shipping' | 'pickup'>('shipping')
+const selectedMethod = ref<'shipping' | 'pickup'>('shipping')
+const method = computed({ get: () => cart.locationId.value ? 'pickup' : selectedMethod.value, set: value => { selectedMethod.value = value } })
 watch(quote, value => { if (value && !value.ship_to_countries.length && value.pickup_locations.length) method.value = 'pickup' })
 const address = reactive({ country: '', line1: '', line2: '', city: '', state: '', postal_code: '' })
 const countries = computed(() => {
@@ -155,30 +158,32 @@ const countries = computed(() => {
   return (quote.value?.ship_to_countries ?? []).map(code => ({ code, name: names.of(code) ?? code })).sort((a, b) => a.name.localeCompare(b.name))
 })
 watch(countries, list => { if (!address.country && list.length === 1) address.country = list[0]!.code }, { immediate: true })
-const deliveryQuote = ref<OrderQuote | null>(null)
+const pricedDelivery = ref<OrderQuote | null>(null)
+const deliveryQuote = computed(() => cart.locationId.value ? quote.value : pricedDelivery.value)
 const rateError = ref('')
 const rateId = ref<string | null>(null)
 const chosenRate = computed(() => deliveryQuote.value?.shipping_rates.find(rate => rate.id === rateId.value) ?? null)
 // The cart priced for the chosen delivery: shipping at the location that ships to the buyer, pickup at the studio collected from.
 // Either may price the items differently from the first location offering them, and checkout charges this price.
 let deliveryRequest = 0
-const pickupLocationId = computed(() => quote.value?.pickup_locations[0]?.id ?? null)
-watch([() => address.country, () => JSON.stringify(cart.lines.value), method, pickupLocationId], async () => {
+const pickupLocationId = computed(() => cart.locationId.value ?? quote.value?.pickup_locations[0]?.id ?? null)
+async function priceDelivery() {
   const request = ++deliveryRequest
-  deliveryQuote.value = null
+  pricedDelivery.value = null
   rateId.value = null
   rateError.value = ''
-  if (!cart.lines.value.length) return
+  if (!cart.lines.value.length || cart.locationId.value) return
   const delivery = method.value === 'pickup' ? (pickupLocationId.value ? { method: 'pickup', location_id: pickupLocationId.value } : null)
     : address.country ? { method: 'shipping', country: address.country } : null
   if (!delivery) return
   try {
     const next = await publicApiMutation('/api/public/orders/quote', { method: 'POST', body: { lines: cart.lines.value, delivery }, validate: isQuote })
     if (request !== deliveryRequest) return
-    deliveryQuote.value = next
+    pricedDelivery.value = next
     rateId.value = next.shipping_rates[0]?.id ?? null
   } catch (cause) { if (request === deliveryRequest) rateError.value = getErrorMessage(cause, t(method.value === 'pickup' ? 'shop.cart' : 'shop.no_shipping')) }
-})
+}
+watch([() => address.country, () => JSON.stringify(cart.lines.value), method, pickupLocationId], priceDelivery)
 const summary = computed(() => deliveryQuote.value ?? quote.value!)
 
 const guest = reactive({ name: '', email: '', phone: '' })
@@ -195,32 +200,45 @@ const missing = computed(() => [
   ] : []),
 ])
 const ready = computed(() => !missing.value.length
-  && (method.value === 'pickup' ? deliveryQuote.value?.delivery_method === 'pickup' : Boolean(chosenRate.value)))
+  && deliveryQuote.value?.lines.length === cart.lines.value.length
+  && deliveryQuote.value.lines.every((line, index) => line.product_variant_id === cart.lines.value[index]?.product_variant_id && line.quantity === cart.lines.value[index]?.quantity)
+  && (method.value === 'pickup' ? deliveryQuote.value.delivery_method === 'pickup' && deliveryQuote.value.location.id === pickupLocationId.value : Boolean(chosenRate.value)))
 const submitting = ref(false)
 const submitError = ref('')
+const reviewChanged = ref(false)
 const requestKey = ref<string | null>(null)
 async function checkout() {
-  if (!ready.value || !quote.value) return
+  if (!ready.value || !deliveryQuote.value || submitting.value) return
   submitting.value = true
   submitError.value = ''
+  reviewChanged.value = false
   requestKey.value ??= crypto.randomUUID()
   try {
     const delivery = method.value === 'pickup'
-      ? { method: 'pickup', location_id: quote.value.pickup_locations[0]!.id }
+      ? { method: 'pickup', location_id: deliveryQuote.value.location.id }
       : { method: 'shipping', country: address.country, shipping_rate_id: rateId.value }
     const response = await publicApiMutation('/api/public/orders', {
       method: 'POST',
       body: {
-        lines: cart.lines.value, delivery, note: note.value.trim() || null, idempotency_key: requestKey.value,
+        lines: cart.lines.value, delivery, quote_revision: deliveryQuote.value.quote_revision, note: note.value.trim() || null, idempotency_key: requestKey.value,
         guest_name: guest.name.trim(), guest_email: guest.email.trim(), guest_phone: guest.phone.trim() || null,
         shipping_details: method.value === 'shipping' ? { name: recipient.value.trim(), phone: guest.phone.trim() || null, address: { ...address, line2: address.line2 || null, city: address.city || null, state: address.state || null, postal_code: address.postal_code || null } } : undefined,
       },
       validate: (value): value is { pay_path: string; purchase_claim: string } => isRecord(value) && typeof value.pay_path === 'string' && value.pay_path.startsWith('/pay/') && typeof value.purchase_claim === 'string',
     })
-    cart.clear()
+    if (!cart.locationId.value) cart.clear()
     await navigateTo({ path: response.pay_path, hash: `#${response.purchase_claim}` })
   } catch (cause) {
-    submitError.value = getErrorMessage(cause, t('shop.checkout'))
+    const detail = cause instanceof ApiClientError && isRecord(cause.data.data) ? cause.data.data : {}
+    if (detail.code === 'ORDER_QUOTE_CHANGED' || detail.code === 'PICKUP_UNAVAILABLE' || detail.code === 'ITEM_UNAVAILABLE' || detail.code === 'ITEM_UNPRICED' || detail.code === 'OUT_OF_STOCK' || detail.code === 'SHIPPING_UNAVAILABLE' || detail.code === 'SHIPPING_RATE_UNAVAILABLE') {
+      await price()
+      if (quote.value) {
+        await priceDelivery()
+        reviewChanged.value = true
+      }
+    } else {
+      submitError.value = getErrorMessage(cause, t('shop.checkout'))
+    }
     requestKey.value = null
   } finally {
     submitting.value = false

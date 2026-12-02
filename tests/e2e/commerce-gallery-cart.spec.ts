@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { openTenantPage, waitForNuxtHydration } from './helpers'
+import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
+import { E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { SeedClient } from './seed/client'
+import { toolFor } from './seed/tenants/common'
 import { seededSiteHeaders, seededSiteURL } from './test-env'
 
 test.describe.configure({ mode: 'serial' })
@@ -91,7 +95,12 @@ test('physical product media, variant SEO and mobile cart quantities work throug
   await page.getByRole('button', { name: 'Decrement', exact: true }).click()
   await expect(cartQuantity).toHaveValue('1')
   await expect(cartQuantity).not.toBeFocused()
-  await expect(page.getByRole('button', { name: 'Free pickup at Ao Nang Studio', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Ship', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /Thailand Post/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Shipping address' })).toBeVisible()
+  await expect(page.locator('aside')).toContainText('80,120.00')
+  await page.getByRole('button', { name: 'Free pickup at Ao Nang Studio', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Shipping address' })).toHaveCount(0)
   await page.getByLabel('Your name', { exact: true }).fill('Cart Preview Guest')
   await page.getByLabel('Email', { exact: true }).fill('cart-preview@playwright.example')
   await expect(page.getByRole('button', { name: 'Continue to payment', exact: true })).toBeEnabled()
@@ -100,6 +109,123 @@ test('physical product media, variant SEO and mobile cart quantities work throug
   await page.screenshot({ path: test.info().outputPath('mobile-cart.png') })
   await page.locator('header').screenshot({ path: test.info().outputPath('mobile-header.png') })
   expect(errors).toEqual([])
+})
+
+test('an owner enables dish pickup and the cart keeps the location and reviewed price', async ({ baseURL, browser, page, request }) => {
+  const tenant = seededTenant('restaurant')
+  const brooklyn = tenant.locations.brooklyn!
+  const other = tenant.locations['west-village']!
+  const special = tenant.products['brooklyn-special']!
+  const base = seededSiteURL('restaurant')
+  const headers = seededSiteHeaders('restaurant')
+  const owner = await SeedClient.signedIn(base, findE2eAuthFixture('user-e2e-demo-owner').email, E2E_PASSWORD)
+  const tool = toolFor(owner, tenant)
+  const { product } = await tool<{ product: { variants: Array<{ id: string; name: string; prices: Array<{ id: string; unit_amount: number }> }> } }>('get_product', { product_id: special.id })
+  const large = product.variants.find(variant => variant.name === 'Large')!
+  const price = large.prices[0]!
+  const changePrice = (unit_amount: number, active = true) => tool('update_product', {
+    product_id: special.id, variants: [{ id: large.id, prices: [{ id: price.id, unit_amount, active }] }],
+  })
+  try {
+    await openTenantPage(page, `${base}/locations/${brooklyn.slug}/menu`, headers)
+    await page.locator(`main a[href="/locations/${brooklyn.slug}/menu/${special.slug}"]`).first().click()
+    await page.reload()
+    await waitForNuxtHydration(page)
+    await expect(page.getByRole('button', { name: 'Add to cart', exact: true })).toHaveCount(0)
+    const dashboard = await browser.newPage()
+    try {
+      await loginAs(dashboard.request, baseURL!, 'user-e2e-demo-owner')
+      await dashboard.goto(`${baseURL}/dashboard/${tenant.slug}/products`)
+      await dashboard.getByRole('link', { name: 'Local pickup', exact: true }).click()
+      await expect(dashboard.getByRole('heading', { name: 'Local pickup' })).toBeVisible()
+      await waitForNuxtHydration(dashboard)
+      const pickup = dashboard.getByRole('switch', { name: brooklyn.title, exact: true })
+      await expect(pickup).not.toBeChecked()
+      await pickup.click()
+      await expect(pickup).toBeChecked()
+      await expect(pickup).toBeEnabled()
+    } finally {
+      await dashboard.close()
+    }
+    await page.reload()
+    await waitForNuxtHydration(page)
+    await expect(page.getByRole('button', { name: 'Add to cart', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Large', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Large', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    const quoteResponse = page.waitForResponse(response => response.url().endsWith('/api/public/orders/quote'))
+    await page.getByRole('button', { name: 'Buy it now', exact: true }).click()
+    const quoted = await quoteResponse
+    expect(quoted.status()).toBe(200)
+    // Tenant resolution is one statement. The catalog, prices and pickup use one batch.
+    expect(Number(quoted.headers()['x-d1-round-trip-count'])).toBe(2)
+    expect(Number(quoted.headers()['x-d1-single-count'])).toBe(1)
+    expect(Number(quoted.headers()['x-d1-batch-count'])).toBe(1)
+    expect(await quoted.json()).toMatchObject({
+      delivery_method: 'pickup', location: { id: brooklyn.id }, currency: 'USD', subtotal: 3200, shipping_rates: [],
+      lines: [{ product_variant_id: large.id, price_id: price.id, variant_title: 'Large', unit_amount: 3200, quantity: 1 }],
+    })
+    const unavailable = await request.post(`${base}/api/public/orders/quote`, {
+      headers, data: { lines: [{ product_variant_id: large.id, quantity: 1 }], delivery: { method: 'pickup', location_id: other.id } },
+    })
+    expect(unavailable.status()).toBe(409)
+    expect((await unavailable.json()).data.code).toBe('PICKUP_UNAVAILABLE')
+    await page.reload()
+    await expect(page.getByRole('button', { name: `Free pickup at ${brooklyn.title}` })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: 'Ship', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Shipping address' })).toHaveCount(0)
+    await expect(page.locator('aside').getByText('Large', { exact: true })).toBeVisible()
+    await page.getByLabel('Your name', { exact: true }).fill('Pickup Guest')
+    await page.getByLabel('Email', { exact: true }).fill('pickup-guest@playwright.example')
+    await changePrice(3500)
+    const staleCheckout = page.waitForResponse(response => response.url().endsWith('/api/public/orders'))
+    await page.getByRole('button', { name: 'Continue to payment', exact: true }).click()
+    const refused = await staleCheckout
+    expect(refused.status()).toBe(409)
+    expect((await refused.json()).data.code).toBe('ORDER_QUOTE_CHANGED')
+    await expect(page.getByText('Your order has changed. Review the updated cart before continuing to payment.', { exact: true })).toBeVisible()
+    await expect(page.locator('aside')).toContainText('35.00')
+    await expect(page.getByLabel('Your name', { exact: true })).toHaveValue('Pickup Guest')
+    await expect(page).toHaveURL(/\/cart$/)
+
+    await tool('set_product_location', { product_id: special.id, location_id: brooklyn.id, published: false })
+    try {
+      const staleLocation = page.waitForResponse(response => response.url().endsWith('/api/public/orders'))
+      await page.getByRole('button', { name: 'Continue to payment', exact: true }).click()
+      const rejected = await staleLocation
+      expect(rejected.status()).toBe(409)
+      expect((await rejected.json()).data.code).toBe('PICKUP_UNAVAILABLE')
+      await expect(page.getByText('These items cannot be collected there', { exact: true })).toBeVisible()
+      await expect(page).toHaveURL(/\/cart$/)
+    } finally {
+      await tool('set_product_location', { product_id: special.id, location_id: brooklyn.id, published: true })
+    }
+
+    await page.context().addCookies([{ name: 'kc_analytics_consent', value: encodeURIComponent(JSON.stringify({ kc_analytics: true })), url: base }])
+    const recoverCart = async () => {
+      const response = await page.request.get(`${base}/api/public/products?recently_viewed=true&locale=en`, { headers })
+      expect(response.status(), await response.text()).toBe(200)
+      const { items } = await response.json() as { items: Array<{ id: string; cart_recovery: boolean }> }
+      return items.some(item => item.id === special.id && item.cart_recovery)
+    }
+    expect(await recoverCart()).toBe(true)
+    await changePrice(3500, false)
+    expect(await recoverCart()).toBe(false)
+
+    const pepperoni = tenant.products.pepperoni!
+    await page.goto(`${base}/locations/${brooklyn.slug}/menu/${pepperoni.slug}`)
+    await expect(page.getByRole('link', { name: 'Order Now', exact: true })).toHaveAttribute('href', 'https://example.com/ember-slice/pepperoni')
+    await expect(page.getByRole('button', { name: 'Add to cart', exact: true })).toHaveCount(0)
+  } finally {
+    try {
+      await changePrice(price.unit_amount)
+    } finally {
+      try {
+        await tool('set_pickup', { location_id: brooklyn.id, pickup_enabled: false })
+      } finally {
+        await owner.dispose()
+      }
+    }
+  }
 })
 
 test('recently viewed and cart cards stay private, tenant-scoped and consented with one D1 batch', async ({ page, context, browser }) => {

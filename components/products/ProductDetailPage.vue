@@ -392,14 +392,14 @@
             <h1 class="tenant-display tenant-italic mt-3 text-3xl sm:text-4xl lg:text-5xl text-default leading-tight">{{ product.name }}</h1>
             <p class="mt-2 text-sm sm:text-base text-muted">{{ location?.title ?? organizationName }}</p>
             <!-- An item is priced as Shopify's product form prices it: the chosen variant's one price, never a list of every combination. -->
-            <ProductVariantPrices v-if="product.kind !== 'item'" :product="product" :location-ids="[location?.id ?? null]" :currency="currency" class="mt-6 text-lg" />
-            <div v-if="(!offer || product.kind === 'item') && priceLabel" class="mt-6 flex items-baseline gap-3 font-semibold tabular-nums" :class="product.kind === 'item' ? 'text-lg' : 'text-2xl'">
+            <ProductVariantPrices v-if="product.kind !== 'item' && !canBuy" :product="product" :location-ids="[location?.id ?? null]" :currency="currency" class="mt-6 text-lg" />
+            <div v-if="(!offer || product.kind === 'item' || canBuy) && priceLabel" class="mt-6 flex items-baseline gap-3 font-semibold tabular-nums" :class="product.kind === 'item' ? 'text-lg' : 'text-2xl'">
               <span v-if="compareAtLabel" class="text-base font-normal text-muted line-through">{{ compareAtLabel }}</span>
               <span>{{ priceLabel }}</span>
             </div>
             <p v-if="product.description && product.kind !== 'item'" class="mt-6 whitespace-pre-line text-base sm:text-lg leading-relaxed text-muted">{{ product.description }}</p>
             <p v-if="!isAvailable" class="mt-6 font-semibold text-muted">{{ t('site.common.temporarily_unavailable') }}</p>
-            <ProductBuyPanel v-if="product.kind === 'item' && isAvailable && !product.order_url" :product="product" :location-id="location?.id ?? null" class="mt-8" @variant="value => chosenVariantId = value" />
+            <ProductBuyPanel v-if="canBuy" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8" @variant="value => chosenVariantId = value" />
             <p v-if="product.description && product.kind === 'item'" class="mt-8 whitespace-pre-line text-base leading-relaxed text-muted">{{ product.description }}</p>
             <MembershipJoinPanel v-if="isMembership && isAvailable && !scopeRequired && (location || !product.locations.length)" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8 max-w-md" />
             <div v-if="product.kind !== 'item' || product.order_url" class="mt-8 flex flex-wrap items-center gap-5">
@@ -676,7 +676,7 @@ const offer = computed<Price | null>(() => {
   // Only variants a customer can actually choose: a disabled variant's price
   // would otherwise headline an amount the selector never offers.
   // An item's buy box has one variant chosen, and the page prices that one.
-  const chosen = props.product.kind === 'item' ? sellableVariants.value.find(variant => variant.id === chosenVariantId.value) : undefined
+  const chosen = props.product.kind === 'item' || canBuy.value ? sellableVariants.value.find(variant => variant.id === chosenVariantId.value) : undefined
   const offers = (chosen ? [chosen] : sellableVariants.value).flatMap(variant => selectPrice(variant.prices, selection) ?? [])
   return offers.reduce<Price | null>((lowest, candidate) => (!lowest || candidate.unit_amount < lowest.unit_amount ? candidate : lowest), null)
 })
@@ -732,6 +732,10 @@ const isAvailable = computed(() =>
   // Every option retired is the merchant having nothing left to sell here. The
   // booking form otherwise asked for an option it had none to offer.
   && (Boolean(props.product.order_url) || sellableVariants.value.length > 0))
+const canBuy = computed(() => isAvailable.value && !props.product.order_url && (props.product.kind === 'item'
+  || (props.product.kind === 'dish' && props.location?.pickup_enabled && props.product.publications.some(entry => entry.organization_id === props.organizationId && entry.published)
+    && props.product.locations.some(entry => entry.location_id === props.location?.id && entry.published)
+    && sellableVariants.value.some(variant => selectPrice(variant.prices, { currency: props.currency, location_id: props.location!.id })))))
 const canOrderExternally = computed(() => isAvailable.value && Boolean(props.product.order_url))
 const externalActionLabel = computed(() => props.product.kind === 'experience' || props.product.kind === 'service' || props.product.kind === 'stay' ? t('site.experience_detail.book_now') : t('site.cta.order_now'))
 const canEnquire = computed(() => props.product.kind !== 'experience' && props.product.kind !== 'item' && isAvailable.value && !props.product.order_url && enquiryOnly.value)

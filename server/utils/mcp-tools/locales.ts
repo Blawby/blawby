@@ -118,9 +118,12 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
       values: { ...resourceValuesInput, properties: { ...resourceValuesInput.properties, ...localizedDocumentValues.properties } },
       content_blocks: CONTENT_DOCUMENT_BLOCKS_SCHEMA,
       updated_at: { type: ['string', 'null'], description: 'content_document only: required current translation updated_at when replacing an existing document. Omit or use null when creating a translation.' },
-      oneOf: [
-        ...resourceValueBranches.map(branch => ({ ...branch, not: { anyOf: [{ required: ['content_blocks'] }, { required: ['updated_at'] }] } })),
-        { properties: { resource_type: { const: 'content_document' }, values: localizedDocumentValues } },
+      allOf: [
+        ...resourceValueBranches.map(branch => ({
+          if: { properties: { resource_type: branch.properties.resource_type } },
+          then: { properties: { values: branch.properties.values }, not: { anyOf: [{ required: ['content_blocks'] }, { required: ['updated_at'] }] } },
+        })),
+        { if: { properties: { resource_type: { const: 'content_document' } } }, then: { properties: { values: localizedDocumentValues } } },
       ],
     },
     required: ['resource_type', 'resource_id', 'locale', 'values'],
@@ -176,11 +179,9 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
           additionalProperties: false,
         },
       },
-      oneOf: LOCALIZED_RESOURCE_TYPES.map(resourceType => ({
-        properties: {
-          resource_type: { const: resourceType },
-          items: { type: 'array', items: { properties: { values: localizedResourceValuesSchema(resourceType) } } },
-        },
+      allOf: LOCALIZED_RESOURCE_TYPES.map(resourceType => ({
+        if: { properties: { resource_type: { const: resourceType } } },
+        then: { properties: { items: { type: 'array', items: { properties: { values: localizedResourceValuesSchema(resourceType) } } } } },
       })),
     },
     required: ['resource_type', 'locale', 'items'],

@@ -2241,7 +2241,11 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
 
   await t.test('independent guests on one network can start checkout and a saved order reopens at the buyer limit', async () => {
    const app = new H3()
-   app.use(event => { event.context.organizationId = event.url.hostname === 'platform.proof.example' ? 'platform' : ORG })
+   app.use(event => {
+    event.context.organizationId = event.url.hostname === 'platform.proof.example' ? 'platform' : ORG
+    event.context.tenantType = 'tenant'
+    event.context.tenantHost = event.url.hostname
+   })
    app.post('/api/public/orders', publicOrderRoute)
    app.post('/api/public/memberships', publicMembershipRoute)
    const request = (hostname: string, operation: 'orders' | 'memberships', body: object, cookie = '') => app.request(Object.assign(

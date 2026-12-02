@@ -2339,10 +2339,13 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(adminOrder.status, 200)
   assert.deepEqual(await adminOrder.json(), { order: shipped, capabilities: { can_fulfill_order: false, can_mark_order_ready: false, can_read_payment: true } })
 
-  const startPickup = (idempotencyKey: string, variant = 'celadon') => createOrderCheckout(db, env, {
-    organizationId: ORG, buyerUserId: 'guest', lines: [{ product_variant_id: variant, quantity: 1 }], delivery: { method: 'pickup', location_id: 'studio' },
-    guest: { name: 'Somchai', email: 'somchai@example.com', phone: null }, idempotencyKey, origin: null,
-  })
+  const startPickup = async (idempotencyKey: string, variant = 'celadon') => {
+    const lines = [{ product_variant_id: variant, quantity: 1 }]
+    const delivery = { method: 'pickup', location_id: 'studio' } as const
+    const { quote_revision } = await quoteOrder(db, ORG, { lines, delivery })
+    return createOrderCheckout(db, env, { organizationId: ORG, buyerUserId: 'guest', lines, delivery, quote_revision,
+      guest: { name: 'Somchai', email: 'somchai@example.com', phone: null }, idempotencyKey, origin: null })
+  }
   const pickupCheckout = await startPickup('pickup-order')
   statuses[pickupCheckout.payment_id] = 'requires_capture'
   await processPaymentEvent(db, getStripe(env), authorized(pickupCheckout.payment_id), env)
@@ -2400,14 +2403,15 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const pickupMessages = () => conversationPageFor(db, env, 'guest', pickup.conversation_id!)
   const readyMessage = `Order #${firstReady.number} is ready for pickup at Studio.`
   assert.equal((await pickupMessages()).entries.filter(entry => entry.type === 'message' && entry.body === readyMessage).length, 1)
-  const collection = await request(`${ordersPath}/${pickupId}/fulfill?org=payments`, hostCookie, {})
-  assert.equal(collection.status, 200, await collection.clone().text())
+  const collectionPath = `${ordersPath}/${pickupId}/fulfill?org=payments`
+  const collections = await Promise.all([request(collectionPath, hostCookie, {}), request(collectionPath, hostCookie, {})])
+  assert.deepEqual(collections.map(response => response.status).sort(), [200, 409])
   const collected = await readOrder(db, ORG, { orderId: pickupId })
   assert.ok(collected)
   assert.ok(collected.fulfilled_at)
   assert.deepEqual(await pickupState(), { status: 'paid', ready_at: firstReady.ready_at, fulfilled_at: collected.fulfilled_at, captured_amount: 3000, refunded_amount: 0, task_status: 'done' })
   await readPickup(firstReady.ready_at, collected.fulfilled_at, false)
-  assert.ok((await pickupMessages()).entries.some(entry => entry.type === 'message' && entry.body === `Order #${firstReady.number} was collected.`))
+  assert.equal((await pickupMessages()).entries.filter(entry => entry.type === 'message' && entry.body === `Order #${firstReady.number} was collected.`).length, 1)
   await assert.rejects(() => readyAction(pickupId), orderError(409, 'ORDER_FULFILLED'))
 
   // Installed clients can still call the existing collection API on a paid pickup.

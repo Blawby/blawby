@@ -26,7 +26,7 @@
     </template>
 
     <UAlert v-if="doneError" color="error" variant="soft" title="Done could not be saved" :description="getErrorMessage(doneError, 'The request failed')" class="mx-4 mb-2" />
-    <OrderPanel v-if="!personalScope && conversation?.order_id" :key="conversation.order_id" :conversation-id="threadId" class="mx-4 mb-3" @fulfilled="refresh()" />
+    <OrderPanel v-if="!personalScope && conversation?.order_id" :key="conversation.order_id" :conversation-id="threadId" class="mx-4 mb-3" @updated="refresh()" />
     <ConversationThread :key="threadId" :thread-id="threadId" :history="history" :personal-scope="personalScope" :reservation-to="reservationTo" :closing="closing" @done="done" @accept="accept" @decline="declining = $event" />
     <DashboardListItemDialog :open="declining !== null" title="Can’t do it" save-label="Hand it on" :saving="closing" :error="doneError ? getErrorMessage(doneError, 'The clean could not be handed on') : null" @update:open="value => { if (!value) declining = null }" @save="decline">
       <p class="mb-3 text-sm text-muted">It goes to the home’s next cleaner, or back to the host.</p>

@@ -761,13 +761,27 @@ export async function readOrder(db: DbClient, organizationId: string, where: { o
 const unrefundedCapture = `EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id
   AND p.subject_type = 'order' AND p.subject_id = orders.id AND p.captured_amount > p.refunded_amount)`
 
+function fulfillmentRefusal(order: OrderRecord): { code: string; message: string } | null {
+  if (order.status !== 'paid') return { code: 'ORDER_NOT_PAID', message: 'Only a paid order can be fulfilled' }
+  if (!order.payment || order.payment.captured_amount <= 0) return { code: 'ORDER_NOT_CAPTURED', message: 'This order’s payment has not been collected yet' }
+  if (order.payment.refunded_amount >= order.payment.captured_amount) return { code: 'ORDER_REFUNDED', message: 'This order was refunded in full' }
+  if (order.fulfilled_at) return { code: 'ORDER_FULFILLED', message: 'This order is already fulfilled' }
+  return null
+}
+
 function requireFulfillableOrder(order: OrderRecord | null): asserts order is OrderRecord & { conversation_id: string } {
   if (!order) fail(404, 'ORDER_NOT_FOUND', 'Order not found')
-  if (order.status !== 'paid') fail(409, 'ORDER_NOT_PAID', 'Only a paid order can be fulfilled')
-  if (!order.payment || order.payment.captured_amount <= 0) fail(409, 'ORDER_NOT_CAPTURED', 'This order’s payment has not been collected yet')
-  if (order.payment.refunded_amount >= order.payment.captured_amount) fail(409, 'ORDER_REFUNDED', 'This order was refunded in full')
-  if (order.fulfilled_at) fail(409, 'ORDER_FULFILLED', 'This order is already fulfilled')
+  const refusal = fulfillmentRefusal(order)
+  if (refusal) fail(409, refusal.code, refusal.message)
   if (!order.conversation_id) throw new Error('Paid order has no conversation')
+}
+
+export function canFulfillOrder(order: OrderRecord | null): boolean {
+  return order !== null && fulfillmentRefusal(order) === null
+}
+
+export function canMarkOrderReady(order: OrderRecord | null): boolean {
+  return order?.delivery_method === 'pickup' && order.ready_at === null && canFulfillOrder(order)
 }
 
 /** Records that pickup can start and tells the buyer in the order's conversation. */

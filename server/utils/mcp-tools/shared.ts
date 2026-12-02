@@ -932,6 +932,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   delete_shipping_zone: D,
   set_pickup: D,
   list_orders: R,
+  mark_order_ready: { ...W, openWorldHint: true, idempotentHint: true },
   // Emails the buyer.
   // Closes the order's ship task and takes it off the open list, and tells the buyer.
   fulfill_order: { ...D, openWorldHint: true },

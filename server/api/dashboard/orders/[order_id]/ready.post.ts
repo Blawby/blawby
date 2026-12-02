@@ -1,14 +1,16 @@
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
-import { markOrderReady } from '~/server/domain/goods'
+import { markOrderReady, orderReceiptAccess } from '~/server/domain/goods'
 import { jsonResponse } from '~/server/utils/api-response'
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
-import { orderFulfillmentPermission } from '~/utils/organization-access'
+import { workspaceOperationsUpdatePermission } from '~/utils/organization-access'
 
 export default defineHandler(async event => {
-  const { db, session, organization } = await getDashboardMemberContext(event)
-  await assertRoleAllows({ ...organization, permissions: orderFulfillmentPermission })
-  const order = await markOrderReady(db, { organizationId: organization.id, orderId: getRouterParam(event, 'order_id')!, actorId: session.user.id })
-  return jsonResponse({ order })
+  const { db, userId, organization } = await getDashboardMemberContext(event)
+  const { organizationId, role } = organization
+  await assertRoleAllows({ organizationId, role, permissions: workspaceOperationsUpdatePermission })
+  const receipt = await orderReceiptAccess(organization)
+  const order = await markOrderReady(db, { organizationId, orderId: getRouterParam(event, 'order_id')!, actorId: userId })
+  return jsonResponse({ order: receipt.project(order) })
 })

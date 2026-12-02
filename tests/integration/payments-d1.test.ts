@@ -2379,9 +2379,10 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     const receipts = await Promise.all([request(pickupDetail, hostCookie), signedReceipt(confirmation, receiptToken), request(buyerPurchase, buyerCookie)])
     for (const receipt of receipts) assert.equal(receipt.status, 200, await receipt.clone().text())
     const [merchant, guest, buyer] = await Promise.all(receipts.map(async response => response.json())) as [
-      { order: OrderRecord; capabilities: { can_mark_order_ready: boolean } }, OrderRecord, { booking: { order: OrderRecord } },
+      { order: OrderRecord; capabilities: { can_mark_order_ready: boolean; can_fulfill_order: boolean } }, OrderRecord, { booking: { order: OrderRecord } },
     ]
     assert.equal(merchant.capabilities.can_mark_order_ready, canMarkReady)
+    assert.equal(merchant.capabilities.can_fulfill_order, !canMarkReady && fulfilled_at === null)
     for (const order of [merchant.order, guest, buyer.booking.order]) {
       assert.deepEqual({ status: order.status, ready_at: order.ready_at, fulfilled_at: order.fulfilled_at }, { status: 'paid', ready_at, fulfilled_at })
     }
@@ -2398,9 +2399,10 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   await readPickup(null, null, true)
   const [rest, mcp] = await Promise.all([request(readyPath, hostCookie, {}), orderTool('mark_order_ready', toolArgs)])
   assert.equal(rest.status, 200, await rest.clone().text())
-  const { order: firstReady } = await rest.json() as { order: OrderRecord }
+  const { order: firstReady, capabilities } = await rest.json() as { order: OrderRecord; capabilities: Record<string, boolean> }
   const { order: secondReady } = mcp as { order: OrderRecord }
   assert.ok(firstReady.ready_at)
+  assert.deepEqual(capabilities, { can_fulfill_order: true, can_mark_order_ready: false, can_read_payment: false })
   assert.equal(firstReady.payment?.receipt_url, null)
   assert.equal(secondReady.ready_at, firstReady.ready_at)
   assert.equal((await readyAction(pickupId)).ready_at, firstReady.ready_at)

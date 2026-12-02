@@ -33,7 +33,7 @@
         <p v-if="order.fulfilled_at && order.delivery_method === 'shipping'" class="text-sm text-muted">
           {{ order.carrier }}<template v-if="order.tracking_number"> · <a v-if="order.tracking_url" :href="order.tracking_url" target="_blank" rel="noopener noreferrer" class="font-medium text-highlighted underline">{{ order.tracking_number }}</a><template v-else>{{ order.tracking_number }}</template></template>
         </p>
-        <form v-else-if="capabilities?.can_fulfill_order && !order.fulfilled_at" class="space-y-3" @submit.prevent="fulfil">
+        <form v-else-if="(capabilities?.can_fulfill_order || capabilities?.can_mark_order_ready) && !order.fulfilled_at" class="space-y-3" @submit.prevent="fulfil">
           <template v-if="order.delivery_method === 'shipping'">
             <UFormField :error="fieldErrors.carrier">
               <UInput v-model="carrier" placeholder="Carrier, such as Thailand Post EMS" aria-label="Carrier" class="w-full" @update:model-value="fieldErrors.carrier = undefined" />
@@ -86,10 +86,10 @@ const order = ref<Order | null>(null)
 const error = ref('')
 interface OrderCapabilities { can_fulfill_order: boolean; can_mark_order_ready: boolean; can_read_payment: boolean }
 const capabilities = ref<OrderCapabilities>()
+const isOrderCapabilities = (value: unknown): value is OrderCapabilities => isRecord(value)
+  && typeof value.can_fulfill_order === 'boolean' && typeof value.can_mark_order_ready === 'boolean' && typeof value.can_read_payment === 'boolean'
 const isOrder = (value: unknown): value is { order: Order | null; capabilities: OrderCapabilities } =>
-  isRecord(value) && (value.order === null || isRecord(value.order)) && isRecord(value.capabilities)
-  && typeof value.capabilities.can_fulfill_order === 'boolean' && typeof value.capabilities.can_mark_order_ready === 'boolean'
-  && typeof value.capabilities.can_read_payment === 'boolean'
+  isRecord(value) && (value.order === null || isRecord(value.order)) && isOrderCapabilities(value.capabilities)
 async function load() {
   error.value = ''
   try {
@@ -128,7 +128,7 @@ const carrier = ref('')
 const tracking = ref('')
 const trackingUrl = ref('')
 const saving = ref(false)
-const canMarkReady = computed(() => capabilities.value?.can_mark_order_ready === true && order.value?.ready_at === null)
+const canMarkReady = computed(() => capabilities.value?.can_mark_order_ready === true)
 // A field the server refused is said under that field until it is edited.
 const fieldErrors = reactive<Partial<Record<'carrier' | 'tracking_number' | 'tracking_url', string>>>({})
 async function fulfil() {
@@ -144,9 +144,11 @@ async function fulfil() {
     const action = canMarkReady.value ? 'ready' : 'fulfill'
     const saved = await dashboardApi(`/api/dashboard/orders/${encodeURIComponent(order.value.id)}/${action}`, {
       method: 'POST', ...(action === 'fulfill' ? { body: { carrier: carrier.value.trim() || null, tracking_number: tracking.value.trim() || null, tracking_url: trackingUrl.value.trim() || null } } : {}),
-      validate: (value): value is { order: Order } => isRecord(value) && isRecord(value.order),
+      validate: (value): value is { order: Order; capabilities?: OrderCapabilities } =>
+        isRecord(value) && isRecord(value.order) && (action === 'fulfill' || isOrderCapabilities(value.capabilities)),
     })
     order.value = saved.order
+    if (saved.capabilities) capabilities.value = saved.capabilities
     emit('updated')
   } catch (cause) {
     const field = cause instanceof ApiClientError && cause.code === 'VALIDATION_ERROR' && isRecord(cause.data.data) ? cause.data.data.field : null

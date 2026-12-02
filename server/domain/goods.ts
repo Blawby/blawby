@@ -776,12 +776,10 @@ function requireFulfillableOrder(order: OrderRecord | null): asserts order is Or
   if (!order.conversation_id) throw new Error('Paid order has no conversation')
 }
 
-export function canFulfillOrder(order: OrderRecord | null): boolean {
-  return order !== null && fulfillmentRefusal(order) === null
-}
-
-export function canMarkOrderReady(order: OrderRecord | null): boolean {
-  return order?.delivery_method === 'pickup' && order.ready_at === null && canFulfillOrder(order)
+export function orderActionCapabilities(order: OrderRecord | null, canUpdate: boolean) {
+  const actionable = canUpdate && order !== null && fulfillmentRefusal(order) === null
+  const canMarkReady = actionable && order.delivery_method === 'pickup' && order.ready_at === null
+  return { can_mark_order_ready: canMarkReady, can_fulfill_order: actionable && !canMarkReady }
 }
 
 /** Records that pickup can start and tells the buyer in the order's conversation. */

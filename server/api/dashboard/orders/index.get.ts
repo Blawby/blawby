@@ -4,7 +4,7 @@ import { jsonResponse } from '~/server/utils/api-response'
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows, roleAllows } from '~/server/utils/member-access'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
-import { canFulfillOrder, canMarkOrderReady, listOrders, orderReceiptAccess, readOrder } from '~/server/domain/goods'
+import { listOrders, orderActionCapabilities, orderReceiptAccess, readOrder } from '~/server/domain/goods'
 
 /** Paid orders, newest first; `open=1` keeps those still to send. `conversation_id` reads the one order a conversation is about. */
 export default defineHandler(async event => {
@@ -21,8 +21,7 @@ export default defineHandler(async event => {
     return jsonResponse({
       order: order && receipt.project(order),
       capabilities: {
-        can_fulfill_order: canFulfill && canFulfillOrder(order),
-        can_mark_order_ready: canFulfill && canMarkOrderReady(order),
+        ...orderActionCapabilities(order, canFulfill),
         can_read_payment: receipt.canReadPayment && Boolean(order?.payment),
       },
     })

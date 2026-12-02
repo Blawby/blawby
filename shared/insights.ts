@@ -240,3 +240,14 @@ export const insightsPageSchema = z.object({
   ]).nullable(),
 })
 export type InsightsPage = z.infer<typeof insightsPageSchema>
+
+/** Localize known canonical channel IDs; preserve source/provider names outside that fixed vocabulary. */
+export function attributionChannelLabel(channel: string, locale = 'en'): string {
+  switch (channel) {
+    case 'Organic search': return platformText(locale, 'cms.insights_organic_search')
+    case 'Direct': return platformText(locale, 'cms.insights_direct')
+    case 'Referral': return platformText(locale, 'cms.insights_referral')
+    case 'Other': return platformText(locale, 'site.photos.category_other')
+    default: return channel
+  }
+}

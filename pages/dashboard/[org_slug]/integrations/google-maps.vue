@@ -8,7 +8,7 @@
       <DashboardEmptyState
         v-if="!level.child.value"
         :failure="integrations.failureCause.value"
-        :title="$t('cms.value_1_could_not_be_loaded', { value_1: mapsName })"
+        :title="$t('cms.value_1_could_not_be_loaded', { value_1: $t('cms.google_maps') })"
         :description="integrations.failure.value"
         :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: integrations.refresh }]"
       />

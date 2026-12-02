@@ -1,4 +1,3 @@
-import { platformText } from '~/shared/platform-locales'
 export const ATTRIBUTION_KEYS = [
   'utm_source',
   'utm_medium',
@@ -109,16 +108,6 @@ export function observeAttribution(params: AttributionParams, referrerHost: stri
 /** The channel a touch's source and medium belong to, as an owner reads them. Raw values stay on the event. */
 export const ATTRIBUTION_CHANNELS = ['Google Ads', 'Instagram', 'Facebook', 'Organic search', 'Direct', 'Referral', 'Other'] as const
 export type AttributionChannel = typeof ATTRIBUTION_CHANNELS[number]
-/** Localize known canonical channel IDs; preserve source/provider names outside that fixed vocabulary. */
-export function attributionChannelLabel(channel: string, locale = 'en'): string {
-  switch (channel) {
-    case 'Organic search': return platformText(locale, 'cms.insights_organic_search')
-    case 'Direct': return platformText(locale, 'cms.insights_direct')
-    case 'Referral': return platformText(locale, 'cms.insights_referral')
-    case 'Other': return platformText(locale, 'site.photos.category_other')
-    default: return channel
-  }
-}
 const PAID_MEDIA = new Set(['paid', 'cpc', 'ppc', 'paid_social', 'paidsocial'])
 const SEARCH_HOST = /(^|\.)(google|bing|yahoo|duckduckgo|kagi|ecosia|baidu|yandex|startpage)\.[a-z.]+$|^search\.brave\.com$/
 

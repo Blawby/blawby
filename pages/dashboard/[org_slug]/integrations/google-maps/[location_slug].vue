@@ -9,9 +9,9 @@
     <DashboardEmptyState
       v-if="integrations.failureCause.value"
       :failure="integrations.failureCause.value"
-      title="Google Maps could not be loaded"
+      :title="$t('cms.value_1_could_not_be_loaded', { value_1: $t('cms.google_maps') })"
       :description="integrations.failure.value"
-      :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: integrations.refresh }]"
+      :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: integrations.refresh }]"
     />
     <IntegrationPlanLock v-else-if="lockedPlan" :name="mapsName" :plan="lockedPlan" />
     <div v-if="location && (!lockedPlan || location.google_place_id)" class="space-y-6">

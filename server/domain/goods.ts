@@ -21,7 +21,7 @@ import { openPaymentIntent, readCheckoutAttempt, type PaymentHandoff } from '~/s
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 import { requestInsertQueries } from '~/server/domain/requests'
 import { jobAssigneeSql } from '~/server/domain/tasks'
-import { messageQueries } from '~/server/domain/conversations'
+import { MEMBER_REPLY_EVENT, messageQueries } from '~/server/domain/conversations'
 import { isRecord } from '~/server/utils/type-guards'
 import type { Payment } from '~/server/domain/payments'
 import { roleAllows, type ResolvedMembership } from '~/server/utils/member-access'
@@ -829,7 +829,10 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
     ? `Order #${order.number} was collected.`
     // The link stands alone on the last line: punctuation after a URL becomes part of it in most mail and chat clients.
     : `Order #${order.number} has shipped with ${carrier}.${tracking ? ` Tracking number: ${tracking}.` : ''}${url ? `\nTrack it:\n${url}` : ''}`
-  const message = messageQueries({ conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web', body, dedupeKey: `order:${order.id}:fulfilled`, occurredAt: now })
+  const message = messageQueries({
+    conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web',
+    body, eventName: MEMBER_REPLY_EVENT, dedupeKey: `order:${order.id}:fulfilled`, occurredAt: now,
+  })
   try {
     await executeBatch(db, [
       { query: `UPDATE orders SET carrier = ?, tracking_number = ?, tracking_url = ?, fulfilled_at = ?, updated_at = ?

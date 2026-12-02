@@ -128,6 +128,10 @@ export function offerSummary(item: Offer): string {
   return 'plan' in item.unlock ? `${item.name} comes with ${offerPlanName(item.unlock.plan)}.` : item.line
 }
 
+export function planUpgradeDestination(base: string, plan: NewSalePlanId): string {
+  return `${base}/billing/upgrade?plan=${plan}`
+}
+
 export function offerDestination(item: Offer, base: string): string {
-  return 'plan' in item.unlock ? `${base}/billing/upgrade?plan=${item.unlock.plan}` : `${base}/${item.path}`
+  return 'plan' in item.unlock ? planUpgradeDestination(base, item.unlock.plan) : `${base}/${item.path}`
 }

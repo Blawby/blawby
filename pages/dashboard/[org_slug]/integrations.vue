@@ -16,6 +16,8 @@
 </template>
 <script lang="ts">
 import type { InjectionKey, Ref } from 'vue'
+import { isNewSalePlan, type NewSalePlanId } from '~/shared/billing-model'
+import type { IntegrationKey } from '~/shared/integrations'
 /** A connected Page, account, property, site or channel, as the settings payload names it. */
 export interface ConnectedIntegration {
   account_id: string
@@ -62,6 +64,7 @@ export const integrationsKey = Symbol('integrations') as InjectionKey<{
   summary: Ref<IntegrationsSummary | undefined>
   /** Why the summary could not be read; a leaf shows it rather than waiting on it. */
   failure: Ref<string>
+  lockedPlan: (integration: IntegrationKey) => NewSalePlanId | null
   refresh: () => Promise<void>
 }>
 </script>
@@ -97,6 +100,10 @@ provide(integrationsKey, {
   organizationId,
   summary,
   failure: computed(() => error.value ? getErrorMessage(error.value, 'Could not load connections.') : ''),
+  lockedPlan: (integration) => {
+    const row = data.value?.connections.find(connection => connection.id === integration)
+    return row && row.status === undefined && isNewSalePlan(row.plan) ? row.plan : null
+  },
   refresh: async () => { await refresh() },
 })
 </script>

@@ -66,6 +66,33 @@ test.describe('Plan and billing', () => {
     }
   })
 
+  test('Starter connection plan locks lead the owner to Growth', async ({ page }) => {
+    const tenant = seededTenant('lodging')
+    const base = `/dashboard/${tenant.slug}`
+    const connections = `${base}/integrations`
+
+    await open(page, `${connections}/google-maps`)
+    const maps = page.locator('#dashboard-panel-integration-google-maps')
+    await expect(maps.getByText('Google Maps sync is included with Growth', { exact: true })).toBeVisible()
+    await expect(maps.getByRole('link', { name: 'Upgrade to Growth' })).toBeVisible()
+
+    const cove = tenant.locations.cove!
+    await open(page, `${connections}/google-maps/${cove.slug}`)
+    const location = page.locator(`#dashboard-panel-integration-google-maps-${cove.slug}`)
+    await expect(location.getByRole('link', { name: 'Upgrade to Growth' })).toBeVisible()
+    await expect(location.getByText('Find this location on Google Maps', { exact: true })).toHaveCount(0)
+
+    await open(page, `${connections}/facebook`)
+    const facebook = page.locator('#dashboard-panel-integration-facebook')
+    await expect(facebook.getByText('Facebook is included with Growth', { exact: true })).toBeVisible()
+    await expect(facebook.getByRole('button', { name: 'Connect Facebook' })).toHaveCount(0)
+    await facebook.getByRole('link', { name: 'Upgrade to Growth' }).click()
+    await expect(page).toHaveURL(new URL(`${base}/billing/upgrade?plan=growth`, page.url()).href)
+    const upgrade = page.locator('#dashboard-panel-organization-upgrade')
+    await expect(upgrade.getByRole('heading', { name: 'Choose a plan', exact: true })).toBeVisible()
+    await expect(upgrade.getByRole('radio', { name: /^Growth\b/ })).toBeChecked()
+  })
+
   test('a Growth owner upgrades to Business in one step', async ({ page, baseURL }) => {
     test.setTimeout(120_000)
     const studio = seededTenant('experience')

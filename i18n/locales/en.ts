@@ -27,6 +27,7 @@ export default {
     "pickup_at": "Pickup at",
     "ships_by": "Ships by",
     "ready_by": "Ready by",
+    "mark_ready": "Mark as ready for pickup",
     "number": "Order #{number}",
     "carrier": "Carrier",
     "tracking_number": "Tracking number",

@@ -398,7 +398,7 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   const quotedLocation = { id: location.id, title: location.title, timezone: location.timezone, address: stripeAddress(location.address) }
   const quote_revision = await tokenHash(JSON.stringify({
     currency, location: quotedLocation, method: delivery?.method, country: country?.data,
-    lines: quoted.map(({ image_url: _url, image_asset_id: _asset, ...line }) => line), shippingRates,
+    lines: quoted.map(({ image_url: _url, image_asset_id: _asset, available: _available, ...line }) => line), shippingRates,
   }))
   return { currency, quote_revision, requires_pickup_location: dishes.size > 0, location: quotedLocation, lines: quoted, subtotal, weight_grams: weight,
     delivery_method: delivery === null ? null : delivery.method as DeliveryMethod,

@@ -21,7 +21,7 @@ import { openPaymentIntent, readCheckoutAttempt, type PaymentHandoff } from '~/s
 import { assertBookingBatchWrite } from '~/server/utils/availability'
 import { requestInsertQueries } from '~/server/domain/requests'
 import { jobAssigneeSql } from '~/server/domain/tasks'
-import { messageQueries } from '~/server/domain/conversations'
+import { MEMBER_REPLY_EVENT, messageQueries } from '~/server/domain/conversations'
 import { isRecord } from '~/server/utils/type-guards'
 import type { Payment } from '~/server/domain/payments'
 import { roleAllows, type ResolvedMembership } from '~/server/utils/member-access'
@@ -762,15 +762,19 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
     ? `Order #${order.number} was collected.`
     // The link stands alone on the last line: punctuation after a URL becomes part of it in most mail and chat clients.
     : `Order #${order.number} has shipped with ${carrier}.${tracking ? ` Tracking number: ${tracking}.` : ''}${url ? `\nTrack it:\n${url}` : ''}`
-  const message = messageQueries({ conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web', body, dedupeKey: `order:${order.id}:fulfilled`, occurredAt: now })
+  const message = messageQueries({
+    conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web',
+    body, eventName: MEMBER_REPLY_EVENT, dedupeKey: `order:${order.id}:fulfilled`, occurredAt: now,
+  })
   await executeBatch(db, [
     // Checked again at the write: a refund covering the capture that lands after the read above leaves the order unshipped.
     { query: `UPDATE orders SET carrier = ?, tracking_number = ?, tracking_url = ?, fulfilled_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL
         AND EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id AND p.subject_type = 'order' AND p.subject_id = orders.id AND p.captured_amount > 0 AND p.refunded_amount < p.captured_amount)`,
       params: [carrier, tracking, url, now, now, input.organizationId, order.id] },
     assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
-    { query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ? WHERE dedupe_key = ? AND status = 'open'`,
-      params: [now, input.actorId, now, `order_fulfillment:${order.id}`] },
+    { query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ?
+        WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,
+      params: [now, input.actorId, now, input.organizationId, `order_fulfillment:${order.id}`] },
     ...message.queries,
   ], { operation: 'Fulfill order' })
   try { await publishEvent(env, { type: 'order.fulfilled', organization_id: input.organizationId, order_id: order.id }) }

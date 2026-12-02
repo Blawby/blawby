@@ -3,10 +3,17 @@
     :id="`integration-google-maps-${String(route.params.location_slug)}`"
     :title="location?.title ?? 'Google Maps'"
     :saving="saving"
-    :error="error || integrations.failure.value"
+    :error="error"
     :footer="false"
   >
-    <IntegrationPlanLock v-if="lockedPlan" :name="mapsName" :plan="lockedPlan" />
+    <DashboardEmptyState
+      v-if="integrations.failureCause.value"
+      :failure="integrations.failureCause.value"
+      title="Google Maps could not be loaded"
+      :description="integrations.failure.value"
+      :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: integrations.refresh }]"
+    />
+    <IntegrationPlanLock v-else-if="lockedPlan" :name="mapsName" :plan="lockedPlan" />
     <div v-if="location && (!lockedPlan || location.google_place_id)" class="space-y-6">
       <template v-if="location.google_place_id && (!searching || lockedPlan)">
         <!-- The place leads with its picture, large; a muted pin holds the footprint when it has none. -->

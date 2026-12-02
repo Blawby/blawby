@@ -12,7 +12,7 @@ import { paymentsStripe, paymentsStripeKeys, validatedSurchargeBasisPoints } fro
 import { claimCheckoutReturn, originalCheckoutClaim, tokenHash } from './buyer'
 import { approvedStayBooking, type Payment } from './index'
 import { isStayPurchase, type PaymentReview } from './checkout'
-import { orderSnapshotOf } from '~/server/domain/goods'
+import { orderSnapshotOf, quoteOrder } from '~/server/domain/goods'
 import { PRICE_TAX_BEHAVIORS, type Price } from '~/shared/prices'
 import { checkoutHoldSql, reconcilePaymentIntent, confirmationHoldUntil, releaseApprovedStayConfirmation, type CheckoutHold } from './events'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
@@ -203,7 +203,7 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
     // The party the booking is for: a table's deposit is one per booking, whatever the party.
     party_size: heldSlot ? payment.hold_quantity : null,
     // What an order buys and where it goes, as the buyer reviews it before paying.
-    order: snapshot.order ? { number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
+    order: snapshot.order ? { location_id: snapshot.order.location_id, requires_pickup_location: Boolean(snapshot.order.quote_revision), number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
     // An order sent abroad starts the card's billing country at the shipping country, not Stripe's own guess.
     billing_details: guest ? { name: guest.name, email: guest.email, ...(guest.phone ? { phone: guest.phone } : {}),
       ...(snapshot.order?.shipping_details ? { address: { country: snapshot.order.shipping_details.address.country } } : {}) } : null,
@@ -360,11 +360,17 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
   if (state !== 'open') throw new HTTPError({ statusCode: 409, statusMessage: state === 'paid' ? 'This payment is already complete' : state === 'processing' || state === 'verifying' ? 'This payment is already in progress' : 'This payment can no longer be confirmed; start the booking again', data: { code: `payment_${state}` } })
   const review = parseReview(payment.review_json)
   if (!review || review.payment_method_id !== input.payment_method_id || review.total !== input.total) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
-  const { approval, stay, automatic_tax } = snapshotOf(payment)
+  const { approval, stay, automatic_tax, order } = snapshotOf(payment)
   if (approval && review.confirmation_started_at) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
   if (approval && automatic_tax && !review.tax_calculation_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
   const attached = typeof current.payment_method === 'string' ? current.payment_method : current.payment_method?.id
   if (current.status !== 'requires_confirmation' || attached !== review.payment_method_id || current.amount !== review.subtotal + review.tax) throw new HTTPError({ statusCode: 409, statusMessage: 'The payment changed since it was reviewed; review it again', data: { code: 'review_required' } })
+  if (order?.quote_revision) {
+    const quote = await quoteOrder(db, organizationId, { lines: order.lines, delivery: { method: 'pickup', location_id: order.location_id } })
+    if (quote.quote_revision !== order.quote_revision) {
+      throw new HTTPError({ statusCode: 409, statusMessage: 'Your order has changed. Review the current price and availability before continuing', data: { code: 'ORDER_QUOTE_CHANGED' } })
+    }
+  }
   let confirmingPayment = payment
   if (approval) {
     const started = new Date().toISOString()

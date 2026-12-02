@@ -1,5 +1,5 @@
 /**
- * Shipped goods: stock, shipping zones, and orders (Shopify's model, Stripe's
+ * Goods: stock, pickup, shipping zones, and orders (Shopify's model, Stripe's
  * money). An order is priced here from the catalog, frozen on its payment, and
  * becomes paid in the same batch that writes its conversation, takes its
  * stock and opens its fulfilment task, before Stripe captures the charge.
@@ -223,13 +223,15 @@ export type OrderDelivery = { method: 'shipping'; country: string; shipping_rate
 
 export interface QuotedLine {
   product_id: string; product_variant_id: string; title: string; variant_title: string | null; sku: string | null
-  quantity: number; unit_amount: number; amount: number; tax_code: string | null; tax_behavior: Price['tax_behavior']
+  quantity: number; price_id: string; unit_amount: number; amount: number; tax_code: string | null; tax_behavior: Price['tax_behavior']
   made_to_order_quantity: number; image_asset_id: string | null; image_url: string | null
   /** Stock left at the order's location when tracked; null when not counted. */
   available: number | null
 }
 export interface OrderQuote {
   currency: string
+  quote_revision: string
+  requires_pickup_location: boolean
   /** Where the order is sent from or collected at; `address` is the location's postal address in Stripe's shape, or null when it has none. */
   location: { id: string; title: string; timezone: string; address: StripeAddress | null }
   lines: QuotedLine[]; subtotal: number; weight_grams: number | null
@@ -254,7 +256,7 @@ export interface OrderQuote {
 interface VariantFacts {
   id: string; product_id: string; name: string; sku: string | null; active: number; option_values: string; media_asset_id: string | null; weight_grams: number | null
   inventory_tracked: number; inventory_policy: InventoryPolicy; kind: string; product_name: string; product_active: number; published: number | null
-  tax_code: string | null; processing_days: number | null; made_to_order_days: number | null; product_options: string; image_url: string | null
+  order_url: string | null; tax_code: string | null; processing_days: number | null; made_to_order_days: number | null; image_url: string | null
 }
 
 /**
@@ -273,11 +275,11 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   if (delivery !== null && (!isRecord(delivery) || (delivery.method !== 'shipping' && delivery.method !== 'pickup'))) fail(400, 'VALIDATION_ERROR', 'delivery.method must be shipping or pickup', 'delivery.method')
   const country = delivery?.method === 'shipping' ? countryCodeSchema.safeParse(delivery.country) : null
   if (country && !country.success) fail(400, 'VALIDATION_ERROR', 'delivery.country must be a two-letter country code', 'delivery.country')
-  if (delivery?.method === 'pickup' && typeof delivery.location_id !== 'string') fail(400, 'VALIDATION_ERROR', 'delivery.location_id is required for pickup', 'delivery.location_id')
+  if (delivery?.method === 'pickup' && (typeof delivery.location_id !== 'string' || !delivery.location_id)) fail(400, 'VALIDATION_ERROR', 'delivery.location_id is required for pickup', 'delivery.location_id')
   const ids = d1JsonArray(lines.map(line => line.product_variant_id))
   const [variantRows, priceRows, offerRows, stockRows, locationRows, zoneRows, currencyRows] = await executeBatch(db, [
     { query: `SELECT v.id, v.product_id, v.name, v.sku, v.active, v.option_values, v.media_asset_id, v.weight_grams, v.inventory_tracked, v.inventory_policy,
-        p.kind, p.name AS product_name, p.active AS product_active, pub.published, p.tax_code, p.processing_days, p.made_to_order_days, p.options AS product_options,
+        p.kind, p.name AS product_name, p.active AS product_active, pub.published, p.order_url, p.tax_code, p.processing_days, p.made_to_order_days,
         COALESCE(ma.public_url, (SELECT pa.public_url FROM media_placements mp JOIN media_assets pa ON pa.id = mp.asset_id
           WHERE mp.organization_id = p.organization_id AND mp.owner_type = 'product' AND mp.owner_id = p.id AND mp.slot = 'image' AND mp.status = 'active' AND pa.status = 'active' ORDER BY mp.sort_order LIMIT 1)) AS image_url
       FROM product_variants v JOIN products p ON p.organization_id = v.organization_id AND p.id = v.product_id
@@ -285,8 +287,9 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
       LEFT JOIN media_assets ma ON ma.id = v.media_asset_id AND ma.organization_id = v.organization_id
       WHERE v.organization_id = ? AND v.id IN (SELECT value FROM json_each(?))`, params: [organizationId, ids] },
     { query: `SELECT * FROM prices WHERE organization_id = ? AND product_variant_id IN (SELECT value FROM json_each(?)) AND stay_date IS NULL AND weekend = 0`, params: [organizationId, ids] },
-    { query: `SELECT pl.product_id, pl.location_id FROM product_locations pl JOIN product_variants v ON v.organization_id = pl.organization_id AND v.product_id = pl.product_id
-      WHERE pl.organization_id = ? AND pl.active = 1 AND v.id IN (SELECT value FROM json_each(?))`, params: [organizationId, ids] },
+    { query: `SELECT pl.product_id, pl.location_id, pl.published FROM product_locations pl
+      WHERE pl.organization_id = ? AND pl.active = 1 AND pl.product_id IN (
+        SELECT product_id FROM product_variants WHERE organization_id = pl.organization_id AND id IN (SELECT value FROM json_each(?)))`, params: [organizationId, ids] },
     { query: 'SELECT product_variant_id, location_id, available FROM inventory_levels WHERE organization_id = ? AND product_variant_id IN (SELECT value FROM json_each(?))', params: [organizationId, ids] },
     { query: "SELECT id, title, timezone, pickup_enabled, address FROM business_locations WHERE organization_id = ? AND status = 'active' ORDER BY created_at, id", params: [organizationId] },
     { query: `SELECT z.id AS zone_id, z.location_id, z.countries, r.* FROM shipping_zones z JOIN shipping_rates r ON r.organization_id = z.organization_id AND r.shipping_zone_id = z.id
@@ -295,7 +298,7 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   ], { operation: 'Price order' })
   const variants = (variantRows?.results ?? []) as unknown as VariantFacts[]
   const prices = (priceRows?.results ?? []) as unknown as Price[]
-  const offers = (offerRows?.results ?? []) as Array<{ product_id: string; location_id: string }>
+  const offers = (offerRows?.results ?? []) as Array<{ product_id: string; location_id: string; published: number }>
   const stock = (stockRows?.results ?? []) as Array<{ product_variant_id: string; location_id: string; available: number }>
   const locations = (locationRows?.results ?? []) as Array<{ id: string; title: string; timezone: string; pickup_enabled: number; address: string | null }>
   const zoneRates = (zoneRows?.results ?? []) as Array<ShippingRate & { zone_id: string; location_id: string; countries: string }>
@@ -303,13 +306,16 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   if (!currency) fail(409, 'CURRENCY_REQUIRED', 'This business has not set its currency')
   for (const line of lines) {
     const variant = variants.find(row => row.id === line.product_variant_id)
-    if (!variant || variant.kind !== 'item' || variant.active !== 1 || variant.product_active !== 1 || variant.published !== 1) fail(409, 'ITEM_UNAVAILABLE', 'An item in the order is no longer for sale', 'lines', { product_variant_id: line.product_variant_id })
+    if (!variant || (variant.kind !== 'item' && variant.kind !== 'dish') || variant.order_url?.trim() || variant.active !== 1 || variant.product_active !== 1 || variant.published !== 1) fail(409, 'ITEM_UNAVAILABLE', 'An item in the order is no longer for sale', 'lines', { product_variant_id: line.product_variant_id })
   }
+  const dishes = new Set(variants.filter(variant => variant.kind === 'dish').map(variant => variant.product_id))
+  if (dishes.size && delivery?.method !== 'pickup') fail(409, 'DISH_PICKUP_REQUIRED', 'Choose a pickup location for the food and drinks in this cart', 'delivery.location_id')
   const productIds = [...new Set(variants.map(variant => variant.product_id))]
-  const offering = locations.filter(location => productIds.every(productId => offers.some(offer => offer.product_id === productId && offer.location_id === location.id)))
+  const offering = locations.filter(location => productIds.every(productId => offers.some(offer =>
+    offer.product_id === productId && offer.location_id === location.id && (!dishes.has(productId) || offer.published === 1))))
   const at_ = at.toISOString()
   const weights = lines.map(line => variants.find(row => row.id === line.product_variant_id)!.weight_grams)
-  const weight = weights.every(value => value !== null) ? lines.reduce((sum, line, index) => sum + (weights[index] as number) * line.quantity, 0) : null
+  const weight = !dishes.size && weights.every(value => value !== null) ? lines.reduce((sum, line, index) => sum + (weights[index] as number) * line.quantity, 0) : null
   // The variant named so the buyer's cart can offer to remove it.
   type Failure = { failure: { status: number; code: string; message: string; product_variant_id: string } }
   // The cart as one location sells it: its prices and its stock, or why it cannot.
@@ -327,8 +333,8 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
       const optionValues = JSON.parse(variant.option_values) as string[]
       quoted.push({
         product_id: variant.product_id, product_variant_id: variant.id, title: variant.product_name,
-        variant_title: optionValues.length ? variantTitle(optionValues) : null, sku: variant.sku,
-        quantity: line.quantity, unit_amount: price.unit_amount, amount: price.unit_amount * line.quantity,
+        variant_title: variant.kind === 'dish' && variant.name !== variant.product_name ? variant.name : optionValues.length ? variantTitle(optionValues) : null, sku: variant.sku,
+        quantity: line.quantity, price_id: price.id, unit_amount: price.unit_amount, amount: price.unit_amount * line.quantity,
         tax_code: variant.tax_code, tax_behavior: price.tax_behavior, made_to_order_quantity: madeToOrder, image_asset_id: variant.media_asset_id, image_url: variant.image_url,
         available: variant.inventory_tracked === 1 ? Math.max(available, 0) : null,
       })
@@ -344,12 +350,14 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
     .map(rate => ({ id: rate.id, name: rate.name, currency: rate.currency, amount: rate.amount, min_weight_grams: rate.min_weight_grams,
       max_weight_grams: rate.max_weight_grams, min_subtotal: rate.min_subtotal, delivery_days_min: rate.delivery_days_min, delivery_days_max: rate.delivery_days_max, applies: true as const }))
   // Shopify's location priority: the first location, in the order the business added them, that can sell and deliver the whole cart.
-  const candidates = delivery === null ? offering
-    : delivery.method === 'pickup' ? offering.filter(candidate => candidate.id === delivery.location_id && candidate.pickup_enabled === 1) : offering
+  const eligible = dishes.size ? offering.filter(candidate => candidate.id === delivery?.location_id) : offering
+  const candidates = delivery === null ? eligible
+    : delivery.method === 'pickup' ? eligible.filter(candidate => candidate.id === delivery.location_id && candidate.pickup_enabled === 1) : eligible
   let chosen: { location: typeof locations[number]; priced: { lines: QuotedLine[]; subtotal: number }; rates: ReturnType<typeof ratesAt> } | null = null
   let firstFailure: Failure['failure'] | null = null
+  const pricesAt = new Map(eligible.map(candidate => [candidate.id, priceAt(candidate)]))
   for (const candidate of candidates) {
-    const priced = priceAt(candidate)
+    const priced = pricesAt.get(candidate.id)!
     if ('failure' in priced) { firstFailure ??= priced.failure; continue }
     const rates = delivery?.method === 'shipping' ? ratesAt(candidate.id, country!.data!, priced.subtotal) : []
     if (delivery?.method === 'shipping' && !rates.length) continue
@@ -369,26 +377,31 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
     const variant = variants.find(row => row.id === line.product_variant_id)!
     return [...(line.quantity > line.made_to_order_quantity ? [variant.processing_days] : []), ...(line.made_to_order_quantity > 0 ? [variant.made_to_order_days] : [])]
   })
-  const shipBy = productDays.every(days => days !== null) ? addBusinessDays(localDateAt(at, location.timezone), Math.max(0, ...(productDays as number[]))) : null
+  const shipBy = !dishes.size && productDays.every(days => days !== null) ? addBusinessDays(localDateAt(at, location.timezone), Math.max(0, ...(productDays as number[]))) : null
   const today = localDateAt(at, location.timezone)
   const dateAfter = (days: Array<number | null>) => days.every(value => value !== null) ? addBusinessDays(today, Math.max(0, ...(days as number[]))) : null
-  const shipDates = quoted.map(line => {
+  const shipDates = dishes.size ? [] : quoted.map(line => {
     const variant = variants.find(row => row.id === line.product_variant_id)!
     return { product_variant_id: line.product_variant_id, stock: dateAfter([variant.processing_days]), mixed: dateAfter([variant.processing_days, variant.made_to_order_days]), made: dateAfter([variant.made_to_order_days]) }
   })
   // Where else the cart can be bought: each location offering it that can price and stock it, priced once.
-  const sellable = offering.flatMap(candidate => {
-    const priced = candidate.id === location.id ? chosen.priced : priceAt(candidate)
+  const sellable = eligible.flatMap(candidate => {
+    const priced = pricesAt.get(candidate.id)!
     return 'failure' in priced ? [] : [{ candidate, subtotal: priced.subtotal }]
   })
   // The countries those locations deliver it to, each rate's conditions checked once.
   const shipToCountries = new Set<string>()
-  for (const { candidate, subtotal } of sellable) {
+  for (const { candidate, subtotal } of dishes.size ? [] : sellable) {
     for (const rate of zoneRates) {
       if (rate.location_id === candidate.id && qualifies(rate, subtotal)) for (const destination of JSON.parse(rate.countries) as string[]) shipToCountries.add(destination)
     }
   }
-  return { currency, location: { id: location.id, title: location.title, timezone: location.timezone, address: stripeAddress(location.address) }, lines: quoted, subtotal, weight_grams: weight,
+  const quotedLocation = { id: location.id, title: location.title, timezone: location.timezone, address: stripeAddress(location.address) }
+  const quote_revision = await tokenHash(JSON.stringify({
+    currency, location: quotedLocation, method: delivery?.method, country: country?.data,
+    lines: quoted.map(({ image_url: _url, image_asset_id: _asset, available: _available, ...line }) => line), shippingRates,
+  }))
+  return { currency, quote_revision, requires_pickup_location: dishes.size > 0, location: quotedLocation, lines: quoted, subtotal, weight_grams: weight,
     delivery_method: delivery === null ? null : delivery.method as DeliveryMethod,
     ship_to_countries: [...shipToCountries].sort(),
     pickup_locations: sellable.filter(({ candidate }) => candidate.pickup_enabled === 1).map(({ candidate }) => ({ id: candidate.id, title: candidate.title, address: postalAddressText(stripeAddress(candidate.address)) })),
@@ -400,8 +413,9 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
 // ---------------------------------------------------------------------------
 
 export interface OrderSnapshot {
+  quote_revision?: string
   id: string; number: number; location_id: string; delivery_method: DeliveryMethod
-  lines: Array<Pick<QuotedLine, 'product_id' | 'product_variant_id' | 'title' | 'variant_title' | 'quantity' | 'unit_amount' | 'amount' | 'tax_code' | 'tax_behavior'>>
+  lines: Array<Pick<QuotedLine, 'product_id' | 'product_variant_id' | 'title' | 'variant_title' | 'quantity' | 'unit_amount' | 'amount' | 'tax_code' | 'tax_behavior'> & { price_id?: string }>
   shipping: { rate_id: string; name: string; amount: number } | null
   shipping_details: ShippingDetails | null
   guest: { name: string; email: string; phone: string | null }
@@ -422,7 +436,7 @@ export function orderSnapshotOf(snapshot: Record<string, unknown>): OrderSnapsho
 
 export interface OrderCheckoutInput {
   organizationId: string; buyerUserId: string | null; buyer?: ConnectedBuyer | null
-  lines: unknown; delivery: unknown; shipping_details: unknown
+  lines: unknown; delivery: unknown; shipping_details: unknown; quote_revision?: unknown
   guest: { name: unknown; email: unknown; phone: unknown }; note: unknown
   idempotencyKey: string
   origin: { request: { headers: Headers }; pageEventId: string | null } | null
@@ -453,7 +467,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   if (parsedDetails && !parsedDetails.success) fail(400, 'VALIDATION_ERROR', 'A shipping name and address are required', 'shipping_details')
   const shippingDetails: ShippingDetails | null = parsedDetails?.success ? parsedDetails.data : null
   // The request as the buyer made it: a retry with the same key reopens its checkout without repricing it.
-  const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note }))
+  const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note, quote_revision: input.quote_revision }))
   const previous = await readCheckoutAttempt(db, input.organizationId, key)
   if (previous) {
     const frozen = JSON.parse(previous.price_snapshot_json) as { request_fingerprint?: unknown; method_configuration_id: string; title: string }
@@ -472,6 +486,9 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   }
   const quote = await quoteOrder(db, input.organizationId, { lines: input.lines, delivery: input.delivery })
   if (quote.delivery_method === null) throw new Error('A checkout quote has no delivery')
+  if ((input.quote_revision !== undefined || quote.requires_pickup_location) && input.quote_revision !== quote.quote_revision) {
+    fail(409, 'ORDER_QUOTE_CHANGED', 'Your order has changed. Review the current price and availability before continuing', 'quote_revision')
+  }
   let shipping: OrderSnapshot['shipping'] = null
   if (quote.delivery_method === 'shipping') {
     const delivery = input.delivery as { country: string; shipping_rate_id?: unknown }
@@ -494,7 +511,8 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   const behaviors = [...new Set(quote.lines.map(line => line.tax_behavior))]
   const order: Omit<OrderSnapshot, 'number'> = {
     id: orderId, location_id: quote.location.id, delivery_method: quote.delivery_method,
-    lines: quote.lines.map(({ product_id, product_variant_id, title: lineTitle, variant_title, quantity, unit_amount, amount, tax_code, tax_behavior }) => ({ product_id, product_variant_id, title: lineTitle, variant_title, quantity, unit_amount, amount, tax_code, tax_behavior })),
+    ...(quote.requires_pickup_location ? { quote_revision: quote.quote_revision } : {}),
+    lines: quote.lines.map(({ product_id, product_variant_id, title: lineTitle, variant_title, quantity, price_id, unit_amount, amount, tax_code, tax_behavior }) => ({ product_id, product_variant_id, title: lineTitle, variant_title, quantity, price_id, unit_amount, amount, tax_code, tax_behavior })),
     shipping, shipping_details: shippingDetails, guest, note, ship_by: quote.ship_by,
     ...(quote.delivery_method === 'pickup' ? { pickup_address: quote.location.address, pickup_location_title: quote.location.title } : {}),
     ship_dates: quote.ship_dates,

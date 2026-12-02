@@ -829,7 +829,7 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
       } else if (value !== undefined && value !== null && typeof value !== 'string') throw new Error(`${type}.${key} must be a string.`)
     }
     if (field.kind === 'calculator' && value !== undefined && value !== null) {
-      for (const row of pricingCalculatorRows(pricingCalculatorConfig(value))) row.slice(1).forEach(parsePricingAmount)
+      for (const row of pricingCalculatorRows(pricingCalculatorConfig(value))) row.slice(1).forEach(value => parsePricingAmount(value))
     }
     if (field.kind !== 'list') continue
     if (field.required && (!Array.isArray(value) || value.length < (field.min ?? 1))) throw new Error(`${type}.${key} requires at least ${field.min ?? 1} item.`)

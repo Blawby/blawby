@@ -1,3 +1,11 @@
+import { HTTPError } from 'nitro'
+import { isCurrencyCode } from '~/shared/currencies'
+import { formatMinorAmount } from '~/shared/prices'
+import { agreementLabel } from '~/shared/agreements'
+import type { ProductKind } from '~/shared/product-details'
+import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { isRecord } from '~/server/utils/type-guards'
+import { messageRole, parseMessagePayload, type MessageRow } from '~/server/domain/conversations'
 import { platformText } from '~/shared/platform-locales'
 /*
   How the inbox says a time, a date range and a person, formatted once here on
@@ -11,7 +19,7 @@ import { platformText } from '~/shared/platform-locales'
   change. Every one of them is read in the home's own timezone.
 */
 
-import { formatCalendarDate, formatCalendarRange } from '~/utils/timezone'
+import { formatCalendarDate, formatCalendarRange, formatTimestamp } from '~/utils/timezone'
 
 // Numeric date keys remain Gregorian ASCII independently of presentation language.
 const DATE_KEY_LOCALE = 'en-US'
@@ -125,4 +133,90 @@ export function providerInstant(value: string): string {
   const instant = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? new Date(value) : new Date(`${value.slice(0, 23)}Z`)
   if (!Number.isFinite(instant.getTime())) throw new Error(`The provider time ${value} is not a time`)
   return instant.toISOString()
+}
+
+export function entryText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+/** The person named by a recorded activity, as the transcript and inbox both show it. */
+export function conversationEventActor(message: Pick<MessageRow, 'event_name' | 'author_kind' | 'author_user_id'>, context: { userId: string; primaryGuestId: string | null; buyer: boolean; name: string | null; guestName: string; organizationName: string; locale: string }): string {
+  const mine = message.author_user_id === context.userId
+  const role = messageRole(message, context.primaryGuestId)
+  const you = platformText(context.locale, 'cms.you_08b041')
+  if (message.event_name?.startsWith('agreement.')) return mine ? you : context.name ? firstName(context.name) : role === 'guest' ? context.guestName : context.organizationName
+  return role === 'guest' ? context.buyer ? you : context.guestName : mine ? you : !context.buyer && context.name ? firstName(context.name) : context.organizationName
+}
+
+export function conversationEventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'payload_json'>, actor: string, guestName: string, buyer: boolean, airbnb: boolean, locale: string, productKind: ProductKind | null, vertical: string | null, orderNumber: number | null, reader?: { userId: string; booker: boolean }): string {
+  const name = message.event_name ?? ''
+  const action = name.split('.').at(-1)
+  const reservation = name.startsWith('stay.') || airbnb
+  if (name.startsWith('booking_change.') && (action === 'accepted' || action === 'declined' || action === 'withdrawn')) {
+    if (action === 'accepted') return buyer
+      ? airbnb ? platformText(locale, 'cms_metadata.messages.your_change_was_accepted_on_airbnb') : platformText(locale, 'cms_metadata.messages.your_change_was_accepted')
+      : airbnb ? platformText(locale, 'cms_metadata.messages.guest_s_change_was_accepted_on_airbnb', { guest: guestName }) : platformText(locale, 'cms_metadata.messages.guest_s_change_was_accepted', { guest: guestName })
+    if (action === 'declined') return buyer
+      ? airbnb ? platformText(locale, 'cms_metadata.messages.your_change_was_declined_on_airbnb') : platformText(locale, 'cms_metadata.messages.your_change_was_declined')
+      : airbnb ? platformText(locale, 'cms_metadata.messages.guest_s_change_was_declined_on_airbnb', { guest: guestName }) : platformText(locale, 'cms_metadata.messages.guest_s_change_was_declined', { guest: guestName })
+    if (action === 'withdrawn') return buyer
+      ? airbnb ? platformText(locale, 'cms_metadata.messages.your_change_was_withdrawn_on_airbnb') : platformText(locale, 'cms_metadata.messages.your_change_was_withdrawn')
+      : airbnb ? platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn_on_airbnb', { guest: guestName }) : platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn', { guest: guestName })
+  }
+  if (name === 'payment.payment_captured') return buyer ? platformText(locale, 'cms_metadata.messages.payment_received') : platformText(locale, 'cms_metadata.messages.congratulations_business', { business: actor })
+  if (name === 'payment.payment_failed') return platformText(locale, 'cms_metadata.registry.payment_failed_17aadc')
+  if (name === 'payment.refund_pending') return platformText(locale, 'cms_metadata.messages.refund_pending')
+  if (name === 'payment.refund_succeeded') return platformText(locale, 'cms_metadata.messages.refund_processed')
+  if (name === 'payment.refund_failed') return platformText(locale, 'cms_metadata.messages.refund_failed')
+  if (name === 'payment.refund_canceled') return platformText(locale, 'cms_metadata.messages.refund_canceled')
+  if (name === 'payment.dispute_needs_response') return platformText(locale, 'cms_metadata.messages.a_dispute_needs_your_response')
+  if (name === 'payment.dispute_won') return platformText(locale, 'cms_metadata.messages.dispute_won')
+  if (name === 'payment.dispute_lost') return platformText(locale, 'cms_metadata.messages.dispute_lost')
+  if (name === 'payment.dispute_closed') return platformText(locale, 'cms_metadata.messages.dispute_closed')
+  if (name === 'booking_change.requested' || name === 'booking_change.moved') {
+    const payload = parseMessagePayload(message)
+    const after = isRecord(payload.after) ? payload.after : null
+    if (!after) throw new HTTPError({ statusCode: 500, message: 'A booking change has no destination', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
+    if (payload.source === 'airbnb') {
+      if (typeof after.check_in_date !== 'string' || typeof after.check_out_date !== 'string' || typeof after.adults !== 'number' || typeof after.children !== 'number' || typeof after.total_minor !== 'number' || !isCurrencyCode(after.currency)) throw new HTTPError({ statusCode: 500, message: 'An Airbnb change has invalid stay terms', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
+      const dates = formatCalendarRange(after.check_in_date, after.check_out_date, locale)
+      const party = platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: after.adults + after.children, value: after.adults + after.children })
+      const amount = formatMinorAmount(after.total_minor, after.currency, locale)
+      return platformText(locale, 'cms_metadata.messages.actor_requested_on_airbnb_to_change_the_stay_to_dates_for_party_amount', { actor, dates, party, amount })
+    }
+    if (typeof payload.afterStartsAt !== 'string' || typeof payload.afterTimezone !== 'string' || typeof after.party_size !== 'number' || !productKind) throw new HTTPError({ statusCode: 500, message: 'A booking change has invalid destination details', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
+    const when = formatTimestamp(payload.afterStartsAt, locale, payload.afterTimezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    const party = resolveBookingPresentation(productKind, vertical, locale).formatCount(after.party_size)
+    const place = typeof payload.locationTitle === 'string' ? payload.locationTitle : ''
+    return name === 'booking_change.moved'
+      ? place ? platformText(locale, 'cms_metadata.messages.actor_moved_the_booking_to_when_for_party_at_place', { actor, when, party, place }) : platformText(locale, 'cms_metadata.messages.actor_moved_the_booking_to_when_for_party', { actor, when, party })
+      : place ? platformText(locale, 'cms_metadata.messages.actor_requested_when_for_party_at_place', { actor, when, party, place }) : platformText(locale, 'cms_metadata.messages.actor_requested_when_for_party', { actor, when, party })
+  }
+  if (name.startsWith('agreement.')) {
+    if (!productKind) throw new HTTPError({ statusCode: 500, message: 'An agreement activity has no booked product', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
+    const agreement = agreementLabel(productKind, false, locale)
+    if (name === 'agreement.stored') return platformText(locale, 'cms_metadata.messages.actor_added_the_signed_agreement', { actor, agreement })
+    if (name === 'agreement.signed') return platformText(locale, 'cms_metadata.messages.actor_signed_the_agreement', { actor, agreement })
+    if (name === 'agreement.cancelled') return platformText(locale, 'cms_metadata.messages.actor_withdrew_the_agreement', { actor, agreement })
+    if (name === 'agreement.sent') {
+      const payload = parseMessagePayload(message)
+      const signers = Array.isArray(payload.signers) ? payload.signers.filter((signer): signer is { key: string; name: string } => typeof signer === 'object' && signer !== null && 'role' in signer && signer.role === 'guest' && 'key' in signer && typeof signer.key === 'string' && 'name' in signer && typeof signer.name === 'string') : []
+      if (!signers.length) throw new HTTPError({ statusCode: 500, message: 'An agreement request has no guest signers', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
+      const asked = reader && (signers.some(signer => signer.key === `user:${reader.userId}`) || reader.booker && signers.length === 1)
+      return asked ? platformText(locale, 'cms_metadata.messages.actor_asked_you_to_sign_the_agreement', { actor, agreement }) : platformText(locale, 'cms_metadata.messages.actor_asked_signers_to_sign_the_agreement', { actor, agreement, signers: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(signers.map(signer => signer.name)) })
+    }
+  }
+  if (name === 'order.cancelled') {
+    if (orderNumber === null) throw new HTTPError({ statusCode: 500, message: 'An order activity has no order number', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
+    return platformText(locale, 'cms_metadata.messages.order_cancelled', { number: orderNumber })
+  }
+  if (action === 'guest_cancelled') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_reservation', { actor: buyer ? platformText(locale, 'cms.you_08b041') : guestName }) : platformText(locale, 'cms_metadata.messages.actor_canceled_the_booking', { actor: buyer ? platformText(locale, 'cms.you_08b041') : guestName })
+  if (action === 'cancel' || action === 'cancelled') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_canceled_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_canceled_the_booking', { actor: actor })
+  if (action === 'confirm' || action === 'confirmed') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_confirmed_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_confirmed_the_booking', { actor: actor })
+  if (action === 'reject') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_declined_the_consultation', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_declined_the_reservation', { actor: actor }) : platformText(locale, 'cms_metadata.messages.actor_declined_the_booking', { actor: actor })
+  if (action === 'no_show') return productKind === 'service' ? platformText(locale, 'cms_metadata.messages.actor_marked_the_consultation_as_a_no_show', { actor }) : reservation ? platformText(locale, 'cms_metadata.messages.actor_marked_the_reservation_as_a_no_show', { actor }) : platformText(locale, 'cms_metadata.messages.actor_marked_the_booking_as_a_no_show', { actor })
+  if (name === 'review.requested') return platformText(locale, 'cms_metadata.messages.review_invitation_sent')
+  const firstLine = entryText(message.body)?.split('\n')[0]?.trim()
+  if (firstLine) return firstLine
+  throw new HTTPError({ statusCode: 500, message: `The conversation activity ${name} has nothing to say`, data: { code: 'INVALID_CONVERSATION_EVENT', field: 'event_name', entry_id: message.id } })
 }

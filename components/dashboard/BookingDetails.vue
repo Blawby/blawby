@@ -700,7 +700,7 @@ const recordGuestName = computed(() => booking.value?.guest_name ?? stay.value?.
 const recordGuestImage = computed(() => booking.value?.guest_image_url ?? detail.value?.guest_image_url ?? null)
 const partySize = computed(() => booking.value?.party_size ?? guestCount.value)
 const recordCopy = computed(() => booking.value ? getVerticalCopy(booking.value.vertical, registryLocale.value) : null)
-const bookingParty = computed(() => Boolean(booking.value && normalizeVertical(booking.value.vertical) === 'service') ? 'clients' : 'guests')
+const bookingParty = computed(() => booking.value && normalizeVertical(booking.value.vertical) === 'service' ? 'clients' : 'guests')
 const manageGuestsLabel = computed(() => t('cms.manage_value_1', { value_1: recordCopy.value?.guestsLabelPlural ?? t('cms.guests_21d1f8') }))
 function manageBookingParty() { guestManagement?.open(bookingParty.value) }
 const otherGuestLabel = computed(() => t('cms.value_1_other_value_2', { value_1: partySize.value - 1, value_2: partySize.value === 2 ? recordCopy.value?.guestLabel ?? t('cms.guest_84983c') : recordCopy.value?.guestsLabelPlural ?? t('cms.guests_21d1f8') }))

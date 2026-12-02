@@ -34,7 +34,8 @@ const REVIEW_CATEGORIES = {
 export type ReviewCategory = typeof REVIEW_CATEGORIES[ReviewSubject][number]['key']
 
 export function reviewCategories(locale = 'en'): Record<ReviewSubject, ReadonlyArray<{ key: ReviewCategory; label: string }>> {
-  return Object.fromEntries(REVIEW_SUBJECTS.map(subject => [subject, REVIEW_CATEGORIES[subject].map(question => ({ key: question.key, label: platformText(locale, question.label) }))])) as Record<ReviewSubject, ReadonlyArray<{ key: ReviewCategory; label: string }>>
+  const questions = (subject: ReviewSubject) => REVIEW_CATEGORIES[subject].map(question => ({ key: question.key, label: platformText(locale, question.label) }))
+  return { restaurant: questions('restaurant'), experience: questions('experience'), legal_consultation: questions('legal_consultation'), lodging: questions('lodging') }
 }
 
 export const REVIEW_CATEGORY_KEYS = [...new Set(REVIEW_SUBJECTS.flatMap(subject => REVIEW_CATEGORIES[subject].map(category => category.key)))] as ReviewCategory[]

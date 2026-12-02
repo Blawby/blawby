@@ -15,8 +15,10 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     const brooklyn = await seedLocation(tool, tenant, 'brooklyn', { title: 'Ember & Slice Brooklyn', email: 'brooklyn@ember-slice.example', phone: '+12025550123', hours: everyDay(11, 22), address: address('120 Atlantic Avenue') }, location_id)
 
     // A second physical location exercises calendar scope changes without hiding online bookings.
-    await seedLocation(tool, tenant, 'west-village', { title: 'Ember & Slice West Village', hours: everyDay(11, 22),
+    const westVillage = await seedLocation(tool, tenant, 'west-village', { title: 'Ember & Slice West Village', hours: everyDay(11, 22),
       address: { regionCode: 'US', addressLines: ['35 Carmine Street'], locality: 'New York', administrativeArea: 'NY', postalCode: '10014' } })
+
+    await tool('set_pickup', { location_id: westVillage.id, pickup_enabled: true })
 
     // The dining room's tables: one table product, seated through its opening hours with a 90-minute
     // seating every half hour that still ends by close, forty guests per seating, no deposit.
@@ -76,10 +78,13 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     const logo = await seedMedia(owner, tenant, 'logo', 'dish.avif', 'Ember & Slice')
     await tool('set_media', { placement: { owner_type: 'organization', owner_id: tenant.organizationId, slot: 'logo' }, asset_id: logo.id })
 
-    const dish = async (key: string, name: string, cents: number, image?: { id: string }) => {
+    const dish = async (key: string, name: string, cents: number, image?: { id: string }, order_url?: string) => {
       const { product } = await tool<{ product: { id: string; slug: string; name: string; kind: string } }>('create_product', {
-        kind: 'dish', name, active: true, idempotency_key: `seed-${key}`,
-        variants: [{ name, prices: [{ unit_amount: cents, currency: 'USD' }] }],
+        kind: 'dish', name, active: true, idempotency_key: `seed-${key}`, ...(order_url ? { order_url } : {}),
+        variants: key === 'brooklyn-special' ? [
+          { name: 'Small', prices: [{ unit_amount: cents, currency: 'USD' }] },
+          { name: 'Large', prices: [{ unit_amount: 3200, currency: 'USD', location_id: brooklyn.id }] },
+        ] : [{ name, prices: [{ unit_amount: cents, currency: 'USD' }] }],
       })
       if (image) {
         await tool('set_media', { placement: { owner_type: 'product', owner_id: product.id, slot: 'image' }, asset_id: image.id })
@@ -91,11 +96,12 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     }
     const pies = [
       await dish('margherita', 'Margherita', 1800, margherita),
-      await dish('pepperoni', 'Pepperoni', 2000),
+      await dish('pepperoni', 'Pepperoni', 2000, undefined, 'https://example.com/ember-slice/pepperoni'),
       await dish('mushroom', 'Wild Mushroom', 2100),
     ]
     const starters = [await dish('burrata', 'Burrata', 1400, burrata), await dish('garlic-knots', 'Garlic Knots', 900)]
     const special = await dish('brooklyn-special', 'Brooklyn Clam Pie', 2600)
+    await tool('set_product_location', { product_id: special.id, location_id: westVillage.id, active: true, published: false })
 
     const collection = async (key: string, name: string, products: Array<{ id: string }>, locationId: string | null = null) => {
       const { collection: created } = await tool<{ collection: { id: string; name: string; location_id: string | null } }>('create_collection', { name, ...(locationId ? { location_id: locationId } : {}) })

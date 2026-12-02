@@ -23,7 +23,6 @@ export interface Offer {
   headline: string
   line: string
   illustration: string
-  banner?: string
   steps: readonly OfferStep[]
   /** The leaf the offer leads to once it is on. */
   path: string
@@ -91,7 +90,7 @@ export const OFFERS: readonly Offer[] = [
     id: 'managed_ads', unlock: { service: 'managed_ads' },
     name: SERVICES.managed_ads.name, headline: 'Get more from this budget',
     line: 'Chris hand-manages your campaigns — budgets, creative direction and conversion rate — and meets with you weekly.',
-    illustration: '/images/empty-states/reports.webp', banner: `${ILLUSTRATIONS}/managed-ads-service.webp`, path: 'billing/managed-ads',
+    illustration: `${ILLUSTRATIONS}/managed-ads.webp`, path: 'billing/managed-ads',
     steps: [
       { icon: 'i-lucide-link', title: 'Connect Google Ads', text: 'Chris works in the account you already advertise from.' },
       { icon: 'i-lucide-sliders-horizontal', title: 'Budgets, creative and conversion rate', text: 'Hand-managed against your real results, with a weekly meeting.' },
@@ -102,7 +101,7 @@ export const OFFERS: readonly Offer[] = [
     id: 'strategy', unlock: { service: 'strategy' },
     name: SERVICES.strategy.name, headline: 'Rank for what your clients search',
     line: 'Julia leads your SEO strategy, hand-writes posts built to rank and meets with you weekly.',
-    illustration: `${ILLUSTRATIONS}/briefcase.webp`, banner: `${ILLUSTRATIONS}/seo-strategy-service.webp`, path: 'billing/strategy',
+    illustration: `${ILLUSTRATIONS}/seo-strategy.webp`, path: 'billing/strategy',
     steps: [
       { icon: 'i-lucide-search', title: 'A strategy for your market', text: 'Julia maps what your clients search for and where you can win.' },
       { icon: 'i-lucide-pen-line', title: 'Articles written to rank', text: 'Hand-written blog posts, published on your site.' },
@@ -128,6 +127,10 @@ export function offerSummary(item: Offer): string {
   return 'plan' in item.unlock ? `${item.name} comes with ${offerPlanName(item.unlock.plan)}.` : item.line
 }
 
+export function planUpgradeDestination(base: string, plan: NewSalePlanId): string {
+  return `${base}/billing/upgrade?plan=${plan}`
+}
+
 export function offerDestination(item: Offer, base: string): string {
-  return 'plan' in item.unlock ? `${base}/billing/upgrade?plan=${item.unlock.plan}` : `${base}/${item.path}`
+  return 'plan' in item.unlock ? planUpgradeDestination(base, item.unlock.plan) : `${base}/${item.path}`
 }

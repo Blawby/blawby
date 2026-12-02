@@ -11,7 +11,7 @@
       <h2 class="text-xl font-semibold text-highlighted">Memberships</h2>
       <div class="mt-4 space-y-4">
         <div v-for="membership in memberships" :key="membership.id" class="flex items-center gap-4" :data-testid="`account-membership-${membership.id}`">
-          <span class="flex size-16 shrink-0 items-center justify-center rounded-lg bg-elevated"><UIcon name="i-lucide-repeat" class="size-6 text-dimmed" /></span>
+          <img src="/images/empty-states/memberships.webp" alt="" width="64" height="64" loading="lazy" decoding="async" class="size-16 shrink-0 object-contain">
           <span class="min-w-0 flex-1">
             <span class="block text-base font-medium text-highlighted">{{ membership.title }}</span>
             <span class="block truncate text-sm text-muted">{{ membership.organization_name }} · {{ membership.terms }}</span>
@@ -30,7 +30,7 @@
           <NuxtLink v-for="entry in year.entries" :key="entry.id" :to="entry.to" class="flex items-center gap-4" :data-testid="`account-payment-${entry.id}`">
             <span class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-elevated">
               <img v-if="entry.image_url" :src="entry.image_url" alt="" class="size-full object-cover" loading="lazy">
-              <UIcon v-else name="i-lucide-receipt" class="size-6 text-dimmed" />
+              <img v-else src="/images/empty-states/payments.webp" alt="" width="64" height="64" loading="lazy" decoding="async" class="size-full object-contain p-1">
             </span>
             <span class="min-w-0 flex-1">
               <span class="block text-base font-medium text-highlighted">{{ paymentHeadline(entry) }}</span>

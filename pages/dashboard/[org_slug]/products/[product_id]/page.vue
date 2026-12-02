@@ -7,9 +7,9 @@
   <DashboardIndexPanel id="product-page" :title="p.sectionLabels['page']">
     <DashboardEmptyState v-if="p.loadError.value" :failure="p.loadError.value" title="Page could not be loaded" :description="p.loadError.value" />
     <DashboardContentLoading v-else-if="p.loadPending.value && !p.product.value" label="Loading page" />
-    <UEmpty
+    <DashboardEmptyState
       v-else-if="p.product.value?.page"
-      icon="i-lucide-file-text"
+      illustration="/images/empty-states/pages.webp"
       :title="p.product.value.page.title"
       :actions="[{ label: 'Edit page content', to: `/dashboard/${String(route.params.org_slug)}/website/pages/${encodeURIComponent(p.product.value.page.id)}` }]"
     />

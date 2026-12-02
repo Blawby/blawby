@@ -7,15 +7,26 @@
     says which plan includes it; its leaf makes the offer.
   -->
   <DashboardIndexPanel id="organization-integrations" title="Connections" :auto-open="items[0]?.to ?? null">
-    <!-- A summary that could not be read says so; the rows stay, each with what it knows, so a connection can still be opened and repaired. -->
-    <UAlert v-if="error" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="error.message" />
-    <p v-else class="mb-6 text-base text-muted">Connect the accounts you already use. A sync keeps both sides in step for you.</p>
-    <UTabs v-model="plan" :items="planTabs" :content="false" color="neutral" variant="pill" size="sm" class="mb-6" />
-    <EditorNavigationList :groups="groups" :active-item="level.child.value" />
+    <template v-if="error">
+      <DashboardEmptyState
+        v-if="level.child.value !== 'google-maps'"
+        :failure="error"
+        title="Connections could not be loaded"
+        :description="failure"
+        :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => refresh() }]"
+      />
+    </template>
+    <template v-else>
+      <p class="mb-6 text-base text-muted">Connect the accounts you already use. A sync keeps both sides in step for you.</p>
+      <UTabs v-model="plan" :items="planTabs" :content="false" color="neutral" variant="pill" size="sm" class="mb-6" />
+      <EditorNavigationList :groups="groups" :active-item="level.child.value" />
+    </template>
   </DashboardIndexPanel>
 </template>
 <script lang="ts">
 import type { InjectionKey, Ref } from 'vue'
+import { isNewSalePlan, type NewSalePlanId } from '~/shared/billing-model'
+import type { IntegrationKey } from '~/shared/integrations'
 /** A connected Page, account, property, site or channel, as the settings payload names it. */
 export interface ConnectedIntegration {
   account_id: string
@@ -60,8 +71,10 @@ export interface IntegrationsSummary {
 export const integrationsKey = Symbol('integrations') as InjectionKey<{
   organizationId: string
   summary: Ref<IntegrationsSummary | undefined>
-  /** Why the summary could not be read; a leaf shows it rather than waiting on it. */
-  failure: Ref<string>
+  /** Keep the status as well as the readable message so leaves can show the matching artwork. */
+  failureCause: Readonly<Ref<unknown>>
+  failure: Readonly<Ref<string>>
+  lockedPlan: (integration: IntegrationKey) => NewSalePlanId | null
   refresh: () => Promise<void>
 }>
 </script>
@@ -84,6 +97,7 @@ const { data, error, refresh } = await useLazyAsyncData(
   () => dashboardApi('/api/dashboard/settings', { query: { connections: '1' }, validate: isSummaryResponse }),
 )
 const summary = computed(() => data.value?.settings.integrations)
+const failure = computed(() => error.value ? getErrorMessage(error.value, 'Could not load connections.') : '')
 const plan = ref('all')
 const planTabs = computed(() => data.value?.connectionFilters ?? [])
 const items = computed(() => (data.value?.connections ?? [])
@@ -96,7 +110,12 @@ const groups = computed(() => (data.value?.connectionGroups ?? [])
 provide(integrationsKey, {
   organizationId,
   summary,
-  failure: computed(() => error.value ? getErrorMessage(error.value, 'Could not load connections.') : ''),
+  failureCause: error,
+  failure,
+  lockedPlan: (integration) => {
+    const row = data.value?.connections.find(connection => connection.id === integration)
+    return row && row.status === undefined && isNewSalePlan(row.plan) ? row.plan : null
+  },
   refresh: async () => { await refresh() },
 })
 </script>

@@ -270,7 +270,7 @@ function parseScopesFromJwtPayload(scopeClaim: unknown) {
 export async function requireMcpOrganization(
   event: H3Event,
   organizationId: string,
-  minimumRole: McpToolRole = 'admin',
+  access: McpToolRole | OrganizationPermissions = 'admin',
   authenticatedUser?: McpUserContext,
 ): Promise<McpOrganizationContext> {
   const user = authenticatedUser ?? await requireMcpUser(event)
@@ -306,16 +306,19 @@ export async function requireMcpOrganization(
   }
 
   const role = membership.role
-  if (!role.split(',').every(value => isOrganizationRole(value.trim())) || !await roleSatisfies(organization.id, membership.role, minimumRole)) {
+  if (!role.split(',').every(value => isOrganizationRole(value.trim())) || !await roleSatisfies(organization.id, role, access)) {
     throw new HTTPError({
       statusCode: 403,
-      statusMessage: `Insufficient permissions: '${minimumRole}' role required for organization '${organizationId}'.`,
-      data: { code: 'INSUFFICIENT_PERMISSIONS', organization_id: organizationId, required_role: minimumRole, current_role: role ?? 'none' },
+      statusMessage: typeof access === 'string' ? `Insufficient permissions: '${access}' role required for organization '${organizationId}'.` : 'Insufficient permissions for this operation.',
+      data: {
+        code: 'INSUFFICIENT_PERMISSIONS', organization_id: organizationId, current_role: role,
+        ...(typeof access === 'string' ? { required_role: access } : {}),
+      },
     })
   }
 
-  // Member tools check their own scheduling, service or appointment target.
-  if (!isOrganizationWideRole(role) && minimumRole !== 'member') {
+  // The administrative role floors also require workspace management.
+  if (typeof access === 'string' && access !== 'member' && !isOrganizationWideRole(role)) {
     await assertOrganizationWideAccess(user.db, memberAccessPrincipal(membership, { env: user.env }))
   }
 
@@ -364,6 +367,6 @@ export async function getActiveEntitlements(env: CloudflareEnv, organizationId: 
   return new Set(keys.filter(key => entitlements[key] === true))
 }
 
-export async function roleSatisfies(organizationId: string, actual: string, minimum: McpToolRole): Promise<boolean> {
-  return await roleAllows({ organizationId, role: actual, permissions: TOOL_ROLE_PERMISSIONS[minimum] })
+export async function roleSatisfies(organizationId: string, actual: string, access: McpToolRole | OrganizationPermissions): Promise<boolean> {
+  return await roleAllows({ organizationId, role: actual, permissions: typeof access === 'string' ? TOOL_ROLE_PERMISSIONS[access] : access })
 }

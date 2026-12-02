@@ -3,7 +3,7 @@
     <component :is="item.to ? NuxtLink : 'div'" v-bind="item.to ? { to: { path: item.to, state: item.draft ? { draft: item.draft } : undefined }, 'aria-describedby': actionId } : {}" class="ti-main">
       <span v-if="item.when" class="ti-when">{{ item.when }}</span>
       <span v-if="src" class="ti-pic"><img :src="src" alt="" class="size-full object-cover"></span>
-      <span v-else class="ti-tile"><UIcon :name="item.icon" class="size-6" /></span>
+      <img v-else :src="todayIllustration[item.icon]" alt="" width="72" height="72" class="ti-art" decoding="async">
       <span class="ti-what">{{ item.headline }}</span>
       <span v-if="item.line" class="ti-where">{{ item.line }}</span>
     </component>
@@ -22,10 +22,11 @@
 <script setup lang="ts">
 import { NuxtLink } from '#components'
 import type { TodayItem } from '~/shared/dashboard-today'
+import { todayIllustration } from '~/utils/today-illustration'
 import { cfImageVariant } from '~/utils/cf-image'
 
 /**
- * One card of the business's Today: when, the picture (or a small tile when
+ * One card of the business's Today: when, the picture (or an illustration when
  * there is none), who and how many, where, then what to do. It opens the
  * conversation about it; a task someone added closes from its strip.
  */
@@ -41,7 +42,7 @@ const src = computed(() => cfImageVariant(props.item.image_url, { width: 760, he
 .ti-main:focus-visible, .ti-strip:focus-visible { outline: 2px solid var(--ui-text-highlighted); outline-offset: -2px; }
 .ti-when { font-size: 14px; font-weight: 500; }
 .ti-pic { display: block; width: 100%; aspect-ratio: 4 / 3; margin: 6px 0 8px; overflow: hidden; border-radius: 14px; background: var(--ui-bg-accented); }
-.ti-tile { display: grid; place-items: center; width: 56px; height: 56px; margin: 6px 0 8px; border-radius: 999px; background: var(--ui-bg-accented); color: var(--ui-text-highlighted); }
+.ti-art { width: 72px; height: 72px; margin: 6px 0 8px; object-fit: contain; }
 .ti-what { font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
 .ti-where { font-size: 14px; color: var(--ui-text-muted); }
 .ti-strip { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--ui-border); text-align: left; }

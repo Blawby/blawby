@@ -157,8 +157,11 @@ export function isOrganizationWideRole(role: string): boolean {
   return role.split(',').some(value => workspaceManagementRoles.some(management => management === value.trim()))
 }
 
+export const workspaceOperationsReadPermission: OrganizationPermissions = { operations: ['read'] }
+export const workspaceOperationsUpdatePermission: OrganizationPermissions = { operations: ['update'] }
+
 export const workspaceGuestMessagingRoles = rolesAllowing({ operations: ['reply'] })
-export const workspaceOperationsRoles = rolesAllowing({ operations: ['update'] })
+export const workspaceOperationsRoles = rolesAllowing(workspaceOperationsUpdatePermission)
 export const workspaceManagementRoles = rolesAllowing({ settings: ['update'] })
 export const assignedOperationsRoles = rolesAllowing({ operations: ['assigned'] })
 export const listingCalendarRoles = rolesAllowing({ operations: ['listing_calendar'] })

@@ -8,6 +8,7 @@
 import { z } from 'zod'
 
 export const cartLinesSchema = z.array(z.object({
+  location_id: z.string().min(1).optional(),
   product_variant_id: z.string().min(1),
   quantity: z.number().int().min(1).max(99),
 }).strict()).max(50).refine(lines => new Set(lines.map(line => line.product_variant_id)).size === lines.length, 'Each cart variant must appear once')
@@ -22,6 +23,22 @@ export const DELIVERY_METHODS = ['shipping', 'pickup'] as const
 export type DeliveryMethod = typeof DELIVERY_METHODS[number]
 export const ORDER_STATUSES = ['pending', 'paid', 'released', 'cancelled'] as const
 export type OrderStatus = typeof ORDER_STATUSES[number]
+
+export interface OrderFulfillment {
+  delivery_method: DeliveryMethod
+  status: string
+  ready_at: string | null
+  fulfilled_at: string | null
+}
+
+export function pickupOrderStatus(order: OrderFulfillment) {
+  if (order.delivery_method !== 'pickup') return null
+  if (order.status === 'cancelled') return 'shop.order_cancelled'
+  if (order.status !== 'paid') return null
+  if (order.fulfilled_at) return 'shop.order_collected'
+  if (order.ready_at) return 'shop.order_ready'
+  return 'shop.order_paid'
+}
 
 const trimmed = (max: number) => z.string().trim().min(1).max(max)
 

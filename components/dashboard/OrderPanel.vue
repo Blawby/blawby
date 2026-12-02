@@ -84,11 +84,12 @@ const { t } = useI18n()
 const dashboardApi = useDashboardApi()
 const order = ref<Order | null>(null)
 const error = ref('')
-interface OrderCapabilities { can_fulfill_order: boolean; can_read_payment: boolean }
+interface OrderCapabilities { can_fulfill_order: boolean; can_mark_order_ready: boolean; can_read_payment: boolean }
 const capabilities = ref<OrderCapabilities>()
 const isOrder = (value: unknown): value is { order: Order | null; capabilities: OrderCapabilities } =>
   isRecord(value) && (value.order === null || isRecord(value.order)) && isRecord(value.capabilities)
-  && typeof value.capabilities.can_fulfill_order === 'boolean' && typeof value.capabilities.can_read_payment === 'boolean'
+  && typeof value.capabilities.can_fulfill_order === 'boolean' && typeof value.capabilities.can_mark_order_ready === 'boolean'
+  && typeof value.capabilities.can_read_payment === 'boolean'
 async function load() {
   error.value = ''
   try {
@@ -127,7 +128,7 @@ const carrier = ref('')
 const tracking = ref('')
 const trackingUrl = ref('')
 const saving = ref(false)
-const canMarkReady = computed(() => order.value?.delivery_method === 'pickup' && order.value.ready_at === null)
+const canMarkReady = computed(() => capabilities.value?.can_mark_order_ready === true && order.value?.ready_at === null)
 // A field the server refused is said under that field until it is edited.
 const fieldErrors = reactive<Partial<Record<'carrier' | 'tracking_number' | 'tracking_url', string>>>({})
 async function fulfil() {

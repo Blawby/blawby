@@ -794,7 +794,7 @@ export async function markOrderReady(db: DbClient, input: { organizationId: stri
   const now = new Date().toISOString()
   const message = messageQueries({
     conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web',
-    body: `Order #${order.number} is ready for pickup at ${order.location_title}.`, dedupeKey: `order:${order.id}:ready`, occurredAt: now,
+    body: `Order #${order.number} is ready for pickup at ${order.location_title}.`, eventName: MEMBER_REPLY_EVENT, dedupeKey: `order:${order.id}:ready`, occurredAt: now,
     guard: { sql: 'changes() = 1', params: [] },
   })
   const results = await executeBatch(db, [

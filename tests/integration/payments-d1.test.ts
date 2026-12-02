@@ -48,7 +48,7 @@ import { createOrderCheckout, markOrderReady, quoteOrder, readOrder, saveShippin
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
 import orderReadyRoute from '../../server/api/dashboard/orders/[order_id]/ready.post.ts'
-import publicOrderRoute from '../../server/api/public/orders/[activity_id].get.ts'
+import publicOrderReceiptRoute from '../../server/api/public/orders/[activity_id].get.ts'
 import buyerPurchaseRoute from '../../server/api/account/bookings/[booking_type]/[record_id].get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import { executeMcpToolCall } from '../../server/utils/mcp-tools/index.ts'
@@ -2268,7 +2268,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   app.get('/api/dashboard/orders', listOrdersRoute)
   app.post('/api/dashboard/orders/:order_id/fulfill', fulfillOrderRoute)
   app.post('/api/dashboard/orders/:order_id/ready', orderReadyRoute)
-  app.get('/api/public/orders/:activity_id', publicOrderRoute)
+  app.get('/api/public/orders/:activity_id', publicOrderReceiptRoute)
   app.get('/api/account/bookings/:booking_type/:record_id', buyerPurchaseRoute)
   app.get('/api/messages/:conversation_id', readConversationRoute)
   const workerRequest = (path: string, cookie: string, body?: Record<string, unknown>) => Object.assign(

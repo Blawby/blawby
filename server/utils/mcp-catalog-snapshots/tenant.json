@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:37c51c0d585c619b6f18ddf3e0060c21dfc0d4b01385ddeb98db21fbfbccb4ff",
-  "documentationFingerprint": "sha256:51a96061726e17e0727ae27297324ac4bf33ec43a827d6e1f7cab25169717bf5",
+  "fingerprint": "sha256:a748e334868ed7c5df466401a596c904d4595a5c178908ef13505c1fc5fa449a",
+  "documentationFingerprint": "sha256:f64a0c2515c5dfcda08edbd22d1f7d173c21d67ae3fb2b8423bb7668023136f4",
   "tools": [
     {
       "name": "add_organization_language",
@@ -84293,681 +84293,723 @@
           }
         },
         "additionalProperties": false,
-        "oneOf": [
+        "allOf": [
           {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "content_blocks"
-                  ]
-                },
-                {
-                  "required": [
-                    "updated_at"
-                  ]
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "organization"
                 }
-              ]
+              }
             },
-            "properties": {
-              "resource_type": {
-                "const": "organization"
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "content_blocks"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "updated_at"
+                    ]
+                  }
+                ]
               },
-              "values": {
-                "additionalProperties": false,
-                "properties": {
-                  "brand_description": {
-                    "type": "string"
-                  },
-                  "compliance": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "disclaimer": {
-                        "type": "string"
-                      },
-                      "footer_disclaimer": {
-                        "type": "string"
-                      },
-                      "service_area": {
-                        "type": "string"
-                      }
+              "properties": {
+                "values": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "brand_description": {
+                      "type": "string"
                     },
-                    "type": "object"
-                  },
-                  "consultation": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "cta_label": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "inquiry_questions": {
-                    "additionalProperties": {
+                    "compliance": {
                       "additionalProperties": false,
                       "properties": {
-                        "choices": {
-                          "additionalProperties": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "help_text": {
+                        "disclaimer": {
                           "type": "string"
                         },
-                        "label": {
+                        "footer_disclaimer": {
+                          "type": "string"
+                        },
+                        "service_area": {
                           "type": "string"
                         }
                       },
                       "type": "object"
                     },
-                    "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
-                    "type": "object"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "navigation": {
-                    "additionalProperties": {
-                      "type": "string"
-                    },
-                    "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
-                    "type": "object"
-                  },
-                  "seo_description": {
-                    "type": "string"
-                  },
-                  "seo_title": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "content_blocks"
-                  ]
-                },
-                {
-                  "required": [
-                    "updated_at"
-                  ]
-                }
-              ]
-            },
-            "properties": {
-              "resource_type": {
-                "const": "business_location"
-              },
-              "values": {
-                "additionalProperties": false,
-                "properties": {
-                  "address": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "addressLines": {
-                        "items": {
-                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                          "type": "string"
-                        },
-                        "type": "array"
-                      },
-                      "administrativeArea": {
-                        "type": "string"
-                      },
-                      "locality": {
-                        "type": "string"
-                      },
-                      "sublocality": {
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "description": {
-                    "type": "string"
-                  },
-                  "seo_description": {
-                    "type": "string"
-                  },
-                  "seo_title": {
-                    "type": "string"
-                  },
-                  "short_description": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "content_blocks"
-                  ]
-                },
-                {
-                  "required": [
-                    "updated_at"
-                  ]
-                }
-              ]
-            },
-            "properties": {
-              "resource_type": {
-                "const": "product"
-              },
-              "values": {
-                "additionalProperties": false,
-                "properties": {
-                  "description": {
-                    "type": "string"
-                  },
-                  "details": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "allergens": {
-                        "description": "Allergens the merchant states this dish contains.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "carbon_monoxide_detector_details": {
-                        "description": "Share where each carbon monoxide alarm is located.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "climbing_structures_details": {
-                        "description": "Host-authored details about climbing or play structures. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "dangerous_animals_details": {
-                        "description": "Host-authored details about potentially dangerous animals. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "dietary_notes": {
-                        "description": "Merchant-stated dietary facts displayed with a dish.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "exterior_security_cameras_details": {
-                        "description": "Host-authored details about exterior security cameras. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "getting_around": {
-                        "description": "Host-authored transport and getting-around information for this home.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "guest_access": {
-                        "description": "The spaces and facilities guests can use during their stay.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "house_rules": {
-                        "description": "The host’s rules for guests staying in the home, shown with the listing.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "included_items": {
-                        "description": "Items or work included in the stated price, shown in their own public section.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "ingredients": {
-                        "description": "Ingredients shown in the dish details.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "interaction_with_guests": {
-                        "description": "How guests can contact the host and what support is available.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "limited_essentials_details": {
-                        "description": "Host-authored details about limited essential amenities. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "meeting_point": {
-                        "description": "Instructions shown in the meeting section; meeting mode and video links are set in scheduling.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "nearby_water_details": {
-                        "description": "Host-authored details about nearby water. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "neighborhood_description": {
-                        "description": "Host-authored information about the neighborhood around this home.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "no_property_parking_details": {
-                        "description": "Host-authored details about no parking on the property. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "noise_decibel_monitors_details": {
-                        "description": "Host-authored details about noise decibel monitors. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "noodle": {
-                        "description": "Authored noodle information shown as dish facts; these do not establish purchasable variants.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "other_details_to_note": {
-                        "description": "Additional information guests should know before booking.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "potential_noise_details": {
-                        "description": "Host-authored details about potential noise during stays. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "preparation": {
-                        "description": "Preparation instructions shown to customers before a session or appointment.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "pricing_note": {
-                        "description": "An explicitly stated price such as Market price; use only when no numeric price is set.",
-                        "maxLength": 1000,
-                        "minLength": 1,
-                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                        "type": "string"
-                      },
-                      "resident_pets_details": {
-                        "description": "Host-authored details about pets live on the property. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "shared_spaces_details": {
-                        "description": "Host-authored details about shared spaces. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "sizes": {
-                        "description": "Authored serving information; priced choices belong in variants.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "smoke_detector_details": {
-                        "description": "Share where each smoke alarm is located.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "soup": {
-                        "description": "Authored soup information shown with the dish.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "special_safety_considerations": {
-                        "description": "Other property features that guests should know could be unsafe, and why.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "stairs_required_details": {
-                        "description": "Host-authored details about guests must climb stairs. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "tagline": {
-                        "description": "A short sentence shown below the product title.",
-                        "maxLength": 1000,
-                        "minLength": 1,
-                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                        "type": "string"
-                      },
-                      "toppings": {
-                        "description": "Authored topping information; priced choices belong in variants.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "unprotected_heights_details": {
-                        "description": "Host-authored details about unprotected heights. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "unsecured_pool_details": {
-                        "description": "Host-authored details about unsecured pool or hot tub. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "weapons_on_property_details": {
-                        "description": "Host-authored details about weapons on the property. Requires its disclosure to be Yes.",
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      },
-                      "what_to_bring": {
-                        "description": "Items customers should bring, shown in the preparation section.",
-                        "items": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
-                        "maxItems": 100,
-                        "type": "array",
-                        "uniqueItems": true
-                      },
-                      "your_property": {
-                        "description": "The spaces and features guests should know about this home.",
-                        "maxLength": 10000,
-                        "minLength": 1,
-                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                        "type": "string"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "marketing_features": {
-                    "items": {
-                      "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "questions": {
-                    "additionalProperties": {
+                    "consultation": {
                       "additionalProperties": false,
                       "properties": {
-                        "choices": {
-                          "additionalProperties": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "help_text": {
-                          "type": "string"
-                        },
-                        "label": {
+                        "cta_label": {
                           "type": "string"
                         }
                       },
                       "type": "object"
                     },
-                    "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
-                    "type": "object"
-                  },
-                  "unit_label": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "content_blocks"
-                  ]
-                },
-                {
-                  "required": [
-                    "updated_at"
-                  ]
-                }
-              ]
-            },
-            "properties": {
-              "resource_type": {
-                "const": "collection"
-              },
-              "values": {
-                "additionalProperties": false,
-                "properties": {
-                  "description": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "content_blocks"
-                  ]
-                },
-                {
-                  "required": [
-                    "updated_at"
-                  ]
-                }
-              ]
-            },
-            "properties": {
-              "resource_type": {
-                "const": "article_category"
-              },
-              "values": {
-                "additionalProperties": false,
-                "properties": {
-                  "description": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "content_blocks"
-                  ]
-                },
-                {
-                  "required": [
-                    "updated_at"
-                  ]
-                }
-              ]
-            },
-            "properties": {
-              "resource_type": {
-                "const": "media_asset"
-              },
-              "values": {
-                "additionalProperties": false,
-                "properties": {
-                  "alt_text": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          {
-            "properties": {
-              "resource_type": {
-                "const": "content_document"
-              },
-              "values": {
-                "additionalProperties": false,
-                "properties": {
-                  "metadata": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "call_to_action": {
+                    "inquiry_questions": {
+                      "additionalProperties": {
                         "additionalProperties": false,
                         "properties": {
+                          "choices": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "help_text": {
+                            "type": "string"
+                          },
                           "label": {
-                            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                             "type": "string"
                           }
                         },
-                        "required": [
-                          "label"
-                        ],
                         "type": "object"
-                      }
+                      },
+                      "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
+                      "type": "object"
                     },
-                    "type": "object"
+                    "name": {
+                      "type": "string"
+                    },
+                    "navigation": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                      "type": "object"
+                    },
+                    "seo_description": {
+                      "type": "string"
+                    },
+                    "seo_title": {
+                      "type": "string"
+                    }
                   },
-                  "seo_keywords": {
-                    "type": [
-                      "string",
-                      "null"
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "business_location"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "content_blocks"
                     ]
                   },
-                  "summary": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "title": {
-                    "type": [
-                      "string",
-                      "null"
+                  {
+                    "required": [
+                      "updated_at"
                     ]
                   }
-                },
-                "type": "object"
+                ]
+              },
+              "properties": {
+                "values": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "address": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "addressLines": {
+                          "items": {
+                            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "administrativeArea": {
+                          "type": "string"
+                        },
+                        "locality": {
+                          "type": "string"
+                        },
+                        "sublocality": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "seo_description": {
+                      "type": "string"
+                    },
+                    "seo_title": {
+                      "type": "string"
+                    },
+                    "short_description": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "product"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "content_blocks"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "updated_at"
+                    ]
+                  }
+                ]
+              },
+              "properties": {
+                "values": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "allergens": {
+                          "description": "Allergens the merchant states this dish contains.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "carbon_monoxide_detector_details": {
+                          "description": "Share where each carbon monoxide alarm is located.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "climbing_structures_details": {
+                          "description": "Host-authored details about climbing or play structures. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "dangerous_animals_details": {
+                          "description": "Host-authored details about potentially dangerous animals. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "dietary_notes": {
+                          "description": "Merchant-stated dietary facts displayed with a dish.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "exterior_security_cameras_details": {
+                          "description": "Host-authored details about exterior security cameras. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "getting_around": {
+                          "description": "Host-authored transport and getting-around information for this home.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "guest_access": {
+                          "description": "The spaces and facilities guests can use during their stay.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "house_rules": {
+                          "description": "The host’s rules for guests staying in the home, shown with the listing.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "included_items": {
+                          "description": "Items or work included in the stated price, shown in their own public section.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "ingredients": {
+                          "description": "Ingredients shown in the dish details.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "interaction_with_guests": {
+                          "description": "How guests can contact the host and what support is available.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "limited_essentials_details": {
+                          "description": "Host-authored details about limited essential amenities. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "meeting_point": {
+                          "description": "Instructions shown in the meeting section; meeting mode and video links are set in scheduling.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "nearby_water_details": {
+                          "description": "Host-authored details about nearby water. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "neighborhood_description": {
+                          "description": "Host-authored information about the neighborhood around this home.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "no_property_parking_details": {
+                          "description": "Host-authored details about no parking on the property. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "noise_decibel_monitors_details": {
+                          "description": "Host-authored details about noise decibel monitors. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "noodle": {
+                          "description": "Authored noodle information shown as dish facts; these do not establish purchasable variants.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "other_details_to_note": {
+                          "description": "Additional information guests should know before booking.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "potential_noise_details": {
+                          "description": "Host-authored details about potential noise during stays. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "preparation": {
+                          "description": "Preparation instructions shown to customers before a session or appointment.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "pricing_note": {
+                          "description": "An explicitly stated price such as Market price; use only when no numeric price is set.",
+                          "maxLength": 1000,
+                          "minLength": 1,
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                          "type": "string"
+                        },
+                        "resident_pets_details": {
+                          "description": "Host-authored details about pets live on the property. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "shared_spaces_details": {
+                          "description": "Host-authored details about shared spaces. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "sizes": {
+                          "description": "Authored serving information; priced choices belong in variants.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "smoke_detector_details": {
+                          "description": "Share where each smoke alarm is located.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "soup": {
+                          "description": "Authored soup information shown with the dish.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "special_safety_considerations": {
+                          "description": "Other property features that guests should know could be unsafe, and why.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "stairs_required_details": {
+                          "description": "Host-authored details about guests must climb stairs. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "tagline": {
+                          "description": "A short sentence shown below the product title.",
+                          "maxLength": 1000,
+                          "minLength": 1,
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                          "type": "string"
+                        },
+                        "toppings": {
+                          "description": "Authored topping information; priced choices belong in variants.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "unprotected_heights_details": {
+                          "description": "Host-authored details about unprotected heights. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "unsecured_pool_details": {
+                          "description": "Host-authored details about unsecured pool or hot tub. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "weapons_on_property_details": {
+                          "description": "Host-authored details about weapons on the property. Requires its disclosure to be Yes.",
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        },
+                        "what_to_bring": {
+                          "description": "Items customers should bring, shown in the preparation section.",
+                          "items": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "your_property": {
+                          "description": "The spaces and features guests should know about this home.",
+                          "maxLength": 10000,
+                          "minLength": 1,
+                          "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "marketing_features": {
+                      "items": {
+                        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "questions": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "choices": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "help_text": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
+                      "type": "object"
+                    },
+                    "unit_label": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "collection"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "content_blocks"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "updated_at"
+                    ]
+                  }
+                ]
+              },
+              "properties": {
+                "values": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "article_category"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "content_blocks"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "updated_at"
+                    ]
+                  }
+                ]
+              },
+              "properties": {
+                "values": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "media_asset"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "content_blocks"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "updated_at"
+                    ]
+                  }
+                ]
+              },
+              "properties": {
+                "values": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alt_text": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "content_document"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "values": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "metadata": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "call_to_action": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": {
+                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "label"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "seo_keywords": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "summary": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                }
               }
             }
           }
@@ -106851,589 +106893,625 @@
       "description": "Atomically replace 1–250 exact resource translations for one language. Omitted resources retain their translations; any invalid item rejects the batch. Uses supplied translations without generating them.",
       "inputSchema": {
         "additionalProperties": false,
-        "oneOf": [
+        "allOf": [
           {
-            "properties": {
-              "items": {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "organization"
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "items": {
-                  "properties": {
-                    "values": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "brand_description": {
-                          "type": "string"
-                        },
-                        "compliance": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "disclaimer": {
-                              "type": "string"
-                            },
-                            "footer_disclaimer": {
-                              "type": "string"
-                            },
-                            "service_area": {
-                              "type": "string"
-                            }
+                  "items": {
+                    "properties": {
+                      "values": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "brand_description": {
+                            "type": "string"
                           },
-                          "type": "object"
-                        },
-                        "consultation": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "cta_label": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        "inquiry_questions": {
-                          "additionalProperties": {
+                          "compliance": {
                             "additionalProperties": false,
                             "properties": {
-                              "choices": {
-                                "additionalProperties": {
-                                  "type": "string"
-                                },
-                                "type": "object"
-                              },
-                              "help_text": {
+                              "disclaimer": {
                                 "type": "string"
                               },
-                              "label": {
+                              "footer_disclaimer": {
+                                "type": "string"
+                              },
+                              "service_area": {
                                 "type": "string"
                               }
                             },
                             "type": "object"
                           },
-                          "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
-                          "type": "object"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "navigation": {
-                          "additionalProperties": {
+                          "consultation": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cta_label": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "inquiry_questions": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "choices": {
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  },
+                                  "type": "object"
+                                },
+                                "help_text": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
+                            "type": "object"
+                          },
+                          "name": {
                             "type": "string"
                           },
-                          "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
-                          "type": "object"
+                          "navigation": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Translations keyed by the source text, with \".\" written %2E and \"%\" written %25.",
+                            "type": "object"
+                          },
+                          "seo_description": {
+                            "type": "string"
+                          },
+                          "seo_title": {
+                            "type": "string"
+                          }
                         },
-                        "seo_description": {
-                          "type": "string"
-                        },
-                        "seo_title": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
+                        "type": "object"
+                      }
                     }
-                  }
-                },
-                "type": "array"
-              },
-              "resource_type": {
-                "const": "organization"
+                  },
+                  "type": "array"
+                }
               }
             }
           },
           {
-            "properties": {
-              "items": {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "business_location"
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "items": {
-                  "properties": {
-                    "values": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "address": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "addressLines": {
-                              "items": {
+                  "items": {
+                    "properties": {
+                      "values": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "address": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "addressLines": {
+                                "items": {
+                                  "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "administrativeArea": {
+                                "type": "string"
+                              },
+                              "locality": {
+                                "type": "string"
+                              },
+                              "sublocality": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "seo_description": {
+                            "type": "string"
+                          },
+                          "seo_title": {
+                            "type": "string"
+                          },
+                          "short_description": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "product"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "items": {
+                  "items": {
+                    "properties": {
+                      "values": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "details": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "allergens": {
+                                "description": "Allergens the merchant states this dish contains.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "carbon_monoxide_detector_details": {
+                                "description": "Share where each carbon monoxide alarm is located.",
+                                "maxLength": 300,
+                                "minLength": 1,
                                 "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                                 "type": "string"
                               },
-                              "type": "array"
-                            },
-                            "administrativeArea": {
-                              "type": "string"
-                            },
-                            "locality": {
-                              "type": "string"
-                            },
-                            "sublocality": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "seo_description": {
-                          "type": "string"
-                        },
-                        "seo_title": {
-                          "type": "string"
-                        },
-                        "short_description": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  }
-                },
-                "type": "array"
-              },
-              "resource_type": {
-                "const": "business_location"
-              }
-            }
-          },
-          {
-            "properties": {
-              "items": {
-                "items": {
-                  "properties": {
-                    "values": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "description": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "allergens": {
-                              "description": "Allergens the merchant states this dish contains.",
-                              "items": {
-                                "maxLength": 1000,
+                              "climbing_structures_details": {
+                                "description": "Host-authored details about climbing or play structures. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
                                 "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                                 "type": "string"
                               },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "carbon_monoxide_detector_details": {
-                              "description": "Share where each carbon monoxide alarm is located.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "climbing_structures_details": {
-                              "description": "Host-authored details about climbing or play structures. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "dangerous_animals_details": {
-                              "description": "Host-authored details about potentially dangerous animals. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "dietary_notes": {
-                              "description": "Merchant-stated dietary facts displayed with a dish.",
-                              "items": {
-                                "maxLength": 1000,
+                              "dangerous_animals_details": {
+                                "description": "Host-authored details about potentially dangerous animals. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
                                 "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                                 "type": "string"
                               },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "exterior_security_cameras_details": {
-                              "description": "Host-authored details about exterior security cameras. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "getting_around": {
-                              "description": "Host-authored transport and getting-around information for this home.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "guest_access": {
-                              "description": "The spaces and facilities guests can use during their stay.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "house_rules": {
-                              "description": "The host’s rules for guests staying in the home, shown with the listing.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "included_items": {
-                              "description": "Items or work included in the stated price, shown in their own public section.",
-                              "items": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "ingredients": {
-                              "description": "Ingredients shown in the dish details.",
-                              "items": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "interaction_with_guests": {
-                              "description": "How guests can contact the host and what support is available.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "limited_essentials_details": {
-                              "description": "Host-authored details about limited essential amenities. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "meeting_point": {
-                              "description": "Instructions shown in the meeting section; meeting mode and video links are set in scheduling.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "nearby_water_details": {
-                              "description": "Host-authored details about nearby water. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "neighborhood_description": {
-                              "description": "Host-authored information about the neighborhood around this home.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "no_property_parking_details": {
-                              "description": "Host-authored details about no parking on the property. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "noise_decibel_monitors_details": {
-                              "description": "Host-authored details about noise decibel monitors. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "noodle": {
-                              "description": "Authored noodle information shown as dish facts; these do not establish purchasable variants.",
-                              "items": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "other_details_to_note": {
-                              "description": "Additional information guests should know before booking.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "potential_noise_details": {
-                              "description": "Host-authored details about potential noise during stays. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "preparation": {
-                              "description": "Preparation instructions shown to customers before a session or appointment.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "pricing_note": {
-                              "description": "An explicitly stated price such as Market price; use only when no numeric price is set.",
-                              "maxLength": 1000,
-                              "minLength": 1,
-                              "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                              "type": "string"
-                            },
-                            "resident_pets_details": {
-                              "description": "Host-authored details about pets live on the property. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "shared_spaces_details": {
-                              "description": "Host-authored details about shared spaces. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "sizes": {
-                              "description": "Authored serving information; priced choices belong in variants.",
-                              "items": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "smoke_detector_details": {
-                              "description": "Share where each smoke alarm is located.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "soup": {
-                              "description": "Authored soup information shown with the dish.",
-                              "items": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "special_safety_considerations": {
-                              "description": "Other property features that guests should know could be unsafe, and why.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "stairs_required_details": {
-                              "description": "Host-authored details about guests must climb stairs. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "tagline": {
-                              "description": "A short sentence shown below the product title.",
-                              "maxLength": 1000,
-                              "minLength": 1,
-                              "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                              "type": "string"
-                            },
-                            "toppings": {
-                              "description": "Authored topping information; priced choices belong in variants.",
-                              "items": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "unprotected_heights_details": {
-                              "description": "Host-authored details about unprotected heights. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "unsecured_pool_details": {
-                              "description": "Host-authored details about unsecured pool or hot tub. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "weapons_on_property_details": {
-                              "description": "Host-authored details about weapons on the property. Requires its disclosure to be Yes.",
-                              "maxLength": 300,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            },
-                            "what_to_bring": {
-                              "description": "Items customers should bring, shown in the preparation section.",
-                              "items": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
-                              },
-                              "maxItems": 100,
-                              "type": "array",
-                              "uniqueItems": true
-                            },
-                            "your_property": {
-                              "description": "The spaces and features guests should know about this home.",
-                              "maxLength": 10000,
-                              "minLength": 1,
-                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        "marketing_features": {
-                          "items": {
-                            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-                            "type": "string"
-                          },
-                          "type": "array"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "questions": {
-                          "additionalProperties": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "choices": {
-                                "additionalProperties": {
+                              "dietary_notes": {
+                                "description": "Merchant-stated dietary facts displayed with a dish.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
                                   "type": "string"
                                 },
-                                "type": "object"
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
                               },
-                              "help_text": {
+                              "exterior_security_cameras_details": {
+                                "description": "Host-authored details about exterior security cameras. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                                 "type": "string"
                               },
-                              "label": {
+                              "getting_around": {
+                                "description": "Host-authored transport and getting-around information for this home.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "guest_access": {
+                                "description": "The spaces and facilities guests can use during their stay.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "house_rules": {
+                                "description": "The host’s rules for guests staying in the home, shown with the listing.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "included_items": {
+                                "description": "Items or work included in the stated price, shown in their own public section.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "ingredients": {
+                                "description": "Ingredients shown in the dish details.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "interaction_with_guests": {
+                                "description": "How guests can contact the host and what support is available.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "limited_essentials_details": {
+                                "description": "Host-authored details about limited essential amenities. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "meeting_point": {
+                                "description": "Instructions shown in the meeting section; meeting mode and video links are set in scheduling.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "nearby_water_details": {
+                                "description": "Host-authored details about nearby water. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "neighborhood_description": {
+                                "description": "Host-authored information about the neighborhood around this home.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "no_property_parking_details": {
+                                "description": "Host-authored details about no parking on the property. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "noise_decibel_monitors_details": {
+                                "description": "Host-authored details about noise decibel monitors. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "noodle": {
+                                "description": "Authored noodle information shown as dish facts; these do not establish purchasable variants.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "other_details_to_note": {
+                                "description": "Additional information guests should know before booking.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "potential_noise_details": {
+                                "description": "Host-authored details about potential noise during stays. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "preparation": {
+                                "description": "Preparation instructions shown to customers before a session or appointment.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "pricing_note": {
+                                "description": "An explicitly stated price such as Market price; use only when no numeric price is set.",
+                                "maxLength": 1000,
+                                "minLength": 1,
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                "type": "string"
+                              },
+                              "resident_pets_details": {
+                                "description": "Host-authored details about pets live on the property. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "shared_spaces_details": {
+                                "description": "Host-authored details about shared spaces. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "sizes": {
+                                "description": "Authored serving information; priced choices belong in variants.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "smoke_detector_details": {
+                                "description": "Share where each smoke alarm is located.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "soup": {
+                                "description": "Authored soup information shown with the dish.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "special_safety_considerations": {
+                                "description": "Other property features that guests should know could be unsafe, and why.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "stairs_required_details": {
+                                "description": "Host-authored details about guests must climb stairs. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "tagline": {
+                                "description": "A short sentence shown below the product title.",
+                                "maxLength": 1000,
+                                "minLength": 1,
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                "type": "string"
+                              },
+                              "toppings": {
+                                "description": "Authored topping information; priced choices belong in variants.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "unprotected_heights_details": {
+                                "description": "Host-authored details about unprotected heights. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "unsecured_pool_details": {
+                                "description": "Host-authored details about unsecured pool or hot tub. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "weapons_on_property_details": {
+                                "description": "Host-authored details about weapons on the property. Requires its disclosure to be Yes.",
+                                "maxLength": 300,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                                "type": "string"
+                              },
+                              "what_to_bring": {
+                                "description": "Items customers should bring, shown in the preparation section.",
+                                "items": {
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "your_property": {
+                                "description": "The spaces and features guests should know about this home.",
+                                "maxLength": 10000,
+                                "minLength": 1,
+                                "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                                 "type": "string"
                               }
                             },
                             "type": "object"
                           },
-                          "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
-                          "type": "object"
+                          "marketing_features": {
+                            "items": {
+                              "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "questions": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "choices": {
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  },
+                                  "type": "object"
+                                },
+                                "help_text": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "description": "Translated question wording keyed by question ID: { label?, help_text?, choices?: { <choice ID>: label } }.",
+                            "type": "object"
+                          },
+                          "unit_label": {
+                            "type": "string"
+                          }
                         },
-                        "unit_label": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
+                        "type": "object"
+                      }
                     }
-                  }
-                },
-                "type": "array"
-              },
-              "resource_type": {
-                "const": "product"
+                  },
+                  "type": "array"
+                }
               }
             }
           },
           {
-            "properties": {
-              "items": {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "collection"
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "items": {
-                  "properties": {
-                    "values": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "description": {
-                          "type": "string"
+                  "items": {
+                    "properties": {
+                      "values": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
                         },
-                        "name": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
+                        "type": "object"
+                      }
                     }
-                  }
-                },
-                "type": "array"
-              },
-              "resource_type": {
-                "const": "collection"
+                  },
+                  "type": "array"
+                }
               }
             }
           },
           {
-            "properties": {
-              "items": {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "article_category"
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "items": {
-                  "properties": {
-                    "values": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "description": {
-                          "type": "string"
+                  "items": {
+                    "properties": {
+                      "values": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
                         },
-                        "name": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
+                        "type": "object"
+                      }
                     }
-                  }
-                },
-                "type": "array"
-              },
-              "resource_type": {
-                "const": "article_category"
+                  },
+                  "type": "array"
+                }
               }
             }
           },
           {
-            "properties": {
-              "items": {
+            "if": {
+              "properties": {
+                "resource_type": {
+                  "const": "media_asset"
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "items": {
-                  "properties": {
-                    "values": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "alt_text": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
+                  "items": {
+                    "properties": {
+                      "values": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "alt_text": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
                     }
-                  }
-                },
-                "type": "array"
-              },
-              "resource_type": {
-                "const": "media_asset"
+                  },
+                  "type": "array"
+                }
               }
             }
           }

@@ -424,6 +424,7 @@ export interface OrderCheckoutInput {
   lines: unknown; delivery: unknown; shipping_details: unknown
   guest: { name: unknown; email: unknown; phone: unknown }; note: unknown
   idempotencyKey: string
+  admitNewPurchase?: () => Promise<void>
   origin: { request: { headers: Headers }; pageEventId: string | null } | null
   seller?: Awaited<ReturnType<typeof readCheckoutSeller>>
 }
@@ -469,6 +470,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     await publishEvent(env, { type: 'payment.checkout_started', organization_id: input.organizationId, payment_id: previous.id, saved_cards_offered: savedCards })
     return handoff
   }
+  if (attempt === 1) await input.admitNewPurchase?.()
   const quote = await quoteOrder(db, input.organizationId, { lines: input.lines, delivery: input.delivery })
   if (quote.delivery_method === null) throw new Error('A checkout quote has no delivery')
   let shipping: OrderSnapshot['shipping'] = null

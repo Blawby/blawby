@@ -5634,5 +5634,8 @@
   "vertical.service.word": "상담",
   "vertical.thank_you": "{name}님, 감사합니다!",
   "vertical.time": "시간",
-  "vertical.what_guests_say": "고객 후기."
+  "vertical.what_guests_say": "고객 후기.",
+  "cms_metadata.messages.payment_received": "결제를 받았습니다",
+  "site.photos.play_video_title": "동영상 재생, {title}",
+  "site.photos.open_media_title": "미디어 열기, {title}"
 }

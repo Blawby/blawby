@@ -5634,5 +5634,8 @@
   "vertical.service.word": "การปรึกษา",
   "vertical.thank_you": "ขอบคุณ {name}!",
   "vertical.time": "เวลา",
-  "vertical.what_guests_say": "สิ่งที่แขกพูดถึง"
+  "vertical.what_guests_say": "สิ่งที่แขกพูดถึง",
+  "cms_metadata.messages.payment_received": "ได้รับการชำระเงินแล้ว",
+  "site.photos.play_video_title": "เล่นวิดีโอ {title}",
+  "site.photos.open_media_title": "เปิดสื่อ {title}"
 }

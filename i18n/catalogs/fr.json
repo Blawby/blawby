@@ -5634,5 +5634,8 @@
   "vertical.service.word": "consultation",
   "vertical.thank_you": "Merci, {name} !",
   "vertical.time": "Heure",
-  "vertical.what_guests_say": "Ce que disent nos clients."
+  "vertical.what_guests_say": "Ce que disent nos clients.",
+  "cms_metadata.messages.payment_received": "Paiement reçu",
+  "site.photos.play_video_title": "Lire la vidéo, {title}",
+  "site.photos.open_media_title": "Ouvrir le média, {title}"
 }

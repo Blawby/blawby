@@ -723,7 +723,9 @@ export default {
       "category_menu": "Menu",
       "category_team": "Team",
       "category_other": "Other",
-      "meta_description": "{count} photos from {location} at {organization}."
+      "meta_description": "{count} photos from {location} at {organization}.",
+      "play_video_title": "Play video, {title}",
+      "open_media_title": "Open media, {title}"
     },
     "carousel": {
       "previous": "Previous",
@@ -2273,7 +2275,8 @@ export default {
       "actor_declined_the_consultation": "{actor} declined the consultation",
       "actor_marked_the_consultation_as_a_no_show": "{actor} marked the consultation as a no-show",
       "booker": "Booker",
-      "host": "Host"
+      "host": "Host",
+      "payment_received": "Payment received"
     },
     "today": {
       "today": "today",

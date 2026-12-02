@@ -5634,5 +5634,8 @@
   "vertical.service.word": "相談",
   "vertical.thank_you": "{name}様、ありがとうございます。",
   "vertical.time": "時間",
-  "vertical.what_guests_say": "お客様の声。"
+  "vertical.what_guests_say": "お客様の声。",
+  "cms_metadata.messages.payment_received": "支払いを受領しました",
+  "site.photos.play_video_title": "動画を再生、{title}",
+  "site.photos.open_media_title": "メディアを開く、{title}"
 }

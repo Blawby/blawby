@@ -1,5 +1,5 @@
 <template>
-  <section v-if="page.recipe === 'products'" :id="block.id" class="kc-product-workflows" data-parity-section="workflows">
+  <section v-if="page.recipe === 'products'" class="kc-product-workflows" data-parity-section="workflows">
     <div class="kc-product-workflows__inner">
       <div>
         <p class="kc-product-eyebrow">{{ eyebrow }}</p>

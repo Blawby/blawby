@@ -5634,5 +5634,8 @@
   "vertical.service.word": "consulenza",
   "vertical.thank_you": "Grazie, {name}!",
   "vertical.time": "Orario",
-  "vertical.what_guests_say": "Cosa dicono i nostri ospiti."
+  "vertical.what_guests_say": "Cosa dicono i nostri ospiti.",
+  "cms_metadata.messages.payment_received": "Pagamento ricevuto",
+  "site.photos.play_video_title": "Riproduci video, {title}",
+  "site.photos.open_media_title": "Apri contenuto multimediale, {title}"
 }

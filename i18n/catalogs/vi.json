@@ -5634,5 +5634,8 @@
   "vertical.service.word": "buổi tư vấn",
   "vertical.thank_you": "Cảm ơn bạn, {name}.",
   "vertical.time": "Giờ",
-  "vertical.what_guests_say": "Khách hàng nói gì."
+  "vertical.what_guests_say": "Khách hàng nói gì.",
+  "cms_metadata.messages.payment_received": "Đã nhận thanh toán",
+  "site.photos.play_video_title": "Phát video, {title}",
+  "site.photos.open_media_title": "Mở nội dung đa phương tiện, {title}"
 }

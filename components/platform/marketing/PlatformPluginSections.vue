@@ -1,5 +1,5 @@
 <template>
-  <section :id="block.id" class="kc-mcp-connect" data-parity-section="connect">
+  <section class="kc-mcp-connect" data-parity-section="connect">
     <div class="kc-mcp-connect__inner">
       <div class="kc-mcp-connect__heading">
         <h2>{{ title }}</h2>

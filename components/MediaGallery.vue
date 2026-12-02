@@ -14,7 +14,7 @@
         @select="productIndex = $event"
       >
         <template #default="{ item, index }">
-          <button type="button" class="relative block w-full overflow-hidden border-0 bg-transparent p-0 text-left" :aria-label="item.kind === 'video' ? `Play video, ${title}` : `Open media, ${title}`" @click="openLightbox(index)">
+          <button type="button" class="relative block w-full overflow-hidden border-0 bg-transparent p-0 text-left" :aria-label="item.kind === 'video' ? t('site.photos.play_video_title', { title }) : t('site.photos.open_media_title', { title })" @click="openLightbox(index)">
             <MediaPreview :item="item" :fill="false" fit="contain" :loading="index === 0 ? 'eager' : 'lazy'" />
           </button>
         </template>
@@ -26,7 +26,7 @@
       v-else-if="items.length === 1"
       type="button"
       class="relative block aspect-4/3 w-full overflow-hidden border-0 bg-transparent p-0 text-left lg:h-[520px]"
-      :aria-label="items[0]?.kind === 'video' ? `Play video, ${title}` : `Open media, ${title}`"
+      :aria-label="items[0]?.kind === 'video' ? t('site.photos.play_video_title', { title }) : t('site.photos.open_media_title', { title })"
       @click="openLightbox(0)"
     >
       <MediaPreview :item="items[0]!" />
@@ -39,7 +39,7 @@
         <button
           type="button"
           class="relative block aspect-4/3 w-full overflow-hidden border-0 bg-transparent p-0 text-left md:hidden"
-          :aria-label="items[0]?.kind === 'video' ? `Play video, ${title}` : `Open media, ${title}`"
+          :aria-label="items[0]?.kind === 'video' ? t('site.photos.play_video_title', { title }) : t('site.photos.open_media_title', { title })"
           @click="openLightbox(0)"
         >
           <MediaPreview :item="items[0]!" />
@@ -53,7 +53,7 @@
             type="button"
             class="group relative h-full w-full overflow-hidden border-0 bg-transparent p-0 text-left focus:outline-none"
             :class="index === 0 ? 'col-span-2 row-span-2' : 'col-span-1 row-span-1'"
-            :aria-label="item.kind === 'video' ? `Play video, ${title}` : `Open media, ${title}`"
+            :aria-label="item.kind === 'video' ? t('site.photos.play_video_title', { title }) : t('site.photos.open_media_title', { title })"
             @click="openLightbox(index)"
           >
             <MediaPreview :item="item" class="transition duration-300 group-hover:brightness-95" />
@@ -83,7 +83,7 @@
           type="button"
           class="group relative h-full w-full overflow-hidden border-0 bg-transparent p-0 text-left focus:outline-none"
           :class="items.length === 3 && index === 0 ? 'row-span-2' : ''"
-          :aria-label="item.kind === 'video' ? `Play video, ${title}` : `Open media, ${title}`"
+          :aria-label="item.kind === 'video' ? t('site.photos.play_video_title', { title }) : t('site.photos.open_media_title', { title })"
           @click="openLightbox(index)"
         >
           <MediaPreview :item="item" class="transition duration-300 group-hover:brightness-95" />

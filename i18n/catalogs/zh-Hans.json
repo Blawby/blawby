@@ -5634,5 +5634,8 @@
   "vertical.service.word": "咨询",
   "vertical.thank_you": "谢谢您，{name}！",
   "vertical.time": "时间",
-  "vertical.what_guests_say": "顾客怎么说。"
+  "vertical.what_guests_say": "顾客怎么说。",
+  "cms_metadata.messages.payment_received": "已收到付款",
+  "site.photos.play_video_title": "播放视频，{title}",
+  "site.photos.open_media_title": "打开媒体，{title}"
 }

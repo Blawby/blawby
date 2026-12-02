@@ -137,7 +137,7 @@ function eventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'pay
       ? airbnb ? platformText(locale, 'cms_metadata.messages.your_change_was_withdrawn_on_airbnb') : platformText(locale, 'cms_metadata.messages.your_change_was_withdrawn')
       : airbnb ? platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn_on_airbnb', { guest: guestName }) : platformText(locale, 'cms_metadata.messages.guest_s_change_was_withdrawn', { guest: guestName })
   }
-  if (name === 'payment.payment_captured') return platformText(locale, 'cms_metadata.messages.congratulations_business', { business: actor })
+  if (name === 'payment.payment_captured') return buyer ? platformText(locale, 'cms_metadata.messages.payment_received') : platformText(locale, 'cms_metadata.messages.congratulations_business', { business: actor })
   if (name === 'payment.payment_failed') return platformText(locale, 'cms_metadata.registry.payment_failed_17aadc')
   if (name === 'payment.refund_pending') return platformText(locale, 'cms_metadata.messages.refund_pending')
   if (name === 'payment.refund_succeeded') return platformText(locale, 'cms_metadata.messages.refund_processed')

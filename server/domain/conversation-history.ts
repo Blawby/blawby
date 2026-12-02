@@ -122,7 +122,16 @@ function entryText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-function eventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'payload_json'>, actor: string, guestName: string, buyer: boolean, airbnb: boolean, locale: string, productKind: ProductKind | null, vertical: string | null, orderNumber: number | null, reader?: { userId: string; booker: boolean }): string {
+/** The person named by a recorded activity, as the transcript and inbox both show it. */
+export function conversationEventActor(message: Pick<MessageRow, 'event_name' | 'author_kind' | 'author_user_id'>, context: { userId: string; primaryGuestId: string | null; buyer: boolean; name: string | null; guestName: string; organizationName: string; locale: string }): string {
+  const mine = message.author_user_id === context.userId
+  const role = messageRole(message, context.primaryGuestId)
+  const you = platformText(context.locale, 'cms.you_08b041')
+  if (message.event_name?.startsWith('agreement.')) return mine ? you : context.name ? firstName(context.name) : role === 'guest' ? context.guestName : context.organizationName
+  return role === 'guest' ? context.buyer ? you : context.guestName : mine ? you : !context.buyer && context.name ? firstName(context.name) : context.organizationName
+}
+
+export function conversationEventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'payload_json'>, actor: string, guestName: string, buyer: boolean, airbnb: boolean, locale: string, productKind: ProductKind | null, vertical: string | null, orderNumber: number | null, reader?: { userId: string; booker: boolean }): string {
   const name = message.event_name ?? ''
   const action = name.split('.').at(-1)
   const reservation = name.startsWith('stay.') || airbnb
@@ -216,11 +225,9 @@ function presentEntries(
     const mine = message.author_user_id === userId
     if (isEventMessage(message)) {
       // Every party to an agreement signs as themselves, so its record names each one.
-      const actor = message.event_name?.startsWith('agreement.') ? mine ? platformText(locale, 'cms.you_08b041') : name ? firstName(name) : authorKind === 'guest' ? guestName : context.organization_name
-        : authorKind === 'guest' ? guestViewer ? platformText(locale, 'cms.you_08b041') : guestName
-        : mine ? platformText(locale, 'cms.you_08b041') : !guestViewer && name ? firstName(name) : context.organization_name
+      const actor = conversationEventActor(message, { userId, primaryGuestId: conversation.user_id, buyer: guestViewer, name, guestName, organizationName: context.organization_name, locale })
       items.push({ type: 'event', id: message.id, sequence: message.sequence, sent_at: message.occurred_at,
-        text: eventText(message, actor, guestName, guestViewer, Boolean(airbnb), locale, context.product_kind, context.vertical, context.order_number, mine ? undefined : { userId, booker: guestViewer && conversation.user_id === userId }),
+        text: conversationEventText(message, actor, guestName, guestViewer, Boolean(airbnb), locale, context.product_kind, context.vertical, context.order_number, mine ? undefined : { userId, booker: guestViewer && conversation.user_id === userId }),
         ...(message.event_name === 'agreement.sent' ? { agreement: true as const } : {}) })
       continue
     }

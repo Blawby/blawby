@@ -47,7 +47,7 @@
           <DashboardSurface :presentation="dashboardPresentation" as="button" type="button" :class="cardClass" data-testid="card-signers" @click="openSigners">
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-semibold text-highlighted">{{ $t('cms.signers') }}</span>
-              <span class="mt-1 block text-sm text-muted">{{ chosenSigners.length ? chosenSigners.map(signer => signer.role === 'host' ? `${signer.name} (you, last)` : signer.name).join(', ') : $t('cms.choose_who_signs') }}</span>
+              <span class="mt-1 block text-sm text-muted">{{ chosenSigners.length ? signerSummary : $t('cms.choose_who_signs') }}</span>
             </span>
             <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ $t('cms.edit') }}</span>
           </DashboardSurface>
@@ -200,7 +200,7 @@ import { depositStatusLine } from '~/shared/deposits'
 import { formatMinorAmount } from '~/shared/prices'
 import { isRecord } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 
 definePageMeta({ layout: 'dashboard' })
@@ -222,9 +222,9 @@ const depositLine = computed(() => {
   if (!deposit) return null
   const currency = deposit.currency
   if (!isCurrencyCode(currency)) throw new Error(t('cms.unsupported_deposit_currency_value_1', { value_1: currency }))
-  return depositStatusLine(deposit, minor => formatMinorAmount(minor, currency))
+  return depositStatusLine(deposit, minor => formatMinorAmount(minor, currency, locale.value), locale.value)
 })
-const leadLine = computed(() => context.value?.current ? 'The document for this booking and who has signed it.' : 'Send this booking’s agreement for signing. You sign last.')
+const leadLine = computed(() => context.value?.current ? t('cms.agreement_document_status') : t('cms.agreement_sign_last'))
 
 const error = ref('')
 const busy = ref<'store' | 'cancel' | null>(null)
@@ -234,10 +234,11 @@ const storePicker = ref<HTMLInputElement | null>(null)
 /** The document being prepared: the PDF, who signs it and where. Nothing is saved until it is sent. */
 const draft = reactive<{ file: File | null; signers: Signer[]; fields: AgreementField[] }>({ file: null, signers: [], fields: [] })
 // Every guest on the booking signs unless the business takes them off; the business itself signs last.
-watch(() => context.value?.signers, available => {
-  if (available && !draft.signers.length) draft.signers = available.map(signer => ({ ...signer }))
+watch(() => context.value?.signers, (available, previous) => {
+  if (available && !previous) draft.signers = available.map(signer => ({ ...signer }))
 }, { immediate: true })
 const chosenSigners = computed(() => [...draft.signers.filter(signer => signer.role === 'guest'), ...draft.signers.filter(signer => signer.role === 'host')])
+const signerSummary = computed(() => new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(chosenSigners.value.map(signer => signer.role === 'host' ? t('cms.agreement_host_last', { name: signer.name }) : signer.name)))
 const draftReady = computed(() => draft.file !== null && chosenSigners.value.some(signer => signer.role === 'guest'))
 
 const signersOpen = ref(false)
@@ -443,7 +444,7 @@ function drag(event: PointerEvent, field: AgreementField) {
 
 /** The first signer without a signature placed, whom the server would refuse the request for. */
 const unplaced = computed(() => chosenSigners.value.find(signer => !draft.fields.some(field => field.signer_key === signer.key && field.kind === 'signature')) ?? null)
-const readiness = computed(() => unplaced.value ? `Add a signature for ${unplaced.value.role === 'host' ? 'yourself' : unplaced.value.name}` : 'Everyone has a signature placed')
+const readiness = computed(() => unplaced.value ? unplaced.value.role === 'host' ? t('cms.agreement_add_own_signature') : t('cms.agreement_add_signature', { name: unplaced.value.name }) : t('cms.agreement_signatures_placed'))
 
 async function send() {
   if (!draft.file || !context.value || unplaced.value || sending.value) return

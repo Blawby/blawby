@@ -48,19 +48,20 @@
 <script setup lang="ts">
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import { insightsOverviewSchema, type InsightsOverview } from '~/shared/insights'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const route = useRoute()
 const api = useDashboardApi()
 const days = ref('7')
 const ranges = [{ days: '7', get label() { return t('cms.last_7_days') } }, { days: '30', get label() { return t('cms.last_30_days') } }, { days: '365', get label() { return t('cms.last_365_days') } }]
 const showAll = ref(false), showIssues = ref(false), showIndex = ref(false)
-const { data: reading, error, status } = await useAsyncData(() => `insights-overview:${route.params.org_slug}:${days.value}`, async () => {
+const { data: reading, error, status } = await useAsyncData(() => `insights-overview:${route.params.org_slug}:${days.value}:${locale.value}`, async () => {
   const organization = String(route.params.org_slug)
-  const overview = await api<InsightsOverview>('/api/dashboard/insights/overview', { query: { days: days.value }, validate: (value): value is InsightsOverview => insightsOverviewSchema.safeParse(value).success })
-  return { organization, overview }
+  const requestedLocale = locale.value
+  const overview = await api<InsightsOverview>('/api/dashboard/insights/overview', { query: { days: days.value, locale: requestedLocale }, validate: (value): value is InsightsOverview => insightsOverviewSchema.safeParse(value).success })
+  return { organization, locale: requestedLocale, overview }
 })
-const data = computed(() => reading.value?.organization === String(route.params.org_slug) ? reading.value.overview : null)
+const data = computed(() => reading.value?.organization === String(route.params.org_slug) && reading.value.locale === locale.value ? reading.value.overview : null)
 const metricLink = (page: string) => `/dashboard/${encodeURIComponent(String(route.params.org_slug))}/insights/${page}`
 </script>
 

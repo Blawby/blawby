@@ -1,18 +1,18 @@
 <template>
   <div class="space-y-4">
-    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Join a conversation</h1>
-    <UAlert v-if="!token" color="error" title="Invitation link is incomplete" />
-    <UAlert v-else-if="session.isPending" color="neutral" title="Checking your account…" />
-    <UAlert v-else-if="session.error" color="error" title="Your account could not be loaded" :description="session.error.message" />
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ t('cms.join_conversation') }}</h1>
+    <UAlert v-if="!token" color="error" :title="t('cms.invitation_incomplete')" />
+    <UAlert v-else-if="session.isPending" color="neutral" :title="t('cms.checking_account')" />
+    <UAlert v-else-if="session.error" color="error" :title="t('cms.account_load_failed')" :description="session.error.message" />
     <template v-else-if="!signedIn">
-      <p class="text-sm text-muted">Sign in using the email address that received this invitation.</p>
-      <UButton :to="loginUrl" block size="lg">Sign in</UButton>
-      <UButton :to="signupUrl" block size="lg" color="neutral" variant="outline">Create an account</UButton>
+      <p class="text-sm text-muted">{{ t('cms.invitation_sign_in_email') }}</p>
+      <UButton :to="loginUrl" block size="lg">{{ t('cms.sign_in') }}</UButton>
+      <UButton :to="signupUrl" block size="lg" color="neutral" variant="outline">{{ t('guest_account.create') }}</UButton>
     </template>
     <template v-else>
-      <p class="text-sm text-muted">Signed in as {{ session.data?.user.email }}. Use the email address that received this invitation.</p>
-      <UButton label="Accept invitation" block size="lg" :loading="accepting" @click="accept" />
-      <UButton label="Use a different account" block size="lg" color="neutral" variant="outline" :disabled="accepting" @click="switchAccount" />
+      <p class="text-sm text-muted">{{ t('cms.invitation_signed_in_email', { email: session.data?.user.email }) }}</p>
+      <UButton :label="t('cms.accept_invitation')" block size="lg" :loading="accepting" @click="accept" />
+      <UButton :label="t('cms.use_different_account')" block size="lg" color="neutral" variant="outline" :disabled="accepting" @click="switchAccount" />
       <UAlert v-if="failure" color="error" variant="soft" :description="failure" />
     </template>
   </div>
@@ -23,10 +23,12 @@ import { authClient } from '~/lib/auth-client'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { getErrorMessage } from '~/utils/errors'
 
+const { t } = useI18n()
+
 definePageMeta({ layout: 'access', auth: false })
 useResponseHeader('cache-control').value = 'private, no-store'
 useResponseHeader('referrer-policy').value = 'no-referrer'
-useSeoMeta({ title: 'Join a conversation | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.join_conversation_page_title'), robots: 'noindex, nofollow' })
 
 const route = useRoute()
 const session = authClient.useSession()
@@ -50,7 +52,7 @@ async function accept() {
     // A full load: the account's own workspace starts from the session that just joined.
     await navigateTo(`/dashboard/account/messages/${encodeURIComponent(result.conversation_id)}`, { replace: true, external: true })
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'The invitation could not be accepted')
+    failure.value = getErrorMessage(cause, t('cms.invitation_accept_failed'))
   } finally {
     accepting.value = false
   }
@@ -60,10 +62,10 @@ async function switchAccount() {
   failure.value = null
   try {
     const { error } = await authClient.signOut()
-    if (error) throw new Error(error.message || 'Could not sign out')
+    if (error) throw new Error(error.message || t('cms.sign_out_failed'))
     await navigateTo(loginUrl.value, { external: true })
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'Could not sign out')
+    failure.value = getErrorMessage(cause, t('cms.sign_out_failed'))
   }
 }
 </script>

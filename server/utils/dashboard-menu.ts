@@ -35,7 +35,7 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
   const insightsAllowed = await roleAllows({ ...principal, permissions: { analytics: ['read'] } })
-  const index = insightsAllowed ? insights.read(await insightsReader(organization, userId), rows.slice(2, 2 + insights.queries.length)) : null
+  const index = insightsAllowed ? insights.read(await insightsReader(organization, userId, locale), rows.slice(2, 2 + insights.queries.length)) : null
   const [paymentResult, channelResult] = [rows[0]!, rows[1]!]
   const inCurrency = (result: D1Result, currency: string) => ({ ...result, results: (result.results as Array<{ currency: string }>).filter(row => row.currency === currency) })
   const currencies = [...new Set([...paymentResult.results, ...channelResult.results].map(row => (row as { currency: string }).currency))]

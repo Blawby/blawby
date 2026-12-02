@@ -123,5 +123,5 @@ watch([page, focusedReview], ([loaded, reviewId]) => {
   void nextTick(() => document.getElementById(`review-${reviewId}`)?.scrollIntoView({ block: 'center' }))
 }, { immediate: true })
 
-useSeoMeta({ title: () => `${title.value} - Insights`, robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => `${title.value} - ${t('cms.insights')}`, robots: 'noindex, nofollow' })
 </script>

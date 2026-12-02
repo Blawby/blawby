@@ -40,8 +40,8 @@ import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~
 import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole, roleAllows } from '~/server/utils/member-access'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { readDashboardTodayDocument, todayLocale } from '~/server/utils/dashboard-today'
-import { readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
+import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
+import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows, readCalendarSettingsDocument } from '~/server/utils/google-calendar'
@@ -415,7 +415,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true)
   const today = panel === '' ? prepareToday({
-    slug, membership, now: new Date(), locale: todayLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
+    slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
     staffAccessWrites: staffAccessWritesEnabled(env), presentation: { env, event },
   }) : null
   const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
@@ -500,7 +500,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       kinds: query.kinds === '__all__' ? undefined : query.kinds,
     })
     : null
-  const menu = panel === '/menu' ? prepareDashboardMenu(false, getCookie(event, 'blawby-language') || 'en') : null
+  const menu = panel === '/menu' ? prepareDashboardMenu(false, applicationLocale(event)) : null
   const insightsOverview = panel === '/insights' ? prepareInsightsOverview(db, '7') : null
   const insightsPage = /^\/insights\/([^/]+)\/([^/]+)$/.exec(panel)
   const insightsResource = insightsPage ? `/api/dashboard/insights/${insightsPage[1]}/${insightsPage[2]}` : null
@@ -598,8 +598,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     }
     if (earnings) earnings.apply(event, panelRows, organization)
     if (menu) event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows) }
-    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, days: '7', value: insightsOverview.read(await insightsReader(organization, userId), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
-    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId), panelRows) }
+    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, locale: applicationLocale(event), days: '7', value: insightsOverview.read(await insightsReader(organization, userId, applicationLocale(event)), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
+    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, locale: applicationLocale(event), resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId, applicationLocale(event)), panelRows) }
     if (bookingValue) event.context.dashboardBookingValue = { slug, year: bookingValueYear, value: bookingValue.read(panelRows.slice(earnings?.queries.length ?? 0), organization.id, organization.vertical) }
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {

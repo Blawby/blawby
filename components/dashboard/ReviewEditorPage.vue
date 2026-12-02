@@ -61,13 +61,15 @@ export const reviewEditorKey = Symbol('review-editor') as InjectionKey<ReviewEdi
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { getErrorMessage } from '~/utils/errors'
-import { REVIEW_CATEGORIES, REVIEW_SUBJECTS } from '~/shared/review-questions'
+import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 const { t, locale } = useI18n()
 
 
-const QUESTIONS: ReadonlyArray<{ key: string; label: string }> = REVIEW_SUBJECTS.flatMap(subject => [...REVIEW_CATEGORIES[subject]])
+const questions = computed(() => REVIEW_SUBJECTS.flatMap(subject => [...reviewCategories(locale.value)[subject]]))
 function categoryLabel(key: string) {
-  return QUESTIONS.find(question => question.key === key)?.label ?? key
+  const question = questions.value.find(question => question.key === key)
+  if (!question) throw new Error(`Unknown review category: ${key}`)
+  return question.label
 }
 
 // The location the URL scopes this to with `?location_id=`, or none for the whole site.

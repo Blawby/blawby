@@ -75,7 +75,7 @@
             :prev="photoArrow"
             :next="photoArrow"
             :ui="{ viewport: 'rounded-2xl', container: 'ms-0', item: 'ps-0', prev: 'start-4 sm:start-4', next: 'end-4 sm:end-4', dots: 'bottom-3 gap-1.5', dot: 'size-1.5 bg-white/55 data-[state=active]:bg-white' }"
-            :aria-label="$t('cms.listing_photos')"
+            :aria-label="$t('site.subnav.photos')"
             class="mb-6"
           >
             <img :src="item" :alt="panel.title ?? ''" class="aspect-[4/3] w-full bg-elevated object-cover">
@@ -286,7 +286,7 @@
             <div v-if="panel.host?.bio" class="mt-4">
               <h3 class="text-sm font-semibold text-highlighted">{{ $t('cms.about_your_host') }}</h3>
               <p ref="hostPreview" class="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted">{{ panel.host.bio }}</p>
-              <button v-if="hostClipped" type="button" class="mt-1 text-sm font-medium text-highlighted underline" @click="showProfile('About your host', panel.host?.bio)">{{ $t('cms.show_more') }}</button>
+              <button v-if="hostClipped" type="button" class="mt-1 text-sm font-medium text-highlighted underline" @click="showProfile(t('cms.about_your_host'), panel.host?.bio)">{{ $t('cms.show_more') }}</button>
             </div>
             <div v-for="(coHost, index) in panel.coHosts" :key="index" class="mt-5 flex items-center gap-4">
               <div class="min-w-0 flex-1">
@@ -577,7 +577,7 @@ import { getErrorMessage } from '~/utils/errors'
 import { getVerticalCopy, normalizeVertical } from '~/utils/vertical-copy'
 import { stayCheckInMethods, stayCheckoutTasks } from '~/shared/stay-listing'
 import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
-import { isChannelManagedStay, STAY_CHANNEL_LABELS, STAY_PAYMENT_METHOD_LABELS, type StayPaymentMethod } from '~/shared/bookings'
+import { isChannelManagedStay, STAY_CHANNEL_LABELS, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { isTurnoverReadiness } from '~/shared/turnover-checklist'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -587,7 +587,7 @@ import StaySetupMap from './StaySetupMap.client.vue'
 import BookingAgreement from '~/components/booking/BookingAgreement.vue'
 import AgreementSignSheet from '~/components/booking/AgreementSignSheet.vue'
 import { agreementLabel, agreementStatusLine, type BookingAgreement as BookingAgreementRecord } from '~/shared/agreements'
-import { depositStatusLine } from '~/shared/deposits'
+import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { ApiClientError } from '~/utils/api-clients'
 const { locale: registryLocale } = useI18n()
 
@@ -614,11 +614,11 @@ const runtimeConfig = useRuntimeConfig()
 const guestManagement = inject(manageReservationGuestsKey)
 const photoArrow = { color: 'neutral', variant: 'solid', size: 'sm', class: 'bg-white text-black hover:bg-white/90 disabled:opacity-0' } as const
 const guideLabels = {
-  directions: 'Directions from your host',
-  'check-in': 'How to get inside',
-  manual: 'House manual',
-  rules: 'House rules',
-  checkout: 'Checkout details',
+  get directions() { return t('cms.directions_from_your_host') },
+  get 'check-in'() { return t('cms.how_to_get_inside') },
+  get manual() { return t('stay.house_manual') },
+  get rules() { return t('stay.house_rules') },
+  get checkout() { return t('cms.checkout_details') },
 }
 const guideSection = ref<keyof typeof guideLabels | null>(null)
 const guideOpen = computed({
@@ -700,8 +700,8 @@ const recordGuestName = computed(() => booking.value?.guest_name ?? stay.value?.
 const recordGuestImage = computed(() => booking.value?.guest_image_url ?? detail.value?.guest_image_url ?? null)
 const partySize = computed(() => booking.value?.party_size ?? guestCount.value)
 const recordCopy = computed(() => booking.value ? getVerticalCopy(booking.value.vertical, registryLocale.value) : null)
-const bookingParty = computed(() => recordCopy.value?.guestsLabelPlural === 'clients' ? 'clients' : 'guests')
-const manageGuestsLabel = computed(() => t('cms.manage_value_1', { value_1: bookingParty.value }))
+const bookingParty = computed(() => Boolean(booking.value && normalizeVertical(booking.value.vertical) === 'service') ? 'clients' : 'guests')
+const manageGuestsLabel = computed(() => t('cms.manage_value_1', { value_1: recordCopy.value?.guestsLabelPlural ?? t('cms.guests_21d1f8') }))
 function manageBookingParty() { guestManagement?.open(bookingParty.value) }
 const otherGuestLabel = computed(() => t('cms.value_1_other_value_2', { value_1: partySize.value - 1, value_2: partySize.value === 2 ? recordCopy.value?.guestLabel ?? t('cms.guest_84983c') : recordCopy.value?.guestsLabelPlural ?? t('cms.guests_21d1f8') }))
 const cancellationSummary = computed(() => booking.value?.policy?.items.find(item => item.id === 'cancellation')?.text)
@@ -720,7 +720,11 @@ const signingAgreement = ref<BookingAgreementRecord | null>(null)
 /** The deposit the booking's read carries: null for a booking with no price, absent where the read carries none. */
 const depositRead = computed(() => {
   const record = booking.value ?? detail.value
-  return record && 'deposit' in record ? record.deposit ?? null : null
+  const deposit = record && 'deposit' in record ? record.deposit ?? null : null
+  if (!deposit) return null
+  const kind = booking.value?.product_kind ?? (stay.value ? 'stay' : null)
+  if (!kind) throw new Error('A deposit has no booked product')
+  return { ...deposit, label: depositLabel(kind, registryLocale.value) }
 })
 // With nothing sent yet the row opens the send checklist, so it shows only to someone who may send: the read names their signers.
 const showAgreementRow = computed(() => Boolean(conversationId.value && agreementRead.value && (agreementRead.value.agreement || (!props.personalScope && agreementRead.value.signers))))
@@ -731,7 +735,7 @@ const depositSummary = computed(() => {
   if (!value) return null
   const currency = value.currency
   if (!isCurrencyCode(currency)) throw new Error(t('cms.unsupported_deposit_currency_value_1', { value_1: currency }))
-  return depositStatusLine(value, minor => formatMinorAmount(minor, currency))
+  return depositStatusLine(value, minor => formatMinorAmount(minor, currency, registryLocale.value), registryLocale.value)
 })
 const guestAgreementOpen = ref(false)
 const signingOpen = ref(false)
@@ -744,7 +748,7 @@ const agreementLabelText = computed(() => {
 const agreementRowSummary = computed(() => {
   const value = agreementRead.value?.agreement
   if (!value) return props.personalScope ? null : t('cms.not_sent')
-  return agreementStatusLine(value)
+  return agreementStatusLine(value, registryLocale.value)
 })
 
 const messageTo = computed(() => {
@@ -920,7 +924,7 @@ async function runAction(action: string) {
   await run(action, async () => {
     await updateStatus(action, record, action === 'cancel' ? cancelNote.value.trim() : '')
     cancelOpen.value = false
-  }, 'Booking could not be updated', false)
+  }, t('cms.booking_update_failed'), false)
 }
 const confirmDialog = useOverlay().create(DashboardConfirmDialog)
 const accountStay = computed(() => isAccountNightBooking(data.value) ? data.value : null)
@@ -1032,7 +1036,7 @@ const reservationActions = computed<PanelAction[]>(() => {
 
 const contact = computed(() => {
   const links: PanelLink[] = []
-  const contactName = props.personalScope ? 'host' : recordCopy.value?.guestLabel ?? 'guest'
+  const contactName = props.personalScope ? t('stay.host_noun') : recordCopy.value?.guestLabel ?? t('cms.guest_84983c')
   if (messageTo.value && !route.meta.dashboardThirdPane) {
     links.push({
       get label() { return props.personalScope ? t('stay.message_host') : t('cms.message_value_1', { value_1: contactName }) },
@@ -1072,23 +1076,23 @@ const panel = computed(() => {
         ...(props.personalScope ? { href: '#getting-there' } : { to: `${editor}/directions` }) })
     }
     if (guide?.check_in_instructions || guide?.wifi_network || guide?.wifi_password || !props.personalScope) {
-      rows.push({ get label() { return t('cms.how_to_get_inside') }, icon: 'i-lucide-key-round', detail: 'Details for an easy check-in',
+      rows.push({ get label() { return t('cms.how_to_get_inside') }, icon: 'i-lucide-key-round', get detail() { return t('cms.easy_check_in_details') },
         ...(props.personalScope ? { run: () => { guideSection.value = 'check-in' } } : { to: `${editor}/check-in-method` }) })
     }
     if (guide?.house_manual || place?.house_rules.length || place?.safety.length || !props.personalScope) {
-      rows.push({ get label() { return t('cms.house_rules') }, icon: 'i-lucide-book-open', detail: 'Review these details for a smooth stay',
+      rows.push({ get label() { return t('cms.house_rules') }, icon: 'i-lucide-book-open', get detail() { return t('cms.smooth_stay_details') },
         ...(props.personalScope ? { href: '#rules-and-instructions' } : { to: `${editor}/house-rules` }) })
     }
     if (guide?.checkout_instructions.length) {
-      rows.push({ get label() { return t('cms.checkout_details') }, icon: 'i-lucide-door-open', detail: 'How to check out',
+      rows.push({ get label() { return t('cms.checkout_details') }, icon: 'i-lucide-door-open', get detail() { return t('cms.how_to_check_out') },
         run: () => { guideSection.value = 'checkout' } })
     } else if (!props.personalScope) {
-      rows.push({ get label() { return t('cms.checkout_details') }, icon: 'i-lucide-door-open', detail: 'How to check out', to: `${editor}/checkout-instructions` })
+      rows.push({ get label() { return t('cms.checkout_details') }, icon: 'i-lucide-door-open', get detail() { return t('cms.how_to_check_out') }, to: `${editor}/checkout-instructions` })
     }
   } else if (!value && (location || address)) {
     rows.push({ get label() { return t('cms.getting_there') }, icon: 'i-lucide-map-pin', detail: address ?? location, href: '#getting-there' })
   }
-  if (!purchase) rows.push({ get label() { return t('cms.get_help') }, icon: 'i-lucide-life-buoy', detail: 'Contact support', href: '#reservation-support' })
+  if (!purchase) rows.push({ get label() { return t('cms.get_help') }, icon: 'i-lucide-life-buoy', get detail() { return t('cms.contact_support') }, href: '#reservation-support' })
   const when = value ? [
     {
       get label() { return t('cms.check_in') },
@@ -1146,7 +1150,7 @@ const buyerActions = computed(() => accountStay.value?.booking.available_actions
 const canRequestChange = computed(() => buyerActions.value.includes('request_change') && Boolean(messageTo.value))
 const policy = computed(() => detail.value?.cancellation_policy ? bookedPolicyTerms(detail.value.cancellation_policy, registryLocale.value) : null)
 const paymentPath = (paymentId: string) => `/dashboard/${route.params.org_slug}/bookings/payment/${encodeURIComponent(paymentId)}`
-const channelName = computed(() => detail.value ? detail.value.channel === 'direct' ? 'You' : STAY_CHANNEL_LABELS[detail.value.channel] : '')
+const channelName = computed(() => detail.value ? detail.value.channel === 'direct' ? t('cms.you_08b041') : STAY_CHANNEL_LABELS[detail.value.channel] : '')
 /**
  * Who the stay is for. A stay made here always names its guest, so one without
  * is missing data; a channel may send a stay without a name, which is said as
@@ -1179,14 +1183,14 @@ const statusLabel = computed(() => {
 function money(minor: number): string {
   const currency = detail.value?.currency
   if (!isCurrencyCode(currency)) throw new Error(t('cms.unsupported_stay_currency_value_1', { value_1: String(currency) }))
-  return `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency)}`
+  return `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency, registryLocale.value)}`
 }
-function methodLabel(method: StayPaymentMethod) { return STAY_PAYMENT_METHOD_LABELS[method] }
+function methodLabel(method: StayPaymentMethod) { return stayPaymentMethodLabels(registryLocale.value)[method] }
 /** A session booking's amounts, in the currency its total was set in. */
 function balanceMoney(minor: number): string {
   const currency = booking.value?.type === 'booking' ? booking.value.balance?.currency : null
   if (!isCurrencyCode(currency)) throw new Error(t('cms.unsupported_booking_currency_value_1', { value_1: String(currency) }))
-  return `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency)}`
+  return `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency, registryLocale.value)}`
 }
 const LEDGER_LABELS = { get paid() { return t('cms.paid') }, get partial() { return t('cms.partial') }, get due() { return t('cms.due') }, get overdue() { return t('cms.overdue') }, get upcoming() { return t('cms.upcoming') } } as const
 const PAYMENT_STATUS_LABELS = { get paid() { return t('cms.paid') }, get overpaid() { return t('cms.paid') }, get partial() { return t('cms.partly_paid') }, get unpaid() { return t('cms.unpaid') } } as const
@@ -1285,13 +1289,13 @@ async function recordSessionPayment(input: { amount: string; method: StayPayment
 }
 const isSessionMoney = (value: unknown): value is { paid_minor: number; total_minor: number } => isRecord(value) && Number.isSafeInteger(value.paid_minor) && Number.isSafeInteger(value.total_minor)
 async function deleteSessionPayment(paymentId: string) {
-  await run(paymentId, () => dashboardApi(`${dashboardBookingPath(props.bookingId)}/payments/${encodeURIComponent(paymentId)}`, { method: 'DELETE', validate: isSessionMoney }), 'The payment could not be deleted')
+  await run(paymentId, () => dashboardApi(`${dashboardBookingPath(props.bookingId)}/payments/${encodeURIComponent(paymentId)}`, { method: 'DELETE', validate: isSessionMoney }), t('cms.payment_delete_failed'))
 }
 
 async function deletePayment(paymentId: string) {
   const value = detail.value
   if (!value || isChannelManagedStay(value)) return
-  await run(paymentId, () => dashboardApi(`${dashboardBookingPath(value.booking_id)}/payments/${encodeURIComponent(paymentId)}`, { method: 'DELETE', validate: isNightBooking }), 'The payment could not be deleted')
+  await run(paymentId, () => dashboardApi(`${dashboardBookingPath(value.booking_id)}/payments/${encodeURIComponent(paymentId)}`, { method: 'DELETE', validate: isNightBooking }), t('cms.payment_delete_failed'))
 }
 
 /** The Change reservation step's write: new dates and guests for a stay the business made, under its version. */
@@ -1344,7 +1348,7 @@ async function releaseRemainingNights() {
       throw new Error(t('cms.the_server_did_not_confirm_the_early_checkout'))
     }
     await refreshDetails()
-  }, 'The remaining nights could not be released', false)
+  }, t('cms.remaining_nights_release_failed'), false)
 }
 
 async function cancelStay() {
@@ -1352,10 +1356,10 @@ async function cancelStay() {
   if (!value || isChannelManagedStay(value)) return
   const held = value.online_payments.reduce((sum, online) => sum + online.captured_minor - online.refunded_minor, 0)
   const description = held > 0
-    ? `Its nights become available again and ${guest.value.state === 'named' ? guest.value.name : 'the guest'} is refunded ${money(held)} in full. You approve the refund next.`
-    : value.request_status ? 'The guest will be notified and the nights will become available again.' : 'Its nights become available again. Record any refund as a payment.'
+    ? t('cms.cancel_stay_refund_details', { guest: guest.value.state === 'named' ? guest.value.name : t('cms_metadata.today.the_guest'), amount: money(held) })
+    : value.request_status ? t('cms.cancel_stay_request_details') : t('cms.cancel_stay_details')
   if (!await confirmDialog.open({ get title() { return guest.value.state === 'named' ? t('cms.cancel_value_1_s_stay', { value_1: guest.value.name }) : t('cms.cancel_this_stay') }, description, get confirmLabel() { return t('cms.cancel_stay') }, get cancelLabel() { return t('cms.keep_stay') } })) return
-  await run('cancel', () => updateStatus('cancel', value), 'The stay could not be cancelled', false)
+  await run('cancel', () => updateStatus('cancel', value), t('cms.stay_cancel_failed'), false)
 }
 
 async function decide(action: 'confirm' | 'reject') {
@@ -1394,12 +1398,20 @@ async function cancelAsGuest() {
       confirmLabel: t('stay.message_host'), get cancelLabel() { return t('cms.keep_reservation') } })) await navigateTo(messageTo.value)
     return
   }
-  const description = pending || !quote ? '' : quote.refund_minor === quote.paid_minor ? `You get back the full ${money(quote.paid_minor)}.`
-    : quote.refund_minor > 0 ? `Under the ${policy.value?.label} policy you get back ${money(quote.refund_minor)} of the ${money(quote.paid_minor)} you paid.`
-      : `Under the ${policy.value?.label} policy none of the ${money(quote.paid_minor)} you paid comes back.`
+  let description = ''
+  if (!pending && quote) {
+    if (quote.refund_minor === quote.paid_minor) description = t('cms.cancel_refund_full', { amount: money(quote.paid_minor) })
+    else {
+      const terms = policy.value
+      if (!terms) throw new Error('A refund quote has no cancellation policy')
+      description = quote.refund_minor > 0
+        ? t('cms.cancel_refund_partial', { policy: terms.label, refund: money(quote.refund_minor), paid: money(quote.paid_minor) })
+        : t('cms.cancel_refund_none', { policy: terms.label, paid: money(quote.paid_minor) })
+    }
+  }
   if (!await confirmDialog.open({ get title() { return pending ? t('stay.withdraw_request_title') : t('cms.cancel_your_stay') }, description,
     get confirmLabel() { return pending ? t('stay.withdraw_request') : t('cms.cancel_stay') }, get cancelLabel() { return pending ? t('stay.keep_request') : t('cms.keep_stay') } })) return
-  await run('cancel', () => updateStatus('cancel', value), 'Your stay could not be cancelled', false)
+  await run('cancel', () => updateStatus('cancel', value), t('cms.your_stay_cancel_failed'), false)
 }
 
 provide(bookingEditorKey, {

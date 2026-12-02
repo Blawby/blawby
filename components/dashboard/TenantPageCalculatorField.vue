@@ -4,7 +4,7 @@
       <UInput :model-value="calculatorNote" class="w-full" @update:model-value="setCalculatorNote($event)" />
     </UFormField>
     <div class="grid gap-2 text-xs text-muted lg:grid-cols-4">
-      <span v-for="label in PRICING_CALCULATOR_COLUMNS" :key="label">{{ label }}</span>
+      <span v-for="label in columns" :key="label">{{ label }}</span>
     </div>
     <div v-for="(row, rowIndex) in calculatorRows" :key="rowIndex" class="grid gap-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
       <UInput :model-value="cellValue(row, 0)" type="number" min="1" max="8" :aria-label="$t('cms.household_size')" @update:model-value="setCalculatorCell(rowIndex, 0, $event)" />
@@ -18,11 +18,13 @@
 </template>
 
 <script setup lang="ts">
-import { PRICING_CALCULATOR_COLUMNS, pricingCalculatorConfig, pricingCalculatorRows, updatePricingCalculator } from '~/utils/pricing-calculator'
+import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRows, updatePricingCalculator } from '~/utils/pricing-calculator'
 import { useTenantPageBlock } from '~/composables/useTenantPageDraft'
 
 /** The income table a pricing calculator reads, which is a grid and not a field. */
 const props = defineProps<{ organizationId: string; pageId: string; blockId: string }>()
+const { locale } = useI18n()
+const columns = computed(() => pricingCalculatorColumns(locale.value))
 const block = useTenantPageBlock(props.organizationId, props.pageId, () => props.blockId)
 
 const config = computed(() => pricingCalculatorConfig(block.value.data.calculator))

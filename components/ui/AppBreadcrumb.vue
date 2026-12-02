@@ -1,5 +1,5 @@
 <template>
-  <nav aria-label="Breadcrumb" class="tenant-container py-8">
+  <nav :aria-label="$t('cms.breadcrumb')" class="tenant-container py-8">
     <ol class="flex items-center gap-2 overflow-x-auto whitespace-nowrap no-scrollbar">
       <li v-for="(crumb, i) in crumbs" :key="crumb.to" class="flex items-center gap-2">
         <NuxtLink

@@ -70,8 +70,8 @@ export default defineHandler(event => {
 
         if (/^\/api\/dashboard\/insights\/(?!marketing\/)[^/]+\/[^/]+$/.test(resource)) {
           const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
-          const detail = event.context.dashboardInsightsDetail as { slug: string; resource: string; value: unknown } | undefined
-          if (detail?.slug !== organization.slug || detail.resource !== resource) throw new HTTPError({ statusCode: 500, message: 'Insights page was not read for this document' })
+          const detail = event.context.dashboardInsightsDetail as { slug: string; locale: string; resource: string; value: unknown } | undefined
+          if (detail?.slug !== organization.slug || detail.resource !== resource || (query.locale !== undefined && query.locale !== detail.locale)) throw new HTTPError({ statusCode: 500, message: 'Insights page was not read for this document' })
           return detail.value
         }
         switch (resource) {
@@ -94,9 +94,9 @@ export default defineHandler(event => {
           case '/api/dashboard/menu':
           case '/api/dashboard/insights/overview': {
             const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
-            const context = event.context[resource.endsWith('/menu') ? 'dashboardMenuDocument' : 'dashboardInsightsOverview'] as { slug: string; days?: string; value: unknown } | undefined
+            const context = event.context[resource.endsWith('/menu') ? 'dashboardMenuDocument' : 'dashboardInsightsOverview'] as { slug: string; locale?: string; days?: string; value: unknown } | undefined
             if (context?.slug !== organization.slug) throw new HTTPError({ statusCode: 500, message: 'Dashboard overview was not read for this document' })
-            if (resource.endsWith('/overview') && String(query.days ?? '7') !== context.days) throw new HTTPError({ statusCode: 400, message: 'Insights range does not match this document' })
+            if (resource.endsWith('/overview') && (String(query.days ?? '7') !== context.days || (query.locale !== undefined && query.locale !== context.locale))) throw new HTTPError({ statusCode: 400, message: 'Insights range does not match this document' })
             return context.value
           }
           case '/api/dashboard/payments':

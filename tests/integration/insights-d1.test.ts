@@ -114,7 +114,7 @@ test('Insights reads a restaurant from visit to payment: sources, bookings, valu
         VALUES (?, 'org-tables', 'acct_tables', 0, 'booking', ?, 'loc-beach', 'THB', ?, ?, ?, '{}', ?, ?)`).bind(paymentId, bookingId, collected, collected, refunded, now, now).run()
     }
 
-    const reader: InsightsReader = { organizationId: 'org-tables', slug: 'tables', timezone: TZ, defaultCurrency: 'THB', userId: 'tables-owner', analytics: true }
+    const reader: InsightsReader = { locale: 'en', organizationId: 'org-tables', slug: 'tables', timezone: TZ, defaultCurrency: 'THB', userId: 'tables-owner', analytics: true }
     const range = { start_date: addLocalDays(today, -1), end_date: addLocalDays(today, 3) }
     const read = (page: string, query: Record<string, string> = {}) => readInsightsPage(db as never, reader, page, { ...range, ...query }, env)
     const index = await insightsIndex(db, reader)
@@ -235,7 +235,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     assert.deepEqual((await db.prepare('SELECT id, website_source FROM bookings').all<{ id: string; website_source: string | null }>()).results.map(row => [row.id === bought.id, row.website_source]).sort(),
       [[false, null], [true, null]])
 
-    const reader: InsightsReader = { organizationId: 'org-stays', slug: 'retreat', timezone: TZ, defaultCurrency: 'USD', userId: 'stays-owner', analytics: true }
+    const reader: InsightsReader = { locale: 'en', organizationId: 'org-stays', slug: 'retreat', timezone: TZ, defaultCurrency: 'USD', userId: 'stays-owner', analytics: true }
     const read = (page: string) => readInsightsPage(db as never, reader, page, { start_date: today, end_date: addLocalDays(today, 19) }, env)
     const overview = await insightsOverview(db, reader, '30', true)
     assert.equal((Date.parse(overview.range.end_date) - Date.parse(overview.range.start_date)) / 86_400_000 + 1, 30)
@@ -251,7 +251,7 @@ test('Insights reads a home: occupancy, length of stay and nightly rate, and who
     // 20 nights, 2 closed: 5 of 18 open nights booked.
     assert.deepEqual(metrics(occupancy), { occupancy: '27.8%', nights_booked: '5 nights', nights_blocked: '2 nights' })
     const chart = occupancy.series.charts.occupancy!
-    assert.deepEqual([chart.points[15], chart.points[5]], [{ value: null, display: 'No occupancy rate' }, { value: 100, display: '100% occupancy rate' }])
+    assert.deepEqual([chart.points[15], chart.points[5]], [{ value: null, display: 'No Occupancy rate' }, { value: 100, display: '100% Occupancy rate' }])
     assert.deepEqual(chart.axis.map(tick => tick.label), ['0%', '25%', '50%', '75%', '100%'])
     assert.deepEqual(rows(occupancy), [['Cabin', '27.8%', '5 nights']])
     assert.deepEqual(metrics(await read('rates/length-of-stay')), { average_nights: '2.5 nights', longest: '3 nights' })

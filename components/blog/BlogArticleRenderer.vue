@@ -2,7 +2,7 @@
   <article ref="rootEl" class="blog-article min-w-0" :data-surface="site">
     <header v-if="showHeader" class="blog-article-header mb-10">
       <!-- The category is the site's navigation, so the article does not repeat it. -->
-      <textarea v-if="editable" :value="title" rows="1" class="field-sizing-content w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-4xl font-bold leading-tight text-inherit outline-none sm:text-5xl" aria-label="Post title" placeholder="Post title" @input="$emit('update:title', ($event.target as HTMLTextAreaElement).value)" @keydown.enter.prevent />
+      <textarea v-if="editable" :value="title" rows="1" class="field-sizing-content w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-4xl font-bold leading-tight text-inherit outline-none sm:text-5xl" :aria-label="t('cms.authoring_post_title')" :placeholder="t('cms.authoring_post_title')" @input="$emit('update:title', ($event.target as HTMLTextAreaElement).value)" @keydown.enter.prevent />
       <h1 v-else class="text-4xl font-bold leading-tight sm:text-5xl">{{ title }}</h1>
       <ContentVideoEmbed v-if="leadVideo" :url="leadVideo.data.url" :title="String(leadVideo.data.title || '')" class="mt-6 rounded-2xl" />
       <p v-if="excerpt" class="mt-5 text-xl leading-relaxed opacity-75">{{ excerpt }}</p>
@@ -14,7 +14,7 @@
       <div v-if="showMeta && (authorName || authorImage || publishedAt || $slots.author || $slots.share)" class="mt-7 flex flex-wrap items-center justify-between gap-4 border-y border-current/15 py-4">
         <slot name="author">
           <div class="flex items-center gap-3">
-            <img v-if="authorImage" :src="authorImage" :alt="authorName || 'Author'" class="size-11 shrink-0 rounded-full object-cover">
+            <img v-if="authorImage" :src="authorImage" :alt="authorName || t('cms.authoring_author')" class="size-11 shrink-0 rounded-full object-cover">
             <span v-else class="grid size-11 shrink-0 place-items-center rounded-full bg-current/10 text-sm font-semibold">{{ authorInitials }}</span>
             <div>
               <p v-if="authorName" class="font-semibold">{{ authorName }}</p>
@@ -54,7 +54,7 @@
           <div v-if="editable && showInserter(index, block)" class="mb-2 sm:absolute sm:right-full sm:top-0 sm:mb-0 sm:mr-2">
             <button
               class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/60 transition hover:border-current/60 hover:text-current"
-              :aria-label="inserterIndex === index ? 'Close the insert menu' : 'Insert an image, video, question list, how-to, call to action, newsletter signup, divider, or transcript'"
+              :aria-label="inserterIndex === index ? t('cms.authoring_close_the_insert_menu') : t('cms.authoring_insert_an_image_video_question_list_how_to_call_to_action_newsletter_signup_divider_or_transcript')"
               :aria-expanded="inserterIndex === index"
               @click="toggleInserter(index)"
             >
@@ -64,7 +64,7 @@
           <div v-if="editable && focusedIndex === index && !hasTextCaret(block)" class="mb-2 sm:absolute sm:right-full sm:top-10 sm:mb-0 sm:mr-2">
             <button
               class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/60 transition hover:border-current/60 hover:text-current"
-              aria-label="Remove block"
+              :aria-label="t('cms.authoring_remove_block')"
               @click="$emit('merge-block', index, index === 0 ? 'forward' : 'back')"
             >
               <UIcon name="i-lucide-trash-2" class="size-4" />
@@ -99,7 +99,7 @@
         <textarea
           v-else-if="editable && block.type === 'heading'"
           :value="textValue(block)"
-          aria-label="Heading"
+          :aria-label="t('cms_metadata.registry.heading_b34f17')"
           class="field-sizing-content min-h-12 w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-lg leading-8 text-inherit outline-none"
           :class="'text-2xl font-semibold sm:text-3xl'"
           @input="updateText(index, block, $event)"
@@ -116,41 +116,41 @@
             <MediaPreview :item="{ url: String(blockMedia(block)[0]?.public_url), kind: 'video', poster: blockMedia(block)[0]?.thumbnail_url || undefined, alt: blockMedia(block)[0]?.alt_text || undefined }" :controls="reducedMotion === 'reduce'" :fill="index === 0" :class="index === 0 ? undefined : 'max-h-[70vh]'" />
           </div>
           <img v-else-if="blockMedia(block)[0]?.public_url" :src="String(blockMedia(block)[0]?.public_url)" :alt="String(blockMedia(block)[0]?.alt_text ?? '')" :class="index === 0 ? 'aspect-video w-full rounded-2xl object-cover' : 'mx-auto max-h-[70vh] max-w-full object-contain'">
-          <div v-else class="flex min-h-48 items-center justify-center bg-black/5 text-sm opacity-70">{{ index === 0 ? 'Choose a cover photo' : 'Choose an image' }}</div>
+          <div v-else class="flex min-h-48 items-center justify-center bg-black/5 text-sm opacity-70">{{ index === 0 ? t('cms.authoring_choose_a_cover_photo') : t('cms.authoring_choose_an_image') }}</div>
           <figcaption v-if="block.data.caption" class="text-center text-sm opacity-70">{{ block.data.caption }}</figcaption>
           <slot v-if="editable" name="image-editor" :block="block" :index="index" />
         </figure>
         <figure v-else-if="block.type === 'video'" class="space-y-3">
           <ContentVideoEmbed v-if="!editable || youTubeVideoId(block.data.url)" :url="block.data.url" :title="String(block.data.title || '')" class="rounded-2xl" />
-          <div v-else class="flex aspect-video items-center justify-center rounded-2xl bg-black/5 text-sm opacity-70">Paste a YouTube link</div>
+          <div v-else class="flex aspect-video items-center justify-center rounded-2xl bg-black/5 text-sm opacity-70">{{ t('cms.authoring_paste_a_youtube_link') }}</div>
           <figcaption v-if="block.data.caption && !editable" class="text-center text-sm opacity-70">{{ block.data.caption }}</figcaption>
           <div v-if="editable" class="grid gap-2 sm:grid-cols-2">
-            <UInput :model-value="String(block.data.url || '')" placeholder="YouTube link" class="w-full sm:col-span-2" @update:model-value="value => updateBlockData(index, 'url', String(value))" />
-            <UInput :model-value="String(block.data.title || '')" placeholder="Video title" class="w-full" @update:model-value="value => updateBlockData(index, 'title', String(value))" />
-            <UInput :model-value="String(block.data.upload_date || '')" placeholder="Upload date (YYYY-MM-DD)" aria-label="Upload date" :aria-describedby="videoUploadDate(block.data.upload_date) ? undefined : `upload-date-notice-${index}`" class="w-full" @update:model-value="value => updateBlockData(index, 'upload_date', String(value))" />
-            <p v-if="!videoUploadDate(block.data.upload_date)" :id="`upload-date-notice-${index}`" class="text-sm opacity-70 sm:col-span-2">{{ VIDEO_UPLOAD_DATE_NOTICE }}</p>
-            <UInput :model-value="String(block.data.duration || '')" placeholder="Duration (e.g. 12:30 or PT12M30S)" aria-label="Duration" class="w-full" @update:model-value="value => updateBlockData(index, 'duration', String(value))" />
-            <UInput :model-value="String(block.data.caption || '')" placeholder="Caption" class="w-full" @update:model-value="value => updateBlockData(index, 'caption', String(value))" />
+            <UInput :model-value="String(block.data.url || '')" :placeholder="t('cms.authoring_youtube_link')" class="w-full sm:col-span-2" @update:model-value="value => updateBlockData(index, 'url', String(value))" />
+            <UInput :model-value="String(block.data.title || '')" :placeholder="t('cms_metadata.registry.video_title_ff9a99')" class="w-full" @update:model-value="value => updateBlockData(index, 'title', String(value))" />
+            <UInput :model-value="String(block.data.upload_date || '')" :placeholder="t('cms_metadata.registry.upload_date_yyyy_mm_dd_bf7a98')" :aria-label="t('cms.authoring_upload_date')" :aria-describedby="videoUploadDate(block.data.upload_date) ? undefined : `upload-date-notice-${index}`" class="w-full" @update:model-value="value => updateBlockData(index, 'upload_date', String(value))" />
+            <p v-if="!videoUploadDate(block.data.upload_date)" :id="`upload-date-notice-${index}`" class="text-sm opacity-70 sm:col-span-2">{{ t('cms.authoring_add_the_upload_date_so_search_engines_can_show_this_video') }}</p>
+            <UInput :model-value="String(block.data.duration || '')" :placeholder="t('cms_metadata.registry.duration_e_g_12_30_or_pt12m30s_63b5d7')" :aria-label="t('cms.duration')" class="w-full" @update:model-value="value => updateBlockData(index, 'duration', String(value))" />
+            <UInput :model-value="String(block.data.caption || '')" :placeholder="t('cms.caption')" class="w-full" @update:model-value="value => updateBlockData(index, 'caption', String(value))" />
           </div>
           <slot v-if="editable" name="video-editor" :block="block" :index="index" />
         </figure>
-        <UAlert v-else-if="block.type === 'faq' && editable" color="neutral" variant="soft" title="Questions come from Q&amp;A" description="This block lists the published Q&amp;A records for this article. Add or edit questions in the site's Q&amp;A manager." />
+        <UAlert v-else-if="block.type === 'faq' && editable" color="neutral" variant="soft" :title="t('cms.authoring_questions_come_from_q_amp_a')" :description="t('cms.authoring_this_block_lists_the_published_q_amp_a_records_for_this_article_add_or_edit_questions_in_the_site_s_q_amp_a_manager')" />
         <dl v-else-if="block.type === 'faq' && isRenderable(block) && faqItems(block).length" class="space-y-5">
           <div v-for="(item, itemIndex) in faqItems(block)" :key="itemIndex">
-            <dt class="font-semibold">Q: {{ item.title }}</dt>
-            <dd class="mt-1 opacity-80">A: {{ item.description }}</dd>
+            <dt class="font-semibold">{{ t('cms.authoring_question', { question: item.title ?? '' }) }}</dt>
+            <dd class="mt-1 opacity-80">{{ t('cms.authoring_answer', { answer: item.description ?? '' }) }}</dd>
           </div>
         </dl>
         <div v-else-if="block.type === 'how_to' && editable" class="space-y-2">
           <div v-for="(step, stepIndex) in howToSteps(block)" :key="stepIndex" class="flex items-center gap-2">
             <span class="w-5 shrink-0 text-right text-sm opacity-60">{{ stepIndex + 1 }}.</span>
             <div class="flex-1 space-y-2">
-              <UInput :model-value="step.name" placeholder="Step name" aria-label="Step name" class="w-full" @update:model-value="value => updateHowToStep(index, stepIndex, 'name', String(value))" />
-              <UTextarea :model-value="step.text ?? undefined" placeholder="Instructions (optional)" aria-label="Step instructions" class="w-full" :rows="2" autoresize @update:model-value="value => updateHowToStep(index, stepIndex, 'text', String(value))" />
+              <UInput :model-value="step.name" :placeholder="t('cms.step_name')" :aria-label="t('cms.step_name')" class="w-full" @update:model-value="value => updateHowToStep(index, stepIndex, 'name', String(value))" />
+              <UTextarea :model-value="step.text ?? undefined" :placeholder="t('cms.authoring_instructions_optional')" :aria-label="t('cms.authoring_step_instructions')" class="w-full" :rows="2" autoresize @update:model-value="value => updateHowToStep(index, stepIndex, 'text', String(value))" />
             </div>
-            <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" aria-label="Remove step" @click="removeHowToStep(index, stepIndex)" />
+            <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" :aria-label="t('cms.authoring_remove_step')" @click="removeHowToStep(index, stepIndex)" />
           </div>
-          <UButton icon="i-lucide-plus" color="neutral" variant="soft" size="sm" @click="addHowToStep(index)">Add step</UButton>
+          <UButton icon="i-lucide-plus" color="neutral" variant="soft" size="sm" @click="addHowToStep(index)">{{ t('cms.authoring_add_step') }}</UButton>
         </div>
         <ol v-else-if="block.type === 'how_to' && isRenderable(block)" class="list-decimal space-y-2 pl-6 text-lg leading-8">
           <li v-for="(step, stepIndex) in (block.data.steps as TenantPageHowToStep[])" :key="stepIndex">
@@ -182,10 +182,10 @@
           <div v-if="block.data.body" class="prose max-w-none whitespace-pre-wrap">{{ block.data.body }}</div>
         </aside>
         <div v-else-if="block.type === 'cta' && editable" class="space-y-2 rounded-xl border border-dashed border-current/25 p-4">
-          <UInput :model-value="String(block.data.title || '')" placeholder="What do you want the reader to do?" class="w-full" @update:model-value="value => updateBlockData(index, 'title', String(value))" />
-          <UTextarea :model-value="String(block.data.description || '')" :rows="2" placeholder="Supporting line (optional)" class="w-full" @update:model-value="value => updateBlockData(index, 'description', String(value))" />
+          <UInput :model-value="String(block.data.title || '')" :placeholder="t('cms.authoring_what_do_you_want_the_reader_to_do')" class="w-full" @update:model-value="value => updateBlockData(index, 'title', String(value))" />
+          <UTextarea :model-value="String(block.data.description || '')" :rows="2" :placeholder="t('cms.authoring_supporting_line_optional')" class="w-full" @update:model-value="value => updateBlockData(index, 'description', String(value))" />
           <div class="grid gap-2 sm:grid-cols-2">
-            <UInput :model-value="String(block.data.label || '')" placeholder="Button text" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
+            <UInput :model-value="String(block.data.label || '')" :placeholder="t('cms.button_text')" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
             <UInput :model-value="String(block.data.url || '')" placeholder="https://" class="w-full" @update:model-value="value => updateBlockData(index, 'url', String(value))" />
           </div>
         </div>
@@ -195,11 +195,11 @@
           </a>
           <h3 v-if="block.data.title" class="text-xl font-semibold">{{ block.data.title }}</h3>
           <p v-if="block.data.description" class="mt-2 opacity-75">{{ block.data.description }}</p>
-          <a v-if="safeUrl(block.data.url)" :href="safeUrl(block.data.url)!" class="mt-4 inline-flex rounded-lg bg-current px-4 py-2 font-semibold text-white no-underline"><span class="mix-blend-difference">{{ block.data.label || 'Learn more' }}</span></a>
+          <a v-if="safeUrl(block.data.url)" :href="safeUrl(block.data.url)!" class="mt-4 inline-flex rounded-lg bg-current px-4 py-2 font-semibold text-white no-underline"><span class="mix-blend-difference">{{ block.data.label || t('site.posts.cta_default') }}</span></a>
         </div>
         <div v-else-if="block.type === 'transcript' && editable" class="space-y-2 rounded-xl border border-dashed border-current/25 p-4">
-          <UInput :model-value="String(block.data.label || '')" :placeholder="transcriptDefaultLabel(registryLocale)" aria-label="Transcript label" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
-          <UTextarea :model-value="String(block.data.markdown || '')" :rows="6" autoresize placeholder="Paste the video's transcript" aria-label="Transcript" class="w-full" @update:model-value="value => updateBlockData(index, 'markdown', String(value))" />
+          <UInput :model-value="String(block.data.label || '')" :placeholder="transcriptDefaultLabel(registryLocale)" :aria-label="t('cms.authoring_transcript_label')" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
+          <UTextarea :model-value="String(block.data.markdown || '')" :rows="6" autoresize :placeholder="t('cms.authoring_paste_the_video_s_transcript')" :aria-label="t('cms_metadata.registry.transcript_721164')" class="w-full" @update:model-value="value => updateBlockData(index, 'markdown', String(value))" />
         </div>
         <!-- Closed until opened, and in the server's HTML either way: crawlers and screen readers get every word. -->
         <details v-else-if="block.type === 'transcript' && isRenderable(block)" class="group/transcript rounded-xl border border-current/15">
@@ -212,7 +212,7 @@
         </details>
         <hr v-else-if="block.type === 'divider'" class="border-current opacity-20">
         <div v-else-if="editable" class="rounded-lg border border-dashed border-current/20 p-4 text-sm opacity-70">
-          {{ block.type.replaceAll('_', ' ') }} block
+          {{ tenantPageBlockLabel(block.type, registryLocale) }}
         </div>
         </section>
       </template>
@@ -228,13 +228,15 @@ import TenantSubscribeBlock from '~/components/tenant/TenantSubscribeBlock.vue'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
-import { VIDEO_UPLOAD_DATE_NOTICE, videoUploadDate, youTubeVideoId } from '~/shared/youtube-video'
+import { videoUploadDate, youTubeVideoId } from '~/shared/youtube-video'
 import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils/markdown'
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
 import { transcriptDefaultLabel, transcriptLabel, tenantPageBlockRegistry, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
-const { locale: registryLocale, localePath } = useI18n()
+import { tenantPageBlockLabel } from '~/utils/tenant-page-block-sections'
+const { t, locale: registryLocale, localePath } = useI18n()
+const blockRegistry = computed(() => tenantPageBlockRegistry(registryLocale.value))
 
 function subscribeBlock(block: BlogEditorBlock) {
   if (!block.id) throw new Error('A public newsletter signup requires its persisted block ID')
@@ -274,8 +276,7 @@ const leadIndex = computed(() => props.editable || !props.showHeader ? -1 : prop
 const leadVideo = computed(() => props.blocks[leadIndex.value] ?? null)
 const shownBlocks = computed(() => props.blocks.map((block, index) => ({ block, index }))
   .filter(({ index }) => leadIndex.value < 0 || (index !== leadIndex.value && !(index === 0 && hasCover.value))))
-const { t, locale } = useI18n()
-function formatDate(value: string) { return formatTimestamp(value, locale.value, 'UTC', { dateStyle: 'medium' }) }
+function formatDate(value: string) { return formatTimestamp(value, registryLocale.value, 'UTC', { dateStyle: 'medium' }) }
 // At two hundred words a minute, from the words a reader reads: a transcript repeats the video, so it is not counted.
 const readMinutes = computed(() => {
   const words = props.blocks
@@ -294,16 +295,16 @@ const revisedAt = computed(() => {
 })
 const focusedIndex = ref<number | null>(null)
 const inserterIndex = ref<number | null>(null)
-const inserterItems = [
-  { type: 'image', label: 'Image', icon: 'i-lucide-image' },
-  { type: 'video', label: 'Video', icon: 'i-lucide-video' },
-  { type: 'faq', label: 'FAQ', icon: 'i-lucide-circle-help' },
-  { type: 'how_to', label: 'How-To', icon: 'i-lucide-list-ordered' },
-  { type: 'cta', label: 'Call to action', icon: 'i-lucide-megaphone' },
-  { type: 'subscribe', label: 'Newsletter signup', icon: 'i-lucide-mail-plus' },
-  { type: 'divider', label: 'Divider', icon: 'i-lucide-minus' },
-  { type: 'transcript', label: 'Transcript', icon: 'i-lucide-captions' },
-] as const
+const inserterItems = computed(() => [
+  { type: 'image', label: blockRegistry.value.image.label, icon: 'i-lucide-image' },
+  { type: 'video', label: blockRegistry.value.video.label, icon: 'i-lucide-video' },
+  { type: 'faq', label: blockRegistry.value.faq.label, icon: 'i-lucide-circle-help' },
+  { type: 'how_to', label: blockRegistry.value.how_to.label, icon: 'i-lucide-list-ordered' },
+  { type: 'cta', label: blockRegistry.value.cta.label, icon: 'i-lucide-megaphone' },
+  { type: 'subscribe', label: blockRegistry.value.subscribe.label, icon: 'i-lucide-mail-plus' },
+  { type: 'divider', label: blockRegistry.value.divider.label, icon: 'i-lucide-minus' },
+  { type: 'transcript', label: blockRegistry.value.transcript.label, icon: 'i-lucide-captions' },
+] as const)
 
 /** An empty block the caret is in, or one whose menu is already open. */
 function showInserter(index: number, block: BlogEditorBlock) {
@@ -376,8 +377,7 @@ function hasTextCaret(block: BlogEditorBlock) {
  */
 function isPrimaryEditor(target: EventTarget | null, block: BlogEditorBlock) {
   if (!(target instanceof HTMLElement)) return false
-  if (block.type === 'heading') return target.getAttribute('aria-label') === 'Heading'
-  return target.isContentEditable || target.getAttribute('aria-label') === 'Article Markdown'
+  return target instanceof HTMLTextAreaElement || (block.type === 'markdown' && target.isContentEditable)
 }
 
 /**
@@ -456,9 +456,9 @@ function aiAssistanceProps(block: BlogEditorBlock) {
     if (!item || typeof item !== 'object') return []
     const prompt = item as Record<string, unknown>
     if (typeof prompt.prompt !== 'string' || !prompt.prompt.trim()) return []
-    return [{ title: typeof prompt.title === 'string' ? prompt.title : null, prompt: prompt.prompt, description: typeof prompt.description === 'string' ? prompt.description : null, copyLabel: typeof prompt.copy_label === 'string' ? prompt.copy_label : 'Copy prompt' }]
+    return [{ title: typeof prompt.title === 'string' ? prompt.title : null, prompt: prompt.prompt, description: typeof prompt.description === 'string' ? prompt.description : null, copyLabel: typeof prompt.copy_label === 'string' ? prompt.copy_label : t('cms.authoring_copy_prompt') }]
   })
-  return normalized.length ? { label: typeof block.data.label === 'string' ? block.data.label : 'AI Assistance', intro: typeof block.data.intro === 'string' ? block.data.intro : null, collapsed: block.data.collapsed !== false, maxVisibleLines: typeof block.data.max_visible_lines === 'number' ? block.data.max_visible_lines : undefined, prompts: normalized } : null
+  return normalized.length ? { label: typeof block.data.label === 'string' ? block.data.label : blockRegistry.value.ai_assistance.label, intro: typeof block.data.intro === 'string' ? block.data.intro : null, collapsed: block.data.collapsed !== false, maxVisibleLines: typeof block.data.max_visible_lines === 'number' ? block.data.max_visible_lines : undefined, prompts: normalized } : null
 }
 </script>
 

@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
@@ -13,7 +14,7 @@ export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
   const plan = prepareInsightsOverview(env.DB, query.days as string | undefined)
   const { userId, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  const reader = await insightsReader(organization, userId)
+  const reader = await insightsReader(organization, userId, applicationLocale(event))
   const suggestions = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } })
   return jsonResponse(plan.read(reader, suggestions, rows), { headers: { 'cache-control': 'private, no-store' } })
 })

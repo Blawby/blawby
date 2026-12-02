@@ -26,7 +26,7 @@
         :state="homesState"
         :connect-label="null"
         :items="homeRows"
-        items-title="Homes"
+        :items-title="$t('cms.homes')"
         :items-status="homesStatus"
         :selectable="false"
         :busy-item="opening"

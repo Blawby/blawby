@@ -73,16 +73,6 @@ export interface BookingAgreement {
   can_manage: boolean
 }
 
-/**
- * A signing request's line as the person it asks reads it: "Asked you to sign the rental agreement".
- * It asks the reader when they are one of its signers, or the person who booked reading a request with one guest signer.
- */
-export function agreementRequestLine(body: string, signers: unknown, reader: { userId: string; booker: boolean }): string {
-  const guests = Array.isArray(signers) ? signers.filter((signer): signer is { key: string } => isRecord(signer) && signer.role === 'guest' && typeof signer.key === 'string') : []
-  const asked = guests.some(signer => signer.key === `user:${reader.userId}`) || (reader.booker && guests.length === 1)
-  return asked ? body.replace(/^Asked .* to sign /u, 'Asked you to sign ') : body
-}
-
 const FIELD_KINDS = new Set(['signature', 'date'])
 
 export function isAgreementField(value: unknown): value is AgreementField {
@@ -105,15 +95,11 @@ export function isBookingAgreement(value: unknown): value is BookingAgreement {
     && typeof value.can_sign === 'boolean' && typeof value.can_manage === 'boolean'
 }
 
-function joinNames(names: string[]): string {
-  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-}
-
 /** One line on where the agreement stands, as every surface states it. */
-export function agreementStatusLine(agreement: BookingAgreement): string {
-  const day = (at: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(at))
-  if (agreement.status === 'stored') return `Signed copy added ${day(agreement.completed_at!)}`
-  if (agreement.status === 'signed') return `All parties signed on ${day(agreement.completed_at!)}`
-  const waiting = agreement.signers.filter(signer => !signer.signed_at).map(signer => signer.key === agreement.viewer_signer_key ? 'you' : signer.name.split(' ')[0]!)
-  return `Waiting on ${joinNames(waiting)}`
+export function agreementStatusLine(agreement: BookingAgreement, locale = 'en'): string {
+  const day = (at: string) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(at))
+  if (agreement.status === 'stored') return platformText(locale, 'cms.agreement_copy_added', { date: day(agreement.completed_at!) })
+  if (agreement.status === 'signed') return platformText(locale, 'cms.agreement_all_signed', { date: day(agreement.completed_at!) })
+  const waiting = agreement.signers.filter(signer => !signer.signed_at).map(signer => signer.key === agreement.viewer_signer_key ? platformText(locale, 'cms.agreement_you') : signer.name.split(' ')[0]!)
+  return platformText(locale, 'cms.agreement_waiting_on', { names: new Intl.ListFormat(locale, { type: 'conjunction' }).format(waiting) })
 }

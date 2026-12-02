@@ -1,5 +1,3 @@
-import { platformLocale } from '~/shared/platform-locales'
-import { assertExactCanonicalLocale } from '~/server/utils/localization'
 import { listingAccessGrantsQuery, listingAccessGrantsFromRows } from '~/server/domain/listing-access'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
@@ -44,11 +42,4 @@ export async function listingAccessContext(event: H3Event) {
   const query = listingAccessGrantsQuery(organizationId, listingId)
   const grants = async () => listingAccessGrantsFromRows(await queryAll(context.db, query.query, query.params))
   return { ...context, listingId, grants }
-}
-
-/** The same transcript representation serves browser, native and MCP; omitted language retains English. */
-export function conversationLocale(event: H3Event): string {
-  const locale = assertExactCanonicalLocale(getQuery(event).locale ?? 'en')
-  if (!platformLocale(locale)) throw new HTTPError({ statusCode: 400, message: 'Unsupported conversation language', data: { code: 'INVALID_LOCALE', field: 'locale' } })
-  return locale
 }

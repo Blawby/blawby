@@ -4,7 +4,7 @@
     itself is the heading right below, so it is not repeated here — a long
     article title made the trail wrap into a second headline.
   -->
-  <nav v-if="trail.length" aria-label="Breadcrumb" class="mb-6">
+  <nav v-if="trail.length" :aria-label="$t('cms.breadcrumb')" class="mb-6">
     <ol class="flex flex-wrap items-center gap-1.5 text-sm">
       <li v-for="(crumb, index) in trail" :key="crumb.url" class="flex items-center gap-1.5">
         <NuxtLink :to="crumb.url" class="text-muted no-underline transition-colors hover:text-default">{{ crumb.name }}</NuxtLink>

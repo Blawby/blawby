@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
@@ -20,8 +21,8 @@ export default defineHandler(async (event) => {
     if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
     const plan = prepareStoredInsightsPage(env.DB, pageId, filters)
     const { userId, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-    return jsonResponse(plan.read(await insightsReader(organization, userId), rows), { headers: { 'cache-control': 'private, no-store' } })
+    return jsonResponse(plan.read(await insightsReader(organization, userId, applicationLocale(event)), rows), { headers: { 'cache-control': 'private, no-store' } })
   }
   const { db, userId, organization } = await getDashboardMemberContext(event, {})
-  return jsonResponse(await readInsightsPage(db, await insightsReader(organization, userId), pageId, filters, env), { headers: { 'cache-control': 'private, no-store' } })
+  return jsonResponse(await readInsightsPage(db, await insightsReader(organization, userId, applicationLocale(event)), pageId, filters, env), { headers: { 'cache-control': 'private, no-store' } })
 })

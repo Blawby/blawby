@@ -30,7 +30,7 @@
 
 <script setup lang="ts">
 import { bookingEditorKey } from '~/components/dashboard/BookingDetails.vue'
-import { STAY_PAYMENT_METHOD_LABELS, type StayPaymentMethod } from '~/shared/bookings'
+import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { getErrorMessage } from '~/utils/errors'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -42,7 +42,7 @@ definePageMeta({ layout: 'dashboard' })
 
 const b = inject(bookingEditorKey)!
 const level = useRouteLevel()
-const methods = Object.entries(STAY_PAYMENT_METHOD_LABELS).map(([value, label]) => ({ value, label }))
+const methods = computed(() => Object.entries(stayPaymentMethodLabels(interfaceLocale.value)).map(([value, label]) => ({ value, label })))
 const draft = reactive({ amount: '', method: 'cash' as StayPaymentMethod, paid_on: b.stayPayment.today(), reference: '', period_start: '', idempotency_key: crypto.randomUUID() })
 const currency = computed(() => {
   const code = b.stayPayment.currency.value
@@ -55,10 +55,10 @@ const months = computed(() => {
   if (!periods || !code) return null
   return [...periods.map(period => ({
     value: period.period_start,
-    get label() { return t('cms.value_1_value_2_left', { value_1: formatCalendarDate(period.period_start, interfaceLocale.value), value_2: formatMinorAmount(Math.max(period.amount_minor - period.paid_minor, 0), code) }) },
+    get label() { return t('cms.value_1_value_2_left', { value_1: formatCalendarDate(period.period_start, interfaceLocale.value), value_2: formatMinorAmount(Math.max(period.amount_minor - period.paid_minor, 0), code, interfaceLocale.value) }) },
   })),
   // One transfer covering several months, as Baselane and Zillow's rent ledgers take it: it pays the oldest months first.
-  { value: WHOLE_STAY, get label() { return t('cms.whole_stay_oldest_months_first_value_1_left', { value_1: formatMinorAmount(outstanding(periods), code) }) } }]
+  { value: WHOLE_STAY, get label() { return t('cms.whole_stay_oldest_months_first_value_1_left', { value_1: formatMinorAmount(outstanding(periods), code, interfaceLocale.value) }) } }]
 })
 const WHOLE_STAY = 'whole-stay'
 const outstanding = (periods: NonNullable<typeof b.stayPayment.months.value>) => periods.reduce((sum, period) => sum + Math.max(period.amount_minor - period.paid_minor, 0), 0)

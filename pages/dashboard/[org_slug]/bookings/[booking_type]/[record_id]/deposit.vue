@@ -99,7 +99,7 @@ const currency = computed(() => {
   if (!isCurrencyCode(code)) throw new Error(t('cms.unsupported_deposit_currency_value_1', { value_1: code }))
   return code
 })
-const money = (minor: number) => formatMinorAmount(minor, currency.value!)
+const money = (minor: number) => formatMinorAmount(minor, currency.value!, locale.value)
 const day = (date: string) => new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
 
 const error = ref('')

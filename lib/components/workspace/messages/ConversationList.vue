@@ -158,6 +158,7 @@ const emptyDescription = computed(() => {
 })
 
 const listQuery = computed(() => ({
+  locale: registryLocale.value,
   kind: props.personalScope ? undefined : kind.value ?? undefined,
   q: search.value ?? undefined,
   // A search reads Current and Past together; Blocked is excluded.
@@ -167,6 +168,7 @@ const listQuery = computed(() => ({
 
 const listKey = computed(() => JSON.stringify([
   'messages-list',
+  registryLocale.value,
   reader.value,
   props.personalScope,
   String(route.params.org_slug ?? ''),

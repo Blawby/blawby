@@ -1,8 +1,10 @@
 import { createPlatformI18n, platformLocale } from '~/shared/platform-locales'
+import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 
 export default defineNuxtPlugin((nuxtApp) => {
   const route = useRoute()
   const publicLocale = useState<string>('public-locale', () => 'en')
+  const sourceLocale = useState<string | null>('public-source-locale', () => null)
   const platform_messages = useState<Record<string, string> | null>('platform-locale-messages', () => null)
   const dashboardLanguage = useCookie<string | null>('blawby-language', { sameSite: 'lax', maxAge: 31_536_000 })
   const i18n = createPlatformI18n('en')
@@ -30,7 +32,10 @@ export default defineNuxtPlugin((nuxtApp) => {
   useRouter().beforeEach((to, from) => {
     if (to.meta.layout === 'access' && from.matched.length
       && from.meta.layout !== 'access' && !/^\/dashboard(?:\/|$)/.test(from.path)) {
-      dashboardLanguage.value = publicLocale.value
+      const prefix = splitLocalePrefix(from.path).localeSegment
+      const language = prefix && platformLocale(prefix) ? prefix : sourceLocale.value
+      if (!language || !platformLocale(language)) throw createError({ statusCode: 500, statusMessage: 'Organization primary language is unavailable' })
+      dashboardLanguage.value = language
     }
   })
 

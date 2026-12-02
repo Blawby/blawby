@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:519c7ee8be1ee6416708d4665c2401322c29c997625b08322edc9d638e059a45",
-  "documentationFingerprint": "sha256:e841c5d8ad68cc1a666c3fea78d2fde843f066694962c79cb8036008d202b938",
+  "fingerprint": "sha256:a80dac102d43a2d77c9867a12e41a06b6bfdf2895c32044ca0e169a565aa8c86",
+  "documentationFingerprint": "sha256:3868fa0dd3a3b8b772dda34791c8eae8fb4f7dece2247d27c24d94a063d8269e",
   "tools": [
     {
       "name": "add_organization_language",
@@ -64352,6 +64352,21 @@
                       "values": {
                         "additionalProperties": false,
                         "properties": {
+                          "announcement": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cta_label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "headline": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "brand_description": {
                             "type": "string"
                           },
@@ -71769,7 +71784,7 @@
                     },
                     "height": {
                       "type": [
-                        "integer",
+                        "number",
                         "null"
                       ]
                     },
@@ -71795,7 +71810,7 @@
                     },
                     "width": {
                       "type": [
-                        "integer",
+                        "number",
                         "null"
                       ]
                     }
@@ -75744,7 +75759,7 @@
                 },
                 "height": {
                   "type": [
-                    "integer",
+                    "number",
                     "null"
                   ]
                 },
@@ -75794,7 +75809,7 @@
                 },
                 "width": {
                   "type": [
-                    "integer",
+                    "number",
                     "null"
                   ]
                 }
@@ -84593,6 +84608,21 @@
                 "values": {
                   "additionalProperties": false,
                   "properties": {
+                    "announcement": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "cta_label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "headline": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "brand_description": {
                       "type": "string"
                     },
@@ -87413,6 +87443,21 @@
               "alt_text": {
                 "type": "string"
               },
+              "announcement": {
+                "additionalProperties": false,
+                "properties": {
+                  "cta_label": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "headline": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
               "brand_description": {
                 "type": "string"
               },
@@ -90020,6 +90065,21 @@
                       "values": {
                         "additionalProperties": false,
                         "properties": {
+                          "announcement": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cta_label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "headline": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "brand_description": {
                             "type": "string"
                           },
@@ -107182,6 +107242,21 @@
                       "values": {
                         "additionalProperties": false,
                         "properties": {
+                          "announcement": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cta_label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "headline": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "brand_description": {
                             "type": "string"
                           },
@@ -107826,6 +107901,21 @@
                     },
                     "alt_text": {
                       "type": "string"
+                    },
+                    "announcement": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "cta_label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "headline": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     },
                     "brand_description": {
                       "type": "string"
@@ -114112,7 +114202,7 @@
                     },
                     "height": {
                       "type": [
-                        "integer",
+                        "number",
                         "null"
                       ]
                     },
@@ -114138,7 +114228,7 @@
                     },
                     "width": {
                       "type": [
-                        "integer",
+                        "number",
                         "null"
                       ]
                     }
@@ -142492,7 +142582,7 @@
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
+        "list_media_assets": "sha256:d65b8fcf9714e2530392479cf8800e539dae7a156e83432e541e3be45ae5f98d",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "remove_media": "sha256:23168bee1b144a987235a664e4d2859b8223fb6fe25090e567f63b521420a00a",
         "reorder_media": "sha256:1215c6898d27f602f9ee80ab5955e70bffddc054e114ce684a8ae8c66c616a3e",
@@ -142576,7 +142666,7 @@
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "list_media_assets": "sha256:97b5782d44d8cf6d41886665ca3b9eb4c48d0f6bedd95989ec2f671c4a651ee7",
+        "list_media_assets": "sha256:d65b8fcf9714e2530392479cf8800e539dae7a156e83432e541e3be45ae5f98d",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",

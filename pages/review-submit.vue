@@ -7,17 +7,17 @@
       </div>
 
       <div v-else-if="loadError" class="rounded-lg border border-default p-8">
-        <h1 class="text-2xl font-semibold">This review link is not available</h1>
+        <h1 class="text-2xl font-semibold">{{ t('cms.review_link_unavailable') }}</h1>
         <p class="mt-3 text-sm text-muted">{{ loadError }}</p>
       </div>
 
       <div v-else-if="optedOut" class="rounded-lg border border-default p-8">
-        <h1 class="text-2xl font-semibold">You are opted out</h1>
+        <h1 class="text-2xl font-semibold">{{ t('cms.review_opted_out') }}</h1>
       </div>
 
       <template v-else-if="requestData">
         <p class="tenant-eyebrow text-muted">{{ requestData.organization.name }}</p>
-        <h1 class="mt-3 text-3xl font-semibold">{{ submitted ? 'Thank you' : 'How was your visit?' }}</h1>
+        <h1 class="mt-3 text-3xl font-semibold">{{ submitted ? t('cms.thank_you') : t('cms.how_was_visit') }}</h1>
         <p v-if="!submitted" class="mt-3 text-sm text-muted">{{ [requestData.visit.title, requestData.visit.at].filter(Boolean).join(' · ') }}</p>
 
         <!-- Ratings, then the public review, then what only the business reads, then the confirmation: one step at a time. -->
@@ -27,11 +27,11 @@
               <div v-if="requestData.location.google_review_url" class="rounded-xl border border-default bg-elevated p-5" data-testid="review-google-prompt">
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
-                    <p class="font-semibold text-highlighted">Review us on Google Maps</p>
-                    <p class="mt-1 text-sm text-muted">Prefer to share your review on Google? It takes less than a minute.</p>
+                    <p class="font-semibold text-highlighted">{{ t('cms.review_google_maps') }}</p>
+                    <p class="mt-1 text-sm text-muted">{{ t('cms.review_google_prompt') }}</p>
                   </div>
                   <UButton
-                    label="Open Google Maps"
+                    :label="t('cms.open_google_maps')"
                     color="neutral"
                     variant="outline"
                     class="shrink-0 self-start sm:self-center"
@@ -42,13 +42,13 @@
               </div>
 
               <div>
-                <p id="overall-rating-label" class="text-base font-semibold text-highlighted">Overall</p>
+                <p id="overall-rating-label" class="text-base font-semibold text-highlighted">{{ t('cms.overall_rating') }}</p>
                 <UInputRating v-model="rating" size="xl" class="mt-3" aria-labelledby="overall-rating-label" data-testid="review-overall-rating">
                   <template #item="{ filled }"><TenantIcon name="star" :solid="filled" class="block size-full" :class="filled ? '' : 'text-muted'" /></template>
                 </UInputRating>
               </div>
               <div class="space-y-5 border-t border-default pt-6">
-                <p class="text-sm text-muted">Rate any of these you’d like to. You can skip them.</p>
+                <p class="text-sm text-muted">{{ t('cms.optional_ratings') }}</p>
                 <div v-for="question in requestData.questions" :key="question.key" class="flex flex-wrap items-center justify-between gap-3">
                   <p :id="`rating-${question.key}`" class="text-sm font-medium text-highlighted">{{ question.label }}</p>
                   <UInputRating v-model="categories[question.key]" clearable :aria-labelledby="`rating-${question.key}`" :data-testid="`review-category-${question.key}`">
@@ -62,21 +62,21 @@
 
           <template #public>
             <div class="space-y-6 pt-8">
-              <USwitch v-model="publish" label="Share a public review" :description="`${requestData.organization.name} may show it on its website once they’ve checked it.`" data-testid="review-publish" />
+              <USwitch v-model="publish" :label="t('cms.share_public_review')" :description="t('cms.public_review_notice', { organization: requestData.organization.name })" data-testid="review-publish" />
               <template v-if="publish">
-                <UFormField label="Show my name as">
+                <UFormField :label="t('cms.show_my_name')">
                   <URadioGroup v-model="displayName" :items="requestData.display_names" />
                 </UFormField>
-                <UFormField label="Title" hint="Optional">
+                <UFormField :label="t('cms.title')" :hint="t('cms.optional')">
                   <UInput v-model="title" maxlength="120" class="w-full" />
                 </UFormField>
-                <UFormField label="Your review" :hint="`${content.trim().length}/2000`">
+                <UFormField :label="t('cms.your_review')" :hint="`${content.trim().length}/2000`">
                   <UTextarea v-model="content" :rows="6" maxlength="2000" class="w-full" data-testid="review-content" />
                 </UFormField>
                 <div>
                   <div class="flex items-center justify-between gap-3">
-                    <label class="text-sm font-medium" for="review-media">Photos and videos</label>
-                    <span class="text-xs text-muted">{{ imageCount }}/5 photos / {{ videoCount }}/2 videos</span>
+                    <label class="text-sm font-medium" for="review-media">{{ t('site.photos.gallery_title') }}</label>
+                    <span class="text-xs text-muted">{{ t('cms.review_media_count', { images: imageCount, videos: videoCount }) }}</span>
                   </div>
                   <input
                     id="review-media"
@@ -88,11 +88,11 @@
                     @change="handleMediaSelect"
                   >
                   <div class="mt-3 flex flex-wrap gap-3">
-                    <UButton color="neutral" variant="outline" :label="uploadingMedia ? 'Uploading…' : 'Add media'" :disabled="uploadingMedia || removingMediaAssetId !== null" @click="mediaInput?.click()" />
+                    <UButton color="neutral" variant="outline" :label="uploadingMedia ? t('cms.uploading') : t('cms.add_media')" :disabled="uploadingMedia || removingMediaAssetId !== null" @click="mediaInput?.click()" />
                     <div v-for="item in media" :key="item.asset_id" class="relative h-20 w-20 overflow-hidden rounded-lg border border-default bg-elevated">
                       <img v-if="item.preview_url && item.kind === 'image'" :src="item.preview_url" alt="" class="h-full w-full object-cover">
-                      <div v-else class="flex h-full w-full items-center justify-center text-xs text-muted">Video</div>
-                      <UButton class="absolute right-1 top-1" size="xs" color="neutral" icon="i-lucide-x" :disabled="removingMediaAssetId !== null" :aria-label="removingMediaAssetId === item.asset_id ? 'Removing media' : 'Remove media'" @click="removeMedia(item.asset_id)" />
+                      <div v-else class="flex h-full w-full items-center justify-center text-xs text-muted">{{ t('cms_metadata.registry.video_d534be') }}</div>
+                      <UButton class="absolute right-1 top-1" size="xs" color="neutral" icon="i-lucide-x" :disabled="removingMediaAssetId !== null" :aria-label="removingMediaAssetId === item.asset_id ? t('cms.removing_media') : t('cms.remove_media')" @click="removeMedia(item.asset_id)" />
                     </div>
                   </div>
                   <p v-if="mediaError" class="mt-3 text-sm text-error">{{ mediaError }}</p>
@@ -103,7 +103,7 @@
 
           <template #private>
             <div class="space-y-4 pt-8">
-              <UFormField label="Anything you’d like to tell the team privately?" :description="`Only ${requestData.organization.name} reads this. It is never published.`" hint="Optional">
+              <UFormField :label="t('cms.private_feedback_prompt')" :description="t('cms.private_review_notice', { organization: requestData.organization.name })" :hint="t('cms.optional')">
                 <UTextarea v-model="privateFeedback" :rows="6" maxlength="2000" class="w-full" data-testid="review-private-feedback" />
               </UFormField>
             </div>
@@ -112,8 +112,8 @@
           <template #done>
             <div class="space-y-6 pt-8" data-testid="review-confirmation">
               <p class="text-sm text-muted">
-                <template v-if="publish">Your review is with {{ requestData.organization.name }}. It appears on their website once they’ve checked it.</template>
-                <template v-else>Your feedback went to {{ requestData.organization.name }} only. Nothing was published.</template>
+                <template v-if="publish">{{ t('cms.public_review_sent', { organization: requestData.organization.name }) }}</template>
+                <template v-else>{{ t('cms.private_review_sent', { organization: requestData.organization.name }) }}</template>
               </p>
               <UButton v-if="publish && requestData.location.google_review_url" :label="copyButtonLabel" @click="copyAndOpenGoogle" />
               <GuestAccountPrompt />
@@ -124,10 +124,10 @@
         <UAlert v-if="submitError" class="mt-6" color="error" variant="soft" :description="submitError" />
 
         <div v-if="!submitted" class="mt-8 flex flex-wrap items-center justify-between gap-3">
-          <UButton v-if="step !== 'ratings'" label="Back" color="neutral" variant="ghost" :disabled="submitting" @click="stepper?.prev()" />
-          <UButton v-else label="Opt out of review emails" color="neutral" variant="link" @click="optOut" />
-          <UButton v-if="step !== 'private'" label="Next" :disabled="!stepValid" @click="next" />
-          <UButton v-else label="Submit" :loading="submitting" :disabled="removingMediaAssetId !== null" @click="submitReview" />
+          <UButton v-if="step !== 'ratings'" :label="t('cms.back')" color="neutral" variant="ghost" :disabled="submitting" @click="stepper?.prev()" />
+          <UButton v-else :label="t('cms.opt_out_review_emails')" color="neutral" variant="link" @click="optOut" />
+          <UButton v-if="step !== 'private'" :label="t('cms.next')" :disabled="!stepValid" @click="next" />
+          <UButton v-else :label="t('cms.submit')" :loading="submitting" :disabled="removingMediaAssetId !== null" @click="submitReview" />
         </div>
       </template>
     </section>
@@ -141,16 +141,17 @@ import { REVIEW_VIDEO_MAX_BYTES, REVIEW_VIDEO_MAX_LABEL } from '~/config/media-l
 
 definePageMeta({ layout: 'tenant' })
 
+const { t, locale } = useI18n()
 const route = useRoute()
 const token = computed(() => String(route.query.token || ''))
 
 type Step = 'ratings' | 'public' | 'private' | 'done'
-const steps: Array<{ value: Step; slot: Step; title: string }> = [
-  { value: 'ratings', slot: 'ratings', title: 'Ratings' },
-  { value: 'public', slot: 'public', title: 'Public review' },
-  { value: 'private', slot: 'private', title: 'Private feedback' },
-  { value: 'done', slot: 'done', title: 'Done' },
-]
+const steps = computed<Array<{ value: Step; slot: Step; title: string }>>(() => [
+  { value: 'ratings', slot: 'ratings', title: t('cms.ratings') },
+  { value: 'public', slot: 'public', title: t('cms.public_review') },
+  { value: 'private', slot: 'private', title: t('cms.private_feedback') },
+  { value: 'done', slot: 'done', title: t('cms.done') },
+])
 const step = ref<Step>('ratings')
 const stepper = useTemplateRef<{ next: () => void; prev: () => void }>('stepper')
 
@@ -166,7 +167,8 @@ const submitting = ref(false)
 const submitted = computed(() => step.value === 'done')
 const optedOut = ref(false)
 const submitError = ref('')
-const copyButtonLabel = ref('Copy my review & post on Google Maps')
+const copyState = ref<'copy' | 'copied' | 'failed'>('copy')
+const copyButtonLabel = computed(() => copyState.value === 'copied' ? t('cms.review_copied_google') : copyState.value === 'failed' ? t('cms.review_copy_failed_google') : t('cms.copy_review_google'))
 const mediaError = ref('')
 const uploadingMedia = ref(false)
 const removingMediaAssetId = ref<string | null>(null)
@@ -183,12 +185,12 @@ const { data: requestData, status: validationStatus, error: validationError } = 
   questions: Array<{ key: string; label: string }>
   location: { google_review_url: string | null }
   display_names: string[]
-}>(() => `review-request-validation-${token.value}`, () =>
-  $fetch('/api/public/review-requests/validate', { query: { token: token.value } }),
+}>(() => `review-request-validation-${token.value}-${locale.value}`, () =>
+  $fetch('/api/public/review-requests/validate', { query: { token: token.value, locale: locale.value } }),
 // The link is the guest's private credential: it is read in their browser, as
 // a booking-change link is, never during the server render.
 { server: false })
-const loadError = computed(() => validationError.value ? 'The link may have expired or already been used.' : '')
+const loadError = computed(() => validationError.value ? t('cms.review_link_expired') : '')
 watch(requestData, (data) => { if (data && !displayName.value) displayName.value = data.display_names[0] ?? '' }, { immediate: true })
 
 // Each step asks only for what it needs: an overall rating, then — if the guest shares one — the public text.
@@ -228,17 +230,17 @@ async function handleMediaSelect(event: Event) {
   try {
     for (const file of files) {
       if (file.type.startsWith('image/')) {
-        if (imageCount.value >= 5) throw new Error('You can upload up to 5 photos.')
+        if (imageCount.value >= 5) throw new Error(t('cms.review_photo_limit'))
         await uploadImage(file)
       } else if (file.type === 'video/mp4' || file.type === 'video/webm') {
-        if (videoCount.value >= 2) throw new Error('You can upload up to 2 videos.')
+        if (videoCount.value >= 2) throw new Error(t('cms.review_video_limit'))
         await uploadVideo(file)
       } else {
-        throw new Error('Use JPG, PNG, WebP, MP4, or WebM files.')
+        throw new Error(t('cms.review_media_types'))
       }
     }
   } catch (error) {
-    mediaError.value = error instanceof Error ? error.message : 'Could not upload media.'
+    mediaError.value = error instanceof Error ? error.message : t('cms.media_upload_failed')
   } finally {
     uploadingMedia.value = false
   }
@@ -256,7 +258,7 @@ async function uploadImage(file: File) {
 async function uploadVideo(file: File) {
   const requestId = requestData.value?.request?.id
   if (!requestId) return
-  if (file.size > REVIEW_VIDEO_MAX_BYTES) throw new Error(`Videos must be ${REVIEW_VIDEO_MAX_LABEL} or smaller.`)
+  if (file.size > REVIEW_VIDEO_MAX_BYTES) throw new Error(t('cms.review_video_size', { limit: REVIEW_VIDEO_MAX_LABEL }))
 
   const controller = new AbortController()
   activeVideoUploads.add(controller)
@@ -294,7 +296,7 @@ async function postReviewMedia(requestId: string, form: FormData, kind: 'image' 
     } catch (error) {
       throw normalizeApiError({
         statusCode: 502,
-        message: 'API response did not match its contract',
+        message: t('cms.api_response_contract'),
         response,
         data: {},
         cause: error,
@@ -315,7 +317,7 @@ async function postReviewMedia(requestId: string, form: FormData, kind: 'image' 
     ) {
       throw normalizeApiError({
         statusCode: 502,
-        message: 'API response did not match its contract',
+        message: t('cms.api_response_contract'),
         response,
         data: isRecord(payload) ? payload : {},
       })
@@ -326,10 +328,10 @@ async function postReviewMedia(requestId: string, form: FormData, kind: 'image' 
       try {
         await discardReviewMedia(requestId, assetId)
       } catch (cleanupError) {
-        throw new AggregateError([error, cleanupError], `${kind === 'image' ? 'Photo' : 'Video'} upload and cleanup failed.`, { cause: cleanupError })
+        throw new AggregateError([error, cleanupError], kind === 'image' ? t('cms.photo_upload_cleanup_failed') : t('cms.video_upload_cleanup_failed'), { cause: cleanupError })
       }
     }
-    throw normalizeApiError(error, `${kind === 'image' ? 'Photo' : 'Video'} upload failed.`)
+    throw normalizeApiError(error, kind === 'image' ? t('cms.photo_upload_failed') : t('cms.video_upload_failed'))
   }
 }
 
@@ -349,7 +351,7 @@ async function removeMedia(assetId: string) {
   } catch (error) {
     mediaError.value = error instanceof Error
       ? error.message
-      : 'Could not remove this media. Please try again.'
+      : t('cms.media_remove_failed')
   } finally {
     removingMediaAssetId.value = null
   }
@@ -370,7 +372,7 @@ function discardReviewMedia(requestId: string, assetId: string) {
 async function submitReview() {
   submitError.value = ''
   if (removingMediaAssetId.value) {
-    submitError.value = 'Wait for the media removal to finish before submitting.'
+    submitError.value = t('cms.wait_media_removal')
     return
   }
   submitting.value = true
@@ -395,7 +397,7 @@ async function submitReview() {
     })
     stepper.value?.next()
   } catch (error) {
-    submitError.value = (error as { data?: { error?: string } })?.data?.error || 'Could not submit your review.'
+    submitError.value = (error as { data?: { error?: string } })?.data?.error || t('cms.review_submit_failed')
   } finally {
     submitting.value = false
   }
@@ -413,7 +415,7 @@ async function openGoogleReview() {
       validate: (v): v is { recorded: true } => isRecord(v) && v.recorded === true,
     })
   } catch (error) {
-    submitError.value = (error as { data?: { error?: string } })?.data?.error || 'Could not record Google review click.'
+    submitError.value = (error as { data?: { error?: string } })?.data?.error || t('cms.review_google_click_failed')
   }
 }
 
@@ -424,8 +426,8 @@ async function copyAndOpenGoogle() {
   const reviewText = [title.value, content.value].filter(Boolean).join('\n\n')
   if (reviewText && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(reviewText).then(
-      () => { copyButtonLabel.value = 'Copied! Google Maps is open in a new tab' },
-      () => { copyButtonLabel.value = 'Could not copy — Google Maps is open in a new tab' },
+      () => { copyState.value = 'copied' },
+      () => { copyState.value = 'failed' },
     )
   }
   await openGoogleReview()
@@ -442,14 +444,14 @@ async function optOut() {
     })
     optedOut.value = true
   } catch (error) {
-    submitError.value = (error as { data?: { error?: string } })?.data?.error || 'Could not opt out.'
+    submitError.value = (error as { data?: { error?: string } })?.data?.error || t('cms.review_opt_out_failed')
   }
 }
 
 useSocialMetadata(() => ({
   path: '/review-submit',
-  title: 'Leave a review',
-  description: `Review your visit to ${requestData.value?.organization.name || 'this business'}.`,
+  title: t('cms.leave_review'),
+  description: requestData.value ? t('cms.review_visit_description', { organization: requestData.value.organization.name }) : t('cms.review_visit'),
   socialImage: null,
   discoverability: 'private',
 }))

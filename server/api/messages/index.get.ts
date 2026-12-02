@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse, cloudflareEnv } from '~/server/utils/api-response'
@@ -30,6 +31,6 @@ export default defineHandler(async event => {
   }
   if (query.locationId) throw new HTTPError({ statusCode: 400, message: 'A location filter requires a workspace', data: { code: 'INVALID_GUEST_THREAD_FILTER', field: 'location_id' } })
   const { db, user } = await messageSession(event)
-  const inbox = await readGuestInbox(db, { ...query, limit: (query.limit ?? 100) + 1, userId: user.id })
+  const inbox = await readGuestInbox(db, { ...query, limit: (query.limit ?? 100) + 1, userId: user.id, locale: applicationLocale(event) })
   return jsonResponse(finalizeRequestMetrics(event, 'messages-list', guestThreadListPage(inbox, query)))
 })

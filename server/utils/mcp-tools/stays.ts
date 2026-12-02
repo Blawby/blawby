@@ -101,7 +101,7 @@ export const STAY_ARRIVAL_SCHEMA = {
   checkout_instructions: { type: 'array', items: checkoutInstruction, description: 'What guests do before leaving, in order, each task once; replaces the whole list.' },
 }
 const homeAddress = { type: ['object', 'null'], properties: { address: text, city: nullableText, state: nullableText, country: { type: 'string', pattern: '^[A-Z]{2}$' }, zip_code: nullableText }, required: ['address', 'city', 'state', 'country', 'zip_code'] }
-const photo = { type: 'object', properties: { id: text, kind: { type: 'string', enum: ['image', 'video'] }, url: { ...text, description: 'The picture to show; a video shows its poster frame.' }, width: { type: ['integer', 'null'] }, height: { type: ['integer', 'null'] }, alt_text: nullableText, position: { type: 'integer', minimum: 0 } },
+const photo = { type: 'object', properties: { id: text, kind: { type: 'string', enum: ['image', 'video'] }, url: { ...text, description: 'The picture to show; a video shows its poster frame.' }, width: { type: ['number', 'null'] }, height: { type: ['number', 'null'] }, alt_text: nullableText, position: { type: 'integer', minimum: 0 } },
   required: ['id', 'kind', 'url', 'width', 'height', 'alt_text', 'position'] }
 const roomType = { type: 'string', enum: Object.keys(stayPhotoRoomTypes()) }
 const sleepingArrangements = { type: ['array', 'null'], maxItems: Object.keys(stayBedTypes()).length, description: 'Room allocations from the declared listing bed total. Null is unanswered; [] explicitly states none. Each bed type occurs once; all room quantities together must fit within a known listing beds total.', items: {

@@ -22,7 +22,7 @@
                 <span class="size-2 rounded-full bg-primary/70 animate-pulse [animation-delay:120ms]" />
                 <span class="size-2 rounded-full bg-primary/40 animate-pulse [animation-delay:240ms]" />
               </span>
-              <span>Blawby Support is thinking…</span>
+              <span>{{ t('cms.authoring_blawby_support_is_thinking') }}</span>
             </div>
           </template>
 
@@ -40,12 +40,12 @@
 
               <template v-if="message.role === 'assistant'">
                 <div v-if="message.metadata.suggested_links.length" class="space-y-2 pt-1">
-                  <p class="text-xs font-medium uppercase tracking-[0.18em] text-muted">Related resources</p>
+                  <p class="text-xs font-medium uppercase tracking-[0.18em] text-muted">{{ t('cms.authoring_related_resources') }}</p>
                   <div class="flex flex-wrap gap-2">
                     <NuxtLink
                       v-for="link in message.metadata.suggested_links"
                       :key="`${link.path}-${link.title}`"
-                      :to="link.path"
+                      :to="localePath(link.path)"
                       class="inline-flex items-center gap-2 rounded-full border border-default px-3 py-1.5 text-xs font-medium text-default no-underline transition hover:border-muted hover:bg-elevated"
                     >
                       <span>{{ link.title }}</span>
@@ -55,7 +55,7 @@
                 </div>
 
                 <div v-if="message.metadata.follow_up_prompts.length" class="space-y-2 pt-1">
-                  <p class="text-xs font-medium uppercase tracking-[0.18em] text-muted">Ask next</p>
+                  <p class="text-xs font-medium uppercase tracking-[0.18em] text-muted">{{ t('cms.authoring_ask_next') }}</p>
                   <div class="flex flex-wrap gap-2">
                     <UButton
                       v-for="prompt in message.metadata.follow_up_prompts"
@@ -81,7 +81,7 @@
                     icon="i-lucide-life-buoy"
                     @click="openEscalation(message.id)"
                   >
-                    Create support case
+                    {{ t('cms.authoring_create_support_case') }}
                   </UButton>
                 </div>
               </template>
@@ -95,7 +95,7 @@
       <div class="mx-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
         <UChatPrompt
           v-model="input"
-          placeholder="Ask Blawby Support…"
+          :placeholder="t('cms.authoring_ask_blawby_support')"
           variant="naked"
           :disabled="isLoading"
           :maxrows="6"
@@ -107,8 +107,8 @@
               color="neutral"
               variant="solid"
               size="xs"
-              :aria-label="isLoading ? 'Stop generating' : 'Send message'"
-              :title="isLoading ? 'Stop generating' : 'Send message'"
+              :aria-label="isLoading ? t('cms.authoring_stop_generating') : t('forms.send')"
+              :title="isLoading ? t('cms.authoring_stop_generating') : t('forms.send')"
               :disabled="!isLoading && !input.trim()"
               @stop="handleStop"
             />
@@ -116,17 +116,17 @@
         </UChatPrompt>
 
         <p class="mt-2 text-center text-xs text-muted">
-          AI responses can contain mistakes.
+          {{ t('cms.authoring_ai_responses_can_contain_mistakes') }}
         </p>
       </div>
     </div>
 
-    <USlideover v-model:open="escalationOpen" title="Support case">
+    <USlideover v-model:open="escalationOpen" :title="t('cms.authoring_support_case')">
       <template #body>
         <PlatformSupportContactForm
           v-if="activeEscalation"
-          description="Send the details here and the team will follow up by email."
-          submit-label="Send support request"
+          :description="t('cms.authoring_send_the_details_here_and_the_team_will_follow_up_by_email')"
+          :submit-label="t('cms.authoring_send_support_request')"
           source="help_agent"
           route-context="/help"
           :initial-topic="activeEscalation.escalation.topic"
@@ -142,19 +142,12 @@
 
 <script setup lang="ts">
 import { $fetch } from 'ofetch'
-import { marked } from 'marked'
-import { sanitizeHtmlForSsr } from '~/utils/markdown'
+import { renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils/markdown'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 
 const DOMPurify = import.meta.client ? await loadDomPurify() : { sanitize: sanitizeHtmlForSsr }
 
-const renderer = new marked.Renderer()
-renderer.link = function ({ href, title, tokens }) {
-  const titleAttr = title ? ` title="${title}"` : ''
-  const text = this.parser.parseInline(tokens)
-  return `<a href="${href}" target="_blank" rel="noopener noreferrer"${titleAttr}>${text}</a>`
-}
-marked.setOptions({ renderer, breaks: true, gfm: true })
+const { t, localePath } = useI18n()
 
 type HelpCitation = {
   title: string
@@ -196,19 +189,21 @@ type HelpChatMessage = {
   metadata: HelpChatMetadata
 }
 
-const supportIntro = 'Hi, I’m Blawby Support. I can search docs, product guidance, pricing, and support answers, and if you are still blocked I\'ll help send it to support.'
-
 const input = ref('')
 const nextMessageId = ref(1)
-const messages = ref<HelpMessage[]>([{ id: 'help-0', role: 'assistant', content: supportIntro }])
+const messages = ref<HelpMessage[]>([])
+const displayedMessages = computed<HelpMessage[]>(() => [
+  { id: 'help-0', role: 'assistant', content: t('cms.authoring_hi_i_m_blawby_support_i_can_search_docs_product_guidance_pricing_and_support_answers_and_if_you_are_still_blocked_i_ll_help_send_it_to_support') },
+  ...messages.value,
+])
 const isLoading = ref(false)
 const activeRequest = ref<AbortController | null>(null)
 const escalationMessageId = ref<string | null>(null)
 
 // The intro message is the empty state, not a conversation. Anything past it is.
-const conversationStarted = computed(() => messages.value.length > 1)
+const conversationStarted = computed(() => messages.value.length > 0)
 
-const chatMessages = computed<HelpChatMessage[]>(() => messages.value.map(message => ({
+const chatMessages = computed<HelpChatMessage[]>(() => displayedMessages.value.map(message => ({
   id: message.id,
   role: message.role,
   parts: [{ type: 'text', text: message.content }],
@@ -250,7 +245,7 @@ function openEscalation(id: string) {
 }
 
 function renderMarkdown(text: string): string {
-  const html = marked.parse(text) as string
+  const html = renderMarkdownToHtml(text, undefined, localePath)
   return DOMPurify.sanitize(html)
 }
 
@@ -293,11 +288,11 @@ async function submitMessage(message: string) {
     ]
   } catch (error) {
     if (controller.signal.aborted) {
-      messages.value = [...messages.value, createMessage('assistant', 'Stopped.')]
+      messages.value = [...messages.value, createMessage('assistant', t('cms.authoring_stopped'))]
       return
     }
 
-    const content = error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+    const content = error instanceof Error ? error.message : t('cms.something_went_wrong_please_try_again')
     messages.value = [...messages.value, createMessage('assistant', content)]
   } finally {
     if (activeRequest.value === controller) activeRequest.value = null
@@ -324,7 +319,7 @@ function markEscalationSubmitted(id: string) {
   if (!target) return
 
   next[index] = { ...target, escalationSubmitted: true }
-  next.push(createMessage('assistant', 'Thanks. Your support request is on its way and the team will follow up by email.'))
+  next.push(createMessage('assistant', t('cms.authoring_thanks_your_support_request_is_on_its_way_and_the_team_will_follow_up_by_email')))
   messages.value = next
   escalationMessageId.value = null
 }

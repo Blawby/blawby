@@ -46,14 +46,14 @@
 
 <script setup lang="ts">
 import type { StayHome } from '~/server/domain/stays'
-import { MAX_STAY_NIGHTS, STAY_PAYMENT_METHODS, STAY_PAYMENT_METHOD_LABELS, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_PAYMENT_METHODS, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { isCurrencyCode } from '~/shared/currencies'
 import { majorAmountToMinor } from '~/shared/prices'
 import { isValidCalendarDate, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { toE164 } from '~/utils/phone'
 import { ApiClientError } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 
 definePageMeta({ layout: 'dashboard', tab: 'today', back: 'dashboard-orgSlug', key: route => `stay-create:${String(route.params.org_slug)}:${String(route.query.product_id ?? '')}:${String(route.query.check_in_date ?? '')}:${String(route.query.check_out_date ?? '')}` })
@@ -95,7 +95,7 @@ const draft = useState(draftKey, initialDraft)
 const home = computed(() => data.value?.homes.find(home => home.product_id === draft.value.product_id))
 const homeItems = computed(() => data.value?.homes.map(home => ({ label: home.internal_name, value: home.product_id })) ?? [])
 watch(home, value => { if (value && (!draft.value.record_payment || !draft.value.payment_date)) draft.value.payment_date = localDateAt(new Date(), value.timezone) }, { immediate: true })
-const paymentMethods = STAY_PAYMENT_METHODS.map(value => ({ value, label: STAY_PAYMENT_METHOD_LABELS[value] }))
+const paymentMethods = computed(() => STAY_PAYMENT_METHODS.map(value => ({ value, label: stayPaymentMethodLabels(locale.value)[value] })))
 function amount(value: string): number {
   if (!home.value) throw new Error(t('cms.choose_a_home_bcb013'))
   return majorAmountToMinor(value.trim(), home.value.currency)

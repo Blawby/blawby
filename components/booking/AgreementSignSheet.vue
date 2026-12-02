@@ -12,7 +12,7 @@
             <UIcon name="i-lucide-file-text" class="size-4" />
           </div>
           <div class="min-w-0">
-            <h2 class="truncate text-sm font-semibold text-highlighted leading-none">Review and sign {{ agreement.label }}</h2>
+            <h2 class="truncate text-sm font-semibold text-highlighted leading-none">{{ t('cms.review_sign_agreement', { agreement: agreement.label }) }}</h2>
             <p class="truncate text-xs text-muted mt-0.5">{{ agreement.file_name }}</p>
           </div>
         </div>
@@ -22,7 +22,7 @@
           <div class="hidden sm:flex items-center gap-2 rounded-full border border-default bg-elevated/40 px-3 py-1 text-xs">
             <UIcon :name="isAdopted ? 'i-lucide-circle-check' : 'i-lucide-pen-tool'" :class="isAdopted ? 'text-success' : 'text-primary'" class="size-3.5" />
             <span class="font-medium text-highlighted">
-              {{ isAdopted ? 'Signature adopted' : '1 signature required' }}
+              {{ isAdopted ? t('cms.signature_adopted') : t('cms.one_signature_required') }}
             </span>
           </div>
 
@@ -34,10 +34,10 @@
             @click="scrollToSignature"
           >
             <UIcon name="i-lucide-arrow-down" class="size-3" />
-            <span class="sr-only sm:not-sr-only">Next signature</span>
+            <span class="sr-only sm:not-sr-only">{{ t('cms.next_signature') }}</span>
           </button>
 
-          <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" aria-label="Close" @click="open = false" />
+          <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" :aria-label="t('cms.close')" @click="open = false" />
         </div>
       </header>
 
@@ -87,7 +87,7 @@
               <!-- Unadopted Click-to-Sign Prompt -->
               <div v-else class="flex items-center gap-1.5 text-xs font-bold text-primary">
                 <UIcon name="i-lucide-pen-tool" class="size-3.5" />
-                <span>{{ field.kind === 'signature' ? 'Sign here' : 'Date' }}</span>
+                <span>{{ field.kind === 'signature' ? t('cms.sign_here') : t('cms.date') }}</span>
               </div>
             </button>
 
@@ -113,7 +113,7 @@
         <!-- Fallback if PDF still loading -->
         <div v-if="loadingPdf" class="flex flex-col items-center justify-center py-24 text-muted gap-3">
           <UIcon name="i-lucide-loader-circle" class="size-8 animate-spin text-primary" />
-          <p class="text-sm font-medium">Loading document pages for review…</p>
+          <p class="text-sm font-medium">{{ t('cms.loading_document_review') }}</p>
         </div>
       </div>
 
@@ -127,7 +127,7 @@
           <UIcon name="i-lucide-circle-alert" class="size-4 shrink-0" />
           <span>{{ error }}</span>
         </div>
-        <button type="button" class="p-1 hover:opacity-75" aria-label="Dismiss error" @click="error = ''">
+        <button type="button" class="p-1 hover:opacity-75" :aria-label="t('cms.dismiss_error')" @click="error = ''">
           <UIcon name="i-lucide-x" class="size-4" />
         </button>
       </div>
@@ -136,16 +136,16 @@
       <footer class="flex min-h-16 shrink-0 items-center justify-between border-t border-default bg-default px-4 py-2 sm:px-6 shadow-xs">
         <div class="min-w-0 pr-4">
           <p class="text-xs text-muted">
-            {{ isAdopted ? 'Signature placed. Choose Finish signing to complete it.' : 'Read each page, then choose Sign here.' }}
+            {{ isAdopted ? t('cms.signature_placed_finish') : t('cms.read_pages_then_sign') }}
           </p>
         </div>
 
         <div class="flex items-center gap-3 shrink-0">
-          <UButton color="neutral" variant="ghost" size="md" label="Cancel" class="hidden sm:inline-flex" @click="open = false" />
+          <UButton color="neutral" variant="ghost" size="md" :label="t('cms.cancel')" class="hidden sm:inline-flex" @click="open = false" />
           <UButton
             color="neutral"
             size="md"
-            label="Finish signing"
+            :label="t('cms.finish_signing')"
             icon="i-lucide-check-circle"
             :loading="saving"
             :disabled="!isAdopted"
@@ -160,7 +160,7 @@
       <UModal
         v-model:open="adoptionModalOpen"
         portal="body"
-        :title="`Sign ${agreement.label}`"
+        :title="t('cms.sign_agreement', { agreement: agreement.label })"
         :ui="{ overlay: 'z-[110]', content: 'z-[110] max-w-md', title: 'text-center text-base' }"
         data-testid="signature-adoption-dialog"
       >
@@ -174,7 +174,7 @@
                 </div>
                 <div class="min-w-0">
                   <p class="truncate text-xs font-bold text-highlighted">{{ agreement.file_name }}</p>
-                  <p class="text-[11px] text-muted">Prepared for this booking</p>
+                  <p class="text-[11px] text-muted">{{ t('cms.prepared_for_booking') }}</p>
                 </div>
               </div>
               <a
@@ -184,13 +184,13 @@
                 class="flex shrink-0 items-center gap-1.5 rounded-lg border border-default bg-default px-2.5 py-1 text-xs font-medium text-highlighted hover:bg-elevated shadow-2xs transition-colors"
               >
                 <UIcon name="i-lucide-external-link" class="size-3 text-muted" />
-                <span>Review PDF</span>
+                <span>{{ t('cms.review_pdf') }}</span>
               </a>
             </div>
 
             <!-- Full legal name input (Zillow Image 2) -->
             <div>
-              <label for="sign-name" class="mb-1.5 block text-xs font-bold text-highlighted">Full legal name</label>
+              <label for="sign-name" class="mb-1.5 block text-xs font-bold text-highlighted">{{ t('cms.full_legal_name') }}</label>
               <input
                 id="sign-name"
                 v-model="name"
@@ -200,7 +200,7 @@
                 minlength="2"
                 maxlength="120"
                 :disabled="saving"
-                placeholder="Type your full name"
+                :placeholder="t('cms.type_full_name')"
                 data-testid="agreement-name"
                 class="w-full rounded-xl border border-default bg-default px-3.5 py-2.5 text-xs text-highlighted placeholder:text-muted focus:border-default focus:outline-none focus:ring-1 focus:ring-default"
               >
@@ -208,14 +208,14 @@
 
             <!-- Signature cursive preview box (Zillow Image 2) -->
             <div>
-              <p class="text-xs font-bold text-highlighted">Your adopted electronic signature</p>
+              <p class="text-xs font-bold text-highlighted">{{ t('cms.adopted_electronic_signature') }}</p>
               <div class="mt-1.5 flex min-h-16 items-center rounded-xl border border-dashed border-default bg-elevated/40 px-4">
                 <p
                   class="text-2xl leading-none text-highlighted"
                   :style="SIGNATURE_STYLE"
                   aria-hidden="true"
                 >
-                  {{ name.trim() || 'Your Name' }}
+                  {{ name.trim() || t('cms.your_name') }}
                 </p>
               </div>
             </div>
@@ -231,7 +231,7 @@
                 data-testid="agreement-consent"
               >
               <span class="leading-relaxed text-muted select-none">
-                I agree that my name above is my legally binding electronic signature on this {{ agreement.label.toLowerCase() }}, with the same legal effect as a handwritten signature.
+                {{ t('cms.electronic_signature_consent', { agreement: agreement.label }) }}
               </span>
             </label>
 
@@ -247,7 +247,7 @@
                 :disabled="!consent || name.trim().length < 2"
                 class="font-semibold"
               >
-                Adopt and sign
+                {{ t('cms.adopt_sign') }}
               </UButton>
             </div>
           </form>
@@ -262,6 +262,8 @@ import type { AgreementField, BookingAgreement } from '~/shared/agreements'
 import { openPdfDocument } from '~/utils/pdf-document'
 import { isRecord } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
+
+const { t, locale } = useI18n()
 
 const props = defineProps<{ conversationId: string; agreement: BookingAgreement }>()
 const emit = defineEmits<{ signed: [] }>()
@@ -286,9 +288,9 @@ function keepPage<T>(pages: Record<number, T>, page: number, element: T | null) 
 }
 let pdfDoc: import('pdfjs-dist').PDFDocumentProxy | null = null
 
-// The signed PDF draws each signature in Times italic and dates it in UTC; the sheet shows the same.
+// Signature previews use the signed PDF’s font and UTC dates in the viewer’s locale.
 const SIGNATURE_STYLE = { fontFamily: "'Times New Roman', Times, serif", fontStyle: 'italic' }
-const utcDay = (instant: string | Date) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(instant))
+const utcDay = (instant: string | Date) => new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(instant))
 const todayDate = computed(() => utcDay(new Date()))
 const signedAt = (key: string) => props.agreement.signers.find(s => s.key === key)?.signed_at ?? null
 const signedName = (key: string) => props.agreement.signers.find(s => s.key === key)?.signed_name ?? ''
@@ -303,7 +305,7 @@ function pageFields(pageNum: number): AgreementField[] {
 
 function otherSignerName(key: string): string {
   const signer = props.agreement.signers.find(s => s.key === key)
-  return signer?.name ?? 'Signer'
+  return signer?.name ?? t('cms.signer')
 }
 
 function openAdoptionModal() {
@@ -348,7 +350,7 @@ async function loadAndRenderPdf() {
 
     // Fetch the PDF bytes
     const response = await fetch(props.agreement.url)
-    if (!response.ok) throw new Error(`The ${props.agreement.label.toLowerCase()} could not be opened (${response.status})`)
+    if (!response.ok) throw new Error(t('cms.agreement_open_failed', { agreement: props.agreement.label, status: response.status }))
     const data = new Uint8Array(await response.arrayBuffer())
     const loaded = await openPdfDocument(data)
     if (!current()) return
@@ -377,7 +379,7 @@ async function loadAndRenderPdf() {
       }
     }
   } catch (failure) {
-    if (current()) error.value = getErrorMessage(failure, `The ${props.agreement.label.toLowerCase()} could not be shown. Open it with Review PDF.`)
+    if (current()) error.value = getErrorMessage(failure, t('cms.agreement_show_failed', { agreement: props.agreement.label }))
   } finally {
     if (ticket === loading) loadingPdf.value = false
   }
@@ -388,7 +390,7 @@ watch(open, (isOpen) => {
     // Initialize default name from viewer signer if available
     const viewerSigner = props.agreement.signers.find(s => s.key === props.agreement.viewer_signer_key)
     if (viewerSigner && !name.value) {
-      name.value = viewerSigner.name === 'You' ? '' : viewerSigner.name
+      name.value = viewerSigner.name
     }
     void loadAndRenderPdf()
   } else {
@@ -396,7 +398,7 @@ watch(open, (isOpen) => {
     loading++
     if (pdfDoc) {
       const closing = pdfDoc
-      release(closing).catch(failure => { error.value = getErrorMessage(failure, 'The document could not be closed') })
+      release(closing).catch(failure => { error.value = getErrorMessage(failure, t('cms.document_close_failed')) })
     }
     pdfDoc = null
     totalPages.value = 1
@@ -428,7 +430,7 @@ async function submitSigned() {
     open.value = false
     emit('signed')
   } catch (failure) {
-    error.value = getErrorMessage(failure, 'Your signature could not be saved')
+    error.value = getErrorMessage(failure, t('cms.signature_save_failed'))
   } finally {
     saving.value = false
   }

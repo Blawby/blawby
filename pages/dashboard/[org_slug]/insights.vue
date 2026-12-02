@@ -56,7 +56,7 @@ import InsightsOverview from '~/components/dashboard/InsightsOverview.vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { insightsPageSchema, type InsightsPage, type InsightsPageId } from '~/shared/insights'
 import { insightsListKey } from '~/composables/useInsightsRead'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })
@@ -67,7 +67,7 @@ const dashboardApi = useDashboardApi()
 const recentOrRead = useInsightsRead()
 const current = computed(() => route.params.section && route.params.page ? `${String(route.params.section)}/${String(route.params.page)}` : null)
 const queryText = (name: string) => typeof route.query[name] === 'string' && route.query[name] ? route.query[name] as string : undefined
-const filters = computed(() => ({ kind: queryText('kind'), location_id: queryText('location_id'), start_date: queryText('start_date'), end_date: queryText('end_date') }))
+const filters = computed(() => ({ kind: queryText('kind'), location_id: queryText('location_id'), start_date: queryText('start_date'), end_date: queryText('end_date'), locale: locale.value }))
 const readKey = computed(() => `${String(route.params.org_slug)}:${current.value}:${JSON.stringify(filters.value)}`)
 const isPage = (value: unknown): value is InsightsPage => insightsPageSchema.safeParse(value).success
 const { data, error, status } = await useAsyncData(

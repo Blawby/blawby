@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { HTTPError } from 'nitro'
 import { readLinkedAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
@@ -17,13 +18,13 @@ const MEDIA_LIMIT = 100
  * the organization's own calendar days, read live from Instagram and never
  * stored. Instagram's own failures are thrown with its message.
  */
-export async function loadInstagramInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string }): Promise<InstagramInsights> {
-  if (!(await hasOrganizationEntitlement(env, organizationId, 'managed_service'))) return { status: 'growth_plan_required', message: 'Instagram insights require the Growth plan.' }
+export async function loadInstagramInsights(env: CloudflareEnv, organizationId: string, query: { startDate?: string; endDate?: string; locale?: string }): Promise<InstagramInsights> {
+  if (!(await hasOrganizationEntitlement(env, organizationId, 'managed_service'))) return { status: 'growth_plan_required', message: platformText(query.locale ?? 'en', 'cms.insights_instagram_insights_require_the_growth_plan') }
   const connection = await readIntegration(env.DB, organizationId, 'instagram')
-  if (!connection) return { status: 'not_connected', message: 'No Instagram professional account is connected. Connect one in Settings → Integrations → Instagram.' }
+  if (!connection) return { status: 'not_connected', message: platformText(query.locale ?? 'en', 'cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram') }
   const account = await readLinkedAccount(env, connection.account_id)
-  if (!account) return { status: 'account_unlinked', message: 'The Instagram login this connection was made through is no longer linked. Connect Instagram again.' }
-  if (!account.scope?.split(',').some(scope => scope.trim() === INSIGHTS_SCOPE)) return { status: 'permission_missing', message: 'Instagram has not granted access to insights for this account. Connect Instagram again and allow insights.' }
+  if (!account) return { status: 'account_unlinked', message: platformText(query.locale ?? 'en', 'cms.insights_the_instagram_login_this_connection_was_made_through_is_no_longer_linked_connect_instagram_again') }
+  if (!account.scope?.split(',').some(scope => scope.trim() === INSIGHTS_SCOPE)) return { status: 'permission_missing', message: platformText(query.locale ?? 'en', 'cms.insights_instagram_has_not_granted_access_to_insights_for_this_account_connect_instagram_again_and_allow_insights') }
 
   const context = await resolveOrganizationAnalyticsContext(env.DB, organizationId)
   const range = parseAnalyticsRange({ startDate: query.startDate, endDate: query.endDate, timeZone: context.timezone, now: new Date() })

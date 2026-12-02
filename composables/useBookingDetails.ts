@@ -30,10 +30,11 @@ export async function useBookingDetails(bookingType: DashboardRecordType, bookin
     : useAsyncData<AccountNightBooking | { booking: DashboardBookingDetails }>(`dashboard-booking:${orgSlug.value}:${bookingType}:${bookingId}`, (_app, { signal }) => {
     if (!purchase) return applicationFetch(`/api/account/bookings/${encodeURIComponent(bookingId)}?lookup=conversation`, {
       signal,
+      query: { locale: locale.value },
       validate: (value): value is AccountNightBooking | { booking: DashboardBookingDetails } => isAccountNightBooking(value) || isBookingDetailsResponse(value),
     })
-    return dashboardApi(`/api/${personalScope ? 'account' : 'dashboard'}/bookings/${bookingType}/${encodeURIComponent(bookingId)}`, { signal, validate: isBookingDetailsResponse })
-  })
+    return dashboardApi(`/api/${personalScope ? 'account' : 'dashboard'}/bookings/${bookingType}/${encodeURIComponent(bookingId)}`, { signal, query: { locale: locale.value }, validate: isBookingDetailsResponse })
+  }, { watch: [locale] })
   const { data: result, error, refresh: reread, clear } = await request
   const data: Ref<DashboardBooking | AccountNightBooking | { booking: DashboardBookingDetails } | undefined> = result
   const booking = computed(() => isBookingDetailsResponse(data.value) ? data.value.booking : null)

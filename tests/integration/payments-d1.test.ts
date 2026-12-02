@@ -2096,6 +2096,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    if (url.pathname === '/v2/core/accounts/acct_seller') return Response.json({ id: 'acct_seller', livemode: false, dashboard: 'express', identity: { country: 'TH' }, defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'stripe' } }, configuration: { merchant: { capabilities: { card_payments: { status: 'active', status_details: [] } } } }, requirements: { entries: [] } })
    if (url.pathname === '/v1/payment_method_configurations') return Response.json({ data: [{ id: 'pmc_child', parent: 'pmc_parent', active: true }], has_more: false })
    if (url.pathname === '/v1/billing/meter_events') return Response.json({ object: 'billing.meter_event' })
+   if (url.pathname === '/v1/refunds' && init?.method === 'GET') return Response.json({ object: 'list', data: [], has_more: false })
    const body = new URLSearchParams(String(init?.body ?? ''))
    if (url.pathname === '/v1/checkout/sessions' && init?.method === 'POST') {
     const key = new Headers(init.headers).get('idempotency-key')
@@ -2118,7 +2119,8 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    const [, , resource, id, action] = url.pathname.split('/')
    const paymentId = id!.replace(/^(pi|ch)_/u, '')
    const amount = amounts[paymentId]
-   const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount, currency: 'usd', created: 1_790_000_000, payment_intent: `pi_${paymentId}`, receipt_url: 'https://pay.stripe.com/receipts/order', billing_details: { email: 'buyer@example.com' } }
+   const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount, amount_captured: statuses[paymentId] === 'succeeded' ? amount : 0, amount_refunded: 0,
+    currency: 'usd', created: 1_790_000_000, payment_intent: `pi_${paymentId}`, receipt_url: 'https://pay.stripe.com/receipts/order', billing_details: { email: 'buyer@example.com' } }
    const intent = () => ({ id: `pi_${paymentId}`, object: 'payment_intent', livemode: false, currency: 'usd', amount, amount_received: statuses[paymentId] === 'succeeded' ? amount : 0, status: statuses[paymentId],
     payment_method: 'pm_proof', latest_charge: ['succeeded', 'requires_capture'].includes(statuses[paymentId]!) ? charge : null, cancellation_reason: statuses[paymentId] === 'canceled' ? 'abandoned' : null, last_payment_error: null, metadata: { blawby_payment_id: paymentId } })
    if (resource === 'payment_intents' && action === 'capture' && declined.has(paymentId)) { calls.push(`capture:${paymentId}`); return Response.json({ error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' } }, { status: 402 }) }
@@ -2351,10 +2353,11 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(adminOrder.status, 200)
   assert.deepEqual(await adminOrder.json(), { order: shipped, capabilities: { can_fulfill_order: false, can_mark_order_ready: false, can_read_payment: true } })
 
-  const pickupCheckout = await createOrderCheckout(db, env, {
-    organizationId: ORG, buyerUserId: 'guest', lines: [{ product_variant_id: 'celadon', quantity: 1 }], delivery: { method: 'pickup', location_id: 'studio' },
-    guest: { name: 'Somchai', email: 'somchai@example.com', phone: null }, idempotencyKey: 'pickup-order', origin: null,
+  const startPickup = (idempotencyKey: string, variant = 'celadon') => createOrderCheckout(db, env, {
+    organizationId: ORG, buyerUserId: 'guest', lines: [{ product_variant_id: variant, quantity: 1 }], delivery: { method: 'pickup', location_id: 'studio' },
+    guest: { name: 'Somchai', email: 'somchai@example.com', phone: null }, idempotencyKey, origin: null,
   })
+  const pickupCheckout = await startPickup('pickup-order')
   statuses[pickupCheckout.payment_id] = 'requires_capture'
   await processPaymentEvent(db, getStripe(env), authorized(pickupCheckout.payment_id), env)
   const pickupPayment = await requirePayment(db, ORG, pickupCheckout.payment_id)
@@ -2420,6 +2423,43 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   await readPickup(firstReady.ready_at, collected.fulfilled_at, false)
   assert.ok((await pickupMessages()).entries.some(entry => entry.type === 'message' && entry.body === `Order #${firstReady.number} was collected.`))
   await assert.rejects(() => readyAction(pickupId), orderError(409, 'ORDER_FULFILLED'))
+
+  // Installed clients can still call the existing collection API on a paid pickup.
+  const legacyCheckout = await startPickup('legacy-client-pickup')
+  statuses[legacyCheckout.payment_id] = 'requires_capture'
+  await processPaymentEvent(db, getStripe(env), authorized(legacyCheckout.payment_id), env)
+  const legacyId = (await requirePayment(db, ORG, legacyCheckout.payment_id)).subject_id!
+  const legacyCollection = await request(`${ordersPath}/${legacyId}/fulfill?org=payments`, hostCookie, {})
+  assert.equal(legacyCollection.status, 200, await legacyCollection.clone().text())
+  const legacyOrder = await readOrder(db, ORG, { orderId: legacyId })
+  assert.ok(legacyOrder?.fulfilled_at)
+  assert.equal(legacyOrder.ready_at, null)
+
+  await db.batch([
+    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('dish','tea',?,'Thai tea','thai-tea','host','host')").bind(ORG),
+    db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,'tea',1,'host','host')").bind(ORG),
+    db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,active,published,created_by,updated_by) VALUES(?,'tea','studio',1,1,'host','host')").bind(ORG),
+    db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('tea-large',?,'tea','Large','host','host')").bind(ORG),
+    db.prepare("INSERT INTO prices(id,organization_id,product_variant_id,currency,unit_amount,tax_behavior,created_by,updated_by) VALUES('tea-price',?,'tea-large','USD',500,'exclusive','host','host')").bind(ORG),
+  ])
+  const dishCheckout = await startPickup('dish-pickup', 'tea-large')
+  statuses[dishCheckout.payment_id] = 'requires_capture'
+  await processPaymentEvent(db, getStripe(env), authorized(dishCheckout.payment_id), env)
+  const dishPayment = await requirePayment(db, ORG, dishCheckout.payment_id)
+  const dishId = dishPayment.subject_id!
+  const dish = await readOrder(db, ORG, { orderId: dishId })
+  assert.deepEqual(dish?.lines.map(line => [line.title, line.variant_title, line.product_variant_id, line.unit_amount]), [['Thai tea', 'Large', 'tea-large', 500]])
+  assert.deepEqual([dish?.status, dish?.location_id, dish?.ready_at, dish?.fulfilled_at, dishPayment.captured_amount], ['paid', 'studio', null, null, 500])
+  const dishReady = await request(`${ordersPath}/${dishId}/ready?org=payments`, hostCookie, {})
+  assert.equal(dishReady.status, 200, await dishReady.clone().text())
+  const dishReadyRead = await readOrder(db, ORG, { orderId: dishId })
+  assert.ok(dishReadyRead?.ready_at)
+  assert.equal(dishReadyRead.fulfilled_at, null)
+  const dishCollected = await request(`${ordersPath}/${dishId}/fulfill?org=payments`, hostCookie, {})
+  assert.equal(dishCollected.status, 200, await dishCollected.clone().text())
+  const finalDish = await readOrder(db, ORG, { orderId: dishId })
+  assert.ok(finalDish?.fulfilled_at)
+  assert.equal(finalDish.ready_at, dishReadyRead.ready_at)
 
   await t.test('independent guests on one network can start checkout and a saved order reopens at the buyer limit', async () => {
    const app = new H3()

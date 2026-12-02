@@ -135,7 +135,9 @@ test('a dish cart keeps the chosen location and requires review when the price c
     await page.getByRole('button', { name: 'Buy it now', exact: true }).click()
     const quoted = await quoteResponse
     expect(quoted.status()).toBe(200)
-    expect(Number(quoted.headers()['x-d1-round-trip-count'])).toBe(1)
+    // Tenant resolution is one statement. The catalog, prices and pickup use one batch.
+    expect(Number(quoted.headers()['x-d1-round-trip-count'])).toBe(2)
+    expect(Number(quoted.headers()['x-d1-single-count'])).toBe(1)
     expect(Number(quoted.headers()['x-d1-batch-count'])).toBe(1)
     expect(await quoted.json()).toMatchObject({
       delivery_method: 'pickup', location: { id: brooklyn.id }, currency: 'USD', subtotal: 3200, shipping_rates: [],

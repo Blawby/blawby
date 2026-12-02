@@ -24,6 +24,7 @@ import { jobAssigneeSql } from '~/server/domain/tasks'
 import { messageQueries } from '~/server/domain/conversations'
 import { isRecord } from '~/server/utils/type-guards'
 import type { Payment } from '~/server/domain/payments'
+import { roleAllows, type ResolvedMembership } from '~/server/utils/member-access'
 
 function fail(statusCode: number, code: string, message: string, field?: string, detail: Record<string, unknown> = {}): never {
   throw new HTTPError({ statusCode, statusMessage: message, data: { code, ...(field ? { field } : {}), ...detail } })
@@ -716,6 +717,18 @@ export interface OrderRecord {
   payment: { id: string; amount: number; captured_amount: number; refunded_amount: number; tax_amount: number; surcharge_amount: number; receipt_url: string | null } | null
   guest: { name: string | null; email: string | null; phone: string | null } | null
   lines: OrderLineRow[]
+}
+
+/** A merchant can see the payment totals needed for fulfillment. The receipt opens payment details. */
+export async function orderReceiptAccess(member: Pick<ResolvedMembership, 'organizationId' | 'role'>) {
+  const canReadPayment = await roleAllows({ ...member, permissions: { payments: ['read'] } })
+  return {
+    canReadPayment,
+    project(order: OrderRecord): OrderRecord {
+      if (canReadPayment || order.payment === null) return order
+      return { ...order, payment: { ...order.payment, receipt_url: null } }
+    },
+  }
 }
 
 export function orderRecordQuery(organizationId: string, where: { orderId: string } | { conversationId: string } | { open: boolean }): BatchQuery {

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { loginAs } from './helpers/auth'
+import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
+import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
 
@@ -97,4 +98,83 @@ test('Google Ads diagnostics are read-only tools for the selected Growth tenant'
     status: 400,
     message: expect.stringContaining('Google Ads is not connected for this organization'),
   })
+})
+
+
+test('order operations follow the permissions of the selected business', async ({ browser, request, baseURL }) => {
+  const base = baseURL!
+  const restaurant = seededTenant('restaurant')
+  const other = seededTenant('experience')
+  const actor = findE2eAuthFixture('user-e2e-mcp-fresh-inaccessible')
+  const headers = authRequestHeaders(base)
+  await loginAs(request, base)
+  const workspace = await browser.newContext({ baseURL: base })
+  try {
+    await loginAs(workspace.request, base, actor.id)
+    const invitation = await sendOrganizationInvitation(request, base, restaurant.organizationId, actor.email, 'member')
+    const membership = await acceptOrganizationInvitation(workspace.request, base, invitation)
+    try {
+      for (const [role, allowed] of [['restaurant_manager', true], ['admin', true], ['member', false], ['kitchen', false], ['host', false]] as const) {
+        const change = await request.post('/api/auth/organization/update-member-role', {
+          headers, data: { organizationId: restaurant.organizationId, memberId: membership.id, role },
+        })
+        expect(change.status(), await change.text()).toBe(200)
+        const orders = await workspace.request.get('/api/dashboard/orders', { params: { org: restaurant.slug } })
+        expect.soft(orders.status(), role).toBe(allowed ? 200 : 403)
+        if (orders.ok()) expect.soft(await orders.json()).toMatchObject({ orders: [] })
+
+        const catalog = await mcpRequest(workspace.request, base, { method: 'tools/list', organizationId: restaurant.organizationId })
+        const { result } = await catalog.json()
+        const tools = result.tools.map((tool: { name: string }) => tool.name)
+        for (const name of ['list_orders', 'fulfill_order']) expect.soft(tools.includes(name), role).toBe(allowed)
+        const list = await mcpRequest(workspace.request, base, {
+          method: 'tools/call', toolName: 'list_orders', args: { organization_id: restaurant.organizationId },
+        })
+        const { result: read } = await list.json()
+        expect.soft(read.isError, role).toBe(!allowed)
+        if (!read.isError) expect.soft(read.structuredContent).toMatchObject({ orders: [] })
+
+        const missingOrder = 'missing-order'
+        const fulfill = await workspace.request.post(`/api/dashboard/orders/${missingOrder}/fulfill`, { params: { org: restaurant.slug }, data: {} })
+        expect.soft(fulfill.status(), role).toBe(allowed ? 404 : 403)
+        const fulfillment = await mcpRequest(workspace.request, base, {
+          method: 'tools/call', toolName: 'fulfill_order', args: { organization_id: restaurant.organizationId, order_id: missingOrder },
+        })
+        const { result: write } = await fulfillment.json()
+        expect.soft(write.isError).toBe(true)
+        expect.soft(JSON.parse(write.content[0].text), role).toMatchObject({
+          status: allowed ? 404 : 403, code: allowed ? 'ORDER_NOT_FOUND' : 'INSUFFICIENT_PERMISSIONS',
+        })
+
+        if (role === 'restaurant_manager') {
+          const foreignList = await workspace.request.get('/api/dashboard/orders', { params: { org: other.slug } })
+          expect.soft(foreignList.status()).toBe(404)
+          expect.soft(tools).not.toContain('set_pickup')
+          expect.soft(tools).not.toContain('save_shipping_zone')
+          const params = { org: restaurant.slug }
+          for (const [path, status] of [
+            ['/api/dashboard/shipping', 404],
+            ['/api/dashboard/payments', 404],
+            ['/api/dashboard/payments?view=payouts', 403],
+            ['/api/dashboard/members?view=invite', 403],
+            ['/api/billing/status', 403],
+          ] as const) {
+            const denied = await workspace.request.get(path, { params })
+            expect.soft(denied.status(), path).toBe(status)
+          }
+          const refund = await workspace.request.post('/api/dashboard/payments/refund', {
+            params, headers, data: { action: 'prepare', payment_id: 'missing-payment', amount: 1 },
+          })
+          expect.soft(refund.status()).toBe(404)
+        }
+      }
+    } finally {
+      const removed = await request.post('/api/auth/organization/remove-member', {
+        headers, data: { organizationId: restaurant.organizationId, memberIdOrEmail: membership.id },
+      })
+      expect(removed.status(), await removed.text()).toBe(200)
+    }
+  } finally {
+    await workspace.close()
+  }
 })

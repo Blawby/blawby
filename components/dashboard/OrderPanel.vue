@@ -33,7 +33,7 @@
         <p v-if="order.fulfilled_at && order.delivery_method === 'shipping'" class="text-sm text-muted">
           {{ order.carrier }}<template v-if="order.tracking_number"> · <a v-if="order.tracking_url" :href="order.tracking_url" target="_blank" rel="noopener noreferrer" class="font-medium text-highlighted underline">{{ order.tracking_number }}</a><template v-else>{{ order.tracking_number }}</template></template>
         </p>
-        <form v-else-if="!order.fulfilled_at && order.status === 'paid'" class="space-y-3" @submit.prevent="fulfil">
+        <form v-else-if="capabilities?.can_fulfill_order && !order.fulfilled_at" class="space-y-3" @submit.prevent="fulfil">
           <template v-if="order.delivery_method === 'shipping'">
             <UFormField :error="fieldErrors.carrier">
               <UInput v-model="carrier" placeholder="Carrier, such as Thailand Post EMS" aria-label="Carrier" class="w-full" @update:model-value="fieldErrors.carrier = undefined" />
@@ -49,7 +49,7 @@
             {{ order.delivery_method === 'shipping' ? 'Mark as shipped' : 'Mark as collected' }}
           </UButton>
         </form>
-        <div v-if="order.payment && !paymentPage" class="border-t border-default pt-2">
+        <div v-if="capabilities?.can_read_payment && order.payment && !paymentPage" class="border-t border-default pt-2">
           <a v-if="order.payment.receipt_url" :href="order.payment.receipt_url" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 py-2 text-sm font-medium text-highlighted">
             <UIcon name="i-lucide-receipt" class="size-4 shrink-0" /><span class="min-w-0 flex-1">Get receipt</span><UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" />
           </a>
@@ -83,11 +83,17 @@ const emit = defineEmits<{ fulfilled: [] }>()
 const dashboardApi = useDashboardApi()
 const order = ref<Order | null>(null)
 const error = ref('')
-const isOrder = (value: unknown): value is { order: Order | null } => isRecord(value) && (value.order === null || isRecord(value.order))
+interface OrderCapabilities { can_fulfill_order: boolean; can_read_payment: boolean }
+const capabilities = ref<OrderCapabilities>()
+const isOrder = (value: unknown): value is { order: Order | null; capabilities: OrderCapabilities } =>
+  isRecord(value) && (value.order === null || isRecord(value.order)) && isRecord(value.capabilities)
+  && typeof value.capabilities.can_fulfill_order === 'boolean' && typeof value.capabilities.can_read_payment === 'boolean'
 async function load() {
   error.value = ''
   try {
-    order.value = (await dashboardApi('/api/dashboard/orders', { query: { conversation_id: props.conversationId }, validate: isOrder })).order
+    const result = await dashboardApi('/api/dashboard/orders', { query: { conversation_id: props.conversationId }, validate: isOrder })
+    order.value = result.order
+    capabilities.value = result.capabilities
     if (!order.value) error.value = 'This order could not be found'
   } catch (cause) { error.value = getErrorMessage(cause, 'The order could not be loaded') }
 }

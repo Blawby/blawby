@@ -1,5 +1,6 @@
-import { deleteShippingZone, fulfillOrder, listOrders, listShippingZones, readInventoryLevels, readOrder, saveShippingZone, setInventoryLevels, setLocationPickup } from '~/server/domain/goods'
+import { deleteShippingZone, fulfillOrder, listOrders, listShippingZones, orderReceiptAccess, readInventoryLevels, readOrder, saveShippingZone, setInventoryLevels, setLocationPickup } from '~/server/domain/goods'
 import { assertOrganizationWideAccess, assertProductAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { workspaceOperationsUpdatePermission, workspaceOperationsReadPermission } from '~/utils/organization-access'
 import { organizationTool, type McpToolDefinition } from './shared'
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
 
@@ -51,10 +52,10 @@ export const GOODS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'set_pickup', domain: 'goods', minimumRole: 'admin', description: 'Turn free pickup of physical-item orders at a location on or off.',
     inputSchema: { location_id: { ...text, minLength: 1 }, pickup_enabled: { type: 'boolean' } }, required: ['location_id', 'pickup_enabled'],
     outputSchema: { type: 'object', properties: { success: { type: 'boolean' } }, required: ['success'] } }),
-  organizationTool({ name: 'list_orders', domain: 'goods', minimumRole: 'admin', description: 'List paid orders of physical items, newest first, with what to send, where and by when. open keeps those not yet shipped or collected. Talk to the buyer in the order’s conversation_id with send_message.',
+  organizationTool({ name: 'list_orders', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsReadPermission, description: 'List paid orders of physical items, newest first, with what to send, where and by when. open keeps those not yet shipped or collected. Talk to the buyer in the order’s conversation_id with send_message.',
     inputSchema: { open: { type: 'boolean' }, conversation_id: { ...text, minLength: 1, description: 'Read the one order a conversation is about.' } },
     outputSchema: { type: 'object', properties: { orders: { type: 'array', items: order } }, required: ['orders'] } }),
-  organizationTool({ name: 'fulfill_order', domain: 'goods', minimumRole: 'admin', description: 'Mark a paid order shipped, with its carrier and tracking, or collected (pickup, no tracking). Closes its fulfilment task, posts it in the order’s conversation and emails the buyer.',
+  organizationTool({ name: 'fulfill_order', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsUpdatePermission, description: 'Mark a paid order shipped, with its carrier and tracking, or collected (pickup, no tracking). Closes its fulfilment task, posts it in the order’s conversation and emails the buyer.',
     inputSchema: { order_id: { ...text, minLength: 1 }, carrier: { ...text, maxLength: 100 }, tracking_number: { ...text, maxLength: 100 }, tracking_url: { ...text, maxLength: 500, pattern: '^https://\\S+$' } }, required: ['order_id'],
     outputSchema: { type: 'object', properties: { order }, required: ['order'] } }),
 ]
@@ -76,6 +77,22 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
       await assertProductAccess(db, { ...principal, productId, patch: args })
       return { levels: await setInventoryLevels(db, { organizationId, productId, actorId: principal.userId, levels: args.levels as never }) }
     }
+    case 'list_orders': {
+      const receipt = await orderReceiptAccess(principal)
+      if (typeof args.conversation_id === 'string') {
+        const found = await readOrder(db, organizationId, { conversationId: args.conversation_id })
+        // `open` keeps only orders still to send, as the list does.
+        const listed = found && (args.open === true ? found.status === 'paid' && !found.fulfilled_at : found.status !== 'pending' && found.status !== 'released')
+        return { orders: listed ? [receipt.project(found)] : [] }
+      }
+      return { orders: (await listOrders(db, organizationId, args.open === true)).map(receipt.project) }
+    }
+    case 'fulfill_order': {
+      const receipt = await orderReceiptAccess(principal)
+      const order = await fulfillOrder(db, env, { organizationId, orderId: requiredString(args, 'order_id'), actorId: principal.userId,
+        carrier: args.carrier, tracking_number: args.tracking_number, tracking_url: args.tracking_url })
+      return { order: receipt.project(order) }
+    }
     default: break
   }
   await assertOrganizationWideAccess(db, principal)
@@ -84,16 +101,6 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
     case 'save_shipping_zone': return { zone: await saveShippingZone(db, organizationId, typeof args.shipping_zone_id === 'string' ? args.shipping_zone_id : null, args) }
     case 'delete_shipping_zone': await deleteShippingZone(db, organizationId, requiredString(args, 'shipping_zone_id')); return { success: true }
     case 'set_pickup': await setLocationPickup(db, organizationId, requiredString(args, 'location_id'), args.pickup_enabled as boolean); return { success: true }
-    case 'list_orders': {
-      if (typeof args.conversation_id === 'string') {
-        const found = await readOrder(db, organizationId, { conversationId: args.conversation_id })
-        // `open` keeps only orders still to send, as the list does.
-        const listed = found && (args.open === true ? found.status === 'paid' && !found.fulfilled_at : found.status !== 'pending' && found.status !== 'released')
-        return { orders: listed ? [found] : [] }
-      }
-      return { orders: await listOrders(db, organizationId, args.open === true) }
-    }
-    case 'fulfill_order': return { order: await fulfillOrder(db, env, { organizationId, orderId: requiredString(args, 'order_id'), actorId: principal.userId, carrier: args.carrier, tracking_number: args.tracking_number, tracking_url: args.tracking_url }) }
     default: return NOT_HANDLED
   }
 }

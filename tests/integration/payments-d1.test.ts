@@ -46,7 +46,11 @@ import { approveRefundAuthorization, reconcileRefundState, requirePayment } from
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
-import { createOrderCheckout, fulfillOrder, quoteOrder, readOrder, saveShippingZone } from '../../server/domain/goods.ts'
+import { createOrderCheckout, quoteOrder, readOrder, saveShippingZone } from '../../server/domain/goods.ts'
+import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
+import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
+import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
+import { executeMcpToolCall } from '../../server/utils/mcp-tools/index.ts'
 import { mcpFinancialApprovalErrorResult } from '../../server/utils/mcp-financial-handoff.ts'
 import { handlePaymentsTools } from '../../server/utils/mcp-tools/payments.ts'
 import { NOT_HANDLED } from '../../server/utils/mcp-tools/execution.ts'
@@ -2233,11 +2237,94 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   // Each cancellation is an entry in its order's conversation, and the buyer's email is recorded on that entry.
   assert.equal(await db.prepare("SELECT count(*) n FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id WHERE m.dedupe_key LIKE 'order:%:cancelled' AND m.event_name = 'order.cancelled' AND d.email_json LIKE '%was cancelled%'").first('n'), 2)
 
-  // Shipping it closes the task and tells the buyer in their conversation.
-  const shipped = await fulfillOrder(db, env, { organizationId: ORG, orderId: paid!.id, actorId: 'host', carrier: 'Thailand Post EMS', tracking_number: 'EE123456789TH', tracking_url: null })
+  // Exercise the captured order through the merchant and buyer routes using their own sessions.
+  const origin = 'https://proof.example'
+  const routeEnv = { ...env, BETTER_AUTH_URL: origin, NUXT_PUBLIC_PLATFORM_DOMAIN: origin, BETTER_AUTH_SECRET: 'local-order-permissions-test-secret' }
+  const auth = createAuth(routeEnv)
+  const password = 'OrderPermissionProof123!'
+  const passwordHash = await hashPassword(password)
+  await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('foreign-admin','platform','other','admin')").run()
+  for (const user of ['host', 'other']) {
+   await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(`credential-${user}`, user, user, passwordHash).run()
+  }
+  const cookie = async (user: string) => {
+   const response = await auth.api.signInEmail({ body: { email: `${user}@example.com`, password }, asResponse: true })
+   assert.equal(response.status, 200)
+   return response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+  }
+  const hostCookie = await cookie('host')
+  const foreignCookie = await cookie('other')
+  const app = new H3()
+  app.get('/api/dashboard/orders', listOrdersRoute)
+  app.post('/api/dashboard/orders/:order_id/fulfill', fulfillOrderRoute)
+  app.get('/api/messages/:conversation_id', readConversationRoute)
+  const workerRequest = (path: string, cookie: string, body?: Record<string, unknown>) => Object.assign(
+   new Request(origin + path, { method: body ? 'POST' : 'GET', headers: { cookie, origin, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }),
+   { runtime: { name: 'cloudflare', cloudflare: { env: routeEnv } } },
+  )
+  const request = (...args: Parameters<typeof workerRequest>) => app.request(workerRequest(...args))
+  const orderTool = (tool: string, args: Record<string, unknown>, cookie = hostCookie) =>
+   executeMcpToolCall(new H3Event(workerRequest('/api/mcp', cookie)), tool, args)
+  assert.ok(paid?.conversation_id)
+  const ordersPath = '/api/dashboard/orders'
+  const details = (org: string) => `${ordersPath}?org=${org}&conversation_id=${paid.conversation_id}`
+  const ship = (org: string, cookie: string) => request(`${ordersPath}/${paid.id}/fulfill?org=${org}`, cookie, {
+   carrier: 'Thailand Post EMS', tracking_number: 'EE123456789TH', tracking_url: null,
+  })
+  const task = () => db.prepare('SELECT status, version, closed_by_user_id FROM tasks WHERE organization_id = ? AND subject_id = ?').bind(ORG, paid.id).first()
+  const buyerTranscript = () => conversationPageFor(db, env, 'guest', paid.conversation_id!)
+  const previousTask = await task()
+  const previousTranscript = await buyerTranscript()
+  assert.equal((await request(details('payments'), hostCookie)).status, 403)
+  assert.equal((await ship('payments', hostCookie)).status, 403)
+  assert.equal((await request(details('payments'), foreignCookie)).status, 404)
+  assert.equal((await ship('platform', foreignCookie)).status, 404)
+  const foreignOrder = await request(details('platform'), foreignCookie)
+  assert.equal(foreignOrder.status, 200)
+  assert.deepEqual(await foreignOrder.json(), { order: null, capabilities: { can_fulfill_order: false, can_read_payment: false } })
+  const mcpShip = { organization_id: ORG, order_id: paid.id, carrier: 'Thailand Post EMS' }
+  await assert.rejects(() => orderTool('fulfill_order', mcpShip), { statusCode: 403 })
+  await assert.rejects(() => orderTool('fulfill_order', { ...mcpShip, organization_id: 'platform' }, foreignCookie), { statusCode: 404 })
+  assert.deepEqual(await orderTool('list_orders', { organization_id: 'platform', conversation_id: paid.conversation_id }, foreignCookie), { orders: [] })
+  assert.deepEqual(await readOrder(db, ORG, { orderId: paid.id }), paid)
+  assert.deepEqual(await task(), previousTask)
+  assert.deepEqual((await buyerTranscript()).entries, previousTranscript.entries)
+
+  await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
+  const managerThread = await request(`/api/messages/${paid.conversation_id}`, hostCookie)
+  assert.equal(managerThread.status, 200)
+  assert.equal((await managerThread.json() as { conversation: { order_id: string } }).conversation.order_id, paid.id)
+  const managerOrder = await request(details('payments'), hostCookie)
+  assert.equal(managerOrder.status, 200)
+  assert.ok(paid.payment?.receipt_url)
+  const managerView = { ...paid, payment: { ...paid.payment, receipt_url: null } }
+  assert.deepEqual(await managerOrder.json(), { order: managerView, capabilities: { can_fulfill_order: true, can_read_payment: false } })
+  const managerList = await request(`${ordersPath}?org=payments&open=1`, hostCookie)
+  assert.equal(managerList.status, 200)
+  assert.deepEqual(await managerList.json(), { orders: [managerView] })
+  assert.deepEqual(await orderTool('list_orders', { organization_id: ORG, conversation_id: paid.conversation_id }), { orders: [managerView] })
+  const fulfillment = await ship('payments', hostCookie)
+  assert.equal(fulfillment.status, 200)
+  assert.equal((await fulfillment.json() as { order: { payment: { receipt_url: string | null } } }).order.payment.receipt_url, null)
+  const shipped = await readOrder(db, ORG, { orderId: paid.id })
+  assert.ok(shipped?.fulfilled_at)
   assert.equal(shipped.carrier, 'Thailand Post EMS')
-  assert.equal(await db.prepare("SELECT status FROM tasks WHERE subject_id = ?").bind(paid!.id).first('status'), 'done')
-  assert.match(String(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND dedupe_key = ?").bind(paid!.conversation_id, `order:${paid!.id}:fulfilled`).first('body')), /EE123456789TH/)
+  assert.deepEqual(await task(), { status: 'done', version: Number(previousTask?.version) + 1, closed_by_user_id: 'host' })
+  assert.ok((await buyerTranscript()).entries.some(entry => entry.type === 'message' && entry.body.includes('EE123456789TH')))
+  const mcpCheckout = await checkout('manager-mcp-fulfillment')
+  statuses[mcpCheckout.payment_id] = 'requires_capture'
+  await processPaymentEvent(db, getStripe(env), authorized(mcpCheckout.payment_id), env)
+  const mcpOrderId = (await requirePayment(db, ORG, mcpCheckout.payment_id)).subject_id
+  assert.ok(mcpOrderId)
+  const mcpFulfillment = await orderTool('fulfill_order', { ...mcpShip, order_id: mcpOrderId }) as { order: { payment: { receipt_url: string | null } } }
+  assert.equal(mcpFulfillment.order.payment.receipt_url, null)
+  const mcpShipped = await readOrder(db, ORG, { orderId: mcpOrderId })
+  assert.ok(mcpShipped?.fulfilled_at)
+  assert.equal(mcpShipped.carrier, mcpShip.carrier)
+  await db.prepare("UPDATE member SET role='admin' WHERE id='host-member'").run()
+  const adminOrder = await request(details('payments'), hostCookie)
+  assert.equal(adminOrder.status, 200)
+  assert.deepEqual(await adminOrder.json(), { order: shipped, capabilities: { can_fulfill_order: false, can_read_payment: true } })
 
   await t.test('independent guests on one network can start checkout and a saved order reopens at the buyer limit', async () => {
    const app = new H3()

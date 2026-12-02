@@ -1079,7 +1079,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(cancelledReplay.body.activity_path, second.body.activity_path)
 
     app.post('/api/public/products/:slug/book', publicBookingRoute)
-    const bookFromSameIp = (attempt: number) => app.request(Object.assign(new Request(`https://proof.example/api/public/products/${cabin.slug}/book`, {
+    const bookFromDifferentIp = (attempt: number) => app.request(Object.assign(new Request(`https://proof.example/api/public/products/${cabin.slug}/book`, {
       method: 'POST',
       headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.41' },
       body: JSON.stringify({
@@ -1089,15 +1089,17 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
         check_out_date: date(24 + attempt * 3),
       }),
     }), { runtime: runtimeContext }))
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      const response = await bookFromSameIp(attempt)
+    // The buyer already requested the stay above. Changing networks leaves four attempts.
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const response = await bookFromDifferentIp(attempt)
       assert.equal(response.status, 201, await response.clone().text())
     }
-    const limited = await bookFromSameIp(6)
+    const limited = await bookFromDifferentIp(5)
     assert.equal(limited.status, 429)
     assert.equal((await limited.json()).data?.code, 'RATE_LIMITED')
     const { results: repeatedStays } = await db.prepare("SELECT idempotency_key, status FROM bookings WHERE organization_id=? AND idempotency_key LIKE 'repeat-stay-%' ORDER BY idempotency_key").bind(ORG).all()
-    assert.deepEqual(repeatedStays, Array.from({ length: 5 }, (_, index) => ({ idempotency_key: `repeat-stay-${index + 1}`, status: 'pending' })))
+    assert.deepEqual(repeatedStays, Array.from({ length: 4 }, (_, index) => ({ idempotency_key: `repeat-stay-${index + 1}`, status: 'pending' })))
+    assert.deepEqual(await submitStayRequest(cookie, toWithdraw), cancelledReplay)
   } finally {
     await runtime.dispose()
   }

@@ -24,6 +24,7 @@ export function mcpDocumentationToolContract(tool: McpToolDefinition) {
     ...canonicalCatalogSnapshot([tool])[0]!,
     domain: tool.domain,
     minimumRole: tool.minimumRole,
+    ...(tool.requiredPermissions ? { required_permissions: tool.requiredPermissions } : {}),
     requiredEntitlement: tool.requiredEntitlement ?? null,
     fileParams: tool.fileParams ?? [],
     uiResourceUri: tool.uiResourceUri ?? null,
@@ -170,8 +171,12 @@ export function renderMcpToolReference(tools: McpToolDefinition[]) {
     for (const tool of sorted.filter(item => item.domain === domain)) {
       if (!/^[a-z][a-z0-9_]*$/.test(tool.name)) throw new Error(`Tool name cannot form a documentation anchor: ${tool.name}`)
       const contract = mcpDocumentationToolContract(tool)
+      const access = tool.requiredPermissions
+        ? `Required permissions are ${Object.entries(tool.requiredPermissions).flatMap(([resource, actions]) =>
+          actions.map(action => `\`${resource}.${action}\``)).join(', ')}.`
+        : `Minimum role: **${tool.minimumRole}**.`
       lines.push('', `<a id="${tool.name}"></a>`, '', `### ${tool.title} — \`${tool.name}\``, '', tool.description, '',
-        `Minimum role: **${tool.minimumRole}**. Required entitlement: **${tool.requiredEntitlement ?? 'None'}**.`, '',
+        `${access} Required entitlement: **${tool.requiredEntitlement ?? 'None'}**.`, '',
         `Annotations: ${Object.entries(tool.annotations).map(([name, value]) => `\`${name}: ${value}\``).join(', ')}.`, '',
         `Authentication: ${tool.securitySchemes.map(scheme => `${scheme.type}, scopes ${scheme.scopes.map(scope => `\`${scope}\``).join(', ')}`).join('; ')}.`, '',
         '#### Input', '', schemaTable(contract.inputSchema, 'Input', contract.inputSchema, shapes), '', schemaShapeDetails(contract.inputSchema, contract.inputSchema, shapes), '',

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:a748e334868ed7c5df466401a596c904d4595a5c178908ef13505c1fc5fa449a",
-  "documentationFingerprint": "sha256:f64a0c2515c5dfcda08edbd22d1f7d173c21d67ae3fb2b8423bb7668023136f4",
+  "documentationFingerprint": "sha256:964f2c1cf0f3e37a0589c5c1ccb5bba31d6c5224b82e2c4d5cf4b05c5d46ade3",
   "tools": [
     {
       "name": "add_organization_language",
@@ -46846,7 +46846,12 @@
         }
       ],
       "domain": "goods",
-      "minimumRole": "admin",
+      "minimumRole": "member",
+      "required_permissions": {
+        "operations": [
+          "update"
+        ]
+      },
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null
@@ -76708,7 +76713,12 @@
         }
       ],
       "domain": "goods",
-      "minimumRole": "admin",
+      "minimumRole": "member",
+      "required_permissions": {
+        "operations": [
+          "read"
+        ]
+      },
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null

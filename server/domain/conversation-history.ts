@@ -1,4 +1,4 @@
-import { roleMatchesSql, workspaceOperationsRoles } from '~/utils/organization-access'
+import { workspaceOperationsReadPermission, roleMatchesSql, workspaceOperationsRoles } from '~/utils/organization-access'
 import { agreementRequestLine } from '~/shared/agreements'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
@@ -8,7 +8,7 @@ import { formatFormAnswer } from '~/shared/form-questions'
 import type { ProductKind } from '~/shared/product-details'
 import { formatCalendarRange, formatTimestamp } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
-import { assignedMemberSql, bookingOperationsScope, isOrganizationWideRole, roleAllows } from '~/server/utils/member-access'
+import { assignedMemberSql, bookingOperationsScope, roleAllows } from '~/server/utils/member-access'
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,
   channelSenderName, MIRRORED_EVENT, OPENING_EVENT, parseMessagePayload, participantGuard, SCHEDULED_MESSAGE_EVENT, SUBMISSION_EVENT, SUPPORT_CONVERSATION_SQL,
@@ -27,7 +27,7 @@ import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
 type TranscriptViewer = { conversationId: string; userId: string; organizationId?: string }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'>
-type HistoryContext = { organization_name: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
+type HistoryContext = { order_id: string | null; organization_name: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1 }
 
@@ -337,10 +337,11 @@ export async function loadConversationPage(
   const jobResponses = Object.fromEntries(jobs.flatMap(({ message_id, task_id, version, respond }) => message_id === null || !respond ? [] : [[message_id, { task_id, version }] as const]))
   const managesBookingGuests = context.booking_type !== null || (role === 'member' && conversation.kind === 'booking' && conversation.booking_id !== null)
   const activityPath = context.booking_type ? accountActivityPath(context.booking_type, conversation.id) : null
-  const [groupCapabilities, bookingScope, createsTasks] = await Promise.all([
+  const [groupCapabilities, bookingScope, createsTasks, canReadOrder] = await Promise.all([
     conversationGroupCapabilities(membership, conversation),
     membership && conversation.booking_id ? bookingOperationsScope(membership) : null,
     membership && conversation.kind !== 'team' ? roleAllows({ ...membership, permissions: { task: ['create'] } }) : false,
+    membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
   ])
   const canReadBooking = activityPath !== null || bookingScope === 'manage' || (bookingScope === 'assigned' && context.booking_assigned === 1)
   // A team chat keeps the name it was given; a guest conversation is headed by its listing, as Airbnb's are.
@@ -353,8 +354,7 @@ export async function loadConversationPage(
       name: conversation.name, is_group: conversation.is_group === 1,
       created_by_user_id: role === 'member' ? conversation.created_by_user_id : null,
       booking_id: canReadBooking ? conversation.booking_id : null,
-      // Orders are read and fulfilled by the roles that run the whole business, as their endpoints require.
-      order_id: membership && isOrganizationWideRole(membership.role) ? (context as { order_id?: string | null }).order_id ?? null : null,
+      order_id: canReadOrder ? context.order_id : null,
       activity_path: activityPath,
       reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now) : undefined,
       participants: roster.map(({ invitation_id, ...person }) => {

@@ -106,6 +106,9 @@ export default {
     "continue_to_payment": "Continue to payment",
     "your_details": "Your details",
     "note": "Note for the seller",
+    "order_paid": "Paid",
+    "order_ready": "Ready for pickup",
+    "order_cancelled": "Cancelled",
     "order_shipped": "Shipped",
     "order_collected": "Collected"
   },

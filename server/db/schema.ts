@@ -3138,6 +3138,7 @@ export const payments = sqliteTable("payments", {
 //   written with its conversation, stock and fulfilment task; 'released' when
 //   the payment never completed; 'cancelled' by the business after payment.
 // number: the buyer-facing order number, per organization, from 1001.
+// ready_at: staff marked a paid pickup order ready for its buyer.
 // fulfilled_at: shipped (with carrier and tracking) or collected.
 // Deletion: cascades from the organization only.
 // Read/write: server/domain/goods.ts.
@@ -3160,6 +3161,7 @@ export const orders = sqliteTable("orders", {
 	carrier: text(),
 	tracking_number: text(),
 	tracking_url: text(),
+	ready_at: text(),
 	fulfilled_at: text(),
 	paid_at: text(),
 	cancelled_at: text(),

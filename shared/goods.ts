@@ -24,6 +24,22 @@ export type DeliveryMethod = typeof DELIVERY_METHODS[number]
 export const ORDER_STATUSES = ['pending', 'paid', 'released', 'cancelled'] as const
 export type OrderStatus = typeof ORDER_STATUSES[number]
 
+export interface OrderFulfillment {
+  delivery_method: DeliveryMethod
+  status: string
+  ready_at: string | null
+  fulfilled_at: string | null
+}
+
+export function pickupOrderStatus(order: OrderFulfillment) {
+  if (order.delivery_method !== 'pickup') return null
+  if (order.status === 'cancelled') return 'shop.order_cancelled'
+  if (order.status !== 'paid') return null
+  if (order.fulfilled_at) return 'shop.order_collected'
+  if (order.ready_at) return 'shop.order_ready'
+  return 'shop.order_paid'
+}
+
 const trimmed = (max: number) => z.string().trim().min(1).max(max)
 
 /** A swatch's colours, as Shopify's option-value swatch: one colour, or two shown half and half (a glaze pair, a two-tone shirt). */

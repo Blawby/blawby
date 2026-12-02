@@ -2084,6 +2084,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const statuses: Record<string, string> = {}
   const declined = new Set<string>()
   const calls: string[] = []
+  const membershipKeys: string[] = []
   const realFetch = globalThis.fetch
   t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
    const url = new URL(request instanceof Request ? request.url : String(request))
@@ -2092,6 +2093,12 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    if (url.pathname === '/v1/payment_method_configurations') return Response.json({ data: [{ id: 'pmc_child', parent: 'pmc_parent', active: true }], has_more: false })
    if (url.pathname === '/v1/billing/meter_events') return Response.json({ object: 'billing.meter_event' })
    const body = new URLSearchParams(String(init?.body ?? ''))
+   if (url.pathname === '/v1/checkout/sessions' && init?.method === 'POST') {
+    const key = new Headers(init.headers).get('idempotency-key')
+    assert.ok(key)
+    membershipKeys.push(key)
+    return Response.json({ object: 'checkout.session', livemode: false, url: `https://checkout.stripe.com/c/pay/cs_test_${new Set(membershipKeys).size}` })
+   }
    if (url.pathname === '/v1/payment_intents' && init?.method === 'POST') {
     const id = body.get('metadata[blawby_payment_id]')!
     statuses[id] = 'requires_payment_method'
@@ -2380,9 +2387,27 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.equal(membership.status, 400, await membership.clone().text())
    assert.equal((await membership.json() as { data: { field: string } }).data.field, 'product_id')
 
+   await db.batch([
+    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('experience','studio-membership',?,'Open Studio','open-studio','host','host')").bind(ORG),
+    db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,'studio-membership',1,'host','host')").bind(ORG),
+    db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('monthly',?,'studio-membership','Monthly','host','host')").bind(ORG),
+    db.prepare("INSERT INTO prices(id,organization_id,product_variant_id,currency,unit_amount,type,recurring_interval,recurring_interval_count,created_by,updated_by) VALUES('monthly-price',?,'monthly','USD',3000,'recurring','month',1,'host','host')").bind(ORG),
+   ])
+   const membershipBody = {
+    product_id: 'studio-membership', product_variant_id: 'monthly', idempotency_key: 'admission-membership-checkout',
+    guest_name: 'Shop guest', guest_email: 'guest@example.com',
+   }
+   const memberCheckout = await request('proof.example', 'memberships', membershipBody, cookie)
+   assert.equal(memberCheckout.status, 201, await memberCheckout.clone().text())
+   const memberReplay = await request('proof.example', 'memberships', membershipBody, cookie)
+   assert.equal(memberReplay.status, 201, await memberReplay.clone().text())
+   assert.deepEqual(await memberReplay.json(), await memberCheckout.json())
+   const orderBuyer = await db.prepare('SELECT buyer_user_id FROM payments WHERE id=?').bind(first.payment_id).first('buyer_user_id')
+   assert.deepEqual(membershipKeys, Array(2).fill(`membership:${ORG}:${orderBuyer}:admission-membership-checkout`))
+
    // A new browser for every submission still draws from the same pool. An
    // unavailable item exercises admission without opening another Stripe intent.
-   for (let index = 0; index < 62; index++) {
+   for (let index = 0; index < 60; index++) {
     const declined = await submit(`rotate-${index}`, { unavailable: true })
     assert.equal(declined.status, 409, await declined.clone().text())
    }

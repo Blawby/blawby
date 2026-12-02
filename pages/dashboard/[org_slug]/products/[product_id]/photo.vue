@@ -13,7 +13,7 @@
         <NuxtLink v-for="room in p.photoRooms.value" :key="room.id" :to="p.sectionPath(`photo/rooms/${encodeURIComponent(room.id)}`)" class="group min-w-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-highlighted" :data-testid="`stay-photo-room-${room.id}`">
           <span class="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-elevated">
             <img v-if="roomPhoto(room)" :src="roomPhoto(room) || undefined" alt="" class="size-full object-cover transition-transform group-hover:scale-105">
-            <UIcon v-else :name="STAY_PHOTO_ROOM_TYPES[room.type].icon" class="size-16 text-muted" />
+            <img v-else :src="STAY_PHOTO_ROOM_TYPES[room.type].artwork" alt="" width="112" height="112" loading="lazy" decoding="async" class="size-28 max-w-[75%] object-contain">
           </span>
           <span class="mt-3 block text-base font-medium text-highlighted">{{ stayPhotoRoomName(room, p.photoRooms.value) }}</span>
           <span class="mt-1 block text-sm text-muted">{{ room.photo_ids.length ? `${room.photo_ids.length} ${room.photo_ids.length === 1 ? 'photo' : 'photos'}` : 'Add photos' }}</span>
@@ -21,7 +21,7 @@
         <NuxtLink :to="p.sectionPath('photo/additional-photos')" class="group min-w-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-highlighted" data-testid="stay-additional-photos">
           <span class="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-elevated">
             <img v-if="mediaStillUrl(additionalPhotos[0])" :src="mediaStillUrl(additionalPhotos[0]) || undefined" alt="" class="size-full object-cover transition-transform group-hover:scale-105">
-            <UIcon v-else name="i-lucide-images" class="size-16 text-muted" />
+            <img v-else src="/images/empty-states/photos.webp" alt="" width="112" height="112" loading="lazy" decoding="async" class="size-28 max-w-[75%] object-contain">
           </span>
           <span class="mt-3 block text-base font-medium text-highlighted">Additional photos</span>
           <span class="mt-1 block text-sm text-muted">{{ additionalPhotos.length ? `${additionalPhotos.length} ${additionalPhotos.length === 1 ? 'photo' : 'photos'}` : 'Add photos' }}</span>

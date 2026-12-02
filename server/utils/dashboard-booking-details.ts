@@ -27,6 +27,7 @@ import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { paymentStateLabel, type PaymentDisplay, type PaymentRefundDisplay } from '~/shared/payment-display'
 import { sessionBalance, stayMoneyColumns } from '~/server/domain/unpaid'
+import type { OrderFulfillment } from '~/shared/goods'
 
 export type DashboardBookingType = 'booking'
 /** What the record screen can show: a visit, or a payment whose visit is gone. */
@@ -167,6 +168,8 @@ export interface DashboardBookingDetails {
   contact_phone: string | null
   /** The membership (Stripe subscription) a purchase paid; absent on every other record. */
   membership_id?: string
+  /** The order's fulfilment facts, when this purchase paid for an order. */
+  order?: OrderFulfillment
   /** When staff recorded the guest did not come. */
   /** Where the visit's review invitation stands, for the team; null before one is sent. */
   review_invitation: { state: 'sent' | 'submitted' | 'revoked' | 'expired'; at: string } | null
@@ -526,8 +529,10 @@ export function isDashboardRecordType(value: string | undefined): value is Dashb
  */
 async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: BookingScope, paymentId: string): Promise<DashboardBookingDetails> {
   // An order's buyer is the guest its conversation was opened for, named as they typed at checkout; the business reaches them in that conversation.
-  const payment = await queryFirst<{ organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string; organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null; conversation_id: string | null; subject_type: string; subject_id: string | null }>(db, `
+  const payment = await queryFirst<{ organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string; organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null; conversation_id: string | null; subject_type: string; subject_id: string | null;
+    order_status: string | null; delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null }>(db, `
     SELECT p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
+           o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
            COALESCE(json_extract(c.payload_json, '$.guest.name'), json_extract(p.price_snapshot_json, '$.membership.member_name'), u.name) AS buyer_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS buyer_email,
            u.image AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id
@@ -602,6 +607,7 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
     balance: null,
     review_invitation: null,
     contact_phone: payment.contact_phone,
+    ...(payment.order_status && payment.delivery_method ? { order: { status: payment.order_status, delivery_method: payment.delivery_method, ready_at: payment.ready_at, fulfilled_at: payment.fulfilled_at } } : {}),
     ...(payment.subject_type === 'membership' && payment.subject_id ? { membership_id: payment.subject_id } : {}),
   }
 }

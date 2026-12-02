@@ -27,6 +27,7 @@ export default {
     "pickup_at": "Pickup at",
     "ships_by": "Ships by",
     "ready_by": "Ready by",
+    "mark_ready": "Mark as ready for pickup",
     "number": "Order #{number}",
     "carrier": "Carrier",
     "tracking_number": "Tracking number",
@@ -106,6 +107,9 @@ export default {
     "continue_to_payment": "Continue to payment",
     "your_details": "Your details",
     "note": "Note for the seller",
+    "order_paid": "Paid",
+    "order_ready": "Ready for pickup",
+    "order_cancelled": "Cancelled",
     "order_shipped": "Shipped",
     "order_collected": "Collected"
   },

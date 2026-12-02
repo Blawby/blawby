@@ -312,6 +312,10 @@
           <div v-else-if="purchase && !personalScope && conversationId" :class="sectionClass">
             <OrderPanel :conversation-id="conversationId" payment-page />
           </div>
+          <div v-else-if="personalScope && purchase && buyerPickupStatus" :class="sectionClass">
+            <h2 class="text-lg font-semibold text-highlighted">{{ t('shop.pickup') }}</h2>
+            <p class="mt-2 text-sm">{{ booking?.location_title }} · {{ t(buyerPickupStatus) }}</p>
+          </div>
           <div v-if="detail || (booking?.type === 'booking' && booking.payments !== null) || booking?.payments?.length" :class="sectionClass">
             <h2 class="text-lg font-semibold text-highlighted">Payment info</h2>
             <template v-if="detail">
@@ -567,6 +571,7 @@ import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import FormAnswersCard from '~/components/forms/FormAnswersCard.vue'
 import PaymentDetails from '~/components/dashboard/PaymentDetails.vue'
 import OrderPanel from '~/components/dashboard/OrderPanel.vue'
+import { pickupOrderStatus } from '~/shared/goods'
 import MembershipPanel from '~/components/dashboard/MembershipPanel.vue'
 import ReservationItinerary, { type ReservationItineraryDetails } from '~/components/dashboard/ReservationItinerary.vue'
 import ChannelMark from '~/lib/components/workspace/messages/ChannelMark.vue'
@@ -680,6 +685,7 @@ const dashboardApi = props.personalScope ? applicationFetch : useDashboardApi()
 const actionError = ref<string | null>(null)
 const editorPath = computed(() => props.editorPath)
 const { data, booking, error, presentation, noun, pageTitle: timedTitle, orgSlug, purchase, refresh: refreshDetails, clear } = await useBookingDetails(props.bookingType, props.bookingId, props.personalScope)
+const buyerPickupStatus = computed(() => booking.value?.order ? pickupOrderStatus(booking.value.order) : null)
 const realtime = useDashboardInvalidations()
 watchEffect(() => {
   if (error.value && !data.value) showError(error.value)

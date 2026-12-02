@@ -44,9 +44,12 @@ import { approveRefundAuthorization, reconcileRefundState, requirePayment } from
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
-import { createOrderCheckout, quoteOrder, readOrder, saveShippingZone } from '../../server/domain/goods.ts'
+import { createOrderCheckout, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
+import orderReadyRoute from '../../server/api/dashboard/orders/[order_id]/ready.post.ts'
+import publicOrderRoute from '../../server/api/public/orders/[activity_id].get.ts'
+import buyerPurchaseRoute from '../../server/api/account/bookings/[booking_type]/[record_id].get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import { executeMcpToolCall } from '../../server/utils/mcp-tools/index.ts'
 import { mcpFinancialApprovalErrorResult } from '../../server/utils/mcp-financial-handoff.ts'
@@ -2075,6 +2078,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    db.prepare("INSERT INTO shipping_rates(id,organization_id,shipping_zone_id,name,currency,amount,min_weight_grams,created_at,updated_at) VALUES('freight',?,'laos','Freight','USD',5000,10000,?,?)").bind(ORG, NOW, NOW),
   ])
   const statuses: Record<string, string> = {}
+  const amounts: Record<string, number> = {}
   const declined = new Set<string>()
   const calls: string[] = []
   const realFetch = globalThis.fetch
@@ -2088,6 +2092,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    if (url.pathname === '/v1/payment_intents' && init?.method === 'POST') {
     const id = body.get('metadata[blawby_payment_id]')!
     statuses[id] = 'requires_payment_method'
+    amounts[id] = Number(body.get('amount'))
     calls.push(`create:${body.get('amount')}`)
     return Response.json({ id: `pi_${id}`, object: 'payment_intent', client_secret: `pi_${id}_secret`, livemode: false, amount: Number(body.get('amount')), currency: 'usd', status: 'requires_payment_method', metadata: { blawby_payment_id: id } })
    }
@@ -2098,8 +2103,9 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    }
    const [, , resource, id, action] = url.pathname.split('/')
    const paymentId = id!.replace(/^(pi|ch)_/u, '')
-   const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount: 10000, currency: 'usd', created: 1_790_000_000, payment_intent: `pi_${paymentId}`, receipt_url: 'https://pay.stripe.com/receipts/order', billing_details: { email: 'buyer@example.com' } }
-   const intent = () => ({ id: `pi_${paymentId}`, object: 'payment_intent', livemode: false, currency: 'usd', amount: 10000, amount_received: statuses[paymentId] === 'succeeded' ? 10000 : 0, status: statuses[paymentId],
+   const amount = amounts[paymentId]
+   const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount, currency: 'usd', created: 1_790_000_000, payment_intent: `pi_${paymentId}`, receipt_url: 'https://pay.stripe.com/receipts/order', billing_details: { email: 'buyer@example.com' } }
+   const intent = () => ({ id: `pi_${paymentId}`, object: 'payment_intent', livemode: false, currency: 'usd', amount, amount_received: statuses[paymentId] === 'succeeded' ? amount : 0, status: statuses[paymentId],
     payment_method: 'pm_proof', latest_charge: ['succeeded', 'requires_capture'].includes(statuses[paymentId]!) ? charge : null, cancellation_reason: statuses[paymentId] === 'canceled' ? 'abandoned' : null, last_payment_error: null, metadata: { blawby_payment_id: paymentId } })
    if (resource === 'payment_intents' && action === 'capture' && declined.has(paymentId)) { calls.push(`capture:${paymentId}`); return Response.json({ error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' } }, { status: 402 }) }
    if (resource === 'payment_intents' && action === 'capture') { calls.push(`capture:${paymentId}`); statuses[paymentId] = 'succeeded'; return Response.json(intent()) }
@@ -2150,6 +2156,10 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.deepEqual(calls, ['create:10000', `capture:${handoff.payment_id}`])
   const paid = await readOrder(db, ORG, { orderId: String(order!.id) })
   assert.equal(paid?.status, 'paid')
+  const readyAction = (orderId: string, organizationId = ORG) => markOrderReady(db, { organizationId, orderId, actorId: 'host' })
+  const orderError = (statusCode: number, code: string) => (error: unknown) =>
+    error instanceof HTTPError && error.statusCode === statusCode && (error.data as { code: string }).code === code
+  await assert.rejects(() => readyAction(paid!.id), orderError(409, 'ORDER_NOT_PICKUP'))
   assert.deepEqual(paid?.lines.map(line => [line.product_variant_id, line.made_to_order_quantity]), [['ruby', 0], ['celadon', 1]])
   assert.equal(paid?.guest?.email, 'somchai@example.com')
   assert.equal((await requirePayment(db, ORG, handoff.payment_id)).captured_amount, 10000)
@@ -2201,12 +2211,14 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.deepEqual(calls.slice(-1), [`capture:${declinedCheckout.payment_id}`])
   assert.equal((await requirePayment(db, ORG, declinedCheckout.payment_id)).captured_amount, 0)
   assert.equal(declinedOrder?.status, 'paid', 'the order is paid before capture is tried')
+  await assert.rejects(() => readyAction(declinedOrder!.id), orderError(409, 'ORDER_NOT_CAPTURED'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 0)
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), -1)
   await db.prepare("UPDATE product_variants SET inventory_tracked = 1 WHERE id = 'celadon'").run()
   statuses[declinedCheckout.payment_id] = 'canceled'
   await processPaymentEvent(db, getStripe(env), { ...authorized(declinedCheckout.payment_id), id: `evt_canceled_${declinedCheckout.payment_id}`, type: 'payment_intent.canceled' } as unknown as Stripe.Event, env)
   assert.equal(await db.prepare('SELECT status FROM orders WHERE id = ?').bind(declinedOrder!.id).first('status'), 'cancelled')
+  await assert.rejects(() => readyAction(declinedOrder!.id), orderError(409, 'ORDER_NOT_PAID'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 1)
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), -1)
   assert.equal(await db.prepare("SELECT status FROM tasks WHERE subject_type = 'order' AND subject_id = ?").bind(declinedOrder!.id).first('status'), 'cancelled')
@@ -2223,6 +2235,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const refundedPayment = await requirePayment(db, ORG, refundedCheckout.payment_id)
   await reconcileRefundState(db, getStripe(env), refundedPayment, { id: `re_${refundedCheckout.payment_id}`, object: 'refund', amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${refundedCheckout.payment_id}`, reason: 'requested_by_customer', metadata: {} } as unknown as Stripe.Refund, env)
   assert.equal(await db.prepare('SELECT status FROM orders WHERE id = ?').bind(refundedPayment.subject_id).first('status'), 'cancelled')
+  await assert.rejects(() => readyAction(refundedPayment.subject_id!), orderError(409, 'ORDER_NOT_PAID'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 1)
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), -1)
   await events.drain(env, 'order.cancelled')
@@ -2232,12 +2245,12 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
 
   // Exercise the captured order through the merchant and buyer routes using their own sessions.
   const origin = 'https://proof.example'
-  const routeEnv = { ...env, BETTER_AUTH_URL: origin, NUXT_PUBLIC_PLATFORM_DOMAIN: origin, BETTER_AUTH_SECRET: 'local-order-permissions-test-secret' }
+  const routeEnv = { ...env, BETTER_AUTH_URL: origin, NUXT_PUBLIC_PLATFORM_DOMAIN: origin, BETTER_AUTH_SECRET: 'local-order-permissions-test-secret', EMAIL_REPLY_SECRET: CHECKOUT_REPLY_SECRET }
   const auth = createAuth(routeEnv)
   const password = 'OrderPermissionProof123!'
   const passwordHash = await hashPassword(password)
   await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('foreign-admin','platform','other','admin')").run()
-  for (const user of ['host', 'other']) {
+  for (const user of ['host', 'other', 'guest']) {
    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(`credential-${user}`, user, user, passwordHash).run()
   }
   const cookie = async (user: string) => {
@@ -2247,9 +2260,14 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   }
   const hostCookie = await cookie('host')
   const foreignCookie = await cookie('other')
+  const buyerCookie = await cookie('guest')
   const app = new H3()
+  app.use(event => { event.context.organizationId = ORG })
   app.get('/api/dashboard/orders', listOrdersRoute)
   app.post('/api/dashboard/orders/:order_id/fulfill', fulfillOrderRoute)
+  app.post('/api/dashboard/orders/:order_id/ready', orderReadyRoute)
+  app.get('/api/public/orders/:activity_id', publicOrderRoute)
+  app.get('/api/account/bookings/:booking_type/:record_id', buyerPurchaseRoute)
   app.get('/api/messages/:conversation_id', readConversationRoute)
   const workerRequest = (path: string, cookie: string, body?: Record<string, unknown>) => Object.assign(
    new Request(origin + path, { method: body ? 'POST' : 'GET', headers: { cookie, origin, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }),
@@ -2274,7 +2292,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal((await ship('platform', foreignCookie)).status, 404)
   const foreignOrder = await request(details('platform'), foreignCookie)
   assert.equal(foreignOrder.status, 200)
-  assert.deepEqual(await foreignOrder.json(), { order: null, capabilities: { can_fulfill_order: false, can_read_payment: false } })
+  assert.deepEqual(await foreignOrder.json(), { order: null, capabilities: { can_fulfill_order: false, can_mark_order_ready: false, can_read_payment: false } })
   const mcpShip = { organization_id: ORG, order_id: paid.id, carrier: 'Thailand Post EMS' }
   await assert.rejects(() => orderTool('fulfill_order', mcpShip), { statusCode: 403 })
   await assert.rejects(() => orderTool('fulfill_order', { ...mcpShip, organization_id: 'platform' }, foreignCookie), { statusCode: 404 })
@@ -2291,7 +2309,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(managerOrder.status, 200)
   assert.ok(paid.payment?.receipt_url)
   const managerView = { ...paid, payment: { ...paid.payment, receipt_url: null } }
-  assert.deepEqual(await managerOrder.json(), { order: managerView, capabilities: { can_fulfill_order: true, can_read_payment: false } })
+  assert.deepEqual(await managerOrder.json(), { order: managerView, capabilities: { can_fulfill_order: true, can_mark_order_ready: false, can_read_payment: false } })
   const managerList = await request(`${ordersPath}?org=payments&open=1`, hostCookie)
   assert.equal(managerList.status, 200)
   assert.deepEqual(await managerList.json(), { orders: [managerView] })
@@ -2317,6 +2335,76 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   await db.prepare("UPDATE member SET role='admin' WHERE id='host-member'").run()
   const adminOrder = await request(details('payments'), hostCookie)
   assert.equal(adminOrder.status, 200)
-  assert.deepEqual(await adminOrder.json(), { order: shipped, capabilities: { can_fulfill_order: false, can_read_payment: true } })
+  assert.deepEqual(await adminOrder.json(), { order: shipped, capabilities: { can_fulfill_order: false, can_mark_order_ready: false, can_read_payment: true } })
+
+  const pickupCheckout = await createOrderCheckout(db, env, {
+    organizationId: ORG, buyerUserId: 'guest', lines: [{ product_variant_id: 'celadon', quantity: 1 }], delivery: { method: 'pickup', location_id: 'studio' },
+    guest: { name: 'Somchai', email: 'somchai@example.com', phone: null }, idempotencyKey: 'pickup-order', origin: null,
+  })
+  statuses[pickupCheckout.payment_id] = 'requires_capture'
+  await processPaymentEvent(db, getStripe(env), authorized(pickupCheckout.payment_id), env)
+  const pickupPayment = await requirePayment(db, ORG, pickupCheckout.payment_id)
+  const pickupId = pickupPayment.subject_id!
+  const pickup = await readOrder(db, ORG, { orderId: pickupId })
+  assert.ok(pickup?.conversation_id)
+  const pickupState = () => db.prepare(`SELECT o.status, o.ready_at, o.fulfilled_at, p.captured_amount, p.refunded_amount, t.status AS task_status
+    FROM orders o JOIN payments p ON p.subject_id = o.id JOIN tasks t ON t.subject_id = o.id AND t.kind = 'order_fulfillment' WHERE o.id = ?`).bind(pickupId).first()
+  assert.deepEqual(await pickupState(), { status: 'paid', ready_at: null, fulfilled_at: null, captured_amount: 3000, refunded_amount: 0, task_status: 'open' })
+  const pickupDetail = `${ordersPath}?org=payments&conversation_id=${pickup.conversation_id}`
+  const readyPath = `${ordersPath}/${pickupId}/ready?org=payments`
+  const toolArgs = { organization_id: ORG, order_id: pickupId }
+  const confirmation = `/api/public/orders/${pickup.conversation_id}`
+  const buyerPurchase = `/api/account/bookings/payment/${pickupCheckout.payment_id}`
+  const { token: receiptToken } = await createReplayableReservationCancelToken(CHECKOUT_REPLY_SECRET, pickup.conversation_id)
+  const signedReceipt = async (path: string, token: string) => {
+    const read = workerRequest(path, '')
+    read.headers.set('authorization', `Bearer ${token}`)
+    return app.request(read)
+  }
+  const readPickup = async (ready_at: string | null, fulfilled_at: string | null, canMarkReady: boolean) => {
+    const receipts = await Promise.all([request(pickupDetail, hostCookie), signedReceipt(confirmation, receiptToken), request(buyerPurchase, buyerCookie)])
+    for (const receipt of receipts) assert.equal(receipt.status, 200, await receipt.clone().text())
+    const [merchant, guest, buyer] = await Promise.all(receipts.map(async response => response.json())) as [
+      { order: OrderRecord; capabilities: { can_mark_order_ready: boolean; can_fulfill_order: boolean } }, OrderRecord, { booking: { order: OrderRecord } },
+    ]
+    assert.equal(merchant.capabilities.can_mark_order_ready, canMarkReady)
+    assert.equal(merchant.capabilities.can_fulfill_order, !canMarkReady && fulfilled_at === null)
+    for (const order of [merchant.order, guest, buyer.booking.order]) {
+      assert.deepEqual({ status: order.status, ready_at: order.ready_at, fulfilled_at: order.fulfilled_at }, { status: 'paid', ready_at, fulfilled_at })
+    }
+  }
+  assert.equal((await request(confirmation, '')).status, 401)
+  assert.equal((await signedReceipt(`/api/public/orders/${pickup.number}`, receiptToken)).status, 404)
+  assert.equal((await request(buyerPurchase, foreignCookie)).status, 404)
+  assert.equal((await request(`${ordersPath}/${pickupId}/ready?org=platform`, foreignCookie, {})).status, 404)
+  await assert.rejects(() => orderTool('mark_order_ready', { ...toolArgs, organization_id: 'platform' }, foreignCookie), { statusCode: 404 })
+  await db.prepare("UPDATE member SET role='kitchen' WHERE id='host-member'").run()
+  assert.equal((await request(readyPath, hostCookie, {})).status, 403)
+  await assert.rejects(() => orderTool('mark_order_ready', toolArgs), { statusCode: 403 })
+  await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
+  await readPickup(null, null, true)
+  const [rest, mcp] = await Promise.all([request(readyPath, hostCookie, {}), orderTool('mark_order_ready', toolArgs)])
+  assert.equal(rest.status, 200, await rest.clone().text())
+  const { order: firstReady, capabilities } = await rest.json() as { order: OrderRecord; capabilities: Record<string, boolean> }
+  const { order: secondReady } = mcp as { order: OrderRecord }
+  assert.ok(firstReady.ready_at)
+  assert.deepEqual(capabilities, { can_fulfill_order: true, can_mark_order_ready: false, can_read_payment: false })
+  assert.equal(firstReady.payment?.receipt_url, null)
+  assert.equal(secondReady.ready_at, firstReady.ready_at)
+  assert.equal((await readyAction(pickupId)).ready_at, firstReady.ready_at)
+  assert.deepEqual(await pickupState(), { status: 'paid', ready_at: firstReady.ready_at, fulfilled_at: null, captured_amount: 3000, refunded_amount: 0, task_status: 'open' })
+  await readPickup(firstReady.ready_at, null, false)
+  const pickupMessages = () => conversationPageFor(db, env, 'guest', pickup.conversation_id!)
+  const readyMessage = `Order #${firstReady.number} is ready for pickup at Studio.`
+  assert.equal((await pickupMessages()).entries.filter(entry => entry.type === 'message' && entry.body === readyMessage).length, 1)
+  const collection = await request(`${ordersPath}/${pickupId}/fulfill?org=payments`, hostCookie, {})
+  assert.equal(collection.status, 200, await collection.clone().text())
+  const collected = await readOrder(db, ORG, { orderId: pickupId })
+  assert.ok(collected)
+  assert.ok(collected.fulfilled_at)
+  assert.deepEqual(await pickupState(), { status: 'paid', ready_at: firstReady.ready_at, fulfilled_at: collected.fulfilled_at, captured_amount: 3000, refunded_amount: 0, task_status: 'done' })
+  await readPickup(firstReady.ready_at, collected.fulfilled_at, false)
+  assert.ok((await pickupMessages()).entries.some(entry => entry.type === 'message' && entry.body === `Order #${firstReady.number} was collected.`))
+  await assert.rejects(() => readyAction(pickupId), orderError(409, 'ORDER_FULFILLED'))
  } finally { await runtime.dispose() }
 })

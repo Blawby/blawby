@@ -18,7 +18,7 @@ import { conversionOriginSnapshotQuery } from '~/server/utils/organization-conve
 import { quotePaymentsBillingFx } from '~/server/domain/payments/fx'
 import { tokenHash } from '~/server/domain/payments/buyer'
 import { openPaymentIntent, readCheckoutAttempt, type PaymentHandoff } from '~/server/domain/payments/checkout'
-import { assertBookingBatchWrite } from '~/server/utils/availability'
+import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 import { requestInsertQueries } from '~/server/domain/requests'
 import { jobAssigneeSql } from '~/server/domain/tasks'
 import { MEMBER_REPLY_EVENT, messageQueries } from '~/server/domain/conversations'
@@ -711,7 +711,7 @@ export interface OrderRecord {
   location_address: string | null
   delivery_method: DeliveryMethod; shipping_details: ShippingDetails | null; shipping_rate_name: string | null; shipping_amount: number
   currency: string; subtotal_amount: number; ship_by: string | null; carrier: string | null; tracking_number: string | null; tracking_url: string | null
-  fulfilled_at: string | null; paid_at: string | null; cancelled_at: string | null; created_at: string
+  ready_at: string | null; fulfilled_at: string | null; paid_at: string | null; cancelled_at: string | null; created_at: string
   payment: { id: string; amount: number; captured_amount: number; refunded_amount: number; tax_amount: number; surcharge_amount: number; receipt_url: string | null } | null
   guest: { name: string | null; email: string | null; phone: string | null } | null
   lines: OrderLineRow[]
@@ -756,17 +756,63 @@ export async function readOrder(db: DbClient, organizationId: string, where: { o
   return orderRecordFromRow(await queryFirst(db, plan.query, plan.params))
 }
 
+const unrefundedCapture = `EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id
+  AND p.subject_type = 'order' AND p.subject_id = orders.id AND p.captured_amount > p.refunded_amount)`
+
+function fulfillmentRefusal(order: OrderRecord): { code: string; message: string } | null {
+  if (order.status !== 'paid') return { code: 'ORDER_NOT_PAID', message: 'Only a paid order can be fulfilled' }
+  if (!order.payment || order.payment.captured_amount <= 0) return { code: 'ORDER_NOT_CAPTURED', message: 'This order’s payment has not been collected yet' }
+  if (order.payment.refunded_amount >= order.payment.captured_amount) return { code: 'ORDER_REFUNDED', message: 'This order was refunded in full' }
+  if (order.fulfilled_at) return { code: 'ORDER_FULFILLED', message: 'This order is already fulfilled' }
+  return null
+}
+
+function requireFulfillableOrder(order: OrderRecord | null): asserts order is OrderRecord & { conversation_id: string } {
+  if (!order) fail(404, 'ORDER_NOT_FOUND', 'Order not found')
+  const refusal = fulfillmentRefusal(order)
+  if (refusal) fail(409, refusal.code, refusal.message)
+  if (!order.conversation_id) throw new Error('Paid order has no conversation')
+}
+
+export function orderActionCapabilities(order: OrderRecord | null, canUpdate: boolean) {
+  const actionable = canUpdate && order !== null && fulfillmentRefusal(order) === null
+  const canMarkReady = actionable && order.delivery_method === 'pickup' && order.ready_at === null
+  return { can_mark_order_ready: canMarkReady, can_fulfill_order: actionable && !canMarkReady }
+}
+
+/** Records that pickup can start and tells the buyer in the order's conversation. */
+export async function markOrderReady(db: DbClient, input: { organizationId: string; orderId: string; actorId: string }): Promise<OrderRecord> {
+  const order = await readOrder(db, input.organizationId, { orderId: input.orderId })
+  requireFulfillableOrder(order)
+  if (order.delivery_method !== 'pickup') fail(409, 'ORDER_NOT_PICKUP', 'Only a pickup order can be marked ready for pickup')
+  if (order.ready_at) return order
+
+  const now = new Date().toISOString()
+  const message = messageQueries({
+    conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web',
+    body: `Order #${order.number} is ready for pickup at ${order.location_title}.`, eventName: MEMBER_REPLY_EVENT, dedupeKey: `order:${order.id}:ready`, occurredAt: now,
+    guard: { sql: 'changes() = 1', params: [] },
+  })
+  const results = await executeBatch(db, [
+    { query: `UPDATE orders SET ready_at = ?, updated_at = ? WHERE organization_id = ? AND id = ?
+        AND delivery_method = 'pickup' AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS NULL AND ${unrefundedCapture}`,
+      params: [now, now, input.organizationId, order.id] },
+    ...message.queries,
+    orderRecordQuery(input.organizationId, { orderId: order.id }),
+  ], { operation: 'Mark order ready for pickup' })
+  const saved = orderRecordFromRow(results.at(-1)?.results[0])
+  requireFulfillableOrder(saved)
+  if (!saved.ready_at) throw new Error('Pickup readiness was not recorded')
+  return saved
+}
+
 /**
  * Marks a paid order shipped (with its carrier and tracking) or collected,
  * closes its fulfilment task, and tells the buyer in the order's conversation.
  */
 export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { organizationId: string; orderId: string; actorId: string; carrier: unknown; tracking_number: unknown; tracking_url: unknown }): Promise<OrderRecord> {
   const order = await readOrder(db, input.organizationId, { orderId: input.orderId })
-  if (!order) fail(404, 'ORDER_NOT_FOUND', 'Order not found')
-  if (order.status !== 'paid') fail(409, 'ORDER_NOT_PAID', 'Only a paid order can be fulfilled')
-  // An authorized card is captured right after the order is saved; nothing ships before the money is taken.
-  if (!order.payment || order.payment.captured_amount <= 0) fail(409, 'ORDER_NOT_CAPTURED', 'This order’s payment has not been collected yet')
-  if (order.fulfilled_at) fail(409, 'ORDER_FULFILLED', 'This order is already fulfilled')
+  requireFulfillableOrder(order)
   const carrier = trimmedText(input.carrier, 'carrier', 100, false)
   const tracking = trimmedText(input.tracking_number, 'tracking_number', 100, false)
   const url = trimmedText(input.tracking_url, 'tracking_url', 500, false)
@@ -774,7 +820,6 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
   if (url && (!url.startsWith('https://') || !URL.canParse(url) || !new URL(url).hostname)) fail(400, 'VALIDATION_ERROR', 'tracking_url must be an https link', 'tracking_url')
   if (order.delivery_method === 'shipping' && !carrier) fail(400, 'VALIDATION_ERROR', 'carrier is required for a shipped order', 'carrier')
   if ((tracking || url) && order.delivery_method === 'pickup') fail(400, 'VALIDATION_ERROR', 'A collected order has no tracking', 'tracking_number')
-  if (!order.conversation_id) throw new Error('Paid order has no conversation')
   const now = new Date().toISOString()
   const body = order.delivery_method === 'pickup'
     ? `Order #${order.number} was collected.`
@@ -784,17 +829,21 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
     conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web',
     body, eventName: MEMBER_REPLY_EVENT, dedupeKey: `order:${order.id}:fulfilled`, occurredAt: now,
   })
-  await executeBatch(db, [
-    // Checked again at the write: a refund covering the capture that lands after the read above leaves the order unshipped.
-    { query: `UPDATE orders SET carrier = ?, tracking_number = ?, tracking_url = ?, fulfilled_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL
-        AND EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id AND p.subject_type = 'order' AND p.subject_id = orders.id AND p.captured_amount > 0 AND p.refunded_amount < p.captured_amount)`,
-      params: [carrier, tracking, url, now, now, input.organizationId, order.id] },
-    assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
-    { query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,
-      params: [now, input.actorId, now, input.organizationId, `order_fulfillment:${order.id}`] },
-    ...message.queries,
-  ], { operation: 'Fulfill order' })
+  try {
+    await executeBatch(db, [
+      { query: `UPDATE orders SET carrier = ?, tracking_number = ?, tracking_url = ?, fulfilled_at = ?, updated_at = ?
+        WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ${unrefundedCapture}`,
+        params: [carrier, tracking, url, now, now, input.organizationId, order.id] },
+      assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
+      { query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,
+        params: [now, input.actorId, now, input.organizationId, `order_fulfillment:${order.id}`] },
+      ...message.queries,
+    ], { operation: 'Fulfill order' })
+  } catch (error) {
+    if (!bookingBatchWriteRefused(error)) throw error
+    requireFulfillableOrder(await readOrder(db, input.organizationId, { orderId: order.id }))
+    throw error
+  }
   try { await publishEvent(env, { type: 'order.fulfilled', organization_id: input.organizationId, order_id: order.id }) }
   catch (error) {
     // The shipment is recorded; only the buyer's email was not queued. Said so, not reported as an unshipped order.

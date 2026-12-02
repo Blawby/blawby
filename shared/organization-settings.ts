@@ -161,16 +161,17 @@ export const consultationChoiceDefinitions = useMemoize((locale: string = 'en') 
 
 /** Labels derived from the saved settings, shared by native/API reads and the CMS. */
 export function websiteSettingsDisplay(settings: {
-  status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly unknown[] | null;
+  status: string; vertical: string; font_preset: OrganizationFontPreset; consultation_mode: string | null; consultation_choices: readonly { value: string }[] | null;
   lodging_booking?: Pick<LodgingBookingPolicy, 'confirmation_mode'> | null; inquiry_questions: readonly unknown[];
 }, locale = 'en'): WebsiteSettingsDisplay {
   const status_label = ({ active: platformText(locale, 'cms.published'), inactive: platformText(locale, 'cms.draft'), suspended: platformText(locale, 'cms.suspended') } as Record<string, string>)[settings.status]
   const font_label = organizationFontOptions(locale).find(option => option.value === settings.font_preset)?.label
   if (!status_label || !font_label) throw new Error('Website display settings are invalid')
   const confirmation = settings.lodging_booking ? lodgingBookingChoices(locale).find(choice => choice.value === settings.lodging_booking!.confirmation_mode) : null
-  const consultation = settings.consultation_choices?.length && settings.consultation_mode
-    ? ({ native: platformText(locale, 'cms_metadata.registry.accepting_consultation_requests_online_61abcd'), native_disabled: platformText(locale, 'cms_metadata.registry.inquiries_only_offline_scheduling_9ee2c3'), external_url: platformText(locale, 'cms_metadata.registry.scheduling_through_an_external_website_9c3497') } as Record<string, string>)[settings.consultation_mode] : null
-  if (settings.consultation_mode && !consultation || settings.lodging_booking && !confirmation) throw new Error('Website booking display settings are invalid')
+  const consultationMode = settings.consultation_choices?.find(choice => choice.value === settings.consultation_mode)?.value
+  const consultation = consultationMode
+    ? ({ native: platformText(locale, 'cms_metadata.registry.accepting_consultation_requests_online_61abcd'), native_disabled: platformText(locale, 'cms_metadata.registry.inquiries_only_offline_scheduling_9ee2c3'), external_url: platformText(locale, 'cms_metadata.registry.scheduling_through_an_external_website_9c3497') } as Record<string, string>)[consultationMode] : null
+  if (settings.consultation_choices !== null && !consultation || settings.lodging_booking && !confirmation) throw new Error('Website booking display settings are invalid')
   return {
     status_label, font_label, vertical_label: getVerticalLabel(settings.vertical, locale),
     booking_title: consultation ? platformText(locale, 'cms_metadata.registry.consultation_settings_2d8c0c') : settings.vertical === 'restaurant' ? platformText(locale, 'cms_metadata.registry.reservation_settings_11679d') : platformText(locale, 'cms_metadata.registry.booking_settings_f06170'),

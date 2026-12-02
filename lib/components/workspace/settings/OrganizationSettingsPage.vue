@@ -498,7 +498,7 @@ export interface OrganizationSettingsResponse {
   seo_title: string | null
   seo_description: string | null
   canonical_url: string | null
-  /** Null when the organization has no consultation settings, so no website booking to switch. */
+  /** The stored mode; consultation_choices determines whether this website can change it. */
   consultation_mode: 'native' | 'external_url' | 'native_disabled' | null
   display: WebsiteSettingsDisplay
   consultation_choices: Array<{ value: NonNullable<OrganizationSettingsResponse['consultation_mode']>; label: string; description: string }> | null

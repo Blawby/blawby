@@ -213,7 +213,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     if (lodging_booking && !lodgingChoice) throw new HTTPError({ statusCode: 409, message: 'The stay confirmation choice is missing', data: { code: 'INVALID_WEBSITE_SETTINGS', field: 'lodging_booking.confirmation_mode' } })
     const consultation_choices = consultation ? publicConsultationChoices(consultation) : null
     const display = websiteSettingsDisplay({ status: updatedOrganization.status, vertical: updatedOrganization.vertical,
-      font_preset, consultation_mode: consultation?.mode ?? null, consultation_choices, lodging_booking, inquiry_questions: questions })
+      font_preset, consultation_mode: updatedOrganization.consultation_mode, consultation_choices, lodging_booking, inquiry_questions: questions })
 
     return {
       id: updatedOrganization.id,
@@ -246,7 +246,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       seo_description: updatedOrganization.seo_description,
       canonical_url: updatedOrganization.canonical_url,
       // The website's booking switch exists only where consultation settings do.
-      consultation_mode: consultation?.mode ?? updatedOrganization.consultation_mode,
+      consultation_mode: updatedOrganization.consultation_mode,
       consultation_choices,
       ...(updatedOrganization.vertical === 'lodging' ? {
         lodging_booking: lodging_booking!,

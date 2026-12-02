@@ -33,8 +33,8 @@ import StayPhotoRoomDialog from '~/components/dashboard/StayPhotoRoomDialog.vue'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
-import { stayPhotoRoomName } from '~/shared/stay-photos'
-const { t } = useI18n()
+import { stayPhotoRoomName, stayPhotoRoomTypes } from '~/shared/stay-photos'
+const { t, locale: registryLocale } = useI18n()
 
 
 definePageMeta({ layout: 'dashboard', dashboardFrame: true })
@@ -53,7 +53,7 @@ const removing = ref(false)
 const moving = ref(false)
 const moveDraft = ref<Array<{ photo_id: string; expected_room_id: string | null }>>([])
 const room = computed(() => p.photoRooms.value.find(entry => entry.photo_ids.includes(photoId.value)) ?? null)
-const roomName = computed(() => room.value ? stayPhotoRoomName(room.value, p.photoRooms.value) : 'Additional photos')
+const roomName = computed(() => room.value ? stayPhotoRoomName(room.value, p.photoRooms.value, stayPhotoRoomTypes(registryLocale.value)[room.value.type].label) : t('cms.additional_photos'))
 p.photoError.value = null
 
 function openMove() {

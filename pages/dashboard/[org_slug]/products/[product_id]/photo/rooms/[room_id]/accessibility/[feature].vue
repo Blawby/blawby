@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import StayAccessibilityFeatureEditor from '~/components/dashboard/StayAccessibilityFeatureEditor.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { stayPhotoRoomName } from '~/shared/stay-photos'
+import { stayPhotoRoomName, stayPhotoRoomTypes } from '~/shared/stay-photos'
 import { stayRoomAccessibilityDefinitions, isStayRoomAccessibilityFeature } from '~/shared/stay-accessibility'
 const { t } = useI18n()
 
@@ -37,7 +37,7 @@ const feature = computed(() => {
 })
 const definition = computed(() => stayRoomAccessibilityDefinitions(registryLocale.value)[feature.value])
 const room = computed(() => p.photoRooms.value.find(entry => entry.id === route.params.room_id))
-const roomName = computed(() => room.value ? stayPhotoRoomName(room.value, p.photoRooms.value) : '')
+const roomName = computed(() => room.value ? stayPhotoRoomName(room.value, p.photoRooms.value, stayPhotoRoomTypes(registryLocale.value)[room.value.type].label) : '')
 const answer = computed(() => {
   if (!room.value || room.value.type !== 'bedroom') return null
   const saved = room.value.accessibility.find(answer => answer.feature === feature.value)

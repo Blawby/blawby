@@ -80,7 +80,7 @@ import StayPhotoRoomDialog from '~/components/dashboard/StayPhotoRoomDialog.vue'
 import MediaPicker from '~/lib/components/workspace/media/MediaPicker.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { stayPhotoRoomName } from '~/shared/stay-photos'
+import { stayPhotoRoomName, stayPhotoRoomTypes } from '~/shared/stay-photos'
 import { stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { stayAmenities } from '~/shared/stay-listing'
 import { isNavigationFailure } from 'vue-router'
@@ -94,7 +94,7 @@ const { t } = useI18n()
 const level = useRouteLevel()
 const allPhotos = computed(() => props.roomId === undefined)
 const room = computed(() => p.photoRooms.value.find(entry => entry.id === props.roomId) ?? null)
-const title = computed(() => allPhotos.value ? t('cms.all_photos') : props.roomId === null ? t('cms.additional_photos') : room.value ? stayPhotoRoomName(room.value, p.photoRooms.value) : t('cms.room_or_space'))
+const title = computed(() => allPhotos.value ? t('cms.all_photos') : props.roomId === null ? t('cms.additional_photos') : room.value ? stayPhotoRoomName(room.value, p.photoRooms.value, stayPhotoRoomTypes(registryLocale.value)[room.value.type].label) : t('cms.room_or_space'))
 const orderDraft = ref<string[] | null>(null)
 const selecting = ref(false)
 const selectedIds = ref<string[]>([])
@@ -105,7 +105,7 @@ const adding = ref(false)
 const addSelected = ref<string[]>([])
 const addCandidates = computed(() => p.photoAssets.value.filter(photo => !room.value?.photo_ids.includes(photo.asset_id)).map((photo) => {
   const owner = p.photoRooms.value.find(entry => entry.photo_ids.includes(photo.asset_id))
-  return { photo_id: photo.asset_id, expected_room_id: owner?.id ?? null, room_name: owner ? stayPhotoRoomName(owner, p.photoRooms.value) : null, url: mediaStillUrl(photo) }
+  return { photo_id: photo.asset_id, expected_room_id: owner?.id ?? null, room_name: owner ? stayPhotoRoomName(owner, p.photoRooms.value, stayPhotoRoomTypes(registryLocale.value)[owner.type].label) : null, url: mediaStillUrl(photo) }
 }))
 watch([addCandidates, () => p.saving.value], ([candidates, saving]) => {
   if (saving || !adding.value || !addSelected.value.length) return

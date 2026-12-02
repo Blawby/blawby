@@ -123,8 +123,8 @@ test('an owner enables dish pickup and the cart keeps the location and reviewed 
   const { product } = await tool<{ product: { variants: Array<{ id: string; name: string; prices: Array<{ id: string; unit_amount: number }> }> } }>('get_product', { product_id: special.id })
   const large = product.variants.find(variant => variant.name === 'Large')!
   const price = large.prices[0]!
-  const changePrice = (unit_amount: number) => tool('update_product', {
-    product_id: special.id, variants: [{ id: large.id, prices: [{ id: price.id, unit_amount }] }],
+  const changePrice = (unit_amount: number, active = true) => tool('update_product', {
+    product_id: special.id, variants: [{ id: large.id, prices: [{ id: price.id, unit_amount, active }] }],
   })
   try {
     await openTenantPage(page, `${base}/locations/${brooklyn.slug}/menu`, headers)
@@ -199,6 +199,17 @@ test('an owner enables dish pickup and the cart keeps the location and reviewed 
     } finally {
       await tool('set_product_location', { product_id: special.id, location_id: brooklyn.id, published: true })
     }
+
+    await page.context().addCookies([{ name: 'kc_analytics_consent', value: encodeURIComponent(JSON.stringify({ kc_analytics: true })), url: base }])
+    const recoverCart = async () => {
+      const response = await page.request.get(`${base}/api/public/products?recently_viewed=true&locale=en`, { headers })
+      expect(response.status(), await response.text()).toBe(200)
+      const { items } = await response.json() as { items: Array<{ id: string; cart_recovery: boolean }> }
+      return items.some(item => item.id === special.id && item.cart_recovery)
+    }
+    expect(await recoverCart()).toBe(true)
+    await changePrice(3500, false)
+    expect(await recoverCart()).toBe(false)
 
     const pepperoni = tenant.products.pepperoni!
     await page.goto(`${base}/locations/${brooklyn.slug}/menu/${pepperoni.slug}`)

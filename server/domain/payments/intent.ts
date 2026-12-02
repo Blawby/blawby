@@ -12,7 +12,7 @@ import { paymentsStripe, paymentsStripeKeys, validatedSurchargeBasisPoints } fro
 import { claimCheckoutReturn, originalCheckoutClaim, tokenHash } from './buyer'
 import { approvedStayBooking, type Payment } from './index'
 import { isStayPurchase, type PaymentReview } from './checkout'
-import { orderSnapshotOf, quoteOrder } from '~/server/domain/goods'
+import { orderSnapshotOf, quoteOrder, type OrderLineInput, type OrderSnapshot } from '~/server/domain/goods'
 import { PRICE_TAX_BEHAVIORS, type Price } from '~/shared/prices'
 import { checkoutHoldSql, reconcilePaymentIntent, confirmationHoldUntil, releaseApprovedStayConfirmation, type CheckoutHold } from './events'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
@@ -203,7 +203,7 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
     // The party the booking is for: a table's deposit is one per booking, whatever the party.
     party_size: heldSlot ? payment.hold_quantity : null,
     // What an order buys and where it goes, as the buyer reviews it before paying.
-    order: snapshot.order ? { location_id: snapshot.order.location_id, requires_pickup_location: Boolean(snapshot.order.quote_revision), number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
+    order: snapshot.order ? { number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
     // An order sent abroad starts the card's billing country at the shipping country, not Stripe's own guess.
     billing_details: guest ? { name: guest.name, email: guest.email, ...(guest.phone ? { phone: guest.phone } : {}),
       ...(snapshot.order?.shipping_details ? { address: { country: snapshot.order.shipping_details.address.country } } : {}) } : null,
@@ -437,17 +437,24 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
 export type PaymentReturn =
   | { state: 'paid'; kind: 'booking'; conversation_id: string; cancellation_token: string; booking?: GuestBookingReceipt }
   | { state: 'paid'; kind: 'stay'; activity_id: string; receipt_token: string }
-  | { state: 'paid'; kind: 'order'; order_number: number; activity_id: string; receipt_token: string }
+  | { state: 'paid'; kind: 'order'; order_number: number; activity_id: string; receipt_token: string; pickup_cart?: { location_id: string; lines: OrderLineInput[] } }
   | { state: 'processing' }
   | { state: 'taken' }
   | { state: 'expired' }
 
-async function paymentReceipt(db: DbClient, env: CloudflareEnv, payment: Payment, receipt: CheckoutHold | null): Promise<PaymentReturn> {
+async function paymentReceipt(db: DbClient, env: CloudflareEnv, payment: Payment, receipt: CheckoutHold | null, orderSnapshot: OrderSnapshot | null): Promise<PaymentReturn> {
   if (payment.subject_type === 'order') {
     // The order is read by its conversation, as the buyer's account reads it.
     const order = await queryFirst<{ number: number; conversation_id: string | null; status: string }>(db, 'SELECT number, conversation_id, status FROM orders WHERE organization_id = ? AND id = ?', [payment.organization_id, payment.subject_id])
     if (order?.status !== 'paid' || !order.conversation_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment was received, but the order could not be confirmed', data: { code: 'payment_order_unconfirmed' } })
-    return { state: 'paid', kind: 'order', order_number: order.number, activity_id: order.conversation_id, receipt_token: (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, order.conversation_id)).token }
+    return {
+      state: 'paid', kind: 'order', order_number: order.number, activity_id: order.conversation_id,
+      receipt_token: (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, order.conversation_id)).token,
+      ...(orderSnapshot?.quote_revision ? { pickup_cart: {
+        location_id: orderSnapshot.location_id,
+        lines: orderSnapshot.lines.map(({ product_variant_id, quantity }) => ({ product_variant_id, quantity })),
+      } } : {}),
+    }
   }
   if (receipt?.status !== 'converted') throw new Error('Captured payment has no saved booking')
   if (payment.subject_type !== 'booking') throw new Error(`Payment subject ${payment.subject_type} has no guest confirmation`)
@@ -537,7 +544,7 @@ export async function completePaymentReturn(db: DbClient, env: CloudflareEnv, or
   }
   // The approval checkout began in the buyer's account; the business's site may have a different browser session.
   const snapshot = snapshotOf(payment)
-  const receipt = await paymentReceipt(db, env, payment, hold)
+  const receipt = await paymentReceipt(db, env, payment, hold, snapshot.order)
   if (snapshot.approval) return receipt
   if (receipt.state === 'paid' && receipt.kind === 'booking' && receiptLanguage) {
     if (committedReceipt?.id === receipt.conversation_id && committedReceipt.token === receipt.cancellation_token) {

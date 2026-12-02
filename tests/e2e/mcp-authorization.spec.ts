@@ -151,7 +151,8 @@ test('order operations follow the permissions of the selected business', async (
         })
         const { result: read } = await list.json()
         expect.soft(read.isError, role).toBe(!allowed)
-        if (!read.isError) expect.soft(read.structuredContent).toMatchObject({ orders: [] })
+        if (read.isError) expect.soft(JSON.parse(read.content[0].text), role).toMatchObject({ status: 403, code: 'INSUFFICIENT_PERMISSIONS' })
+        else expect.soft(read.structuredContent).toMatchObject({ orders: [] })
 
         const missingOrder = crypto.randomUUID()
         const fulfill = await workspace.post(`/api/dashboard/orders/${missingOrder}/fulfill`, { params: { org: slug }, data: {} })

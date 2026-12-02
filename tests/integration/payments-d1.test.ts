@@ -36,6 +36,7 @@ import { createAuth } from '../../server/utils/auth.ts'
 import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/cancel.post.ts'
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
+import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
 import { deleteSessionPayment, readHomeCalendar, recordSessionPayment } from '../../server/domain/stays.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
@@ -46,7 +47,7 @@ import { approveRefundAuthorization, reconcileRefundState, requirePayment } from
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { readStayMoney, readUnpaid, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
-import { createOrderCheckout, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
+import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
 import orderReadyRoute from '../../server/api/dashboard/orders/[order_id]/ready.post.ts'
@@ -2283,6 +2284,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   app.post('/api/dashboard/orders/:order_id/fulfill', fulfillOrderRoute)
   app.post('/api/dashboard/orders/:order_id/ready', orderReadyRoute)
   app.get('/api/public/orders/:activity_id', publicOrderReceiptRoute)
+  app.post('/api/public/payments/:payment_id/return', paymentReturnRoute)
   app.get('/api/account/bookings/:booking_type/:record_id', buyerPurchaseRoute)
   app.get('/api/messages/:conversation_id', readConversationRoute)
   const workerRequest = (path: string, cookie: string, body?: Record<string, unknown>) => Object.assign(
@@ -2290,9 +2292,18 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    { runtime: { name: 'cloudflare', cloudflare: { env: routeEnv } } },
   )
   const request = (...args: Parameters<typeof workerRequest>) => app.request(workerRequest(...args))
+  const returnOrderPayment = async (checkout: typeof handoff) => {
+   const response = await request(`/api/public/payments/${checkout.payment_id}/return`, buyerCookie, { claim: checkout.purchase_claim })
+   assert.equal(response.status, 200, await response.clone().text())
+   return response.json()
+  }
   const orderTool = (tool: string, args: Record<string, unknown>, cookie = hostCookie) =>
    executeMcpToolCall(new H3Event(workerRequest('/api/mcp', cookie)), tool, args)
   assert.ok(paid?.conversation_id)
+  assert.deepEqual(await returnOrderPayment(handoff), {
+   state: 'paid', kind: 'order', order_number: paid.number, activity_id: paid.conversation_id,
+   receipt_token: (await createReplayableReservationCancelToken(CHECKOUT_REPLY_SECRET, paid.conversation_id)).token,
+  })
   const ordersPath = '/api/dashboard/orders'
   const details = (org: string) => `${ordersPath}?org=${org}&conversation_id=${paid.conversation_id}`
   const ship = (org: string, cookie: string) => request(`${ordersPath}/${paid.id}/fulfill?org=${org}`, cookie, {
@@ -2454,16 +2465,40 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const dish = await readOrder(db, ORG, { orderId: dishId })
   assert.deepEqual(dish?.lines.map(line => [line.title, line.variant_title, line.product_variant_id, line.unit_amount]), [['Thai tea', 'Large', 'tea-large', 500]])
   assert.deepEqual([dish?.status, dish?.location_id, dish?.ready_at, dish?.fulfilled_at, dishPayment.captured_amount], ['paid', 'studio', null, null, 500])
-  const dishReady = await request(`${ordersPath}/${dishId}/ready?org=payments`, hostCookie, {})
-  assert.equal(dishReady.status, 200, await dishReady.clone().text())
-  const dishReadyRead = await readOrder(db, ORG, { orderId: dishId })
-  assert.ok(dishReadyRead?.ready_at)
-  assert.equal(dishReadyRead.fulfilled_at, null)
-  const dishCollected = await request(`${ordersPath}/${dishId}/fulfill?org=payments`, hostCookie, {})
-  assert.equal(dishCollected.status, 200, await dishCollected.clone().text())
-  const finalDish = await readOrder(db, ORG, { orderId: dishId })
-  assert.ok(finalDish?.fulfilled_at)
-  assert.equal(finalDish.ready_at, dishReadyRead.ready_at)
+  assert.ok(dish?.conversation_id)
+  assert.deepEqual(await returnOrderPayment(dishCheckout), {
+   state: 'paid', kind: 'order', order_number: dish.number, activity_id: dish.conversation_id,
+   receipt_token: (await createReplayableReservationCancelToken(CHECKOUT_REPLY_SECRET, dish.conversation_id)).token,
+   pickup_cart: { location_id: 'studio', lines: [{ product_variant_id: 'tea-large', quantity: 1 }] },
+  })
+  await t.test('readiness that commits during collection keeps order, task and message times in sequence', async race => {
+   race.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+   let readyAt: string | null = null
+   const collectingDb = new Proxy(db, { get(target, key) {
+    if (key === 'batch') return async (statements: D1PreparedStatement[]) => {
+     if (readyAt === null) {
+      race.mock.timers.tick(1)
+      const dishReady = await request(`${ordersPath}/${dishId}/ready?org=payments`, hostCookie, {})
+      assert.equal(dishReady.status, 200, await dishReady.clone().text())
+      const readyDish = await readOrder(db, ORG, { orderId: dishId })
+      assert.ok(readyDish?.ready_at)
+      assert.equal(readyDish.fulfilled_at, null)
+      readyAt = readyDish.ready_at
+     }
+     return target.batch(statements)
+    }
+    const value = Reflect.get(target, key, target)
+    return typeof value === 'function' ? value.bind(target) : value
+   } })
+   await fulfillOrder(collectingDb, env, { organizationId: ORG, orderId: dishId, actorId: 'host', carrier: null, tracking_number: null, tracking_url: null })
+   const finalDish = await readOrder(db, ORG, { orderId: dishId })
+   assert.ok(finalDish?.fulfilled_at && finalDish.ready_at)
+   assert.equal(finalDish.ready_at, readyAt)
+   assert.ok(finalDish.fulfilled_at >= finalDish.ready_at)
+   const closure = await db.prepare(`SELECT t.closed_at, m.occurred_at FROM tasks t JOIN messages m ON m.dedupe_key = ?
+     WHERE t.organization_id = ? AND t.dedupe_key = ?`).bind(`order:${dishId}:fulfilled`, ORG, `order_fulfillment:${dishId}`).first()
+   assert.deepEqual(closure, { closed_at: finalDish.fulfilled_at, occurred_at: finalDish.fulfilled_at })
+  })
 
   await t.test('independent guests on one network can start checkout and a saved order reopens at the buyer limit', async () => {
    const app = new H3()

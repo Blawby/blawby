@@ -824,7 +824,8 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
   if (url && (!url.startsWith('https://') || !URL.canParse(url) || !new URL(url).hostname)) fail(400, 'VALIDATION_ERROR', 'tracking_url must be an https link', 'tracking_url')
   if (order.delivery_method === 'shipping' && !carrier) fail(400, 'VALIDATION_ERROR', 'carrier is required for a shipped order', 'carrier')
   if ((tracking || url) && order.delivery_method === 'pickup') fail(400, 'VALIDATION_ERROR', 'A collected order has no tracking', 'tracking_number')
-  const now = new Date().toISOString()
+  const requestedAt = new Date().toISOString()
+  const now = order.ready_at !== null && order.ready_at > requestedAt ? order.ready_at : requestedAt
   const body = order.delivery_method === 'pickup'
     ? `Order #${order.number} was collected.`
     // The link stands alone on the last line: punctuation after a URL becomes part of it in most mail and chat clients.
@@ -836,8 +837,8 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
   try {
     await executeBatch(db, [
       { query: `UPDATE orders SET carrier = ?, tracking_number = ?, tracking_url = ?, fulfilled_at = ?, updated_at = ?
-        WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ${unrefundedCapture}`,
-        params: [carrier, tracking, url, now, now, input.organizationId, order.id] },
+        WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS ? AND ${unrefundedCapture}`,
+        params: [carrier, tracking, url, now, now, input.organizationId, order.id, order.ready_at] },
       assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
       { query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,
         params: [now, input.actorId, now, input.organizationId, `order_fulfillment:${order.id}`] },
@@ -845,7 +846,9 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
     ], { operation: 'Fulfill order' })
   } catch (error) {
     if (!bookingBatchWriteRefused(error)) throw error
-    requireFulfillableOrder(await readOrder(db, input.organizationId, { orderId: order.id }))
+    const current = await readOrder(db, input.organizationId, { orderId: order.id })
+    requireFulfillableOrder(current)
+    if (order.ready_at === null && current.ready_at !== null) return fulfillOrder(db, env, input)
     throw error
   }
   try { await publishEvent(env, { type: 'order.fulfilled', organization_id: input.organizationId, order_id: order.id }) }

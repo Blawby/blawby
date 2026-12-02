@@ -773,8 +773,9 @@ export function prepareRecentlyViewedProducts(
           return quantity === null || quantity >= candidate.quantity
         })
         if (!available) continue
-        seen.add(product.id)
         const price = candidate.product_variant_id ? selectPrice(available.prices, { currency: site.default_currency, location_id: candidate.location_id }) : null
+        if (candidate.product_variant_id && !price) continue
+        seen.add(product.id)
         const picture = candidate.product_variant_id && available.media_asset_id ? source.media.get(product.id)?.find(asset => asset.asset_id === available.media_asset_id) : null
         items.push({ ...tenantProductGridItem(price ? { ...card, unit_amount: price.unit_amount, max_unit_amount: price.unit_amount,
           currency: price.currency, compare_at_unit_amount: price.compare_at_unit_amount } : card, locale),

@@ -162,7 +162,7 @@
 </template>
 
 <script setup lang="ts">
-import { shippingAddressLines } from '~/shared/goods'
+import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from '@stripe/stripe-js'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
@@ -201,8 +201,10 @@ const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value
   && (value.billing_details === null || (isRecord(value.billing_details) && typeof value.billing_details.name === 'string' && typeof value.billing_details.email === 'string' && (value.billing_details.phone === undefined || typeof value.billing_details.phone === 'string')))
 const isReview = (value: unknown): value is Review => isRecord(value) && typeof value.payment_method_id === 'string' && [value.subtotal, value.tax, value.tax_included, value.surcharge].every(Number.isSafeInteger) && value.total === (value.subtotal as number) + (value.tax as number) + (value.surcharge as number) && isRecord(value.method)
 const isConfirmation = (value: unknown): value is Confirmation => isRecord(value) && typeof value.status === 'string' && typeof value.requires_action === 'boolean' && typeof value.taken === 'boolean'
+const isPickupCart = (value: unknown) => isRecord(value) && typeof value.location_id === 'string' && cartLinesSchema.safeParse(value.lines).success
 const isReturn = (value: unknown): value is PaymentReturn => isRecord(value) && (value.state === 'processing' || value.state === 'taken' || value.state === 'expired' || (value.state === 'paid' && (
-  ((value.kind === 'stay' || value.kind === 'order') && typeof value.activity_id === 'string' && typeof value.receipt_token === 'string')
+  ((value.kind === 'stay' || (value.kind === 'order' && (value.pickup_cart === undefined || isPickupCart(value.pickup_cart))))
+    && typeof value.activity_id === 'string' && typeof value.receipt_token === 'string')
   || (value.kind === 'booking' && typeof value.conversation_id === 'string' && typeof value.cancellation_token === 'string'))))
 
 const { data: handoff, status, error, execute: loadHandoff } = await useAsyncData(`payment-handoff:${paymentId}`, () => publicApiRequest<Handoff>(`/api/public/payments/${encodeURIComponent(paymentId)}`, { query: { claim: claim.value }, validate: isHandoff }), { server: false, immediate: Boolean(claim.value) && !returned })
@@ -454,12 +456,6 @@ async function pay() {
   actionError.value = ''
   try {
     const confirmed = await publicApiMutation<Confirmation>(`/api/public/payments/${encodeURIComponent(paymentId)}/confirm`, { method: 'POST', body: { claim: claim.value, payment_method_id: review.value.payment_method_id, total: review.value.total }, validate: isConfirmation })
-    const order = handoff.value?.order
-    if ((confirmed.status === 'succeeded' || confirmed.status === 'processing' || confirmed.requires_action || confirmed.bank_verification_url) && order?.requires_pickup_location && order.location_id === cart.locationId.value
-      && order.lines.length === cart.lines.value.length
-      && order.lines.every((line, index) => line.product_variant_id === cart.lines.value[index]?.product_variant_id && line.quantity === cart.lines.value[index]?.quantity)) {
-      cart.clear()
-    }
     if (confirmed.bank_verification_url) {
       confirmedVerificationUrl.value = confirmed.bank_verification_url
       return
@@ -511,8 +507,12 @@ async function complete(): Promise<true | undefined> {
     }
     confirmed.value = true
     if (done.kind === 'stay') await navigateTo({ path: localePath('/bookings/stay'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
-    else if (done.kind === 'order') await navigateTo({ path: localePath('/orders/confirmed'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
-    else {
+    else if (done.kind === 'order') {
+      const purchased = done.pickup_cart
+      if (purchased && purchased.location_id === cart.locationId.value && purchased.lines.length === cart.lines.value.length
+        && purchased.lines.every((line, index) => line.product_variant_id === cart.lines.value[index]?.product_variant_id && line.quantity === cart.lines.value[index]?.quantity)) cart.clear()
+      await navigateTo({ path: localePath('/orders/confirmed'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
+    } else {
       if (done.booking && organization?.id) {
         paidReceipt.value = { organizationId: organization.id, id: done.conversation_id, token: done.cancellation_token, booking: done.booking }
       }

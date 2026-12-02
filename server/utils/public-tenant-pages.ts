@@ -710,7 +710,7 @@ export function prepareRecentlyViewedProducts(
     SELECT CASE WHEN json_valid(cart_json) THEN CASE WHEN json_type(cart_json)='array' THEN cart_json ELSE '[]' END ELSE '[]' END AS cart_json FROM personalization_scope
   ), raw_candidates AS (
     SELECT v.product_id, v.id AS product_variant_id, CAST(CASE WHEN line.type='object' THEN json_extract(line.value, '$.quantity') END AS INTEGER) AS quantity,
-      0 AS priority, CAST(line.key AS INTEGER) AS position, '' AS viewed_at, NULL AS location_id
+      0 AS priority, CAST(line.key AS INTEGER) AS position, '' AS viewed_at, CASE WHEN line.type='object' THEN json_extract(line.value, '$.location_id') END AS location_id
     FROM json_each((SELECT cart_json FROM cart_scope)) line JOIN product_variants v ON v.id=CASE WHEN line.type='object' THEN json_extract(line.value, '$.product_variant_id') END
       AND v.organization_id=(SELECT organization_id FROM personalization_scope) AND v.active=1
     UNION ALL
@@ -774,7 +774,7 @@ export function prepareRecentlyViewedProducts(
         })
         if (!available) continue
         seen.add(product.id)
-        const price = candidate.product_variant_id ? selectPrice(available.prices, { currency: site.default_currency, location_id: null }) : null
+        const price = candidate.product_variant_id ? selectPrice(available.prices, { currency: site.default_currency, location_id: candidate.location_id }) : null
         const picture = candidate.product_variant_id && available.media_asset_id ? source.media.get(product.id)?.find(asset => asset.asset_id === available.media_asset_id) : null
         items.push({ ...tenantProductGridItem(price ? { ...card, unit_amount: price.unit_amount, max_unit_amount: price.unit_amount,
           currency: price.currency, compare_at_unit_amount: price.compare_at_unit_amount } : card, locale),

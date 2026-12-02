@@ -54,9 +54,11 @@ export interface PublicProductLocation extends PublicLocationDisclosure {
   longitude: number | null
   /** Where it is on a map: the location's place, coordinates or address. */
   map_embed_url: string | null
+  pickup_enabled: boolean
 }
 
-type PublicProductLocationRow = Omit<PublicProductLocation, keyof PublicLocationDisclosure> & PublicLocationPrivacySource & {
+type PublicProductLocationRow = Omit<PublicProductLocation, keyof PublicLocationDisclosure | 'pickup_enabled'> & PublicLocationPrivacySource & {
+  pickup_enabled: number
   address: string | null
   maps_url: string | null
   latitude: number | null
@@ -65,7 +67,7 @@ type PublicProductLocationRow = Omit<PublicProductLocation, keyof PublicLocation
 
 function publicProductLocations(rows: PublicProductLocationRow[], localizations?: readonly ExactPublicLocalization[]): PublicProductLocation[] {
   const sources = new Map(rows.map(row => [row.id, row]))
-  const locations = rows.map(({ stay_map_sharing: _sharing, is_stay_location: _protected, ...row }) => ({ ...row, address: parsePostalAddress(row.address) }))
+  const locations = rows.map(({ stay_map_sharing: _sharing, is_stay_location: _protected, ...row }) => ({ ...row, address: parsePostalAddress(row.address), pickup_enabled: row.pickup_enabled === 1 }))
   const localized = localizations ? projectExactLocalizedCollection('business_location', locations, localizations) : locations
   return localized.map(location => {
     const source = sources.get(location.id)
@@ -188,7 +190,7 @@ async function loadPublicProductCollection(
   const [resolved, locations, scopedProducts] = await Promise.all([
     loadProductOrganization(db, organizationId, routeKind, previewAuthorized),
     queryAll<PublicProductLocationRow>(db, `
-      SELECT bl.id, bl.slug, bl.title, bl.timezone, bl.address, bl.phone, bl.maps_url, bl.latitude, bl.longitude, ${publicLocationPrivacySql('bl')}
+      SELECT bl.id, bl.slug, bl.title, bl.timezone, bl.address, bl.phone, bl.maps_url, bl.latitude, bl.longitude, bl.pickup_enabled, ${publicLocationPrivacySql('bl')}
         FROM business_locations bl
        WHERE bl.organization_id = ? AND bl.status = 'active'
          ${locationSlug ? 'AND bl.slug = ?' : ''}

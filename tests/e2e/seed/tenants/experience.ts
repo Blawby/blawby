@@ -62,6 +62,9 @@ export async function seedExperience(createTenant: CreateTenant): Promise<SeedTe
     await tool('set_product_location', { product_id: item.id, location_id: aoNang.id, active: true, published: true })
     await tool('set_product_publication', { product_id: item.id, published: true })
     await tool('set_pickup', { location_id: aoNang.id, pickup_enabled: true })
+    await tool('save_shipping_zone', {
+      location_id: aoNang.id, name: 'Thailand', countries: ['TH'], rates: [{ name: 'Thailand Post', amount: 12000 }],
+    })
     recordProduct(tenant, 'ceramic-bowl', item)
     return tenant
   } finally { await owner.dispose() }

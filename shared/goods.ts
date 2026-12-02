@@ -8,6 +8,7 @@
 import { z } from 'zod'
 
 export const cartLinesSchema = z.array(z.object({
+  location_id: z.string().min(1).optional(),
   product_variant_id: z.string().min(1),
   quantity: z.number().int().min(1).max(99),
 }).strict()).max(50).refine(lines => new Set(lines.map(line => line.product_variant_id)).size === lines.length, 'Each cart variant must appear once')

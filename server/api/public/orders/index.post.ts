@@ -20,7 +20,7 @@ export default defineHandler(async event => {
         throw new HTTPError({ statusCode: 429, message: PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE })
       }
     },
-    lines: body.lines, delivery: body.delivery, shipping_details: body.shipping_details,
+    lines: body.lines, delivery: body.delivery, shipping_details: body.shipping_details, quote_revision: body.quote_revision,
     guest: { name: body.guest_name, email: body.guest_email, phone: body.guest_phone }, note: body.note,
     idempotencyKey: typeof body.idempotency_key === 'string' ? body.idempotency_key : '',
     origin: { request: event.req, pageEventId: readPageEventId(body.page_event_id) },

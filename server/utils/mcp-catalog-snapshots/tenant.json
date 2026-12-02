@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:69d21779ff6e99019a1c467b8d16610b65df295cd4c07e54041b0abcd3c3813c",
-  "documentationFingerprint": "sha256:db1f666bbe6aae8c03e24335d61243f45f8ea4411d2cac61b9a12264e55df04c",
+  "fingerprint": "sha256:519c7ee8be1ee6416708d4665c2401322c29c997625b08322edc9d638e059a45",
+  "documentationFingerprint": "sha256:e841c5d8ad68cc1a666c3fea78d2fde843f066694962c79cb8036008d202b938",
   "tools": [
     {
       "name": "add_organization_language",
@@ -76491,7 +76491,7 @@
     {
       "name": "list_orders",
       "title": "List orders",
-      "description": "List orders for physical items and food or drinks, newest first, with where they are shipped or collected. open keeps orders until shipment or collection, including pickup orders that are already ready. Talk to the buyer in the order’s conversation_id with send_message.",
+      "description": "List up to 200 matching orders, newest first, with where they are shipped or collected. open keeps orders until shipment or collection, including pickup orders that are already ready. Talk to the buyer in the order’s conversation_id with send_message.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -112969,7 +112969,7 @@
     {
       "name": "set_pickup",
       "title": "Set pickup",
-      "description": "Turn free pickup of physical-item orders at a location on or off.",
+      "description": "Turn free pickup for orders at a location on or off.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

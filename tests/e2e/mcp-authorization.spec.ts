@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
+import { acceptOrganizationInvitation, authRequestHeaders, loginAs } from './helpers/auth'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { mcpRequest } from './helpers/mcp'
 import { seededTenant } from './seed/manifest'
@@ -101,44 +101,63 @@ test('Google Ads diagnostics are read-only tools for the selected Growth tenant'
 })
 
 
-test('order operations follow the permissions of the selected business', async ({ browser, request, baseURL }) => {
+test('order operations follow the permissions of the selected business', async ({ playwright, request, baseURL }) => {
   const base = baseURL!
-  const restaurant = seededTenant('restaurant')
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(base).hostname), 'Uses an isolated local workspace')
   const other = seededTenant('experience')
-  const actor = findE2eAuthFixture('user-e2e-mcp-fresh-inaccessible')
   const headers = authRequestHeaders(base)
   await loginAs(request, base)
-  const workspace = await browser.newContext({ baseURL: base })
+  const slug = `e2e-order-access-${crypto.randomUUID().slice(0, 8)}`
+  const created = await request.post('/api/auth/organization/create', {
+    headers, data: { name: slug, slug, default_currency: 'USD', timezone: 'America/New_York', keepCurrentActiveOrganization: true },
+  })
+  expect(created.status(), await created.text()).toBe(200)
+  const { id: organizationId } = await created.json() as { id: string }
+  const conversationId = crypto.randomUUID()
+  const roles = [
+    ['restaurant_manager', 'user-e2e-demo-owner', true],
+    ['admin', 'user-e2e-demo-role-owner', true],
+    ['member', 'user-e2e-pottery-owner', false],
+    ['kitchen', 'user-e2e-pottery-location-owner', false],
+    ['host', 'user-e2e-ncls-owner', false],
+  ] as const
   try {
-    await loginAs(workspace.request, base, actor.id)
-    const invitation = await sendOrganizationInvitation(request, base, restaurant.organizationId, actor.email, 'member')
-    const membership = await acceptOrganizationInvitation(workspace.request, base, invitation)
-    try {
-      for (const [role, allowed] of [['restaurant_manager', true], ['admin', true], ['member', false], ['kitchen', false], ['host', false]] as const) {
-        const change = await request.post('/api/auth/organization/update-member-role', {
-          headers, data: { organizationId: restaurant.organizationId, memberId: membership.id, role },
+    const provisioned = await request.post('/api/organizations', {
+      headers, data: { organization_id: organizationId, name: slug, subdomain: slug, vertical: 'restaurant', source_locale: 'en' },
+    })
+    expect(provisioned.status(), await provisioned.text()).toBe(200)
+    for (const [role, userId, allowed] of roles) {
+      const actor = findE2eAuthFixture(userId)
+      const workspace = await playwright.request.newContext({ baseURL: base })
+      try {
+        await loginAs(workspace, base, actor.id)
+        const invitation = await request.post('/api/auth/organization/invite-member', {
+          headers, data: { organizationId, email: actor.email, role },
         })
-        expect(change.status(), await change.text()).toBe(200)
-        const orders = await workspace.request.get('/api/dashboard/orders', { params: { org: restaurant.slug } })
-        expect.soft(orders.status(), role).toBe(allowed ? 200 : 403)
-        if (orders.ok()) expect.soft(await orders.json()).toMatchObject({ orders: [] })
+        expect(invitation.status(), await invitation.text()).toBe(200)
+        const { id: invitationId } = await invitation.json() as { id: string }
+        await acceptOrganizationInvitation(workspace, base, invitationId)
 
-        const catalog = await mcpRequest(workspace.request, base, { method: 'tools/list', organizationId: restaurant.organizationId })
+        const orders = await workspace.get('/api/dashboard/orders', { params: { org: slug, conversation_id: conversationId } })
+        expect.soft(orders.status(), role).toBe(allowed ? 200 : 403)
+        if (orders.ok()) expect.soft(await orders.json()).toMatchObject({ order: null })
+
+        const catalog = await mcpRequest(workspace, base, { method: 'tools/list', organizationId })
         const { result } = await catalog.json()
         const tools = result.tools.map((tool: { name: string }) => tool.name)
-        for (const name of ['list_orders', 'fulfill_order']) expect.soft(tools.includes(name), role).toBe(allowed)
-        const list = await mcpRequest(workspace.request, base, {
-          method: 'tools/call', toolName: 'list_orders', args: { organization_id: restaurant.organizationId },
+        for (const name of ['list_orders', 'fulfill_order', 'mark_order_ready']) expect.soft(tools.includes(name), role).toBe(allowed)
+        const list = await mcpRequest(workspace, base, {
+          method: 'tools/call', toolName: 'list_orders', args: { organization_id: organizationId, conversation_id: conversationId },
         })
         const { result: read } = await list.json()
         expect.soft(read.isError, role).toBe(!allowed)
         if (!read.isError) expect.soft(read.structuredContent).toMatchObject({ orders: [] })
 
-        const missingOrder = 'missing-order'
-        const fulfill = await workspace.request.post(`/api/dashboard/orders/${missingOrder}/fulfill`, { params: { org: restaurant.slug }, data: {} })
+        const missingOrder = crypto.randomUUID()
+        const fulfill = await workspace.post(`/api/dashboard/orders/${missingOrder}/fulfill`, { params: { org: slug }, data: {} })
         expect.soft(fulfill.status(), role).toBe(allowed ? 404 : 403)
-        const fulfillment = await mcpRequest(workspace.request, base, {
-          method: 'tools/call', toolName: 'fulfill_order', args: { organization_id: restaurant.organizationId, order_id: missingOrder },
+        const fulfillment = await mcpRequest(workspace, base, {
+          method: 'tools/call', toolName: 'fulfill_order', args: { organization_id: organizationId, order_id: missingOrder },
         })
         const { result: write } = await fulfillment.json()
         expect.soft(write.isError).toBe(true)
@@ -147,11 +166,11 @@ test('order operations follow the permissions of the selected business', async (
         })
 
         if (role === 'restaurant_manager') {
-          const foreignList = await workspace.request.get('/api/dashboard/orders', { params: { org: other.slug } })
+          const foreignList = await workspace.get('/api/dashboard/orders', { params: { org: other.slug, conversation_id: conversationId } })
           expect.soft(foreignList.status()).toBe(404)
           expect.soft(tools).not.toContain('set_pickup')
           expect.soft(tools).not.toContain('save_shipping_zone')
-          const params = { org: restaurant.slug }
+          const params = { org: slug }
           for (const [path, status] of [
             ['/api/dashboard/shipping', 404],
             ['/api/dashboard/payments', 404],
@@ -159,22 +178,22 @@ test('order operations follow the permissions of the selected business', async (
             ['/api/dashboard/members?view=invite', 403],
             ['/api/billing/status', 403],
           ] as const) {
-            const denied = await workspace.request.get(path, { params })
+            const denied = await workspace.get(path, { params })
             expect.soft(denied.status(), path).toBe(status)
           }
-          const refund = await workspace.request.post('/api/dashboard/payments/refund', {
+          const refund = await workspace.post('/api/dashboard/payments/refund', {
             params, headers, data: { action: 'prepare', payment_id: 'missing-payment', amount: 1 },
           })
           expect.soft(refund.status()).toBe(404)
         }
+      } finally {
+        await workspace.dispose()
       }
-    } finally {
-      const removed = await request.post('/api/auth/organization/remove-member', {
-        headers, data: { organizationId: restaurant.organizationId, memberIdOrEmail: membership.id },
-      })
-      expect(removed.status(), await removed.text()).toBe(200)
     }
   } finally {
-    await workspace.close()
+    const removed = await request.post('/api/auth/organization/delete', { headers, data: { organizationId } })
+    expect(removed.status(), await removed.text()).toBe(200)
+    const inaccessible = await request.get('/api/dashboard/orders', { params: { org: slug, conversation_id: conversationId } })
+    expect(inaccessible.status()).toBe(404)
   }
 })

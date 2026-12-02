@@ -205,7 +205,15 @@ test('an owner enables dish pickup and the cart keeps the location and reviewed 
     await expect(page.getByRole('link', { name: 'Order Now', exact: true })).toHaveAttribute('href', 'https://example.com/ember-slice/pepperoni')
     await expect(page.getByRole('button', { name: 'Add to cart', exact: true })).toHaveCount(0)
   } finally {
-    try { await changePrice(price.unit_amount) } finally { await owner.dispose() }
+    try {
+      await changePrice(price.unit_amount)
+    } finally {
+      try {
+        await tool('set_pickup', { location_id: brooklyn.id, pickup_enabled: false })
+      } finally {
+        await owner.dispose()
+      }
+    }
   }
 })
 

@@ -70,13 +70,50 @@ test.describe('Plan and billing', () => {
     const tenant = seededTenant('lodging')
     const base = `/dashboard/${tenant.slug}`
     const connections = `${base}/integrations`
+    const cove = tenant.locations.cove!
+    await page.setViewportSize({ width: WIDTHS[0], height: 1200 })
+
+    const isConnectionsRead = (url: URL) => url.pathname === '/api/dashboard/settings' && url.searchParams.get('connections') === '1'
+    let blockConnections = false
+    await page.route(isConnectionsRead, route => blockConnections && route.request().method() === 'GET' ? route.abort('failed') : route.continue())
+
+    for (const [url, panel, title] of [
+      [connections, '#dashboard-panel-organization-integrations', 'Connections could not be loaded'],
+      [`${connections}/google-maps`, '#dashboard-panel-integration-google-maps', 'Google Maps could not be loaded'],
+      [`${connections}/google-maps/${cove.slug}`, `#dashboard-panel-integration-google-maps-${cove.slug}`, 'Google Maps could not be loaded'],
+    ] as const) {
+      await open(page, `${base}/menu`)
+      blockConnections = true
+      await page.evaluate(async (destination) => {
+        // Use client navigation so the browser can interrupt the actual settings read.
+        const root = document.querySelector('#__nuxt') as (Element & {
+          __vue_app__?: { $nuxt?: { $router: { push: (path: string) => Promise<unknown> } } }
+        }) | null
+        const router = root?.__vue_app__?.$nuxt?.$router
+        if (!router) throw new Error('The dashboard router is unavailable')
+        await router.push(destination)
+      }, url)
+
+      const failure = page.locator(panel).getByRole('alert')
+      await expect(failure.getByRole('heading', { name: title, exact: true })).toBeVisible()
+      const illustration = failure.locator('img[src="/images/empty-states/error.webp"]')
+      await expect(illustration).toBeVisible()
+      await expect(illustration).toHaveJSProperty('naturalWidth', 512)
+      blockConnections = false
+      const [retried] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'GET' && isConnectionsRead(new URL(response.url()))),
+        failure.getByRole('button', { name: 'Try again', exact: true }).click(),
+      ])
+      expect(retried.status()).toBe(200)
+      await expect(failure).toHaveCount(0)
+      await expect(page.locator(panel).getByRole('link', { name: url === connections ? /Google Maps sync/ : 'Upgrade to Growth' })).toBeVisible()
+    }
 
     await open(page, `${connections}/google-maps`)
     const maps = page.locator('#dashboard-panel-integration-google-maps')
     await expect(maps.getByText('Google Maps sync is included with Growth', { exact: true })).toBeVisible()
     await expect(maps.getByRole('link', { name: 'Upgrade to Growth' })).toBeVisible()
 
-    const cove = tenant.locations.cove!
     await open(page, `${connections}/google-maps/${cove.slug}`)
     const location = page.locator(`#dashboard-panel-integration-google-maps-${cove.slug}`)
     await expect(location.getByRole('link', { name: 'Upgrade to Growth' })).toBeVisible()

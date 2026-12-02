@@ -4,7 +4,15 @@
     one Google Maps place, so this is a list of locations, each a leaf.
   -->
   <DashboardIndexPanel id="integration-google-maps" title="Google Maps">
-    <UAlert v-if="integrations.failure.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="integrations.failure.value" />
+    <template v-if="integrations.failureCause.value">
+      <DashboardEmptyState
+        v-if="!level.child.value"
+        :failure="integrations.failureCause.value"
+        title="Google Maps could not be loaded"
+        :description="integrations.failure.value"
+        :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: integrations.refresh }]"
+      />
+    </template>
     <template v-else>
       <IntegrationPlanLock v-if="lockedPlan && !level.child.value" :name="mapsName" :plan="lockedPlan" />
       <EditorNavigationList v-if="items.length" :groups="[{ id: 'locations', items }]" :active-item="level.child.value" />

@@ -14,7 +14,7 @@
   >
     <!-- Vrbo: each home is authorised on its own in Channex's page, shown here until the host is done with it. -->
     <template v-if="homes">
-      <p v-if="homesData?.entitled === false">Vrbo sync is included with the Business plan.</p>
+      <IntegrationPlanLock v-if="homesData?.entitled === false" :name="definition.name" :plan="BUSINESS_PLAN_ID" />
       <p v-else-if="homesData && !homesData.homes.length">Add a home in Catalog, then return here to connect it to Vrbo.</p>
       <div v-else-if="setupUrl" class="space-y-4">
         <UButton color="neutral" variant="soft" :loading="closing" @click="closeSetup">Done with Channex</UButton>
@@ -37,30 +37,35 @@
       </IntegrationLeaf>
     </template>
 
-    <IntegrationLeaf
-      v-else
-      v-model:selected="selected"
-      :integration="key"
-      :state="state"
-      :connection="account"
-      :connecting="oauth!.linking.value"
-      :disconnecting="disconnecting"
-      :items="rows"
-      :items-loading="listPending"
-      :items-error="listFailure"
-      :items-empty="`This account has no ${definition.items!.plural} to choose from.`"
-      :changeable="state === 'choosing' || changeable"
-      :applying="saving"
-      @connect="oauth!.connect(connector!.oauth.params)"
-      @disconnect="disconnect"
-    />
+    <template v-else>
+      <IntegrationPlanLock v-if="lockedPlan" :name="definition.name" :plan="lockedPlan" />
+      <IntegrationLeaf
+        v-if="canConfigure || connected"
+        v-model:selected="selected"
+        :integration="key"
+        :state="state"
+        :connection="account"
+        :connecting="oauth!.linking.value"
+        :disconnecting="disconnecting"
+        :items="rows"
+        :items-loading="canConfigure && listPending"
+        :items-error="listFailure"
+        :items-empty="`This account has no ${definition.items!.plural} to choose from.`"
+        :changeable="canConfigure && (state === 'choosing' || changeable)"
+        :applying="saving"
+        @connect="oauth!.connect(connector!.oauth.params)"
+        @disconnect="disconnect"
+      />
+    </template>
   </DashboardLeafPanel>
 </template>
 
 <script setup lang="ts">
 import IntegrationLeaf, { type IntegrationLeafConnection, type IntegrationLeafItem, type IntegrationLeafItemsStatus, type IntegrationLeafState } from '~/components/dashboard/IntegrationLeaf.vue'
+import IntegrationPlanLock from '~/components/dashboard/IntegrationPlanLock.vue'
 import { authClient } from '~/lib/auth-client'
 import { INTEGRATION_ADAPTERS, type IntegrationContext, type VrboHome } from '~/composables/integrationAdapters'
+import { BUSINESS_PLAN_ID } from '~/shared/billing-model'
 import { integrationDefinition, itemsCount, type IntegrationKey } from '~/shared/integrations'
 import { integrationsKey } from '../integrations.vue'
 
@@ -81,6 +86,8 @@ const key = String(route.params.provider) as IntegrationKey
 const adapter = INTEGRATION_ADAPTERS[key]!
 const definition = integrationDefinition(key)
 const integrations = inject(integrationsKey)!
+const lockedPlan = computed(() => integrations.lockedPlan(key))
+const canConfigure = computed(() => !definition.entitlement || Boolean(integrations.summary.value && !lockedPlan.value))
 const dashboardApi = useDashboardApi()
 const context = { organization_id: integrations.organizationId, api: `/api/organizations/${encodeURIComponent(integrations.organizationId)}/integrations/${key}`, fetch: dashboardApi }
 const failure = ref('')
@@ -107,8 +114,8 @@ const changeable = computed(() => Boolean(connector?.changeable({ managed: manag
 
 // The list is read when there is something to choose: just signed in, or connected where the choice can change.
 const { data: list, pending: listPending, error: listError } = await useAsyncData(
-  () => `integration-${key}:${integrations.organizationId}:${state.value}:${signedIn.value ?? ''}:${managed.value ? 'managed' : ''}:${changeable.value}`,
-  async () => connector && (state.value === 'choosing' || (state.value === 'connected' && changeable.value))
+  () => `integration-${key}:${integrations.organizationId}:${state.value}:${signedIn.value ?? ''}:${managed.value ? 'managed' : ''}:${changeable.value}:${canConfigure.value}`,
+  async () => canConfigure.value && connector && (state.value === 'choosing' || (state.value === 'connected' && changeable.value))
     ? await connector.choices({ ...context, account_id: state.value === 'choosing' ? signedIn.value : null, managed: managed.value } satisfies IntegrationContext)
     : null,
   // The key names the state, account, mode and whether the choice can change, so a change of any reads again.
@@ -119,9 +126,9 @@ const { data: problems, error: problemsError } = await useAsyncData(
   () => `integration-${key}-problems:${integrations.organizationId}:${connected.value?.target_id ?? ''}`,
   async () => connector?.problems && connected.value ? await connector.problems({ ...context, account_id: null, managed: false }) : null,
 )
-const listFailure = computed(() => listError.value ? getErrorMessage(listError.value, `Could not load ${definition.name}.`)
+const listFailure = computed(() => canConfigure.value && listError.value ? getErrorMessage(listError.value, `Could not load ${definition.name}.`)
   : problemsError.value ? getErrorMessage(problemsError.value, `Could not check the ${definition.name} connection.`)
-    : list.value?.error ?? null)
+    : canConfigure.value ? list.value?.error ?? null : null)
 
 const selected = ref<string[]>([])
 watch([connected, list], ([connection, read]) => {
@@ -154,7 +161,7 @@ const rows = computed<IntegrationLeafItem[] | null>(() => {
     status: connection.status === 'error' || problems.value ? 'attention' : connection.status === 'disabled' ? 'not_syncing' : 'syncing',
     note: connection.status === 'error' ? connection.last_error : problems.value,
   } : null
-  if (!list.value) return state.value === 'choosing' ? [] : current && [current]
+  if (!canConfigure.value || !list.value) return state.value === 'choosing' ? [] : current && [current]
   const choices = list.value.choices.map((choice): IntegrationLeafItem => choice.id === current?.id ? { ...current, title: choice.title, subtitle: choice.subtitle, image: choice.image } : {
     id: choice.id, title: choice.title, subtitle: choice.subtitle, image: choice.image,
     status: choice.unavailable ? 'unavailable' : state.value === 'choosing' ? 'available' : 'not_syncing',
@@ -166,7 +173,7 @@ const rows = computed<IntegrationLeafItem[] | null>(() => {
 
 const chosen = computed(() => list.value?.choices.find(choice => choice.id === selected.value[0] && !choice.unavailable) ?? null)
 const saveLabel = computed(() => {
-  if (!connector || !list.value?.choices.length || list.value.error) return null
+  if (!canConfigure.value || !connector || !list.value?.choices.length || list.value.error) return null
   if (state.value === 'connected' && (!changeable.value || selected.value[0] === connected.value?.target_id)) return null
   return managed.value ? 'Use this account' : `Connect this ${definition.items!.noun}`
 })
@@ -174,7 +181,7 @@ const saveLabel = computed(() => {
 async function save() {
   const choice = chosen.value
   const accountId = state.value === 'choosing' ? signedIn.value : list.value?.account_id
-  if (!connector || !oauth || !choice || !accountId) return
+  if (!canConfigure.value || !connector || !oauth || !choice || !accountId) return
   saving.value = true
   failure.value = ''
   try {

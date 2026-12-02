@@ -6,8 +6,9 @@
     :error="error || integrations.failure.value"
     :footer="false"
   >
-    <div v-if="location" class="space-y-6">
-      <template v-if="location.google_place_id && !searching">
+    <IntegrationPlanLock v-if="lockedPlan" :name="mapsName" :plan="lockedPlan" />
+    <div v-if="location && (!lockedPlan || location.google_place_id)" class="space-y-6">
+      <template v-if="location.google_place_id && (!searching || lockedPlan)">
         <!-- The place leads with its picture, large; a muted pin holds the footprint when it has none. -->
         <div class="overflow-hidden rounded-2xl bg-elevated ring ring-default">
           <img v-if="location.image" :src="location.image" alt="" class="aspect-[16/7] w-full object-cover">
@@ -43,7 +44,7 @@
           </template>
         </dl>
 
-        <div class="flex flex-wrap gap-3">
+        <div v-if="!lockedPlan" class="flex flex-wrap gap-3">
           <UButton icon="i-lucide-refresh-cw" color="neutral" variant="outline" @click="confirmingReimport = true">Re-import details from Google Maps</UButton>
           <UButton color="neutral" variant="ghost" @click="searching = true">Connect a different place</UButton>
         </div>
@@ -56,7 +57,7 @@
       </UFormField>
     </div>
 
-    <UModal v-model:open="confirmingReimport" title="Re-import details from Google Maps?">
+    <UModal v-if="!lockedPlan" v-model:open="confirmingReimport" title="Re-import details from Google Maps?">
       <template #body>
         <p class="text-sm text-default">This replaces {{ location?.title }}'s <strong>address, phone, website, opening hours and timezone</strong> with what Google Maps has now. Anything you edited in Blawby is overwritten.</p>
       </template>
@@ -71,15 +72,19 @@
 </template>
 
 <script setup lang="ts">
+import IntegrationPlanLock from '~/components/dashboard/IntegrationPlanLock.vue'
 import { formatPhone } from '~/utils/phone'
 import GooglePlacePicker from '~/lib/components/workspace/location/GooglePlacePicker.vue'
 import type { OnboardingPlacePreview } from '~/composables/useOnboardingFlow'
+import { integrationDefinition } from '~/shared/integrations'
 import { integrationsKey } from '../../integrations.vue'
 
 definePageMeta({ layout: 'dashboard' })
 
 const route = useRoute()
 const integrations = inject(integrationsKey)!
+const mapsName = integrationDefinition('google-maps').name
+const lockedPlan = computed(() => integrations.lockedPlan('google-maps'))
 const dashboardApi = useDashboardApi()
 const level = useRouteLevel()
 const location = computed(() => integrations.summary.value?.google_maps.find(candidate => candidate.slug === route.params.location_slug) ?? null)
@@ -99,7 +104,7 @@ const confirmingReimport = ref(false)
 const error = ref('')
 
 async function importPlace(placeId?: string) {
-  if (!location.value) return
+  if (!location.value || lockedPlan.value) return
   saving.value = true
   error.value = ''
   try {

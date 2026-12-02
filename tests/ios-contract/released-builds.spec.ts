@@ -24,7 +24,7 @@ interface Build { label: string; sha: string }
 function supportedBuilds(): Build[] {
   const minimum = /^IOS_MINIMUM_VERSION = "(.*)"$/m.exec(readFileSync('wrangler.toml', 'utf8'))?.[1]
   if (minimum === undefined) throw new Error('wrangler.toml has no production IOS_MINIMUM_VERSION')
-  const refs = execFileSync('git', ['ls-remote', repository, 'refs/tags/contract/*', 'refs/heads/main'], { encoding: 'utf8', env: developer })
+  const refs = execFileSync('git', ['ls-remote', '--refs', repository, 'refs/tags/contract/*', 'refs/heads/main'], { encoding: 'utf8', env: developer })
   const builds: Build[] = []
   for (const line of refs.trim().split('\n')) {
     const [sha, ref] = line.split('\t') as [string, string]

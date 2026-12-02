@@ -435,7 +435,7 @@ export function orderSnapshotOf(snapshot: Record<string, unknown>): OrderSnapsho
 }
 
 export interface OrderCheckoutInput {
-  organizationId: string; buyerUserId: string | null; buyer?: ConnectedBuyer | null
+  organizationId: string; buyerUserId: string; buyer?: ConnectedBuyer | null
   lines: unknown; delivery: unknown; shipping_details: unknown; quote_revision?: unknown
   guest: { name: unknown; email: unknown; phone: unknown }; note: unknown
   idempotencyKey: string
@@ -471,6 +471,8 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note, quote_revision: input.quote_revision }))
   const previous = await readCheckoutAttempt(db, input.organizationId, key)
   if (previous) {
+    // A checkout whose original buyer was deleted cannot be reopened by another session.
+    if (previous.buyer_user_id !== input.buyerUserId) fail(403, 'CHECKOUT_BUYER_MISMATCH', 'Your session can’t reopen this checkout. Start a new checkout.')
     const frozen = JSON.parse(previous.price_snapshot_json) as { request_fingerprint?: unknown; method_configuration_id: string; title: string }
     if (previous.subject_type !== 'order' || frozen.request_fingerprint !== fingerprint) fail(409, 'IDEMPOTENCY_CONFLICT', 'This checkout key was used for a different order', 'idempotency_key')
     const handoff: PaymentHandoff = { payment_id: previous.id, pay_path: `/pay/${encodeURIComponent(previous.id)}`, purchase_claim: previous.return_token!, expires_at: previous.checkout_expires_at! }

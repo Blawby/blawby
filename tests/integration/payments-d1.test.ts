@@ -2511,6 +2511,9 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.equal(limited.status, 429)
    assert.match(await limited.text(), /Too many requests/u)
    assert.deepEqual(await started(await submit('first', { cookie })), first)
+   const differentBuyer = await submit('first', { cookie: hostCookie })
+   assert.equal(differentBuyer.status, 403)
+   assert.equal((await differentBuyer.json() as { data: { code: string } }).data.code, 'CHECKOUT_BUYER_MISMATCH')
    const otherTenant = await submit('other-tenant', { cookie, otherTenant: true })
    assert.equal(otherTenant.status, 409, await otherTenant.clone().text())
    assert.equal((await otherTenant.json() as { data: { code: string } }).data.code, 'ITEM_UNAVAILABLE')
@@ -2539,7 +2542,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
 
    // A new browser for every submission still draws from the same pool. An
    // unavailable item exercises admission without opening another Stripe intent.
-   for (let index = 0; index < 60; index++) {
+   for (let index = 0; index < 59; index++) {
     const declined = await submit(`rotate-${index}`, { unavailable: true })
     assert.equal(declined.status, 409, await declined.clone().text())
    }

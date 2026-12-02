@@ -70,7 +70,6 @@ interface CatalogView {
   filters: Array<{ value: string; label: string }>
   can_create: boolean
   has_stays: boolean
-  /** The Catalog's settings (Shipping and pickup) for a business that sells physical items; null otherwise. */
   settings: { label: string; to: string } | null
   listing_context: { first_home_setup: FirstHomeSetup | null; resume_home_setup: HomeSetupAction | null } | null
 }

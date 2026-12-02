@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { openTenantPage, waitForNuxtHydration } from './helpers'
+import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { SeedClient } from './seed/client'
@@ -110,7 +111,7 @@ test('physical product media, variant SEO and mobile cart quantities work throug
   expect(errors).toEqual([])
 })
 
-test('a dish cart keeps the chosen location and requires review when the price changes', async ({ page, request }) => {
+test('an owner enables dish pickup and the cart keeps the location and reviewed price', async ({ baseURL, browser, page, request }) => {
   const tenant = seededTenant('restaurant')
   const brooklyn = tenant.locations.brooklyn!
   const other = tenant.locations['west-village']!
@@ -128,7 +129,27 @@ test('a dish cart keeps the chosen location and requires review when the price c
   try {
     await openTenantPage(page, `${base}/locations/${brooklyn.slug}/menu`, headers)
     await page.locator(`main a[href="/locations/${brooklyn.slug}/menu/${special.slug}"]`).first().click()
+    await page.reload()
     await waitForNuxtHydration(page)
+    await expect(page.getByRole('button', { name: 'Add to cart', exact: true })).toHaveCount(0)
+    const dashboard = await browser.newPage()
+    try {
+      await loginAs(dashboard.request, baseURL!, 'user-e2e-demo-owner')
+      await dashboard.goto(`${baseURL}/dashboard/${tenant.slug}/products`)
+      await dashboard.getByRole('link', { name: 'Local pickup', exact: true }).click()
+      await expect(dashboard.getByRole('heading', { name: 'Local pickup' })).toBeVisible()
+      await waitForNuxtHydration(dashboard)
+      const pickup = dashboard.getByRole('switch', { name: brooklyn.title, exact: true })
+      await expect(pickup).not.toBeChecked()
+      await pickup.click()
+      await expect(pickup).toBeChecked()
+      await expect(pickup).toBeEnabled()
+    } finally {
+      await dashboard.close()
+    }
+    await page.reload()
+    await waitForNuxtHydration(page)
+    await expect(page.getByRole('button', { name: 'Add to cart', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Large', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Large', exact: true })).toHaveAttribute('aria-pressed', 'true')
     const quoteResponse = page.waitForResponse(response => response.url().endsWith('/api/public/orders/quote'))

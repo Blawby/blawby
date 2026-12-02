@@ -18,7 +18,6 @@ export async function seedRestaurant(createTenant: CreateTenant): Promise<SeedTe
     const westVillage = await seedLocation(tool, tenant, 'west-village', { title: 'Ember & Slice West Village', hours: everyDay(11, 22),
       address: { regionCode: 'US', addressLines: ['35 Carmine Street'], locality: 'New York', administrativeArea: 'NY', postalCode: '10014' } })
 
-    await tool('set_pickup', { location_id: brooklyn.id, pickup_enabled: true })
     await tool('set_pickup', { location_id: westVillage.id, pickup_enabled: true })
 
     // The dining room's tables: one table product, seated through its opening hours with a 90-minute

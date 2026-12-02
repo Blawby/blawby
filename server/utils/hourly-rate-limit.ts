@@ -62,3 +62,22 @@ export async function incrementHourlyRateLimit(
   const count = Number(row?.count ?? NaN)
   return Number.isFinite(count) && count <= limit
 }
+
+export const PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE = 'Too many requests. Please try again later.'
+
+const PUBLIC_PURCHASE_BUYER_HOURLY_LIMIT = 5
+
+type PublicPurchaseOperation = 'order' | 'membership' | 'booking' | 'stay'
+
+export async function publicPurchaseNetworkAllowed(db: DbClient, event: ApiValue): Promise<boolean> {
+  if (import.meta.dev) return true
+  const ipHash = await hashClientIp(getClientIp(event))
+  // A shared network can serve many buyers. Keep its ceiling across tenants and
+  // purchase types so rotating anonymous identities cannot reset it.
+  return incrementHourlyRateLimit(db, `rate:purchase:ip:${ipHash}`, 120, HOUR_MS)
+}
+
+export function publicPurchaseBuyerAllowed(db: DbClient, organizationId: string, operation: PublicPurchaseOperation, buyerId: string): Promise<boolean> {
+  if (import.meta.dev) return Promise.resolve(true)
+  return incrementHourlyRateLimit(db, `rate:purchase:buyer:${organizationId}:${operation}:${buyerId}`, PUBLIC_PURCHASE_BUYER_HOURLY_LIMIT, HOUR_MS)
+}

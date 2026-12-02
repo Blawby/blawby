@@ -12,6 +12,8 @@ import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { claimSessionCapacity, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { createProductBooking, preparePublicTimedQuote } from '../../server/domain/product-bookings.ts'
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
+import publicOrderRoute from '../../server/api/public/orders/index.post.ts'
+import publicMembershipRoute from '../../server/api/public/memberships/index.post.ts'
 import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
@@ -213,17 +215,22 @@ test('a table deposit is the table price once, only for parties at its threshold
   const publicApp = new H3()
   publicApp.use(event => { event.context.organizationId = ORG })
   publicApp.post('/api/public/products/:slug/book', publicBookingRoute)
-  const bookFromSameIp = (attempt: number) => publicApp.request(Object.assign(new Request('https://payments.proof.example/api/public/products/tables/book', {
+  let guestCookie = ''
+  const bookFromSameGuest = (attempt: number) => publicApp.request(Object.assign(new Request('https://payments.proof.example/api/public/products/tables/book', {
    method: 'POST',
-   headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.40' },
+   headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.40', cookie: guestCookie },
    body: JSON.stringify({ guest_name: 'Repeat guest', guest_email: 'repeat@example.com', guest_phone: '+12025550123', product_session_id: 'soon', party_size: 1, idempotency_key: `repeat-${attempt}` }),
   }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
   const bookingsBeforeRepeat = await counts()
   for (let attempt = 1; attempt <= 5; attempt++) {
-   const response = await bookFromSameIp(attempt)
+   const response = await bookFromSameGuest(attempt)
    assert.equal(response.status, 201, await response.clone().text())
+   if (attempt === 1) {
+    guestCookie = response.headers.getSetCookie().map(cookie => cookie.split(';')[0]).join('; ')
+    assert.ok(guestCookie)
+   }
   }
-  const blocked = await bookFromSameIp(6)
+  const blocked = await bookFromSameGuest(6)
   assert.equal(blocked.status, 429)
   assert.deepEqual(await blocked.json(), { error: 'Too many requests. Please try again later.' })
   assert.deepEqual(await counts(), {
@@ -2231,5 +2238,73 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(shipped.carrier, 'Thailand Post EMS')
   assert.equal(await db.prepare("SELECT status FROM tasks WHERE subject_id = ?").bind(paid!.id).first('status'), 'done')
   assert.match(String(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND dedupe_key = ?").bind(paid!.conversation_id, `order:${paid!.id}:fulfilled`).first('body')), /EE123456789TH/)
+
+  await t.test('independent guests on one network can start checkout and a saved order reopens at the buyer limit', async () => {
+   const app = new H3()
+   app.use(event => { event.context.organizationId = event.url.hostname === 'platform.proof.example' ? 'platform' : ORG })
+   app.post('/api/public/orders', publicOrderRoute)
+   app.post('/api/public/memberships', publicMembershipRoute)
+   const request = (hostname: string, operation: 'orders' | 'memberships', body: object, cookie = '') => app.request(Object.assign(
+    new Request(`https://${hostname}/api/public/${operation}`, {
+     method: 'POST',
+     headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.41', cookie },
+     body: JSON.stringify(body),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env: { ...env, E2E_ALLOW_DEV_ROUTES: 'true' } } } },
+   ))
+   const submit = (key: string, options: { cookie?: string; unavailable?: boolean; otherTenant?: boolean } = {}) => request(
+    options.otherTenant ? 'platform.proof.example' : 'proof.example', 'orders', {
+     idempotency_key: `admission-${key}`, lines: [{ product_variant_id: options.unavailable ? 'unlisted' : 'celadon', quantity: 1 }],
+     delivery: { method: 'pickup', location_id: 'studio' }, guest_name: 'Shop guest', guest_email: 'guest@example.com',
+    }, options.cookie,
+   )
+   const started = async (response: Response) => {
+    assert.equal(response.status, 201, await response.clone().text())
+    return await response.json() as { payment_id: string; pay_path: string; purchase_claim: string; expires_at: string }
+   }
+   const providerCallsBefore = calls.length
+   const firstResponse = await submit('first')
+   const first = await started(firstResponse)
+   const cookie = firstResponse.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+   assert.ok(cookie)
+
+   const sharedNetwork = [first.payment_id]
+   for (let index = 1; index < 50; index++) sharedNetwork.push((await started(await submit(`guest-${index}`))).payment_id)
+   const persisted = await db.prepare(`SELECT count(*) AS orders, count(DISTINCT p.id) AS payments,
+     count(DISTINCT u.id) AS anonymous_buyers, count(DISTINCT p.stripe_payment_intent_id) AS payment_intents
+     FROM payments p JOIN orders o ON o.id=p.subject_id AND o.organization_id=p.organization_id AND o.buyer_user_id=p.buyer_user_id
+     JOIN user u ON u.id=p.buyer_user_id AND u.isAnonymous=1
+     WHERE p.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(sharedNetwork)).first()
+   assert.deepEqual(persisted, { orders: 50, payments: 50, anonymous_buyers: 50, payment_intents: 50 })
+
+   for (let attempt = 2; attempt <= 5; attempt++) await started(await submit(`repeat-buyer-${attempt}`, { cookie }))
+   const limited = await submit('repeat-buyer-6', { cookie })
+   assert.equal(limited.status, 429)
+   assert.match(await limited.text(), /Too many requests/u)
+   assert.deepEqual(await started(await submit('first', { cookie })), first)
+   const otherTenant = await submit('other-tenant', { cookie, otherTenant: true })
+   assert.equal(otherTenant.status, 409, await otherTenant.clone().text())
+   assert.equal((await otherTenant.json() as { data: { code: string } }).data.code, 'ITEM_UNAVAILABLE')
+   assert.equal(otherTenant.headers.getSetCookie().length, 0, 'the existing guest reached the other tenant')
+   const membership = await request('proof.example', 'memberships', { idempotency_key: 'admission-membership' }, cookie)
+   assert.equal(membership.status, 400, await membership.clone().text())
+   assert.equal((await membership.json() as { data: { field: string } }).data.field, 'product_id')
+
+   // A new browser for every submission still draws from the same pool. An
+   // unavailable item exercises admission without opening another Stripe intent.
+   for (let index = 0; index < 62; index++) {
+    const declined = await submit(`rotate-${index}`, { unavailable: true })
+    assert.equal(declined.status, 409, await declined.clone().text())
+   }
+   const guestCount = await db.prepare('SELECT count(*) AS buyers FROM user WHERE isAnonymous=1').first()
+   const networkLimited = await submit('network-limited')
+   assert.equal(networkLimited.status, 429)
+   assert.deepEqual(await networkLimited.json(), { error: 'Too many requests. Please try again later.' })
+   assert.equal(networkLimited.headers.getSetCookie().length, 0)
+   assert.deepEqual(await db.prepare('SELECT count(*) AS buyers FROM user WHERE isAnonymous=1').first(), guestCount)
+   assert.deepEqual(await db.prepare(`SELECT count(DISTINCT o.id) AS orders, count(DISTINCT p.id) AS payments
+     FROM payments p JOIN orders o ON o.id=p.subject_id AND o.organization_id=p.organization_id
+     WHERE p.idempotency_key LIKE 'checkout:%:admission-%'`).first(), { orders: 54, payments: 54 })
+   assert.equal(calls.length - providerCallsBefore, 54)
+  })
  } finally { await runtime.dispose() }
 })

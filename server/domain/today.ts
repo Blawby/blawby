@@ -1,16 +1,17 @@
 import { platformText } from '~/shared/platform-locales'
 import { staffListingsQuery } from '~/server/domain/listing-access'
-import { organizationRoleDefinitions, rolesAllowing, rolesForVertical, roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
+import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicture } from '~/server/notifications/hero'
 import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared/messages-contract'
+import { todayIllustration } from '~/utils/today-illustration'
 import { guestGroup, UPCOMING_RESERVATION_DAYS, todayIcon, type BusinessToday, type TodayItem } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
@@ -22,6 +23,11 @@ import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayHomesDocument } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
+import { notificationCategoryLabels } from '~/shared/notification-categories'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
+import { agendaLayout } from '~/server/utils/agenda-layout'
+import { deviceNotificationControl, devicePushConfiguration } from '~/server/utils/device-notifications'
 import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
 import { turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
 
@@ -57,7 +63,7 @@ type Noun = keyof typeof NOUNS
 interface Card extends TodayItem { noun: Noun; order: [number, string]; bookings: string[]; day: string }
 
 type TodayReadInput = { slug: string; range: Range; now: Date; locale?: string; staffAccessWrites?: boolean;
-  presentation?: { env: CloudflareEnv; event: H3Event };
+  presentation?: { env: CloudflareEnv; event: H3Event; notificationOffers?: boolean };
   native?: { env: CloudflareEnv; event: H3Event; query: TaskListQuery } }
 
 export function prepareToday(input: TodayReadInput & ({ userId: string } | { membership: BatchQuery })) {
@@ -140,8 +146,8 @@ async function presentToday(
   const cards: Card[] = []
   const byBooking = new Map<string, Card>()
   const byClass = new Map<string, { card: Card; party: number }>()
-  const add = (input: Omit<Card, 'done' | 'destination'> & { done?: Card['done']; destination?: Card['destination'] }) => {
-    const card: Card = { done: null, destination: null, ...input }
+  const add = (input: Omit<Card, 'done' | 'destination' | 'illustration_url'> & { done?: Card['done']; destination?: Card['destination'] }) => {
+    const card: Card = { done: null, destination: null, illustration_url: input.image_url ? null : todayIllustration[input.icon], ...input }
     cards.push(card)
     for (const id of card.bookings) byBooking.set(id, card)
     return card
@@ -246,8 +252,8 @@ async function presentToday(
         when: at ? visitWhen(at, work.timezone) : null, image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks', headline: work.title,
         line: available ? work.product_name : work.created_by_viewer ? platformText(locale, 'cms_metadata.today.added_by_you') : work.creator_name ? platformText(locale, 'cms_metadata.today.added_by_name', { name: first(work.creator_name)! }) : null,
         action: available ? { title: platformText(locale, 'cms_metadata.today.available_to_claim'), detail: '' } : { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: work.notes ?? platformText(locale, 'cms_metadata.today.one_tap_when_it_s_finished') }, to: null, draft: null,
-        ...(available ? { claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms_metadata.today.claim') } } : {}),
-        done: available ? null : { path: `/api/organizations/${encodeURIComponent(viewer.organization_id)}/tasks/${encodeURIComponent(work.id)}/complete` } })
+        ...(available ? { claim: { task_id: work.id, path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms_metadata.today.claim') } } : {}),
+        done: available ? null : { task_id: work.id, path: `/api/organizations/${encodeURIComponent(viewer.organization_id)}/tasks/${encodeURIComponent(work.id)}/complete` } })
       continue
     }
     if (work.kind === 'order_fulfillment') {
@@ -284,7 +290,7 @@ async function presentToday(
         action: work.assigned_to_viewer ? { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: work.notes ?? platformText(locale, 'cms_metadata.today.add_a_note_and_photos_in_the_job_s_conversation') }
           : { title: platformText(locale, 'cms_metadata.today.name_has_it', { name: first(work.assignee_name) ?? platformText(locale, 'cms_metadata.today.a_teammate') }), detail: platformText(locale, 'cms_metadata.today.open_the_job') },
         to: team ? guestConversationPath(viewer.slug, team) : null, draft: null,
-        done: work.assigned_to_viewer ? { path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
+        done: work.assigned_to_viewer ? { task_id: work.id, path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
       continue
     }
     if (!job) {
@@ -320,7 +326,7 @@ async function presentToday(
           when: at ? visitWhen(at, work.timezone) : range === 'today' ? platformText(locale, 'cms.today') : formatTimestamp(`${day}T12:00:00.000Z`, locale, 'UTC', { weekday: 'short', month: 'short', day: 'numeric' }),
           image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
           action: { title: platformText(locale, 'cms_metadata.today.available_to_accept'), detail: platformText(locale, 'cms_metadata.today.the_first_cleaner_to_accept_has_it') }, to: null, draft: null,
-          claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
+          claim: { task_id: work.id, path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
         continue
       }
       const held = work.kind === 'turnover' && work.booking_id ? byBooking.get(work.booking_id) : undefined
@@ -334,7 +340,7 @@ async function presentToday(
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day,
         when: at ? visitWhen(at, work.timezone) : null, image_url: picture('product', work.product_id), icon: 'i-lucide-list-checks',
         headline: platformText(locale, 'cms_metadata.today.prepare_for_consultation'), line: work.product_name, action: { title: platformText(locale, 'cms_metadata.today.mark_as_done'), detail: platformText(locale, 'cms_metadata.today.one_tap_when_it_s_finished') },
-        to: null, draft: null, done: { path: taskUpdatePath(viewer.organization_id, work.id) + '/complete' } })
+        to: null, draft: null, done: { task_id: work.id, path: taskUpdatePath(viewer.organization_id, work.id) + '/complete' } })
       continue
     }
     const headline = work.kind === 'turnover' ? platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }) : platformText(locale, 'cms_metadata.today.follow_up_with_group', { group })
@@ -395,7 +401,33 @@ async function presentToday(
 
   // The business's unfinished setup, after the day's cards: each opens the editor or settings that finishes it.
   const quiet = cards.length === 0
-  const suggestions = setupViews(factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], { locale })?.opportunities ?? []
+  const setup = setupViews(factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], { locale })
+  const suggestions = setup?.opportunities ?? []
+  const connectedHome = context.homes.some(home => home.live && home.channel?.status === 'connected')
+  const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || setup?.has_published_offering)
+  const push = input.presentation?.notificationOffers ? devicePushConfiguration(input.presentation.env) : null
+  const notificationOffer = push && (push.web || push.ios || push.android) && range === 'today' && !native?.query.kind && !native?.query.location_id
+    && viewer.onboarding_status === 'active' && (viewer.status === 'active' || viewer.status === 'inactive')
+    && (!administration || !quiet || connectedHome || publishedAndReady)
+    ? (() => {
+      const notificationControl = deviceNotificationControl(locale)
+      return {
+        push,
+        title: platformText(locale, 'cms_metadata.device_notifications.offer'),
+        detail: !manage ? platformText(locale, 'cms_metadata.device_notifications.assigned')
+          : viewer.vertical === 'agency' ? platformText(locale, 'cms_metadata.device_notifications.inquiry')
+            : platformText(locale, 'cms_metadata.device_notifications.category', { category: notificationCategoryLabels(viewer.vertical ? [viewer.vertical] : [], locale).reservations_bookings.toLocaleLowerCase(locale) }),
+        image_url: '/images/today/notification-bell.webp',
+        enable_label: notificationControl.states.off.actions[0]!.label,
+        dismiss_label: platformText(locale, 'cms.not_now'),
+        image_size: 80,
+        max_width: notificationControl.max_width,
+        button: notificationControl.button,
+        presentation: notificationControl.presentation,
+        notification_control: notificationControl,
+      }
+    })()
+    : null
   const opportunities = (range === 'today' || quiet ? suggestions : []).filter(step => quiet || step.id.startsWith('payments.connect:') || step.id.startsWith('product.create:') || step.id.startsWith('product.readiness:')).slice(0, 3)
   for (const [index, step] of opportunities.entries()) {
     add({ id: step.id, noun: 'setup', order: [2, String(index).padStart(4, '0')], bookings: [], day: '', when: null, image_url: null, icon: step.icon,
@@ -403,19 +435,19 @@ async function presentToday(
   }
 
   cards.sort((a, b) => a.order[0] - b.order[0] || a.order[1].localeCompare(b.order[1]) || a.id.localeCompare(b.id))
-  const response: BusinessToday = {
+  const canUpdateOperations = await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } })
+  const response: Omit<BusinessToday, 'screen'> = {
+    notification_offer: notificationOffer,
     title: heading(cards, range, locale), cards: cards.map(({ noun: _noun, order: _order, bookings: _bookings, day: _day, ...card }) => card),
     ...(manage && staffAccessWrites ? { claim_options: {
-      roles: rolesForVertical(viewer.vertical)
-        .filter(role => rolesAllowing({ task: ['claim'] }).includes(role) && organizationRoleDefinitions(locale)[role].access.includes('tasks'))
-        .map(value => ({ value, label: organizationRoleDefinitions(locale)[value].label })),
+      roles: taskClaimRoleChoices(viewer.vertical, locale),
       listings: listingResult!.results as NonNullable<BusinessToday['claim_options']>['listings'],
     } } : {}),
     assignees: taskAssignees(assigneeResult!.results, viewer.user_id, locale), resolved_at: now.toISOString(), website: null,
-    home_context: { homes: context.homes, manage: await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } }) },
+    home_context: { homes: context.homes, manage: canUpdateOperations },
     actions: {
       add_task: await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['create'] } }),
-      add_stay: context.homes.length > 0 && await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } }),
+      add_stay: context.homes.length > 0 && canUpdateOperations,
     },
   }
   // Installed TodayWork clients still read task sections. Their canonical task plan shares this batch.
@@ -424,7 +456,7 @@ async function presentToday(
   const sections = context.tasks && principal ? (await context.tasks(await taskViewer(principal))).sections : null
   const privateSite = viewer.status === 'inactive'
   const hasOpenWork = cards.some(card => card.noun !== 'setup')
-  let website = null
+  let website: BusinessToday['website'] = null
   const presentation = input.presentation ?? native
   if (presentation && range === 'today' && !native?.query.kind && !native?.query.location_id && administration && viewer.onboarding_status === 'active'
     && (privateSite || viewer.status === 'active' && !hasOpenWork) && !isDemoOrganization(viewer)) {
@@ -447,7 +479,9 @@ async function presentToday(
       }
     }
   }
-  return { ...response, website,
+  const feed = { ...response, website }
+  return { ...feed, screen: agendaScreenSchema.parse({ title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
+    layout: agendaLayout(viewer.organization_id, viewer.slug, range, feed, locale), refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS }),
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),
   }
 }

@@ -1,5 +1,3 @@
-import { NATIVE_PAGEVIEW_ZARAZ_EVENT, ZARAZ_ANALYTICS_PURPOSE_ID, readAnalyticsConsent } from './zaraz-consent'
-
 export type BrowserPageview = {
   eventId: string
   path: string
@@ -12,13 +10,8 @@ export type BrowserPageview = {
   pageviewReady: Promise<boolean>
 }
 
-const PENDING_CONSENT_PAGES_MAX = 5
-
 /** The network protocol shared by document visits and Nuxt navigation. */
 export function browserPageviewTransport(report: (error: unknown) => false) {
-  const pendingConsentPages: BrowserPageview[] = []
-  let flushingConsent = false
-
   const send = async (payload: Record<string, unknown>) => {
     const response = await fetch('/api/analytics/track', {
       method: 'POST',
@@ -31,13 +24,7 @@ export function browserPageviewTransport(report: (error: unknown) => false) {
     return await response.json() as { ignored?: boolean; ga4_delivery?: { dispatch?: boolean; status?: string; event_name?: string } }
   }
 
-  function hasAcceptedConsent(): boolean {
-    const consented = window.zaraz?.consent?.getAll?.()[ZARAZ_ANALYTICS_PURPOSE_ID]
-    if (typeof consented === 'boolean') return consented
-    return readAnalyticsConsent(document.cookie) === 'accepted'
-  }
-
-  async function dispatchPageviewToZaraz(page: BrowserPageview, eventName = NATIVE_PAGEVIEW_ZARAZ_EVENT): Promise<void> {
+  async function dispatchPageviewToZaraz(page: BrowserPageview, eventName: string): Promise<void> {
     if (page.ga4Dispatched) return
     let deliveryStatus: 'dispatched' | 'failed' = 'dispatched'
     try {
@@ -61,30 +48,6 @@ export function browserPageviewTransport(report: (error: unknown) => false) {
     await send({ event_id: page.eventId, event_type: 'ga4_delivery', page_path: page.path, delivery_status: deliveryStatus }).catch(report)
   }
 
-  async function flushPendingConsentPages(): Promise<void> {
-    if (flushingConsent || !pendingConsentPages.length) return
-    if (window.zaraz?.consent?.getAll?.()[ZARAZ_ANALYTICS_PURPOSE_ID] === false) {
-      pendingConsentPages.length = 0
-      return
-    }
-    if (!hasAcceptedConsent()) return
-    flushingConsent = true
-    try {
-      while (pendingConsentPages.length) {
-        const next = pendingConsentPages.shift()!
-        await dispatchPageviewToZaraz(next)
-      }
-    } finally {
-      flushingConsent = false
-    }
-  }
-
-  if (typeof document !== 'undefined') {
-    document.addEventListener('zarazConsentChoicesUpdated', () => {
-      void flushPendingConsentPages()
-    })
-  }
-
   async function deliver(after: Promise<boolean>, page: BrowserPageview): Promise<boolean> {
     await after
     const result = await send(page.pageview!).catch(report)
@@ -97,13 +60,6 @@ export function browserPageviewTransport(report: (error: unknown) => false) {
       } else {
         await dispatchPageviewToZaraz(page, delivery.event_name)
       }
-    } else if (delivery?.status === 'no_consent_context') {
-      if (hasAcceptedConsent()) {
-        await dispatchPageviewToZaraz(page)
-      } else {
-        if (pendingConsentPages.length >= PENDING_CONSENT_PAGES_MAX) pendingConsentPages.shift()
-        pendingConsentPages.push(page)
-      }
     }
     return true
   }
@@ -114,7 +70,7 @@ export function browserPageviewTransport(report: (error: unknown) => false) {
     const durationSeconds = Math.round(elapsedMs / 1000)
     if (durationSeconds <= 0) return
     page.durationSent = true
-    if (page.ga4Dispatched && hasAcceptedConsent()) {
+    if (page.ga4Dispatched) {
       void window.zaraz?.track?.('user_engagement', {
         engagement_time_msec: Math.max(1, elapsedMs),
         page_location: new URL(page.fullPath, window.location.origin).href,

@@ -1,3 +1,5 @@
+import { buildGoogleConsentPayload } from '../shared/zaraz-consent-mode'
+
 export type AnnouncementAction = 'announcement_view' | 'announcement_cta_click'
 
 /** DOM controls shared by the document-only pages and the hydrated app. */
@@ -39,6 +41,10 @@ export function installPublicDocumentControls(
     else notice.hidden = true
   }
 
+  function syncGoogleConsent(accepted: boolean) {
+    window.zaraz?.set?.('google_consent_update', buildGoogleConsentPayload(accepted))
+  }
+
   document.addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) return
     const choice = event.target.closest<HTMLElement>('[data-consent-value]')
@@ -46,9 +52,8 @@ export function installPublicDocumentControls(
       const consent = window.zaraz?.consent
       if (!consent?.APIReady) return
       const accepted = choice.dataset.consentValue === 'true'
+      syncGoogleConsent(accepted)
       consent.set({ [purpose]: accepted })
-      // Defer releasing queued interaction events so pending landing pageviews flush first on consent.
-      if (accepted) queueMicrotask(() => consent.sendQueuedEvents())
       const notice = choice.closest<HTMLElement>('[data-public-consent]')
       if (notice) notice.hidden = true
       return
@@ -65,6 +70,10 @@ export function installPublicDocumentControls(
     dismiss(event.target)
   }, true)
   document.addEventListener('zarazConsentAPIReady', refresh)
+  document.addEventListener('zarazConsentChoicesUpdated', () => {
+    const accepted = window.zaraz?.consent?.getAll?.()[purpose] === true
+    syncGoogleConsent(accepted)
+  })
   refresh()
   if (followsNavigation) {
     const selector = '[data-public-consent], [data-public-announcement]'

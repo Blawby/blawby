@@ -40,6 +40,7 @@ test('reconciliation removes duplicate GA senders and gates pageviews without a 
 test('a blank platform zone inherits the linked tool’s events and withdraws it when disconnected', () => {
   const tool = {
     component: 'google-analytics_v4', name: 'Existing platform GA4', enabled: true,
+    defaultPurpose: 'kc_analytics',
     settings: { tid: 'G-LINKED', ecommerce: true },
     actions: {
       AllPageviews: { actionType: 'pageview', enabled: true, firingTriggers: ['blawby-native-pageview'] },
@@ -58,7 +59,7 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.deepEqual(installed.actions.AllTracks, { ...tool.actions.AllTracks, firingTriggers: ['ga-tenant-platform-tracks'], blockingTriggers: [] })
   assert.deepEqual(installed.actions.AllPageviews!.firingTriggers, ['ga-tenant-platform'])
   assert.deepEqual(installed.actions.AllPageviews!.blockingTriggers, [])
-  assert.equal(installed.defaultPurpose, 'kc_analytics')
+  assert.equal(installed.defaultPurpose, undefined)
   assert.equal(config.settings?.ecommerce, true)
   assert.deepEqual(config.triggers.AllTracks!.loadRules, [
     ...platformTemplate.allTracks.loadRules,

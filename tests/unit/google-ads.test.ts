@@ -285,9 +285,15 @@ test('listGoogleAdsAds, listGoogleAdsKeywords and listGoogleAdsSitelinks map GAQ
       }] })
     }
     if (query.includes('FROM ad_group_criterion')) {
+      assert.equal(query.includes('metrics.'), false, 'ad_group_criterion GAQL rejects metrics fields')
       return Response.json({ results: [{
         campaign: { id: '11', name: 'IEP Campaign' }, adGroup: { id: '22', name: 'IEP vs 504' },
         adGroupCriterion: { criterionId: '44', resourceName: 'customers/6495293607/adGroupCriteria/22~44', status: 'ENABLED', negative: false, keyword: { text: 'iep vs 504', matchType: 'EXACT' } },
+      }] })
+    }
+    if (query.includes('FROM keyword_view')) {
+      return Response.json({ results: [{
+        adGroupCriterion: { criterionId: '44' },
         metrics: { impressions: '50', clicks: '4', costMicros: '8000000', conversions: 1 },
       }] })
     }
@@ -364,7 +370,7 @@ test('Google Ads ad-group, keyword, RSA, sitelink and conversion mutations build
     campaignId: '11',
     createAndAttach: [{ linkText: 'Book Consultation', description1: 'Talk with our team', finalUrl: 'https://www.northcarolinalegalservices.org/schedule' }],
   })
-  await updateGoogleAdsConversionAction(testConn, { conversionActionId: '501', primaryForGoal: true, includeInConversionsMetric: true })
+  await updateGoogleAdsConversionAction(testConn, { conversionActionId: '501', primaryForGoal: true, name: 'Consultation CTA' })
 
   assert.equal(sentBodies.length, 8)
   await assert.rejects(addGoogleAdsKeywords(testConn, { campaignId: '11', keywords: [{ text: 'positive', negative: false }] }), /must set negative: true/)

@@ -146,10 +146,16 @@ online bookings remain visible. With several locations, the day view offers the 
 agenda sits beside the record; below the pane breakpoint the record is one
 screen and Close returns to the same range and filters.
 
-`CalendarGrid` has two views: Homes (homes as rows, nights as columns) and
-Places (restaurant locations, experiences and consultations as rows, days as
-columns). Both edit selected days in the night inspector. Nights take prices
-and stay rules through the night operation; places take only open or block
+All Homes uses the Expo screen in `apps/dashboard/src/calendar` on web, iOS
+and Android. The Calendar scope document supplies the workspace date, allowed
+actions and inventory URL. The screen measures the date columns before reading
+nights. Moving across dates reads the missing part of the visible range, with
+an exclusive end date. Moving down the homes reuses that inventory. The
+native apps and the web shell open existing booking and night editors through
+the same links. The server checks access again when an editor reads or saves.
+
+Places uses `CalendarGrid` for restaurant locations, experiences and
+consultations. Selected days open its inspector. Places take open or block
 through `PUT /api/dashboard/places/{kind}/{id}/dates`. A day closed by location
 hours, or empty in an attorney's hours, says why and links to the hours.
 

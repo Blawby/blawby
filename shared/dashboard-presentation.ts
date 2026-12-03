@@ -1,5 +1,20 @@
 import { z } from 'zod'
 
+export const dashboardDocumentReferenceSchema = z.object({
+  kind: z.enum(['catalog_screen', 'agenda', 'layout']),
+  endpoint: z.string().startsWith('/api/'),
+  refresh_interval_seconds: z.number().int().positive().optional(),
+})
+export type DashboardDocumentReference = z.infer<typeof dashboardDocumentReferenceSchema>
+
+export const dashboardButtonSchema = z.object({
+  corner_radius: z.number().nonnegative(), min_height: z.number().positive(),
+  horizontal_padding: z.number().nonnegative(), label_size: z.number().positive(),
+})
+export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
+  corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
+}
+
 const palette = z.object({ background: z.string(), card: z.string(), text: z.string(), secondary: z.string(), border: z.string(), card_border: z.string(), accent: z.string(), comparison_accent: z.string(), rating_accent: z.string() })
 /** Native dashboard presentation is composed by the platform; iOS applies accessibility scaling. */
 export const dashboardPresentationSchema = z.object({

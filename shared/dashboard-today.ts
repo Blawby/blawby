@@ -1,5 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import { z } from 'zod'
+import type { AgendaScreen, NotificationOffer } from './today-screen'
 import type { AgendaItem } from '~/server/utils/dashboard-agenda'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { TaskPerson } from '~/server/domain/tasks'
@@ -69,6 +70,7 @@ export interface TodayItem {
   image_url: string | null
   /** The small round tile drawn instead when there is no picture. */
   icon: TodayIcon
+  illustration_url: string | null
   /** "Eva’s group of 4 checks in", "Pottery wheel class for 6", "Clean up after Parity’s group of 2". */
   headline: string
   /** "Ao Nang Pool Villa · $1,240 paid", "Family law · Online · free". */
@@ -81,15 +83,17 @@ export interface TodayItem {
   /** The welcome the conversation opens with, for the owner to review and send. */
   draft: string | null
   /** A task someone added closes from its card: POST `{}` to this path. */
-  done: { path: string } | null
-  claim?: { path: string; version: number; label: string }
+  done: { path: string; task_id: string } | null
+  claim?: { path: string; task_id: string; version: number; label: string }
 }
 
 /** GET /api/dashboard/today: one list for the person looking, in the order the day happens. */
 export interface BusinessToday {
+  screen: AgendaScreen
   /** "You have 2 reservations and 1 request"; "Nothing needs you today". */
   title: string
   cards: TodayItem[]
+  notification_offer: NotificationOffer | null
   /** Who an owner or admin can give a task to; empty for a member. */
   assignees: TaskPerson[]
   claim_options?: { roles: Array<{ value: string; label: string }>; listings: Array<{ listing_id: string; label: string }> }

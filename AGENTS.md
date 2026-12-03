@@ -374,3 +374,12 @@ Product facts and voice are in `.agents/skills/blawby-marketing/product-profile.
 
 The marketing skill uses the official HyperFrames skills. Install them with
 `npx skills add heygen-com/hyperframes --all`; they are not committed.
+
+## Shared dashboard screens
+
+Today and its contextual notification card are authored in the server's Today
+document. Change content, eligibility, ordering, controls and destinations in
+that document. The Expo workspace at `apps/dashboard` renders it for web, iOS
+and Android. Put shared interactions in that workspace. Hosts supply their
+existing authenticated transport, navigation and device APIs. A platform-specific
+Today view or notification card would give the same screen two owners.

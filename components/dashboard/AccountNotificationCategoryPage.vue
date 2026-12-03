@@ -59,16 +59,17 @@ watchEffect(() => {
 
 // Push is the person's choice for every device; whether this browser is one of
 // them is said under the switch, and turning it on here asks this browser.
-const pushSubscription = usePushSubscription()
+const pushSubscription = usePushSubscription(() => sessionData.value?.session)
 const enablingPush = ref(false)
 onMounted(() => {
   void pushSubscription.refresh().catch((cause) => { failure.value = cause instanceof Error ? cause.message : 'Could not read this browser\'s notification permission.' })
 })
 const offHere = computed(() => draft.push && pushSubscription.state.value.availability === 'available' && !pushSubscription.state.value.subscribed)
 const pushLine = computed(() => {
-  const { availability, ios } = pushSubscription.state.value
+  const { availability } = pushSubscription.state.value
   if (availability === 'blocked') return 'Blocked in this browser. Allow it in site settings.'
-  if (availability === 'unsupported') return ios ? 'On iPhone, add Blawby to your Home Screen first.' : 'This browser can\'t show notifications.'
+  if (availability === 'home-screen') return 'On iPhone, add Blawby to your Home Screen first.'
+  if (availability === 'unsupported') return 'This browser cannot show notifications.'
   return offHere.value ? 'Not on in this browser.' : undefined
 })
 
@@ -76,7 +77,9 @@ async function turnOnHere() {
   enablingPush.value = true
   failure.value = ''
   try {
-    return await pushSubscription.enable()
+    await pushSubscription.enable()
+    if (pushSubscription.state.value.error) throw new Error(pushSubscription.state.value.error)
+    return pushSubscription.state.value.subscribed
   } catch (cause) {
     failure.value = cause instanceof Error ? cause.message : 'Could not turn on notifications in this browser.'
     return false

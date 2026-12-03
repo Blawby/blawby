@@ -46,7 +46,7 @@ const FIRST_OFFERING = {
 } as const
 const FIRST_KINDS = JSON.stringify(Object.fromEntries(Object.entries(FIRST_OFFERING).map(([vertical, offering]) => [vertical, offering.kind])))
 
-interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number; first_menu_progress: string | null }
+interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; first_offering_publication: 0 | 1 | null; has_post: number; first_menu_progress: string | null }
 
 /**
  * Today's suggestions for the business: its unfinished setup (payments, a
@@ -74,7 +74,9 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
   const menu = firstMenuProgressSql('o.id', locationId)
   return [
     { query: `SELECT o.id, o.slug, o.vertical, s.status AS stripe_status, s.status = 'ready' AND s.card_payments_status = 'active' AS payments_ready,
-        EXISTS (SELECT 1 FROM products p WHERE p.organization_id = o.id AND p.active = 1 AND p.kind = json_extract(?, '$.' || o.vertical)) AS has_offering,
+        (SELECT MAX(COALESCE(pp.published, 0)) FROM products p
+          LEFT JOIN product_publications pp ON pp.organization_id = p.organization_id AND pp.product_id = p.id
+          WHERE p.organization_id = o.id AND p.active = 1 AND p.kind = json_extract(?, '$.' || o.vertical)) AS first_offering_publication,
         EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'social_post' AND d.row_role = 'root') AS has_post,
         ${menu.sql} AS first_menu_progress
       FROM organization o LEFT JOIN stripe_connected_accounts s ON s.organization_id = o.id WHERE o.id = ${organization.sql}`, params: [FIRST_KINDS, ...menu.params, ...organization.params ?? []] },
@@ -108,7 +110,7 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
 }
 
 /** `setupQueries`' rows as suggestions, in order: payments, a first offering, a price for each experience without one, then content improvements. Null when the organization row was not read. */
-export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string; locale?: string } = {}): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
+export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string; locale?: string } = {}): { slug: string; vertical: string; has_published_offering: boolean; opportunities: OpportunityView[] } | null {
   const locale = input.locale ?? 'en'
   const organization = factRows[0] as (OrganizationFacts & { id: string }) | undefined
   if (!organization) return null
@@ -127,7 +129,7 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
     offer(`product.create:${organizationId}`, platformText(locale, 'cms.catalog'), platformText(locale, 'cms_metadata.today.continue_your_menu'), platformText(locale, 'cms_metadata.today.finish_your_first_dish'),
       firstMenuSectionSetupPath(slug, menu.location_id), 'i-lucide-list-checks', 'guided-offering',
       { kind: 'dish', location_id: menu.location_id }, menu.product_id, undefined, menu.location_id)
-  } else if (first && !organization.has_offering) {
+  } else if (first && organization.first_offering_publication === null) {
     offer(`product.create:${organizationId}`, platformText(locale, 'cms.catalog'), platformText(locale, first.title), platformText(locale, first.detail), first.path(slug), 'i-lucide-list-checks', first.native, { kind: first.kind })
   }
   for (const product of unpricedRows as Array<{ id: string; name: string }>) {
@@ -142,7 +144,7 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
       'i-lucide-list-checks', location ? 'business-location-photos' : row.kind === 'stay' ? 'stay' : 'offering', location ? { location_id: row.id } : { product_id: row.id, field: row.missing === 'photo' ? 'photo' : 'description' }, location ? null : row.id, { completed: row.completed, total: row.total, label: location ? platformText(locale, 'cms_metadata.today.photos_added') : platformText(locale, 'cms_metadata.today.details_completed') })
   }
   if (!items.length && !organization.has_post) offer(`marketing.post:${organizationId}`, platformText(locale, 'cms_metadata.today.marketing'), platformText(locale, 'cms_metadata.today.create_a_post_for_your_business'), platformText(locale, 'cms_metadata.today.share_something_people_can_look_forward_to'), `/dashboard/${encodeURIComponent(slug)}/website/posts/new`, 'i-lucide-list-checks', 'website-content', { kind: 'post' })
-  return { slug, vertical: organization.vertical, opportunities: items }
+  return { slug, vertical: organization.vertical, has_published_offering: organization.first_offering_publication === 1, opportunities: items }
 }
 
 /** The welcomes due now among `bookingWelcomesQuery`'s rows, as suggestions: "Share info about your place", "Help Eva get ready". */

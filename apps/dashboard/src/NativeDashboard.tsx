@@ -1,0 +1,91 @@
+import React, { useEffect, useMemo } from 'react'
+import { ActivityIndicator, Text } from 'react-native'
+import { useFonts } from 'expo-font'
+import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
+import { Jost_700Bold } from '@expo-google-fonts/jost/700Bold'
+import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular'
+import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
+import * as Brownfield from 'expo-brownfield'
+import { Dashboard } from './Dashboard'
+import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
+
+interface NativeProps extends Omit<DashboardProps, 'host'> {
+  hostId: string
+  apiBaseUrl: string
+  language: string
+}
+function connect({ hostId, apiBaseUrl, language }: NativeProps) {
+  const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
+  const refresh = new Set<() => void>()
+  const deviceListeners = new Set<() => void>()
+  let sequence = 0
+  let connected = false
+
+  function rpc(type: string, data: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
+    if (!connected) return Promise.reject(new Error('Dashboard host is closed'))
+    return new Promise((resolve, reject) => {
+      const id = hostId + ':' + ++sequence
+      const cancel = () => { pending.delete(id); reject(new Error('Dashboard request cancelled')) }
+      if (signal?.aborted) { cancel(); return }
+      signal?.addEventListener('abort', cancel, { once: true })
+      const cleanup = () => signal?.removeEventListener('abort', cancel)
+      pending.set(id, {
+        resolve(value) { cleanup(); resolve(value) },
+        reject(error) { cleanup(); reject(error) },
+      })
+      try {
+        Brownfield.sendMessage({ ...data, id, hostId, type })
+      } catch (error) {
+        pending.delete(id)
+        cleanup()
+        reject(error)
+      }
+    })
+  }
+  const host: DashboardHost = {
+    apiBaseUrl, language,
+    request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
+    async openRoute(action) { await rpc('openRoute', { action }) },
+    async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },
+    subscribeRefresh(fn) { refresh.add(fn); return () => refresh.delete(fn) },
+    subscribeDevice(fn) { deviceListeners.add(fn); return () => deviceListeners.delete(fn) },
+  }
+  function start() {
+    connected = true
+    const subscription = Brownfield.addMessageListener(message => {
+      if (message.hostId !== hostId) return
+      if (message.type === 'refresh') { refresh.forEach(fn => fn()); return }
+      if (message.type === 'notificationChanged') { deviceListeners.forEach(fn => fn()); return }
+      if (message.type !== 'response') return
+      const waiter = pending.get(message.id)
+      if (!waiter) return
+      pending.delete(message.id)
+      if (typeof message.error === 'string') waiter.reject(new Error(message.error))
+      else waiter.resolve(message.value)
+    })
+    return () => {
+      connected = false
+      subscription.remove()
+      for (const waiter of pending.values()) waiter.reject(new Error('Dashboard host is closed'))
+      pending.clear()
+    }
+  }
+  return { host, start }
+}
+
+export function NativeDashboard(props: NativeProps) {
+  const [fontsReady, fontError] = useFonts({
+    'Jost-600': Jost_600SemiBold, 'Jost-700': Jost_700Bold,
+    'Poppins-400': Poppins_400Regular, 'Poppins-600': Poppins_600SemiBold,
+  })
+  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.language])
+  const [active, setActive] = React.useState<typeof connection>()
+  useEffect(() => {
+    const stop = connection.start()
+    setActive(connection)
+    return stop
+  }, [connection])
+  if (fontError) return <Text accessibilityRole="alert">{fontError.message}</Text>
+  if (!fontsReady) return <ActivityIndicator />
+  return active === connection ? <Dashboard {...props} host={connection.host} /> : null
+}

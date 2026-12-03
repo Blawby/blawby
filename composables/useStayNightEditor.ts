@@ -84,7 +84,7 @@ export const nightMinimumLabel = (nights: number, locale: string) => platformTex
 const SETTINGS = ['closed', 'price_minor', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure'] as const
 
 /** Nights at homes: the one nights write per run, which also pushes to the channel. */
-export function stayNightSource(api: ReturnType<typeof useDashboardApi>, signal: AbortSignal, locale: () => string): EditorSource<NightEditorHome, StayNight> {
+export function stayNightSource(api: ReturnType<typeof useDashboardApi>, signal: AbortSignal, locale: () => string, locationId?: string): EditorSource<NightEditorHome, StayNight> {
   const text = (key: string, values?: Record<string, string | number>) => platformText(locale(), key, values)
   return {
     id: home => home.product_id,
@@ -94,7 +94,7 @@ export function stayNightSource(api: ReturnType<typeof useDashboardApi>, signal:
     heldLine: booked => text('cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: booked.length }),
     async write(home, range, weekdays, patch) {
       await api(`/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights`, {
-        method: 'PUT', body: { ...range, ...(weekdays ? { weekdays } : {}), ...patch }, signal,
+        method: 'PUT', query: { location_id: locationId }, body: { ...range, ...(weekdays ? { weekdays } : {}), ...patch }, signal,
         validate: (value): value is { nights: StayNight[]; channel_push: unknown } => isRecord(value) && isRecord(value.home) && value.home.product_id === home.product_id
           && Array.isArray(value.nights) && value.nights.every(isStayNight) && Object.hasOwn(value, 'channel_push'),
       })

@@ -6,18 +6,18 @@
   </UDashboardPanel>
   <StayNightCalendar
     v-else-if="stayScope"
-    :key="productId!"
+    :key="nightCalendarKey"
     :product-id="productId!"
     :homes="homes?.homes ?? []"
     :manage="homes?.manage ?? false"
     :home-error="homesError ? getErrorMessage(homesError, $t('cms.the_places_to_stay_could_not_be_loaded')) : ''"
     :offerings-error="offeringsError"
   />
-  <CalendarPage v-else :key="productId ?? 'agenda'" :session-product="scoped?.product" :session-locations="scoped?.locations ?? []" :offerings-error="offeringsError" :can-create-stay="places?.calendar.can_create_stay === true" :has-homes="Boolean(homes?.homes.length)" :has-places="places?.has_places === true" :capabilities="places?.calendar" />
+  <CalendarPage v-else :key="productId ?? 'agenda'" :session-product="scoped?.product" :session-locations="scoped?.locations ?? []" :offerings-error="offeringsError" :can-create-stay="places?.calendar.can_create_stay === true" :has-homes="Boolean(homes?.homes.length)" :has-places="places?.has_places === true" :capabilities="places?.calendar" :calendar-scope="places" />
 </template>
 
 <script setup lang="ts">
-import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/bookings'
 import CalendarPage from '~/components/dashboard/CalendarPage.vue'
 import StayNightCalendar from '~/components/dashboard/StayNightCalendar.vue'
 import type { StayHome } from '~/server/domain/stays'
@@ -26,7 +26,8 @@ import type { DashboardLocation } from '~/composables/useDashboardOrganization'
 import { authClient } from '~/lib/auth-client'
 import type { organizationRoles } from '~/utils/organization-access'
 import { getErrorMessage } from '~/utils/errors'
-import { isValidTimezone } from '~/utils/timezone'
+import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
+import { addLocalDays, isValidCalendarDate, isValidTimezone } from '~/utils/timezone'
 const { t } = useI18n()
 
 
@@ -38,6 +39,9 @@ const organizationId = useDashboardOrganizationId()
 const dashboard = useDashboardOrganization()
 const hasProductScope = computed(() => Object.hasOwn(route.query, 'product_id'))
 const productId = computed(() => typeof route.query.product_id === 'string' && route.query.product_id.trim() ? route.query.product_id : null)
+const nightCalendarKey = computed(() => JSON.stringify([productId.value, route.query.product_ids, route.query.location_id,
+  route.query.date, route.query.from, route.query.to]))
+
 const canReadSessions = computed(() => {
   const role = dashboard.organization.value?.role as keyof typeof organizationRoles | undefined
   return Boolean(role && (authClient.organization.checkRolePermission({ role, permissions: { products: ['update'] } }) || authClient.organization.checkRolePermission({ role, permissions: { products: ['assigned'] } })))
@@ -57,6 +61,18 @@ const [{ data: homes, error: homesError }, { data: places, error: placesError }]
     () => api('/api/dashboard/bookings/calendar', { query: { view: 'scope' }, validate: (value): value is { has_places: boolean; calendar: CalendarCapabilities } => isRecord(value) && typeof value.has_places === 'boolean' && calendarCapabilitiesSchema.safeParse(value.calendar).success }),
   ),
 ])
+const oldSelection = route.query.homes !== undefined || route.query.nights !== undefined
+if (oldSelection && !productId.value && (route.query.view === 'homes' || route.query.view === undefined && places.value?.calendar.default_mode === 'all_homes')) {
+  const product_ids = typeof route.query.homes === 'string' ? JSON.stringify(route.query.homes.split(',')) : null
+  const ids = parseCalendarEditorHomeIds(product_ids)
+  const [from, to, extra] = typeof route.query.nights === 'string' ? route.query.nights.split('..') : []
+  if (!ids || !isValidCalendarDate(from) || !isValidCalendarDate(to) || extra !== undefined || to <= from || to > addLocalDays(from, STAY_CALENDAR_DAYS)) {
+    throw createError({ statusCode: 400, statusMessage: t('cms.choose_a_valid_calendar_date') })
+  }
+  await navigateTo({ path: `/dashboard/${encodeURIComponent(String(route.params.org_slug))}/calendar`,
+    query: { ...route.query, product_id: ids[0], product_ids, from, to, date: undefined, month: undefined, view: undefined,
+      homes: undefined, nights: undefined } }, { replace: true })
+}
 const knownHome = computed(() => homes.value?.homes.find(home => home.product_id === productId.value))
 const { data: scoped, error: productError, pending } = await useAsyncData(
   () => `calendar-offering:${organizationId}:${productId.value ?? ''}:${Boolean(knownHome.value)}`,

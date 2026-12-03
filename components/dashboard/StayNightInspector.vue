@@ -56,11 +56,11 @@
         <p v-if="!nights.length && booked.length" class="mt-3 text-sm" data-testid="stay-night-held">{{ heldExplanation }}</p>
         <p v-else-if="!nights.length" class="mt-3 text-sm">{{ $t('cms.no_selected_value_1_falls_on_the_chosen_weekdays', { value_1: nouns.unit }) }}</p>
         <p v-if="heldLine" class="mt-3 text-sm" data-testid="stay-night-booked">{{ heldLine }}</p>
-        <UButton v-for="id in stayIds" :key="id" :to="stayTo(id)" :label="$t('cms.view_stay')" color="neutral" variant="outline" class="mt-3" />
+        <UButton v-for="link in stayLinks" :key="link.id" :to="link.to" :label="$t('cms.view_stay')" color="neutral" variant="outline" class="mt-3" />
       </UCard>
       <UButton v-if="addStayTo" :to="addStayTo" :label="$t('cms.add_stay')" icon="i-lucide-plus" color="neutral" variant="outline" class="w-full justify-center rounded-full" :disabled="busy" />
       <div v-if="pricing" class="grid grid-cols-2 gap-3">
-        <UButton :label="$t('cms.nightly_price_for_selected_dates')" color="neutral" class="w-full flex-col items-start rounded-xl p-3 text-left" :disabled="busy || !manage || !nights.length" @click="$emit('edit', 'price')">
+        <UButton :label="$t('cms.nightly_price_for_selected_dates')" color="neutral" class="w-full flex-col items-start rounded-xl p-3 text-left" :disabled="busy || !(canEditPrice ?? manage) || !nights.length" @click="$emit('edit', 'price')">
           <span class="block text-sm font-normal">{{ $t('cms.nightly_price') }}</span>
           <span class="mt-1 block text-xl font-semibold">{{ priceLabel }}</span>
         </UButton>
@@ -80,7 +80,7 @@
     <template v-else-if="concern === 'custom'">
       <h2 class="text-xl font-semibold text-highlighted">{{ $t('cms.custom_settings') }}</h2>
       <UButton v-for="item in settingItems" :key="item.concern" :label="item.label" trailing-icon="i-lucide-chevron-right" color="neutral" variant="outline" class="w-full justify-between py-4" :disabled="busy" @click="$emit('edit', item.concern)" />
-      <UButton :label="$t('cms.reset_all_night_settings')" color="error" variant="link" class="px-0" :disabled="busy" @click="$emit('edit', 'reset')" />
+      <UButton v-if="canEditPrice ?? manage" :label="$t('cms.reset_all_night_settings')" color="error" variant="link" class="px-0" :disabled="busy" @click="$emit('edit', 'reset')" />
       <UButton :label="$t('cms.done')" color="neutral" class="w-full" @click="$emit('cancel')" />
     </template>
     <template v-else>
@@ -146,7 +146,7 @@ const { t } = useI18n()
 
 
 const props = defineProps<{
-  stayTo: (bookingId: string) => string
+  stayTo: (bookingId: string) => string | undefined
   /** The selected homes, when the rows are homes; a place's days carry no home. */
   homes: NightEditorHome[]
   /** The homes' one currency; null when they differ. */
@@ -185,6 +185,7 @@ const props = defineProps<{
   /** The one selected home's nights as a new stay: the creation page with the home and dates filled in. */
   addStayTo?: { path: string; query: Record<string, string> }
   manage: boolean
+  canEditPrice?: boolean
   busy: boolean
   error: string
   notice: string
@@ -261,6 +262,10 @@ const minimumPresets = computed(() => [
 ])
 const presetChosen = (value: string) => props.draft.min_stay_arrival === value && (value !== '' || props.dirty)
 const concernTitle = computed(() => ({ summary: '', custom: 'Custom settings', price: 'Nightly price for selected dates', minimum: 'Minimum nights', maximum: 'Maximum nights', arrival: 'Check-in and checkout', reset: 'Reset all night settings' })[props.concern])
+const stayLinks = computed(() => stayIds.value.flatMap(id => {
+  const to = props.stayTo(id)
+  return to ? [{ id, to }] : []
+}))
 const settingItems = [{ concern: 'maximum', get label() { return t('cms.maximum_nights') } }, { concern: 'arrival', get label() { return t('cms.check_in_and_checkout') } }] as const
 const arrivalFields = [{ key: 'closed_to_arrival', get label() { return t('cms.allow_check_in') } }, { key: 'closed_to_departure', get label() { return t('cms.allow_checkout') } }] as const
 const permissionItems = [{ get label() { return t('cms.keep_each_night_s_setting') }, value: 'keep' }, { get label() { return t('cms.allowed') }, value: 'allow' }, { get label() { return t('cms.not_allowed') }, value: 'block' }]

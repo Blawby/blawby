@@ -67,7 +67,8 @@ export function businessTodayScreen(
   const content: Node[] = []
   if (site) {
     content.push(group('column', 'today-website', 'site', [
-      { id: 'site-preview', kind: 'preview', url: site.preview_url, accessibility_label: site.preview_label, style: 'preview' },
+      { id: 'site-preview', kind: 'preview', url: site.preview_url, accessibility_label: site.preview_label, style: 'preview',
+        ...(site.action.type === 'publish' ? { action: { kind: 'route', to: site.preview_url, presentation: 'external' } } : {}) },
       text('site-status', site.status_label, 'detail'),
       { ...text('site-action', site.action.label, 'site_button'), action: site.action.type === 'publish'
         ? { ...route(site.action.to, 'website_publish'), context: { website_address: site.address } }
@@ -144,7 +145,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     primary: { ...buttonStyle, background: 'text', foreground: 'background', fill_width: true }, secondary: { ...buttonStyle, fill_width: true },
     site_button: { ...buttonStyle, background: 'text', foreground: 'background' },
     error: { ...type(p.body_size, 400, 21), foreground: 'error' }, empty: { fill_width: true, align: 'center', gap: p.gap },
-    site: { ...surface, max_width: 576, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, radius: p.corner_radius },
+    site: { ...surface, max_width: 792, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, radius: p.corner_radius },
   }
   return styles
 }

@@ -1,6 +1,8 @@
-import { PLATFORM_LOCALES } from '../shared/platform-locales'
+import { PLATFORM_LOCALES, validateBundledPlatformLocales } from '../shared/platform-locales'
 
 import { isLocalizedPublicAliasPath, DOCUMENT_ONLY_PUBLIC_PATHS } from '../shared/public-locale-routes'
+
+validateBundledPlatformLocales()
 
 const localizedCatalogLocales = PLATFORM_LOCALES.filter(item => item.locale !== 'en').map(item => item.locale)
 

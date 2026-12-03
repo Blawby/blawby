@@ -6,14 +6,14 @@ import {
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
 import { homeCalendarViewportSchema } from '../../../../shared/home-calendar-viewport'
-import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
+import { addLocalDays } from '../../../../shared/calendar-date'
 import { useHomeCalendar } from './data'
 import type { CalendarRow, CalendarStay } from './data'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type Colors = Document['presentation']['theme']['light']
 type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark' }
-type Position = { firstDay: string; firstHome?: string }
+type Position = { firstDay: string; dayFraction: number; firstHome?: string }
 type Selected = { ids: string[]; start: string; end: string }
 type Column = { date: string; header: string; label: string }
 type NightPrice = { visible: string; spoken: string }
@@ -130,7 +130,7 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
   const [restored] = useState(() => returnTo?.scope === scope ? returnTo : undefined)
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true; returnTo = undefined; return () => { mounted.current = false } }, [])
-  const position = useRef<Position>(restored?.position ?? { firstDay: viewport.anchor })
+  const firstHome = useRef(restored?.position.firstHome)
   const [search, setSearch] = useState(restored?.search ?? document.search ?? '')
   const [selected, select] = useState<Selected | null>(restored?.selected ?? null)
   const [actionError, setActionError] = useState('')
@@ -143,20 +143,25 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
   // Empty track on either side lets the native scroller fling. It never determines API dates.
   const runway = Math.max(31, dayCount * 3)
-  const [origin, setOrigin] = useState(() => addLocalDays(position.current.firstDay, -runway))
-  const [visible, setVisible] = useState(() => ({ first: position.current.firstDay, partial: false }))
-  const [offset] = useState(() => new Animated.Value(runway * cellWidth))
+  const [origin, setOrigin] = useState(() => addLocalDays(restored?.position.firstDay ?? viewport.anchor, -runway))
+  // Keep the exact position for Back. React only needs an update when a date enters or leaves the viewport.
+  const [column, setColumn] = useState(() => runway + (restored?.position.dayFraction ?? 0))
+  const liveColumn = useRef(column)
+  const [initialOffset] = useState(() => ({ x: column * cellWidth, y: 0 }))
+  const [offset] = useState(() => new Animated.Value(initialOffset.x))
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const list = useRef<FlatList<CalendarRow>>(null)
-  const pendingOffset = useRef<number | null>(runway * cellWidth)
+  const needsAlignment = useRef(true)
   const pendingHome = useRef(restored?.position.firstHome)
   const focused = useRef<string | undefined>(undefined)
   const trackOrigin = useRef(origin)
-  const lastColumns = useRef({ first: runway, partial: false })
   const trackDays = runway * 2 + dayCount
   const width = homeWidth + cellWidth * trackDays
-  const count = dayCount + (visible.partial ? 1 : 0)
-  const window = useMemo(() => bodyWidth > 0 ? { from: visible.first, to: addLocalDays(visible.first, count) } : null, [bodyWidth, visible.first, count])
+  const viewportColumns = bodyWidth / cellWidth
+  const first = Math.floor(column)
+  const count = Math.max(1, Math.ceil(column + viewportColumns) - first)
+  const firstDay = useMemo(() => addLocalDays(origin, first), [origin, first])
+  const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
   const data = useHomeCalendar({ scope, operation: viewport, viewport: window, read, revision })
   const rows = useMemo(() => {
@@ -169,12 +174,11 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
     date: new Intl.DateTimeFormat(host.language, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
     month: new Intl.DateTimeFormat(host.language, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
   }), [host.language])
-  // Paint one neighboring column on each side using only data already read.
-  const columns = useMemo(() => Array.from({ length: count + 2 }, (_, index) => {
-    const date = addLocalDays(visible.first, index - 1)
+  const columns = useMemo(() => Array.from({ length: count }, (_, index) => {
+    const date = addLocalDays(firstDay, index)
     const instant = new Date(date + 'T00:00:00Z')
     return { date, header: format.header.format(instant), label: format.date.format(instant) }
-  }), [visible.first, count, format])
+  }), [firstDay, count, format])
   const language = host.language
   const money = useMemo(() => {
     const currencies = new Map<string, { visible: Intl.NumberFormat; spoken: Intl.NumberFormat; amounts: Map<number, NightPrice> }>()
@@ -199,53 +203,50 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
       return price
     }
   }, [data.rows, language])
-  const left = homeWidth + (calendarDayOffset(origin, visible.first) - 1) * cellWidth
+  const left = homeWidth + first * cellWidth
 
-  const jump = useCallback((day: string) => {
-    const x = runway * cellWidth
+  const jump = useCallback((day: string, fraction = 0) => {
+    liveColumn.current = runway + fraction
     trackOrigin.current = addLocalDays(day, -runway)
-    lastColumns.current = { first: runway, partial: false }
-    position.current.firstDay = day
     setOrigin(trackOrigin.current)
-    setVisible({ first: day, partial: false })
+    setColumn(liveColumn.current)
+    needsAlignment.current = !scroll.current
     if (scroll.current) {
-      pendingOffset.current = null
+      const x = liveColumn.current * cellWidth
       scroll.current.scrollTo({ x, animated: false })
       offset.setValue(x)
-    } else pendingOffset.current = x
+    }
   }, [runway, cellWidth, offset])
   function align() {
-    if (pendingOffset.current === null || !scroll.current || !layout.width) return
-    const x = calendarDayOffset(trackOrigin.current, position.current.firstDay) * cellWidth
-    pendingOffset.current = null
+    if (!needsAlignment.current || !scroll.current || !layout.width) return
+    needsAlignment.current = false
+    const x = liveColumn.current * cellWidth
     scroll.current.scrollTo({ x, animated: false })
     offset.setValue(x)
   }
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (pendingOffset.current !== null) return
-      const x = Math.max(0, event.nativeEvent.contentOffset.x)
-      const first = Math.floor(x / cellWidth)
-      if (Platform.OS === 'web' && (first === 0 || first + dayCount >= trackDays)) {
-        jump(addLocalDays(trackOrigin.current, first))
+      if (needsAlignment.current) return
+      const next = Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth
+      const index = Math.floor(next)
+      if (Platform.OS === 'web' && (index === 0 || index + dayCount >= trackDays)) {
+        jump(addLocalDays(trackOrigin.current, index), next - index)
         return
       }
-      const partial = Math.ceil((x + bodyWidth) / cellWidth) - first > dayCount
-      if (lastColumns.current.first === first && lastColumns.current.partial === partial) return
-      lastColumns.current = { first, partial }
-      const firstDay = addLocalDays(trackOrigin.current, first)
-      position.current.firstDay = firstDay
-      setVisible({ first: firstDay, partial })
+      const previous = liveColumn.current
+      liveColumn.current = next
+      if (Math.floor(previous) !== index || Math.ceil(previous + viewportColumns) !== Math.ceil(next + viewportColumns)) setColumn(next)
     },
-  }), [bodyWidth, cellWidth, dayCount, offset, jump, trackDays])
+  }), [cellWidth, dayCount, offset, jump, trackDays, viewportColumns])
   function settle(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    const index = Math.floor(Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth)
-    if (index < dayCount || index + 2 * dayCount > trackDays) jump(addLocalDays(trackOrigin.current, index))
+    const next = Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth
+    const index = Math.floor(next)
+    if (index < dayCount || index + 2 * dayCount > trackDays) jump(addLocalDays(trackOrigin.current, index), next - index)
   }
   const rememberRows = useRef(({ viewableItems }: { viewableItems: Array<{ item: CalendarRow; isViewable: boolean }> }) => {
     const top = viewableItems.find(item => item.isViewable)
-    if (top) position.current.firstHome = top.item.home.product_id
+    if (top) firstHome.current = top.item.home.product_id
   }).current
   const restoreRow = useCallback(() => {
     if (!pendingHome.current || !rows.length) return
@@ -254,7 +255,9 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
     if (index > 0) list.current?.scrollToIndex({ index, animated: false })
   }, [rows])
   const open = useCallback(async (to: string, query?: Record<string, string>) => {
-    returnTo = { scope, position: { ...position.current }, selected, search }
+    const index = Math.floor(liveColumn.current)
+    const position = { firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, firstHome: firstHome.current }
+    returnTo = { scope, position, selected, search }
     setActionError('')
     try {
       const url = new URL(to, host.apiBaseUrl)
@@ -325,7 +328,7 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
     const targetID = next.nights.get(date)?.booking_id
     const targetStay = targetID && data.bookings.get(targetID)
     if (targetStay && window && date >= window.from && date < window.to) {
-      date = targetStay.check_in_date < columns[0]!.date ? columns[0]!.date : targetStay.check_in_date
+      date = targetStay.check_in_date < window.from ? window.from : targetStay.check_in_date
     }
     if (event.nativeEvent.shiftKey && next.night_editor) {
       const initial = selected ?? { ids: [row.home.product_id], start: day, end: day }
@@ -335,7 +338,7 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
     if (window && (date < window.from || date >= window.to)) jump(date)
     if (direction[0]) list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
     requestAnimationFrame(focusCell)
-  }, [columns, data.bookings, focusCell, jump, rows, selected, window])
+  }, [data.bookings, focusCell, jump, rows, selected, window])
   const rowLayout = useCallback((_: ArrayLike<CalendarRow> | null | undefined, index: number) =>
     ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight])
   const updateRows = useCallback(() => { restoreRow(); focusCell() }, [restoreRow, focusCell])
@@ -348,9 +351,9 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
   return <View style={[styles.screen, { backgroundColor: colors.background }]}
     onPointerUp={() => { dragStart.current = null }} onPointerCancel={() => { dragStart.current = null }}>
     <View style={styles.toolbar}>
-      <Control label={labels.previous} text="‹" colors={colors} action={() => jump(addLocalDays(visible.first, -dayCount))} />
-      <Text accessibilityRole="header" style={[styles.month, { color: colors.text }]}>{format.month.format(new Date(visible.first + 'T00:00:00Z'))}</Text>
-      <Control label={labels.next} text="›" colors={colors} action={() => jump(addLocalDays(visible.first, dayCount))} />
+      <Control label={labels.previous} text="‹" colors={colors} action={() => jump(addLocalDays(firstDay, -dayCount))} />
+      <Text accessibilityRole="header" style={[styles.month, { color: colors.text }]}>{format.month.format(new Date(firstDay + 'T00:00:00Z'))}</Text>
+      <Control label={labels.next} text="›" colors={colors} action={() => jump(addLocalDays(firstDay, dayCount))} />
       <Control label={labels.today} colors={colors} action={() => jump(document.today)} />
       <TextInput value={search} onChangeText={text => { setSearch(text); list.current?.scrollToOffset({ offset: 0, animated: false }) }}
         placeholder={labels.search_homes} accessibilityLabel={labels.search_homes} placeholderTextColor={colors.secondary}
@@ -363,11 +366,14 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
       {data.error && <Control label={labels.retry} colors={colors} action={data.reload} />}
     </View>}
     <View style={styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
-      if (box.width !== layout.width || box.height !== layout.height) setLayout({ width: box.width, height: box.height })
+      if (box.width !== layout.width || box.height !== layout.height) {
+        setColumn(liveColumn.current)
+        setLayout({ width: box.width, height: box.height })
+      }
     }}>
       {layout.width > 0 && layout.height > 0 && <Animated.ScrollView ref={scroll} testID="all-homes-date-scroll" horizontal directionalLockEnabled nestedScrollEnabled
         style={styles.screen} scrollEventThrottle={16} showsHorizontalScrollIndicator={false}
-        contentOffset={{ x: runway * cellWidth, y: 0 }} onContentSizeChange={align}
+        contentOffset={initialOffset} onContentSizeChange={align}
         onScroll={onScroll}
         onMomentumScrollEnd={settle} onScrollEndDrag={settle}>
         <View style={{ width, height: layout.height }}>

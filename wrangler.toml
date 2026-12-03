@@ -54,7 +54,7 @@ zone_name = "blawby.com"
 
 [vars]
 # Empty disables the iOS minimum. Otherwise: marketing version (build), e.g. "1.8.7 (51)".
-IOS_MINIMUM_VERSION = ""
+IOS_MINIMUM_VERSION = "1.9.2 (65)"
 STRIPE_BILLING_METER_MIGRATION = "true"
 # Sign in with Apple audience: the native app's bundle id.
 APPLE_APP_BUNDLE_ID = "com.krabiclaw.app"
@@ -300,7 +300,7 @@ crons = []
 # Staging App Links for the Android development signing certificate.
 ANDROID_APP_LINKS_CERT_SHA256 = "A4:2B:C2:F4:62:88:A9:88:98:27:7E:1B:72:D5:43:25:C7:38:FD:D5:65:80:20:62:A0:13:83:99:3F:D1:27:7D"
 # Empty disables the iOS minimum. Otherwise: marketing version (build), e.g. "1.8.7 (51)".
-IOS_MINIMUM_VERSION = ""
+IOS_MINIMUM_VERSION = "1.9.2 (65)"
 STRIPE_BILLING_METER_MIGRATION = "true"
 # Channex staging, where the Airbnb test accounts live. CHANNEX_API_KEY is a secret.
 CHANNEX_BASE_URL = "https://staging.channex.io/api/v1"

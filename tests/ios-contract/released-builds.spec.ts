@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, request, test } from '@playwright/test'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
@@ -41,6 +41,7 @@ function supportedBuilds(): Build[] {
 }
 
 const run = promisify(execFile)
+const preparedDashboards = new Map<string, Promise<string>>()
 
 async function checkout(directory: string, remote: string, sha: string) {
   mkdirSync(directory, { recursive: true })
@@ -57,18 +58,39 @@ async function source(sha: string) {
   return directory
 }
 
+async function buildDashboard(directory: string, revision: string, artifact: string) {
+  const platform = mkdtempSync(resolve('.wrangler/ios-contract', `dashboard-${revision}-`))
+  const options = { maxBuffer: 64 * 1024 * 1024 }
+  try {
+    await checkout(platform, dashboardRepository, revision)
+    await run('corepack', ['yarn', 'install', '--immutable'], { ...options, cwd: platform })
+    await run('ios/prepare-dashboard.sh', [resolve(platform, 'apps/dashboard')], { ...options, cwd: directory })
+    return artifact
+  } finally {
+    rmSync(platform, { recursive: true, force: true })
+  }
+}
+
 async function prepareDashboard(directory: string) {
   const pin = `${directory}/ios/dashboard-revision`
   // Released revisions before Today used Expo have no dashboard artifact to prepare.
-  if (!existsSync(pin) || existsSync(`${directory}/ios/Generated/BlawbyDashboardArtifacts-release/Package.swift`)) return
+  if (!existsSync(pin)) return
   const revision = readFileSync(pin, 'utf8').trim()
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error(`Invalid dashboard source revision in ${pin}`)
-  const platform = resolve('.wrangler/ios-contract', `dashboard-${revision}`)
-  const dashboard = resolve(platform, 'apps/dashboard')
-  if (!existsSync(`${dashboard}/package.json`)) await checkout(platform, dashboardRepository, revision)
-  const options = { maxBuffer: 64 * 1024 * 1024 }
-  await run('corepack', ['yarn', 'install', '--immutable'], { ...options, cwd: platform })
-  await run('ios/prepare-dashboard.sh', [dashboard], { ...options, cwd: directory })
+  const artifact = resolve(directory, 'ios/Generated/BlawbyDashboardArtifacts-release')
+  const key = revision + '\n' + readFileSync(`${directory}/ios/prepare-dashboard.sh`, 'utf8')
+  let stash = preparedDashboards.get(key)
+  if (!stash) {
+    stash = existsSync(`${artifact}/Package.swift`)
+      ? Promise.resolve(artifact)
+      : buildDashboard(directory, revision, artifact)
+    preparedDashboards.set(key, stash)
+  }
+  const packaged = await stash
+  if (packaged !== artifact && !existsSync(`${artifact}/Package.swift`)) {
+    mkdirSync(dirname(artifact), { recursive: true })
+    symlinkSync(packaged, artifact, 'dir')
+  }
 }
 
 async function simulator() {

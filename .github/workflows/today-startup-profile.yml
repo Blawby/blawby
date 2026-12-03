@@ -67,8 +67,8 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [[ -d .wrangler ]]; then
-            find .wrangler -name '*.cpuprofile' -exec cp {} startup-evidence/ \;
+          if [[ -f worker-startup.cpuprofile ]]; then
+            cp worker-startup.cpuprofile startup-evidence/
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

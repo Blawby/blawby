@@ -100,42 +100,52 @@ history is kept.
 
 ### Today and Upcoming
 
-Today shows what needs the viewer today; Upcoming is the same list for the next
-30 days. It is one list in time order, read from stored booking, task and
-payment rows in one D1 round trip (`server/domain/today.ts`).
+Workspace Today shows what needs the viewer today. Upcoming shows scheduled
+work and bookings over the next 30 days. The server reads bookings, tasks and
+payments in one D1 batch and authors the layout, labels, images, controls and
+actions. The workspace and personal endpoints serve their respective documents
+from `/api/dashboard/today?document=true` and
+`/api/account/today?document=true`. `server/utils/agenda-layout.ts` composes
+both. The shared Expo workspace at `apps/dashboard` renders them on web, iOS
+and Android.
 
-It contains the bookings the viewer hosts (owners and admins host all; a member
-hosts the offerings they are named on), their jobs (for owners and admins,
-also unassigned jobs), requests awaiting a decision, failed messages, changes
-waiting on the business, added tasks, and for owners and admins the unfinished
-setup after the day's cards. A job is the action on its booking's card that day
-("Casey is cleaning"), otherwise its own card. A staff member's role limits
-what they can do. Assigned work appears on Today, and staff can claim custom
-work offered to their role on a listing where they have task access.
+The workspace agenda contains bookings the viewer hosts, work they can see or
+claim, requests or changes awaiting a decision, failed messages, paid orders
+to fulfill, and payments to collect. Owners and admins can see the workspace's
+bookings and unassigned work. Staff see work within their role and assignments.
+Scheduled bookings and jobs lead the list in time order. Where a job belongs
+with a booking, the booking can carry its status, such as “Casey is cleaning.”
+Setup suggestions belong in Opportunities.
 
-Every card is `TodayItemCard`, centred on the elevated surface with a subtle
-border and shadow, in this order: when ("3:00 PM", "Oct 26 – 29"); the home's or offering's
-own picture, or a small round icon tile; one sentence with who and how many
-("Eva's group of 4 checks in"); one line of where, with money for owners and
-admins; the two-line action. The heading uses the business's word ("You have 2
-reservations and 1 task"). Suggestions are not counted. A missing first offering or required booking price
-reads "Finish setting up to take bookings"; otherwise a quiet day reads
-"Nothing needs you today". Online payment setup is optional.
-Desktop shows a centred grid of cards up to 380px wide; a phone, one column.
+The heading counts the work in the list using the business's terms. Each card
+shows its time if one applies, a photo or illustration, a headline, context,
+and its available action. The server includes payment amounts for owners and
+admins. On wide screens the cards form a grid with columns up to 380 px wide.
+On phones they form a single column. Booking cards open the guest conversation
+when the viewer can read it, or the booking record. A job can open its team
+conversation, where its notes and photos are kept. Eligible cards have a
+separate action to claim work or mark it as done. The header holds Today and
+Upcoming, with Add task and Add stay where the viewer has access. The Add task
+form includes a due date and assignment, plus a place when the task is a repair.
 
-A card opens its conversation: the guest's for a booking, the team's for a job.
-A job has a one-tap Done; a request or change has Review. Photos and notes are
-messages. An added task has no conversation, and "Mark as done" closes it. A
-setup card opens the editor that finishes it. A member with no seat in the
-guest's conversation opens the booking. The header holds Today/Upcoming and a
-round + for Add task and, for stays, Add stay. Add task starts with what needs
-doing and shares its due date and assignment controls; marking a task as a
-repair adds its place and preserves the repair conversation.
+On an empty workspace Today, owners and admins can see a signed website
+preview when their workspace is eligible. The preview comes first. A live
+site has a single View website action. A private site lets the viewer open
+the signed preview and offers a separate Publish website action. When no
+preview is available, the workspace shows a task illustration with “Nothing
+needs you today” or “Nothing needs you in the coming days.” Personal Today and
+Upcoming show the buyer's own bookings and stays. Visit cards open their
+conversations. An empty personal agenda shows a calendar illustration and
+“No bookings today” or “No upcoming bookings.”
 
-When there is no operational work, Today and Upcoming offer up to three useful
-updates from the business's saved content: missing photos, descriptions, or a
-first social post. Each opens the existing editor and disappears when completed.
-The personal Today shows the buyer's agenda with `TodayAgendaCard`.
+The Today document can include a first-run workspace notification sheet. It
+opens as a bottom sheet on compact screens and a centered dialog on wider
+screens. The server determines workspace and provider eligibility. The host
+supplies the current device's permission, registration and dismissal state.
+The shared renderer opens the offer on eligible devices until registration
+or dismissal. The sheet contains the localized copy, artwork and actions. Turn on
+notifications uses the platform's permission prompt and device registration.
+Not now dismisses the offer for the account on that device.
 
 ### Calendar
 
@@ -680,11 +690,12 @@ card shapes. Earnings is Performance, Upcoming, Paid, Reports. Payouts is How
 you get paid, Add payout method and Need help?. When Airbnb has no equivalent,
 say so in a comment and build the smallest honest screen.
 
-One screen per concept. A second audience gets a `personal-scope` prop on the
-existing component and a scope on its data source: `TodayPage`, `CalendarPage`,
-`BookingDetails`, `MessagesPage`, `AgendaFilters` and `PaymentDetails` work this
-way. A buyer's and a tenant's booking are the same `BookingDetails`. A page file
-with list or record markup should be a one-line mount instead.
+One screen per concept. Today shares the Expo renderer across workspace and
+personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
+`AgendaFilters` and `PaymentDetails` use a `personal-scope` prop and a scoped
+data source for the second audience. A buyer's and a tenant's booking are the
+same `BookingDetails`. A page file with list or record markup should be a
+one-line mount.
 
 Personal Payments (`/dashboard/account/profile/payments`) opens payment and
 refund history directly. A member's profile saves separately from their

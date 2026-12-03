@@ -377,9 +377,10 @@ The marketing skill uses the official HyperFrames skills. Install them with
 
 ## Shared dashboard screens
 
-Today and its contextual notification card are authored in the server's Today
-document. Change content, eligibility, ordering, controls and destinations in
-that document. The Expo workspace at `apps/dashboard` renders it for web, iOS
-and Android. Put shared interactions in that workspace. Hosts supply their
-existing authenticated transport, navigation and device APIs. A platform-specific
-Today view or notification card would give the same screen two owners.
+The server's Today document owns the workspace and personal agenda, including
+card ordering, empty states, the website preview on an eligible empty workspace
+Today, and the optional first-run notification sheet. Change content,
+eligibility, controls and destinations in the document. The Expo workspace at
+`apps/dashboard` renders Today on web, iOS and Android and owns shared
+interactions. Hosts supply their existing authenticated transport, navigation
+and device APIs.

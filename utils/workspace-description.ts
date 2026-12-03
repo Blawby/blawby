@@ -58,10 +58,14 @@ export function describeWorkspace(organization: { vertical: string | null; role:
 }
 
 /** The server owns the available sections; a web language change changes their wording only. */
-export function localizeWorkspaceDescription(description: WorkspaceDescription, locale: string): WorkspaceDescription {
-  const vertical = [...ALL_VERTICALS, 'business'].find(kind => getVerticalLabel(kind) === description.label)
+export function localizeWorkspaceLabel(label: string, locale: string): string {
+  const vertical = [...ALL_VERTICALS, 'business'].find(kind => getVerticalLabel(kind) === label)
   if (!vertical) throw new Error('Workspace business label is unsupported')
-  return { label: getVerticalLabel(vertical, locale), sections: description.sections.map(section => ({ ...section,
+  return getVerticalLabel(vertical, locale)
+}
+
+export function localizeWorkspaceDescription(description: WorkspaceDescription, locale: string): WorkspaceDescription {
+  return { label: localizeWorkspaceLabel(description.label, locale), sections: description.sections.map(section => ({ ...section,
     label: platformText(locale, `cms_metadata.workspace.${section.id}`),
   })) }
 }

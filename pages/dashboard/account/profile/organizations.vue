@@ -50,7 +50,7 @@ import { dashboardScopeHeaderModelKey } from '~/lib/components/workspace/dashboa
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { WEBSITE_ONBOARDING_PATH, type WebsiteSetupAction } from '~/shared/onboarding-flow'
 import { onboardingLink } from '~/composables/useOnboardingFlow'
-import { localizeWorkspaceDescription } from '~/utils/workspace-description'
+import { localizeWorkspaceLabel } from '~/utils/workspace-description'
 const { locale: registryLocale } = useI18n()
 
 
@@ -86,7 +86,7 @@ const createAction = computed(() => {
 })
 
 function describe(mark: OrganizationMark | undefined) {
-  return mark ? `${localizeWorkspaceDescription(mark.workspace, registryLocale.value).label} · ${organizationRoleLabel(mark.role, registryLocale.value)}` : null
+  return mark ? `${localizeWorkspaceLabel(mark.workspace.label, registryLocale.value)} · ${organizationRoleLabel(mark.role, registryLocale.value)}` : null
 }
 
 type Row = (typeof items.value)[number]

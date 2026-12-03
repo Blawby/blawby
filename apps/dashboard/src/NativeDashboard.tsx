@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react'
+import React, { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Platform, Text } from 'react-native'
 import { useFonts } from 'expo-font'
 import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
@@ -14,6 +14,16 @@ interface NativeProps extends Omit<DashboardProps, 'host'> {
   apiBaseUrl: string
   language: string
 }
+
+const appearanceKey = 'blawby.appearance.colorScheme'
+function subscribeAppearance(notify: () => void) {
+  const subscription = Brownfield.addSharedStateListener(appearanceKey, notify)
+  return () => subscription.remove()
+}
+function readAppearance() {
+  return Brownfield.getSharedStateValue<'light' | 'dark'>(appearanceKey)
+}
+
 function connect({ hostId, apiBaseUrl, language }: NativeProps) {
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
   const refresh = new Set<() => void>()
@@ -85,6 +95,7 @@ function NativeToday(props: DashboardProps) {
 }
 
 export function NativeDashboard(props: NativeProps) {
+  const appearance = useSyncExternalStore(subscribeAppearance, readAppearance)
   const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.language])
   const [active, setActive] = React.useState<typeof connection>()
   useEffect(() => {
@@ -94,5 +105,5 @@ export function NativeDashboard(props: NativeProps) {
   }, [connection])
   if (active !== connection) return null
   const Screen = props.screen === 'today' ? NativeToday : Dashboard
-  return <Screen {...props} host={connection.host} />
+  return <Screen {...props} host={connection.host} colorScheme={appearance ?? props.colorScheme} />
 }

@@ -1,3 +1,4 @@
+import { expoDashboard } from './build/expo-dashboard'
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -200,6 +201,8 @@ export default defineNuxtConfig({
   },
 
   vite: {
+    plugins: [expoDashboard()],
+    optimizeDeps: { exclude: ['@blawby/dashboard/web'] },
     // Preserve Vue's concrete server/client mismatch details in production builds.
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
     build: {

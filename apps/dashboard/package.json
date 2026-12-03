@@ -1,0 +1,34 @@
+{
+  "name": "@blawby/dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "exports": {
+    "./web": {
+      "types": "./src/mount.web.d.ts",
+      "default": "./src/mount.web.tsx"
+    },
+    "./host": "./src/host.ts"
+  },
+  "dependencies": {
+    "@expo-google-fonts/jost": "^0.4.0",
+    "@expo-google-fonts/poppins": "^0.4.0",
+    "expo": "58.0.22",
+    "expo-brownfield": "58.0.18",
+    "expo-font": "~58.0.11",
+    "expo-modules-core": "~58.0.29",
+    "lucide-react": "^0.577.0",
+    "lucide-react-native": "^0.577.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-svg": "15.16.0",
+    "react-native-web": "~0.21.4",
+    "react-native-webview": "14.0.1",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0"
+  }
+}

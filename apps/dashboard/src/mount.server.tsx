@@ -1,5 +1,5 @@
 import React from 'react'
-import { renderToStaticMarkup } from 'react-dom/server.browser'
+import { renderToStaticMarkup } from 'react-dom/server.edge'
 import { StyleSheet, View } from 'react-native'
 import type { TodayScreenResponse } from '../../../shared/today-screen'
 import { Layout } from './Layout'

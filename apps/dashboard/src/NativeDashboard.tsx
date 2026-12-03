@@ -74,11 +74,17 @@ function connect({ hostId, apiBaseUrl, language }: NativeProps) {
   return { host, start }
 }
 
-export function NativeDashboard(props: NativeProps) {
+function NativeToday(props: DashboardProps) {
   const [fontsReady, fontError] = useFonts({
     'Jost-600': Jost_600SemiBold, 'Jost-700': Jost_700Bold,
     'Poppins-400': Poppins_400Regular, 'Poppins-600': Poppins_600SemiBold,
   })
+  if (fontError) return <Text accessibilityRole="alert">{fontError.message}</Text>
+  if (!fontsReady) return <ActivityIndicator />
+  return <Dashboard {...props} />
+}
+
+export function NativeDashboard(props: NativeProps) {
   const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.language])
   const [active, setActive] = React.useState<typeof connection>()
   useEffect(() => {
@@ -86,7 +92,7 @@ export function NativeDashboard(props: NativeProps) {
     setActive(connection)
     return stop
   }, [connection])
-  if (fontError) return <Text accessibilityRole="alert">{fontError.message}</Text>
-  if (!fontsReady) return <ActivityIndicator />
-  return active === connection ? <Dashboard {...props} host={connection.host} /> : null
+  if (active !== connection) return null
+  const Screen = props.screen === 'today' ? NativeToday : Dashboard
+  return <Screen {...props} host={connection.host} />
 }

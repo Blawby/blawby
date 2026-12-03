@@ -160,6 +160,10 @@ export function usePushSubscription(targetSession: MaybeRefOrGetter<PushSession 
       if (!isCurrent(current) || state.value.working) return
       shared.value.availability = availability()
       if (!subscription) shared.value.subscribed = false
+      if (shared.value.failure === 'check_failed') {
+        shared.value.failure = null
+        shared.value.error = null
+      }
     } catch (cause) {
       if (isCurrent(current)) {
         shared.value.failure = 'check_failed'

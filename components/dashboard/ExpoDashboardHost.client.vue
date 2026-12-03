@@ -59,10 +59,13 @@ const host: DashboardHost = {
   },
 }
 onMounted(() => {
+  let initialDocument = props.initialDocument
+  const initialPath = props.documentPath
   const stop = watch(() => [props.documentPath, route.fullPath, locale.value, session.value.data?.session.id, colorMode.value], (_, __, cleanup) => {
     if (!surface.value || !session.value.data?.session.id) return
     const unmount = mountDashboard(surface.value, { screen: props.screen, documentPath: props.documentPath, host,
-      initialDocument: props.initialDocument, route: route.fullPath, colorScheme: colorMode.value === 'dark' ? 'dark' : 'light' })
+      initialDocument: initialPath === props.documentPath ? initialDocument : undefined, route: route.fullPath, colorScheme: colorMode.value === 'dark' ? 'dark' : 'light' })
+    initialDocument = undefined
     cleanup(unmount)
   }, { immediate: true })
   onBeforeUnmount(stop)

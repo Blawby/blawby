@@ -202,7 +202,7 @@ export default defineNuxtConfig({
 
   vite: {
     plugins: [expoDashboard()],
-    optimizeDeps: { exclude: ['@blawby/dashboard/web'] },
+    optimizeDeps: { exclude: ['@blawby/dashboard/web', '@blawby/dashboard/ssr'] },
     // Preserve Vue's concrete server/client mismatch details in production builds.
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
     build: {

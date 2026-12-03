@@ -82,7 +82,7 @@ export function Layout(props: Props) {
     const size = (100 / scale + '%') as `${number}%`
     const preview = <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0,
       width: size, height: size, transformOrigin: 'top left', transform: [{ scale }] }}>
-      <WebsitePreview url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
+      <WebsitePreview embeddingOrigin={props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
     </View>
     const previewStyle = [frame, { overflow: 'hidden' } as const]
     if (node.action) return <Pressable {...aria} accessibilityRole="link" style={previewStyle} onPress={() => props.action(node.action!)}>

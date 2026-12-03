@@ -1,0 +1,36 @@
+<template>
+  <ClientOnly>
+    <ExpoDashboardHost screen="today" :document-path="documentPath" :initial-document="firstRead" />
+    <template #fallback><div class="min-w-0 flex-1" v-html="markup" /></template>
+  </ClientOnly>
+</template>
+
+<script setup lang="ts">
+import ExpoDashboardHost from './ExpoDashboardHost.client.vue'
+import { todayScreenResponseSchema, type TodayScreenResponse } from '~/shared/today-screen'
+
+const props = defineProps<{ documentPath: string; orgSlug?: string }>()
+const route = useRoute()
+const origin = useRequestURL().origin
+const event = useRequestEvent()
+const request = useRequestFetch()
+const requestedPath = props.documentPath
+const key = 'expo-dashboard:' + requestedPath
+// Keep the initial read tied to this URL and this page navigation; history and workspace
+// changes use the authenticated browser host and its current session.
+const { data: initial } = await useAsyncData(key, async () => {
+  const provider = event?.context.dashboardDocumentProvider as { today(slug: string): Promise<unknown> } | undefined
+  const value = import.meta.server && props.orgSlug && provider ? await provider.today(props.orgSlug)
+    : await request(requestedPath)
+  return todayScreenResponseSchema.parse(value)
+}, { getCachedData: (id, app) => app.isHydrating ? app.payload.data[id] : undefined })
+const initialRoute = route.fullPath
+const firstRead = computed(() => props.documentPath === requestedPath && route.fullPath === initialRoute ? initial.value ?? undefined : undefined)
+let markup = ''
+if (import.meta.server && initial.value) {
+  const { renderToday } = await import('@blawby/dashboard/ssr')
+  const { html, css } = renderToday(initial.value as TodayScreenResponse, origin)
+  markup = html
+  useHead({ style: [{ key: 'expo-today-first-paint', textContent: css }] })
+}
+</script>

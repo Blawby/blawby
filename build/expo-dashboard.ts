@@ -4,14 +4,18 @@ import type { Plugin } from 'vite'
 
 /** Expo's web entry is a React application embedded in the Vue dashboard shell. */
 export function expoDashboard(): Plugin {
-  const entry = resolve(import.meta.dirname, '../apps/dashboard/src/mount.web.tsx')
-  const id = '\0blawby-expo-dashboard-web'
+  const root = resolve(import.meta.dirname, '../apps/dashboard/src')
+  const prefix = '\0blawby-expo-dashboard:'
   return {
     name: 'blawby-expo-dashboard-web',
     enforce: 'pre',
-    resolveId(source) { if (source === '@blawby/dashboard/web') return id },
+    resolveId(source) {
+      if (source === '@blawby/dashboard/web') return prefix + 'mount.web.tsx'
+      if (source === '@blawby/dashboard/ssr') return prefix + 'mount.server.tsx'
+    },
     async load(source) {
-      if (source !== id) return
+      if (!source.startsWith(prefix)) return
+      const entry = resolve(root, source.slice(prefix.length))
       const result = await build({
         entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'esm',
         platform: 'browser', target: 'es2022', jsx: 'automatic',

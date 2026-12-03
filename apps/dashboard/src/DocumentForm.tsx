@@ -85,9 +85,9 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       {doc ? <><Text accessibilityRole="header" style={{ color, fontSize: 24, fontWeight: '600' }}>{doc.title}</Text>
         {doc.fields.filter(f => visible(f, values)).map(field => <View key={field.key} style={{ gap: 6 }}>
           <Text style={{ color }}>{field.label}</Text>
-          {field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy}
+          {field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy || Boolean(savedId.current)}
             value={values[field.key] === 'true'} onValueChange={on => setValues(v => ({ ...v, [field.key]: String(on) }))} />
-            : field.choices ? <Picker accessibilityLabel={field.label} selectedValue={values[field.key]} enabled={!busy}
+            : field.choices ? <Picker accessibilityLabel={field.label} selectedValue={values[field.key]} enabled={!busy && !savedId.current}
               style={{ color }} onValueChange={value => setValues(v => ({ ...v, [field.key]: String(value) }))}>
               {field.placeholder && !field.choices.some(c => c.value === '') && <Picker.Item label={field.placeholder} value="" />}
               {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}

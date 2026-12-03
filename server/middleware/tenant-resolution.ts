@@ -414,9 +414,10 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true)
+  const todayPresentation = { env, event, notificationOffers: false }
   const today = panel === '' ? prepareToday({
     slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
-    staffAccessWrites: staffAccessWritesEnabled(env), presentation: { env, event },
+    staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
   const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
   const connections = /^\/integrations(?:\/|$)/.test(panel) ? prepareConnectionSummary(managedOrg) : null
@@ -555,7 +556,10 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     await readDashboardMembership(event, slug, async () => viewer)
     const access = await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
-    if (today) await readDashboardTodayDocument(event, slug, () => today.read([viewerResult!, ...panelRows]))
+    if (today) {
+      todayPresentation.notificationOffers = !session.session.impersonatedBy
+      await readDashboardTodayDocument(event, slug, () => today.read([viewerResult!, ...panelRows]))
+    }
     if (connections && (viewer as { organization_wide: number }).organization_wide === 1) {
       await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))
       if (google) await readCalendarSettingsDocument(event, slug, () => calendarSettingsFromRows(panelRows.slice(connections.queries.length)))

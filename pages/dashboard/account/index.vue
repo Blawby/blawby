@@ -1,9 +1,9 @@
 <template>
-  <ClientOnly><ExpoDashboardHost screen="today" :document-path="documentPath" /></ClientOnly>
+  <ExpoTodayEntry :document-path="documentPath" />
 </template>
 
 <script setup lang="ts">
-import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.vue'
+import ExpoTodayEntry from '~/components/dashboard/ExpoTodayEntry.vue'
 const route = useRoute()
 const { t, locale } = useI18n()
 useSeoMeta({ title: () => t('cms.today_blawby'), robots: 'noindex, nofollow' })

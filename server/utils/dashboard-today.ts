@@ -14,8 +14,9 @@ import { dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/util
 
 export function readDashboardTodayDocument(event: H3Event, orgSlug: string, preloaded?: () => ReturnType<ReturnType<typeof prepareToday>['read']>) {
   return oncePerRequest(event, `dashboard-today:${orgSlug}:${applicationLocale(event)}`, async () => {
-    if (!preloaded) return readDashboardToday(event, orgSlug)
-    return finalizeRequestMetrics(event, 'dashboard-today', await preloaded())
+    const read = preloaded ? await preloaded() : await readDashboardToday(event, orgSlug, true)
+    if (!read.document) throw new Error('The Today page has no screen document')
+    return finalizeRequestMetrics(event, 'dashboard-today', read.document)
   })
 }
 
@@ -23,7 +24,7 @@ export function readDashboardTodayDocument(event: H3Event, orgSlug: string, prel
  * Today and Upcoming for the person looking, one list (server/domain/today.ts).
  * Read the membership by the route's slug and the rows for the cards in one batch.
  */
-export async function readDashboardToday(event: H3Event, orgSlug?: string) {
+export async function readDashboardToday(event: H3Event, orgSlug?: string, renderPage = false) {
   const env = cloudflareEnv(event)
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required. Use /dashboard/{orgSlug} routes.', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
@@ -32,7 +33,7 @@ export async function readDashboardToday(event: H3Event, orgSlug?: string) {
   const range = query.range ?? 'today'
   if (range !== 'today' && range !== 'upcoming') throw new HTTPError({ statusCode: 400, message: 'range must be today or upcoming', data: { code: 'INVALID_TODAY_QUERY', field: 'range' } })
   // Installed iOS clients use Better Auth bearer sessions and share this URL.
-  const document = query.document === 'true'
+  const document = renderPage || query.document === 'true'
   const native = !document && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
     ? { env, event, query: parseTaskListQuery(query, { range }) } : undefined
   const now = new Date()

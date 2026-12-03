@@ -140,8 +140,8 @@ export function Dashboard({ host, documentPath, route, initialDocument, colorSch
     </DocumentSheet>}
     {dialog?.document && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
       close={async (returnTo, saved) => {
-        setDialog(undefined)
         if (returnTo && Platform.OS === 'web') await host.openRoute({ to: returnTo, presentation: 'page', replace: true })
+        setDialog(undefined)
         if (saved) await refresh()
       }} />}
   </View>

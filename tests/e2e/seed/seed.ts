@@ -116,14 +116,16 @@ async function createTenant(baseURL: string, plan: TenantPlan): Promise<{ owner:
   }
 }
 
-export async function seedE2e(baseURL: string) {
+export async function seedE2e(baseURL: string, only?: 'lodging') {
   const { admin, platformOrganizationId } = await bootstrapAdministrator(baseURL)
   try {
+    const create: CreateTenant = plan => createTenant(baseURL, plan)
+    const { seedLodging } = await import('./tenants/lodging.ts')
+    if (only === 'lodging') return await seedLodging(create)
     await createActors(admin)
     const manifest: SeedManifest = { baseURL, adminUserId: E2E_ADMIN_ID, platformOrganizationId, tenants: {} as SeedManifest['tenants'] }
-    const create: CreateTenant = plan => createTenant(baseURL, plan)
-    const [{ seedRestaurant }, { seedExperience }, { seedLegal }, { seedLodging }, { seedAgency }] = await Promise.all([
-      import('./tenants/restaurant.ts'), import('./tenants/experience.ts'), import('./tenants/legal.ts'), import('./tenants/lodging.ts'), import('./tenants/agency.ts'),
+    const [{ seedRestaurant }, { seedExperience }, { seedLegal }, { seedAgency }] = await Promise.all([
+      import('./tenants/restaurant.ts'), import('./tenants/experience.ts'), import('./tenants/legal.ts'), import('./tenants/agency.ts'),
     ])
     manifest.tenants.restaurant = await seedRestaurant(create)
     manifest.tenants.experience = await seedExperience(create)

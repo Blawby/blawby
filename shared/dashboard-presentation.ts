@@ -20,11 +20,18 @@ export const dashboardPresentation = dashboardPresentationSchema.parse({
 })
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 
+const positiveDimension = z.int().positive()
+export const calendarPresentationSchema = z.object({
+  title: z.string(), settings_label: z.string(), row_height: positiveDimension, home_column_width: positiveDimension,
+  day_column_width: positiveDimension, day_header_height: positiveDimension,
+  filter_control_height: positiveDimension, theme: dashboardPresentationSchema,
+})
+
 /** A dense operational grid: header controls share one toolbar above pinned dates. */
-export const calendarPresentation = {
+export const calendarPresentation = calendarPresentationSchema.parse({
   title: 'All homes', settings_label: 'Calendar settings', row_height: 48, home_column_width: 172,
   day_column_width: 64, day_header_height: 40, filter_control_height: 44, theme: dashboardPresentation,
-}
+})
 
 /** Map the server palettes to the web dashboard's semantic color tokens. */
 export function dashboardThemeStyle(presentation: DashboardPresentation) {

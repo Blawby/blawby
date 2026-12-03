@@ -1,3 +1,4 @@
+import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath } from '~/shared/messages-contract'
@@ -347,7 +348,7 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow, org
     const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id,
       ...(window.locationId ? { location_id: window.locationId } : {}) })}`
     return {
-      home, nights: nights.map(dashboardCalendarNight), to: route + '&month=' + window.from.slice(0, 7),
+      home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(dashboardCalendarNight), to: route + '&month=' + window.from.slice(0, 7),
       ...(can_edit_nights ? { night_editor: {
         path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
         to: route, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,

@@ -15,7 +15,7 @@ const calendarOperation = z.object({
 export const homeCalendarViewportSchema = z.object({
   organization_id: z.string().min(1),
   timezone: z.string().min(1),
-  today: calendarDate.optional(),
+  today: calendarDate,
   search: z.string().optional(),
   airbnb_setup: z.object({ to: path, label: z.string() }).optional(),
   viewport: calendarOperation,
@@ -56,7 +56,7 @@ const calendarStay = z.object({
 })
 
 const calendarHomeRow = z.object({
-  home: calendarHome, nights: z.array(calendarNight), to: path, night_editor: nightEditor.optional(),
+  home: calendarHome, currency_fraction_digits: z.int().min(0).max(3), nights: z.array(calendarNight), to: path, night_editor: nightEditor.optional(),
 })
 
 export const homeCalendarWindowSchema = calendarWindow.extend({

@@ -3,7 +3,7 @@ import {
   ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, useColorScheme, useWindowDimensions,
 } from 'react-native'
-import type { NativeScrollEvent, NativeSyntheticEvent, ViewToken } from 'react-native'
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
 import { homeCalendarViewportSchema } from '../../../../shared/home-calendar-viewport'
 import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
@@ -66,12 +66,13 @@ type RowProps = {
   offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Selected | null
   money: (amount: number, currency: string, digits: number) => string
   press: (row: CalendarRow, day?: string) => void
+  drag: (phase: 'start' | 'extend', row: CalendarRow, day: string) => void
   keyDown: (event: GridKeyEvent, row: CalendarRow, day: string) => void
 }
-type GridKeyEvent = { key: string; shiftKey: boolean; preventDefault(): void }
+type GridKeyEvent = Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]
 const nightId = (id: string, date: string) => 'night-' + id + '-' + date
 
-const HomeRow = memo(function HomeRow({ row, columns, bookings, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, money, press, keyDown }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, bookings, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, money, press, drag, keyDown }: RowProps) {
   const { home, nights } = row
   const picked = selected?.ids.includes(home.product_id) === true
   const cells: React.ReactNode[] = []
@@ -90,7 +91,15 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, left, homeWidth,
       accessibilityRole="button" accessibilityLabel={[home.internal_name, column.label, value].join(', ')}
       accessibilityState={{ selected: active, disabled: !night }}
       disabled={!night} onPress={() => press(row, column.date)}
-      {...(Platform.OS === 'web' ? { onKeyDown: (e: GridKeyEvent) => keyDown(e, row, column.date) } : {})}
+      {...(Platform.OS === 'web' ? {
+        onKeyDown: (e: GridKeyEvent) => keyDown(e, row, column.date),
+        onPointerDown: ({ nativeEvent }) => {
+          if (nativeEvent.pointerType === 'mouse' && nativeEvent.button === 0) drag('start', row, column.date)
+        },
+        onPointerEnter: ({ nativeEvent }) => {
+          if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', row, column.date)
+        },
+      } : {})}
       style={[styles.night, { width: cellWidth * span, height: rowHeight, borderColor: colors.border,
         backgroundColor: active ? colors.accent : colors.background }]}>
       <Text numberOfLines={1} style={[styles.nightText, booking && styles.booking, { color: active ? colors.background : colors.text },
@@ -133,7 +142,7 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
   const [origin, setOrigin] = useState(() => addLocalDays(position.current.firstDay, -runway))
   const [visible, setVisible] = useState(() => ({ first: position.current.firstDay, partial: false }))
   const [offset] = useState(() => new Animated.Value(runway * cellWidth))
-  const scroll = useRef<ScrollView>(null)
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const list = useRef<FlatList<CalendarRow>>(null)
   const pendingOffset = useRef<number | null>(runway * cellWidth)
   const pendingHome = useRef(restored?.position.firstHome)
@@ -214,7 +223,7 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
     const index = Math.floor(Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth)
     if (index < dayCount || index + 2 * dayCount > trackDays) jump(addLocalDays(trackOrigin.current, index))
   }
-  const rememberRows = useRef(({ viewableItems }: { viewableItems: ViewToken<CalendarRow>[] }) => {
+  const rememberRows = useRef(({ viewableItems }: { viewableItems: Array<{ item: CalendarRow; isViewable: boolean }> }) => {
     const top = viewableItems.find(item => item.isViewable)
     if (top) position.current.firstHome = top.item.home.product_id
   }).current
@@ -238,7 +247,26 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
       }
     }
   }
+  const dragStart = useRef<{ row: CalendarRow; day: string } | null>(null)
+  const dragged = useRef(false)
+  function drag(phase: 'start' | 'extend', row: CalendarRow, day: string) {
+    if (phase === 'start') {
+      dragged.current = false
+      dragStart.current = row.night_editor && !row.nights.get(day)?.booking_id ? { row, day } : null
+      return
+    }
+    const start = dragStart.current
+    if (!start || (start.day === day && start.row === row)) return
+    const first = rows.findIndex(item => item.home.product_id === start.row.home.product_id)
+    const last = rows.indexOf(row)
+    if (first < 0 || last < 0) return
+    const group = rows.slice(Math.min(first, last), Math.max(first, last) + 1)
+    if (group.some(item => !item.night_editor)) return
+    dragged.current = true
+    select({ ids: group.map(item => item.home.product_id), start: day < start.day ? day : start.day, end: day < start.day ? start.day : day })
+  }
   function press(row: CalendarRow, day?: string) {
+    if (day && dragged.current) { dragged.current = false; return }
     const id = row.home.product_id
     if (!day) {
       if (!selected || !row.night_editor) { void open(row.to); return }
@@ -256,15 +284,25 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
     } else select({ ids: [id], start: day, end: day })
   }
   function keyDown(event: GridKeyEvent, row: CalendarRow, day: string) {
-    if (event.key === 'Escape') { select(null); return }
+    if (event.nativeEvent.key === 'Escape') { select(null); return }
     const directions: Record<string, [number, number]> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }
-    const direction = directions[event.key]
+    const direction = directions[event.nativeEvent.key]
     if (!direction) return
     event.preventDefault()
     const index = Math.max(0, Math.min(rows.length - 1, rows.indexOf(row) + direction[0]))
     const next = rows[index]!
-    const date = addLocalDays(day, direction[1])
-    if (event.shiftKey && next.night_editor) {
+    let date = addLocalDays(day, direction[1])
+    if (direction[1] > 0) {
+      const id = row.nights.get(day)?.booking_id
+      const stay = id && data.bookings.get(id)
+      if (stay && stay.check_out_date > date) date = stay.check_out_date
+    }
+    const targetID = next.nights.get(date)?.booking_id
+    const targetStay = targetID && data.bookings.get(targetID)
+    if (targetStay && window && date >= window.from && date < window.to) {
+      date = targetStay.check_in_date < columns[0]!.date ? columns[0]!.date : targetStay.check_in_date
+    }
+    if (event.nativeEvent.shiftKey && next.night_editor) {
       const initial = selected ?? { ids: [row.home.product_id], start: day, end: day }
       select({ ids: [...new Set([...initial.ids, next.home.product_id])], start: date < initial.start ? date : initial.start, end: date < initial.start ? initial.start : date })
     }
@@ -278,7 +316,8 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
     const element = globalThis.document?.getElementById(focused.current)
     if (element) { element.focus({ preventScroll: true }); focused.current = undefined }
   }
-  return <View style={[styles.screen, { backgroundColor: colors.background }]}>
+  return <View style={[styles.screen, { backgroundColor: colors.background }]}
+    onPointerUp={() => { dragStart.current = null }} onPointerCancel={() => { dragStart.current = null }}>
     <View style={styles.toolbar}>
       <Control label={labels.previous} text="‹" colors={colors} action={() => jump(addLocalDays(visible.first, -dayCount))} />
       <Text accessibilityRole="header" style={[styles.month, { color: colors.text }]}>{format.month.format(new Date(visible.first + 'T00:00:00Z'))}</Text>
@@ -314,7 +353,7 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
             onContentSizeChange={() => { restoreRow(); focusCell() }}
             renderItem={({ item }) => <HomeRow row={item} columns={columns} bookings={data.bookings} left={left}
               homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
-              offset={offset} colors={colors} labels={labels} selected={selected} money={money} press={press} keyDown={keyDown} />}
+              offset={offset} colors={colors} labels={labels} selected={selected} money={money} press={press} drag={drag} keyDown={keyDown} />}
           />
         </View>
       </Animated.ScrollView>}

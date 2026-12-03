@@ -3,7 +3,8 @@ import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, use
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import type { DashboardLayoutAction, DashboardLayoutNode, ExpectedFields } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
-import { Layout } from './Layout'
+import { Layout, showsDeviceOffer } from './Layout'
+import { DocumentSheet } from './DocumentSheet'
 import { DocumentForm } from './DocumentForm'
 
 function matches(value: unknown, fields: ExpectedFields): boolean {
@@ -33,6 +34,7 @@ export function Dashboard({ host, documentPath, route, initialDocument, colorSch
   const lock = useRef(false)
   const latest = useRef(0)
   const first = useRef(initialDocument)
+  const painted = useRef(false)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   const refresh = useCallback(async () => {
@@ -113,12 +115,29 @@ export function Dashboard({ host, documentPath, route, initialDocument, colorSch
   }
   const screen = document?.screen
   const ink = screen?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  function renderNode(node: DashboardLayoutNode) {
+    if (!screen || !ink) return null
+    return <Layout key={node.id} node={node} styles={screen.layout.styles}
+      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} offer={offer ?? null} device={device}
+      busy={busy} action={perform} deviceAction={deviceAction} />
+  }
+  function onPaint(_width: number, height: number) {
+    if (height <= 0 || painted.current) return
+    painted.current = true
+    host.rendered?.().catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
+  }
+  const sheet = !dialog && screen?.sheet && showsDeviceOffer(offer, device) ? screen.sheet : undefined
   return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
-    {error ? <Pressable accessibilityRole="button" onPress={() => void refresh()}><Text accessibilityRole="alert" style={{ color: ink?.text, padding: 16 }}>{error}</Text></Pressable> : null}
-    {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled">
-      {[screen.layout.header, screen.layout.body].map(node => <Layout key={node.id} node={node} styles={screen.layout.styles}
-        ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} offer={offer ?? null} device={device} busy={busy} action={perform} deviceAction={deviceAction} />)}
+    {error && !sheet ? <Pressable accessibilityRole="button" onPress={() => void refresh()}><Text accessibilityRole="alert" style={{ color: ink?.text, padding: 16 }}>{error}</Text></Pressable> : null}
+    {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+      {renderNode(screen.layout.header)}
+      {renderNode(screen.layout.body)}
     </ScrollView> : !error && <ActivityIndicator />}
+    {sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} busy={busy}
+      dismiss={() => void perform(sheet.dismiss_action)}>
+      {renderNode(sheet.content)}
+      {error ? <Text accessibilityRole="alert" style={{ color: ink.text }}>{error}</Text> : null}
+    </DocumentSheet>}
     {dialog?.document && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
       close={async (returnTo, saved) => {
         setDialog(undefined)

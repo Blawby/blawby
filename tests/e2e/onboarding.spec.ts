@@ -254,11 +254,12 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const context = await (await page.request.get('/api/dashboard/context', { params: { org: created!.slug } })).json() as { organization: { subdomain: string | null } }
   expect(context.organization.subdomain).toBe(subdomain)
 
-  // A new business has nothing booked: Stripe remains an optional setup suggestion, and the site stays private until it is published.
-  await expect(page.getByTestId('today-title')).toHaveText('Nothing needs you today')
-  const payments = page.locator(`[data-item-id="payments.connect:${organizationId}"]`)
-  await expect(payments).toContainText('Set up payments')
-  await expect(payments.getByRole('link').first()).toHaveAttribute('href', /\/payments\/payout-method$/)
+  // A private site leads its owner's empty Today. Publishing is an explicit action.
+  const website = page.getByTestId('today-website')
+  await expect(website).toBeVisible()
+  await expect(website.getByRole('link', { name: 'Website preview', exact: true })).toBeVisible()
+  await expect(website.getByTestId('site-action')).toContainText(/publish/i)
+  await expect(page.getByTestId('today-list')).toHaveCount(0)
   const stillPrivate = await readLocalTenant(request, subdomain, '/')
   expect(stillPrivate.status()).toBe(404)
   expect(await stillPrivate.text()).not.toContain(name)

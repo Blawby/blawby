@@ -1,1 +1,1 @@
-export { Plus, ChevronRight, CircleCheck } from 'lucide-react-native'
+export { Plus, ChevronRight, CircleCheck, X } from 'lucide-react-native'

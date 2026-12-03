@@ -15,7 +15,7 @@ const { locale } = useI18n()
 const session = authClient.useSession()
 const push = usePushSubscription(() => session.value.data?.session)
 const invalidations = useDashboardInvalidations()
-const colorMode = useColorMode()
+const { value: colorMode } = usePlatformTheme()
 
 function snapshot(): DeviceSnapshot {
   return { status: push.status.value, dismissed: push.decided.value, registered: push.removable.value,

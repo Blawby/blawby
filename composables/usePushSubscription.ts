@@ -235,7 +235,7 @@ export function usePushSubscription(targetSession: MaybeRefOrGetter<PushSession 
 
   const status = computed<DeviceNotificationState>(() => {
     const current = state.value
-    if (!current.ready) return 'checking'
+    if (!current.ready || current.preparing) return 'checking'
     if (current.working) return current.working
     if (current.failure) return current.failure
     switch (current.availability) {

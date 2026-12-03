@@ -44,6 +44,9 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
     textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
   }
 }
+export function showsDeviceOffer(offer: NotificationOffer | null | undefined, device?: DeviceSnapshot) {
+  return Boolean(device && !device.dismissed && !device.registered && offer?.notification_control.states[device.status]?.show_in_offer)
+}
 export function Layout(props: Props) {
   const { node, styles, ink, device, offer, busy } = props
   const [width, setWidth] = useState(0)
@@ -53,14 +56,14 @@ export function Layout(props: Props) {
   const label = textStyle(s, ink)
   const current = device && offer?.notification_control.states[device.status]
   const detail = current?.show_offer_detail ? current.detail : undefined
-  if (node.condition === 'device_offer' && (!current?.show_in_offer || device?.dismissed || device?.registered)) return null
+  if (node.condition === 'device_offer' && !showsDeviceOffer(offer, device)) return null
   if (node.condition === 'device_detail' && !detail) return null
   if (node.condition === 'device_error' && !device?.error) return null
 
   const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} node={child} />
   const role = node.role === 'heading' ? 'header' : node.role as AccessibilityRole | undefined
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, accessibilityRole: role,
-    accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
+    'aria-selected': node.selected, accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
 
   if (node.binding === 'device_actions') return <>{current?.actions.map(action =>
     <Pressable key={action.kind} testID={node.id} accessibilityRole="button" disabled={busy}
@@ -72,10 +75,21 @@ export function Layout(props: Props) {
   if (node.kind === 'icon') {
     const Icon = icons[node.icon as keyof typeof icons]
     if (!Icon) throw new Error('Unrecognized dashboard icon ' + node.icon)
-    return <Icon size={s.width} color={label.color as string} accessible={false} />
+    return <Icon size={s.width} color={label.color as string} />
   }
-  if (node.kind === 'preview') return <View {...aria} style={[frame, { overflow: 'hidden' }]} pointerEvents="none">
-    <WebsitePreview url={new URL(node.url!, props.origin).href} label={node.accessibility_label} /></View>
+  if (node.kind === 'preview') {
+    const scale = s.preview_scale ?? 1
+    const size = (100 / scale + '%') as `${number}%`
+    const preview = <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0,
+      width: size, height: size, transformOrigin: 'top left', transform: [{ scale }] }}>
+      <WebsitePreview url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
+    </View>
+    const previewStyle = [frame, { overflow: 'hidden' } as const]
+    if (node.action) return <Pressable {...aria} accessibilityRole="link" style={previewStyle} onPress={() => props.action(node.action!)}>
+      <View pointerEvents="none" style={{ flex: 1 }}>{preview}</View>
+    </Pressable>
+    return <View {...aria} style={previewStyle} pointerEvents="none">{preview}</View>
+  }
   if (node.kind === 'grid') {
     const gap = s.gap ?? 0
     const columns = width < (s.single_column_below ?? 0) ? 1 : Math.max(1, Math.floor((width + gap) / ((s.min_column_width ?? width) + gap)))

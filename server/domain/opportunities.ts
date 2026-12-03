@@ -46,6 +46,17 @@ const FIRST_OFFERING = {
 } as const
 const FIRST_KINDS = JSON.stringify(Object.fromEntries(Object.entries(FIRST_OFFERING).map(([vertical, offering]) => [vertical, offering.kind])))
 
+/** The publication fact the first-run notification offer needs for a quiet workspace. */
+export function publishedFirstOfferingQuery(organization: { sql: string; params?: unknown[] }): BatchQuery {
+  return {
+    query: `SELECT EXISTS (
+      SELECT 1 FROM products p JOIN product_publications pp ON pp.organization_id = p.organization_id AND pp.product_id = p.id
+      WHERE p.organization_id = o.id AND p.active = 1 AND pp.published = 1 AND p.kind = json_extract(?, '$.' || o.vertical)
+    ) AS published FROM organization o WHERE o.id = ${organization.sql}`,
+    params: [FIRST_KINDS, ...organization.params ?? []],
+  }
+}
+
 interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number; first_menu_progress: string | null }
 
 /**

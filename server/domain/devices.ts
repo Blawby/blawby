@@ -19,6 +19,9 @@ export async function requireDeviceSession(event: H3Event) {
   if (!session) {
     throw new HTTPError({ statusCode: 401, message: 'A current session is required to register a device', data: { code: 'UNAUTHORIZED', field: 'session' } })
   }
+  if (session.session.impersonatedBy) {
+    throw new HTTPError({ statusCode: 403, message: 'Device registration is unavailable during impersonation', data: { code: 'FORBIDDEN' } })
+  }
   return { db: env.DB, userId: session.user.id, sessionId: session.session.id }
 }
 
@@ -92,18 +95,22 @@ function deviceAddress(device: DeviceRegistration): { column: 'token' | 'fid'; v
 
 export async function registerDevice(
   db: DbClient,
-  input: DeviceRegistration & { userId: string; sessionId: string },
-): Promise<void> {
+  input: DeviceRegistration & { userId: string; sessionId: string; resume?: boolean },
+): Promise<boolean> {
   const address = deviceAddress(input)
   const environment = input.kind === 'apns' ? deviceEnvironment(input.environment) : null
   const p256dh = input.kind === 'web' ? subscriptionKey(input.p256dh, 'p256dh') : null
   const auth = input.kind === 'web' ? subscriptionKey(input.auth, 'auth') : null
   // The Better Auth read authorizes the request. This same-statement guard
   // prevents a revoked or expired session from winning a later device write.
+  // Automatic reattach needs an existing registration for this account.
   const result = await execute(db, `
     INSERT INTO device_tokens (${address.column}, kind, user_id, session_id, environment, p256dh, auth)
     SELECT ?, ?, userId, id, ?, ?, ? FROM session
     WHERE id = ? AND userId = ? AND expiresAt > unixepoch()
+      AND (? = 0 OR EXISTS (
+        SELECT 1 FROM device_tokens d WHERE d.${address.column} = ? AND d.kind = ? AND d.user_id = session.userId
+      ))
     ON CONFLICT (${address.column}) DO UPDATE SET
       user_id = excluded.user_id,
       session_id = excluded.session_id,
@@ -111,10 +118,11 @@ export async function registerDevice(
       p256dh = excluded.p256dh,
       auth = excluded.auth,
       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-  `, [address.value, input.kind, environment, p256dh, auth, input.sessionId, input.userId])
-  if (result.meta.changes !== 1) {
-    throw new HTTPError({ statusCode: 401, message: 'A current session is required to register a device', data: { code: 'UNAUTHORIZED', field: 'session' } })
-  }
+  `, [address.value, input.kind, environment, p256dh, auth, input.sessionId, input.userId,
+    input.resume ? 1 : 0, address.value, input.kind])
+  if (result.meta.changes === 1) return true
+  if (input.resume) return false
+  throw new HTTPError({ statusCode: 401, message: 'A current session is required to register a device', data: { code: 'UNAUTHORIZED', field: 'session' } })
 }
 
 export async function unregisterDevice(

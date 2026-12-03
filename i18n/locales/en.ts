@@ -1005,6 +1005,27 @@ export default {
     }
   },
   "cms_metadata": {
+    "device_notifications": {
+      "title": "Device notifications",
+      "offer": "Get workspace notifications",
+      "assigned": "Get alerts about assigned work and team messages.",
+      "inquiry": "Get alerts when a new inquiry or team message arrives.",
+      "category": "Get alerts for new {category} and messages.",
+      "disable": "Turn off notifications",
+      "settings": "Open settings",
+      "checking": "Checking notifications on this device…",
+      "enabling": "Turning on notifications…",
+      "disabling": "Turning off notifications…",
+      "off": "Notifications are off on this device.",
+      "on": "Notifications are on for this device.",
+      "denied": "Notifications are blocked. Allow them in your browser or device settings.",
+      "home": "On iPhone or iPad, open Share, choose Add to Home Screen, then open Blawby from its Home Screen icon.",
+      "unsupported": "This device does not support push notifications.",
+      "unavailable": "Notifications are unavailable right now.",
+      "check_failed": "Notifications could not be checked on this device.",
+      "enable_failed": "Notifications could not be turned on.",
+      "disable_failed": "Notifications could not be turned off."
+    },
     "account": {
       "theme_system": "System",
       "theme_light": "Light",

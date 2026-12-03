@@ -1,5 +1,6 @@
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction } from '../../../shared/dashboard-layout'
+import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type HostRoute = Omit<RouteAction, 'kind'>
@@ -16,6 +17,7 @@ export interface DashboardHost {
   language: string
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
+  selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places'): Promise<void>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>
   subscribeRefresh(listener: () => void): () => void

@@ -355,7 +355,12 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow, org
       } } : {}),
     }
   })
-  const stays = calendar.stays.map(stay => ({ ...stay, ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }))
+  const locale = applicationLocale(event)
+  const stays = calendar.stays.map(stay => {
+    const count = stay.adults + stay.children
+    return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+      ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }
+  })
   const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
     manage: access.manage, presentation: calendarPresentation,
     ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
@@ -392,7 +397,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters' })
   const search = typeof query.q === 'string' ? query.q.trim() : ''
   if (from !== undefined && !isValidCalendarDate(from)) throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar date' })
-  const preloaded = event.context.dashboardCalendarPresence as { slug: string; calendar: import('~/shared/bookings').CalendarCapabilities } | undefined
+  const preloaded = event.context.dashboardCalendarPresence as { slug: string; calendar: import('~/shared/calendar-capabilities').CalendarCapabilities } | undefined
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
   const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
   const location = !productId && locationId ? calendarLocationQuery(locationId) : null
@@ -451,6 +456,8 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
       cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
       empty: text('nothing_scheduled'), no_price: text('no_price'), select_nights: text('select_nights'),
       search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),
+      minimum_nights: platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }),
+      month: text('month'), previous_year: text('previous_year'), next_year: text('next_year'), view: text('view'), places: text('places'),
     },
     ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
     ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),

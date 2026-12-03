@@ -44,7 +44,7 @@ export const calendarPresentationSchema = z.object({
 
 /** A dense operational grid: header controls share one toolbar above pinned dates. */
 export const calendarPresentation = calendarPresentationSchema.parse({
-  title: 'All homes', settings_label: 'Calendar settings', row_height: 48, home_column_width: 172,
+  title: 'All homes', settings_label: 'Calendar settings', row_height: 48, home_column_width: 188,
   day_column_width: 64, day_header_height: 40, filter_control_height: 44, theme: dashboardPresentation,
 })
 

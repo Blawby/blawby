@@ -1,4 +1,4 @@
-import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/bookings'
+import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { localizeWorkspaceDescription, workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardFetch, type DashboardRequestScope } from '~/composables/dashboardFetch'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'

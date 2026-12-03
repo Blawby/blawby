@@ -13,6 +13,7 @@ interface NativeProps extends Omit<DashboardProps, 'host'> {
   hostId: string
   apiBaseUrl: string
   language: string
+  calendarModeSelection?: boolean
 }
 
 const appearanceKey = 'blawby.appearance.colorScheme'
@@ -24,7 +25,7 @@ function readAppearance() {
   return Brownfield.getSharedStateValue<'light' | 'dark'>(appearanceKey)
 }
 
-function connect({ hostId, apiBaseUrl, language }: NativeProps) {
+function connect({ hostId, apiBaseUrl, language, calendarModeSelection }: NativeProps) {
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
   const refresh = new Set<() => void>()
   const deviceListeners = new Set<() => void>()
@@ -57,6 +58,7 @@ function connect({ hostId, apiBaseUrl, language }: NativeProps) {
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
     async openRoute(action) { await rpc('openRoute', { action }) },
+    selectCalendarMode: calendarModeSelection ? async mode => { await rpc('selectCalendarMode', { mode }) } : undefined,
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },
     subscribeRefresh(fn) { refresh.add(fn); return () => refresh.delete(fn) },
     subscribeDevice(fn) { deviceListeners.add(fn); return () => deviceListeners.delete(fn) },
@@ -96,7 +98,7 @@ function NativeToday(props: DashboardProps) {
 
 export function NativeDashboard(props: NativeProps) {
   const appearance = useSyncExternalStore(subscribeAppearance, readAppearance)
-  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.language])
+  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.language, props.calendarModeSelection])
   const [active, setActive] = React.useState<typeof connection>()
   useEffect(() => {
     const stop = connection.start()

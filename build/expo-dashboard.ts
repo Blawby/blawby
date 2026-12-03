@@ -18,6 +18,7 @@ export function expoDashboard(): Plugin {
       const entry = resolve(root, source.slice(prefix.length))
       const result = await build({
         entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'esm',
+        loader: { '.png': 'dataurl' },
         platform: 'browser', target: 'es2022', jsx: 'automatic',
         conditions: ['browser'], alias: { 'react-native': 'react-native-web' },
         resolveExtensions: ['.web.tsx', '.web.ts', '.web.js', '.tsx', '.ts', '.jsx', '.js', '.json'],

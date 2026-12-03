@@ -312,7 +312,7 @@ export const calendarSessionsKey = Symbol('calendar-sessions') as InjectionKey<{
 </script>
 
 <script setup lang="ts">
-import type { CalendarCapabilities } from '~/shared/bookings'
+import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { NuxtLink } from '#components'
 import { CalendarDate, getDayOfWeek, getLocalTimeZone, parseDate, today } from '@internationalized/date'

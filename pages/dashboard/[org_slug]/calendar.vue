@@ -17,7 +17,8 @@
 </template>
 
 <script setup lang="ts">
-import { STAY_CALENDAR_DAYS, calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS } from '~/shared/bookings'
+import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/calendar-capabilities'
 import CalendarPage from '~/components/dashboard/CalendarPage.vue'
 import StayNightCalendar from '~/components/dashboard/StayNightCalendar.vue'
 import type { StayHome } from '~/server/domain/stays'

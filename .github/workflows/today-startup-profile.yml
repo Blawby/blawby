@@ -1,0 +1,79 @@
+name: Today Worker startup profile
+
+on:
+  push:
+    branches: [codex/today-staging-startup-profile]
+    paths: [.github/workflows/today-startup-profile.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --user 1001
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rejected-today
+            ref: 122a4f3c9a47dc83ffe84a5d0fcb04fc1a97119a
+          - name: last-accepted
+            ref: c5361d2cf593c2a5c3cf193eba0bae3442aa1666
+    env:
+      YARN_ENABLE_GLOBAL_CACHE: "false"
+      YARN_CACHE_FOLDER: .yarn/cache
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY_TEST }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET_STAGING }}
+      NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+      NUXT_PUBLIC_PLATFORM_DOMAIN: https://staging.blawby.com
+      NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: https://blawby.com
+      NUXT_PUBLIC_APP_NAME: Blawby
+      NUXT_PUBLIC_SITE_URL: https://staging.blawby.com
+      NUXT_PUBLIC_HELP_URL: https://staging.blawby.com/help
+      NUXT_PUBLIC_WHATSAPP_NUMBER: "16197200000"
+      BETTER_AUTH_URL: https://staging.blawby.com
+      MCP_BASE_URL: https://staging.blawby.com
+      PLAYWRIGHT_PREVIEW_URL: https://staging.blawby.com
+      PLAYWRIGHT_WORKERS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.18.1"
+      - run: corepack enable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: dependencies
+        with:
+          path: .yarn/cache
+          key: yarn-playwright-${{ runner.os }}-${{ hashFiles('yarn.lock', '.yarnrc.yml') }}
+      - run: corepack yarn install --immutable
+      - name: Build the staging Worker
+        run: corepack yarn build
+      - name: Profile the Worker locally on the runner
+        shell: bash
+        run: |
+          mkdir -p startup-evidence
+          set -euo pipefail
+          git rev-parse HEAD > startup-evidence/commit
+          corepack yarn wrangler check startup --args="--env staging --strict" | tee startup-evidence/summary.log
+      - name: Retain the startup profile
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d .wrangler ]]; then
+            find .wrangler -name '*.cpuprofile' -exec cp {} startup-evidence/ \;
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: startup-profile-${{ matrix.name }}
+          path: startup-evidence/
+          retention-days: 14
+          if-no-files-found: error

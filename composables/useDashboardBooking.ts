@@ -84,7 +84,8 @@ export function isAccountNightBooking(value: unknown): value is AccountNightBook
 const RESERVATION_HOLD_MS = 30_000
 
 function useDashboardReservationReads(scope: DashboardRequestScope) {
-  const { locale } = useI18n()
+  // Route middleware reads reservations too, where no component owns useI18n.
+  const locale = useNuxtApp().$appLocale
   const session = authClient.useSession()
   const realtime = useDashboardInvalidations()
   const reader = () => session.value.data?.user.id
@@ -146,7 +147,7 @@ export function useDashboardReservationPrefetch() {
 }
 
 export function useDashboardReservation(scope: DashboardRequestScope, bookingId: string) {
-  const { locale } = useI18n()
+  const locale = useNuxtApp().$appLocale
   const reads = import.meta.client ? useDashboardReservationReads(scope) : undefined
   const request = useAsyncData(dashboardBookingKey(scope.orgSlug, bookingId), async (_app, { signal }) => {
     if (import.meta.server) {

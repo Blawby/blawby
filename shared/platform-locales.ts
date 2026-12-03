@@ -35,22 +35,37 @@ const CATALOGS: Record<string, unknown> = {
   'zh-Hant': traditionalChineseMessages,
 }
 
-const englishMessages = Object.freeze(flattenLocaleManifest(englishManifest))
-
 function nativeLabel(locale: string): string {
   const label = new Intl.DisplayNames(locale, { type: 'language' }).of(locale)
   if (!label) throw new Error(`No language name for platform locale ${locale}`)
   return label
 }
 
+function bundledLocale(locale: string, loadMessages: () => Record<string, string>): PlatformLocale {
+  let messages: PlatformLocale['messages'] | undefined
+  return {
+    locale, label: nativeLabel(locale), direction: 'ltr',
+    get messages() {
+      messages ??= Object.freeze(loadMessages())
+      return messages
+    },
+  }
+}
+
+const english = bundledLocale('en', () => flattenLocaleManifest(englishManifest))
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
-  { locale: 'en', label: nativeLabel('en'), direction: 'ltr', messages: englishMessages },
-  ...Object.entries(CATALOGS).map(([locale, catalog]): PlatformLocale => {
-    const validation = validateLocaleCatalog(englishMessages, catalog, { complete: true })
+  english,
+  ...Object.entries(CATALOGS).map(([locale, catalog]) => bundledLocale(locale, () => {
+    const validation = validateLocaleCatalog(english.messages, catalog, { complete: true })
     if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
-    return { locale, label: nativeLabel(locale), direction: 'ltr', messages: Object.freeze(validation.messages) }
-  }),
+    return validation.messages
+  })),
 ])
+
+/** The build validates every catalog before request-time loading. */
+export function validateBundledPlatformLocales() {
+  for (const locale of PLATFORM_LOCALES) void locale.messages
+}
 
 export function platformLocale(locale: string): PlatformLocale | null {
   return PLATFORM_LOCALES.find(candidate => candidate.locale === locale) ?? null
@@ -71,11 +86,16 @@ export function createPlatformI18n(locale: string) {
 }
 
 // These composers only read bundled catalogs. No request can change their locale or messages.
-const translators = Object.fromEntries(PLATFORM_LOCALES.map(catalog => [catalog.locale, createPlatformI18n(catalog.locale).global.t]))
+const translators = new Map<string, ReturnType<typeof createPlatformI18n>['global']['t']>()
 
 export function platformText(locale: string, key: string, values: Record<string, string | number> = {}): string {
   const catalog = platformLocale(locale)
   if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
   if (!Object.hasOwn(catalog.messages, key)) throw new Error(`Platform locale ${locale} is missing ${key}`)
-  return translators[locale]!(key, values)
+  let translate = translators.get(locale)
+  if (!translate) {
+    translate = createPlatformI18n(locale).global.t
+    translators.set(locale, translate)
+  }
+  return translate(key, values)
 }

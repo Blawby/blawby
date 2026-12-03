@@ -143,7 +143,7 @@ export default defineHandler(async (event) => {
       occurredAt: boundedOccurrence(body.occurred_at, now),
       now,
     })
-    const ga4Delivery = await zarazPageviewDelivery(db, { eventId: body.event_id, organizationId, sessionId, cookieHeader: event.req.headers.get('cookie') ?? '' })
+    const ga4Delivery = await zarazPageviewDelivery(db, { eventId: body.event_id, organizationId, sessionId })
     return jsonResponse({
       ok: true,
       ga4_delivery: ga4Delivery.dispatch

@@ -308,7 +308,7 @@ function upsertGa4Tool(
 ) {
   const existing = input.existing
   const template = input.template ?? (existing?.defaultFields ? existing : ga4ToolTemplate(config))
-  config.tools[key] = {
+  const tool: ZarazTool = {
     ...template,
     ...existing,
     component: 'google-analytics_v4',
@@ -320,12 +320,13 @@ function upsertGa4Tool(
       ...zarazFieldMap(existing?.defaultFields),
       user_id: '{{ client.user_id }}',
     },
-    defaultPurpose: ZARAZ_ANALYTICS_PURPOSE_ID,
     vendorName: GOOGLE_VENDOR_NAME,
     vendorPolicyUrl: GOOGLE_VENDOR_POLICY_URL,
     blockingTriggers: input.blockingTriggers,
     actions: scopeActionsToTrigger(existing?.actions ?? template?.actions, input.pageviewTriggerKey, input.tracksTriggerKey),
   }
+  delete tool.defaultPurpose
+  config.tools[key] = tool
 }
 
 function upsertTenantZarazAnalytics(

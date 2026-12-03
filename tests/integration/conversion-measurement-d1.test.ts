@@ -130,8 +130,8 @@ test('consent is enforced for GA delivery and withdrawal erases stored identifie
     await recordTenantPageview(db, { eventId: 'browser-pageview', organizationId: 'org-platform', timezone: 'Asia/Bangkok', sessionId: SESSION, visitorId: VISITOR,
       pagePath: '/', locale: 'en', referrerHost: null, attribution: {}, internalHosts: ['platform.example'], userAgent: 'Desktop', ipHash: 'h',
       country: null, region: null, city: null, locationId: null, pageId: null, pageType: null, recipe: null, now: '2026-09-10T03:00:00.000Z' })
-    // A consenting visitor's pageview is handed to Zaraz by the browser; the browser's receipt is the record, once.
-    const handoff = { eventId: 'browser-pageview', organizationId: 'org-platform', sessionId: SESSION, cookieHeader: `kc_analytics_consent=${encodeURIComponent('{"kc_analytics":true}')}` }
+    // A configured org's pageview is handed to Zaraz by the browser regardless of cookie consent (Zaraz enforces Consent Mode v2); the browser's receipt is the record, once.
+    const handoff = { eventId: 'browser-pageview', organizationId: 'org-platform', sessionId: SESSION }
     assert.deepEqual(await zarazPageviewDelivery(db, handoff), { dispatch: true })
     assert.equal(await readGa4Delivery(db, handoff.eventId), null)
     assert.equal(await recordZarazPageviewReceipt(db, { ...handoff, sessionId: 'other-session', status: 'dispatched' }), false)
@@ -139,20 +139,14 @@ test('consent is enforced for GA delivery and withdrawal erases stored identifie
     assert.equal((await readGa4Delivery(db, handoff.eventId))?.status, 'dispatched')
     assert.equal(await recordZarazPageviewReceipt(db, { ...handoff, status: 'failed' }), false)
     assert.equal((await readGa4Delivery(db, handoff.eventId))?.status, 'dispatched')
-    // A visitor who declined is not handed over, and the pageview says why.
-    await recordTenantPageview(db, { eventId: 'declined-pageview', organizationId: 'org-platform', timezone: 'Asia/Bangkok', sessionId: SESSION, visitorId: VISITOR,
-      pagePath: '/', locale: 'en', referrerHost: null, attribution: {}, internalHosts: ['platform.example'], userAgent: 'Desktop', ipHash: 'h',
+    // An organization without a configured GA4 property is not handed over and records not_configured.
+    await db.prepare(`INSERT INTO organization (id, name, slug, subdomain, settings_json, default_currency, timezone) VALUES ('org-no-ga4', 'No GA4', 'no-ga4', 'no-ga4', '{}', 'USD', 'UTC')`).run()
+    await recordTenantPageview(db, { eventId: 'unconfigured-pageview', organizationId: 'org-no-ga4', timezone: 'UTC', sessionId: SESSION, visitorId: VISITOR,
+      pagePath: '/', locale: 'en', referrerHost: null, attribution: {}, internalHosts: ['no-ga4.example'], userAgent: 'Desktop', ipHash: 'h',
       country: null, region: null, city: null, locationId: null, pageId: null, pageType: null, recipe: null, now: '2026-09-10T03:01:00.000Z' })
-    assert.deepEqual(await zarazPageviewDelivery(db, { ...handoff, eventId: 'declined-pageview', cookieHeader: `kc_analytics_consent=${encodeURIComponent('{"kc_analytics":false}')}` }), { dispatch: false, status: 'consent_rejected' })
-    assert.equal((await readGa4Delivery(db, 'declined-pageview'))?.status, 'consent_rejected')
-    assert.equal(await recordZarazPageviewReceipt(db, { ...handoff, eventId: 'declined-pageview', status: 'dispatched' }), false)
-    // A visitor who has not yet decided is pending (no_consent_context) and transitions forward once consent is accepted on that page.
-    await recordTenantPageview(db, { eventId: 'pending-pageview', organizationId: 'org-platform', timezone: 'Asia/Bangkok', sessionId: SESSION, visitorId: VISITOR,
-      pagePath: '/landing?gclid=test', locale: 'en', referrerHost: null, attribution: {}, internalHosts: ['platform.example'], userAgent: 'Desktop', ipHash: 'h',
-      country: null, region: null, city: null, locationId: null, pageId: null, pageType: null, recipe: null, now: '2026-09-10T03:02:00.000Z' })
-    assert.deepEqual(await zarazPageviewDelivery(db, { ...handoff, eventId: 'pending-pageview', cookieHeader: '' }), { dispatch: false, status: 'no_consent_context' })
-    assert.equal(await recordZarazPageviewReceipt(db, { ...handoff, eventId: 'pending-pageview', status: 'dispatched' }), true)
-    assert.equal((await readGa4Delivery(db, 'pending-pageview'))?.status, 'dispatched')
+    assert.deepEqual(await zarazPageviewDelivery(db, { ...handoff, eventId: 'unconfigured-pageview', organizationId: 'org-no-ga4' }), { dispatch: false, status: 'not_configured' })
+    assert.equal((await readGa4Delivery(db, 'unconfigured-pageview'))?.status, 'not_configured')
+    assert.equal(await recordZarazPageviewReceipt(db, { ...handoff, eventId: 'unconfigured-pageview', organizationId: 'org-no-ga4', status: 'dispatched' }), false)
     // The native events exist regardless of the consent decision.
     assert.equal(await db.prepare("SELECT count(*) FROM analytics_events WHERE json_extract(payload_json, '$.event_name') = 'sign_up'").first('count(*)'), 2)
     const accepted = await recordAndDeliverConversion({ GA4_API_SECRET: 'secret' }, db, request('{"kc_analytics":true}'), { ...signup('user-c') })

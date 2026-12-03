@@ -1,14 +1,11 @@
 import { parseCookie } from 'cookie-es'
+import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME } from '../shared/zaraz-consent-mode'
 
-export const ZARAZ_ANALYTICS_PURPOSE_ID = 'kc_analytics'
+export { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME }
 
-// Zaraz owns this cookie: it holds the visitor's answer for every purpose. Its
-// presence means the visitor has answered, so the notice runs only when absent.
-export const ZARAZ_CONSENT_COOKIE_NAME = 'kc_analytics_consent'
-
-// The one optional tool Zaraz loads is Google Analytics; this purpose is its
-// only switch. Blawby's first-party measurement (/api/analytics/track) is
-// not a Zaraz tool and does not read this consent.
+// GA4 tools run in Cloudflare Zaraz under Google Consent Mode v2 (cookieless
+// pings when denied; full cookies only when accepted). Server-side Measurement
+// Protocol and _ga identifiers stay gated on `readAnalyticsConsent === 'accepted'`.
 /**
  * The event name the collector sends to Zaraz once the native pageview is accepted. The GA4
  * pageview action fires on a trigger that matches exactly this event and on nothing else, so Google

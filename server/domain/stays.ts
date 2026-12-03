@@ -515,7 +515,7 @@ async function stayHomesWhere(db: DbClient, organizationId: string, productId: s
 }
 
 /** The same complete home read serves the domain, API and private document. */
-function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | null, scope: { sql: string; params: string[] }) {
+function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }) {
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   const homes = stayHomeQueries(organization, productId, scope)
   const ids = { query: `SELECT product_id FROM (${homes[0].query})`, params: homes[0].params }
@@ -531,7 +531,7 @@ function prepareStayHomesRead(organizationId: string | { sql: string }, productI
   } }
 }
 
-export function prepareStayHomesDocument(productId: string | null, locationId?: string) {
+export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string) {
   const scope = { sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}
     OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] }
   return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, scope)
@@ -1490,7 +1490,7 @@ export function prepareStayCalendar(
     mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: { sql: homes.query, params: homes.params } }),
   ]
   return {
-    queries: [bookings, ...nightQueries, ...homeQueries],
+    homes, queries: [bookings, ...nightQueries, ...homeQueries],
     read([bookingRows, ...rows]: D1Result[], manage: boolean, window: { from: string; to: string } = input) {
       const records = bookingRows!.results as BookedRecordInRange[]
       const listed = homesWithPhotosFrom(rows.slice(nightQueries.length), (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))

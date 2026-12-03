@@ -322,8 +322,8 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow, org
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null,
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights' })
-  const context = includeHomes ? prepareStayHomesDocument(window.productId ?? null, window.locationId) : null
-  const connection = includeHomes ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
+  const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
+  const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, [
@@ -339,7 +339,7 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow, org
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'HOME_NOT_FOUND' } })
   }
   if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'HOME_NOT_FOUND' } })
-  const airbnb = connection && !window.productId && !window.locationId && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
+  const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
     ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
   const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
   const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
@@ -375,7 +375,7 @@ export async function dashboardBookingCalendar(event: H3Event, query: BookingLis
   if (window.to > addLocalDays(window.from, STAY_CALENDAR_DAYS)) {
     throw new HTTPError({ statusCode: 422, message: `Choose at most ${STAY_CALENDAR_DAYS} calendar days`, data: { code: 'INVALID_BOOKING_FILTER', field: 'to' } })
   }
-  if (query.include_homes !== undefined && (query.include_homes !== 'true' || window.productIds)) throw new HTTPError({ statusCode: 400, message: 'include_homes must be true', data: { code: 'INVALID_CALENDAR_CONTEXT', field: 'include_homes' } })
+  if (query.include_homes !== undefined && query.include_homes !== 'true') throw new HTTPError({ statusCode: 400, message: 'include_homes must be true', data: { code: 'INVALID_CALENDAR_CONTEXT', field: 'include_homes' } })
   if (query.place_kind !== undefined && (query.place_kind !== 'location' || window.unit !== 'slot' || !window.locationId || window.productId)) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a calendar location', data: { code: 'INVALID_BOOKING_FILTER', field: 'place_kind' } })
   }

@@ -72,7 +72,7 @@ export function proposedOnboardingSubdomain(answers: z.infer<typeof onboardingAn
   return answers.savedSubdomain ?? (answers.subdomain ?? onboardingSubdomainCandidate(answers.name.trim())).trim().toLowerCase()
 }
 
-export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, options: { includedDomain?: string; subdomainTaken?: boolean; verticals?: ReadonlySet<string> | null } = {}): OnboardingFlow {
+export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, options: { includedDomain?: string; subdomainTaken?: boolean } = {}): OnboardingFlow {
   const country = getPhoneCountry(answers.country)?.code ?? ''
   const proposedTimezone = singleTimezoneForCountry(country)
   const proposedCurrency = currencyForCountry(country)
@@ -160,12 +160,12 @@ export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, optio
     timezones,
     bookingChoices: lodging ? LODGING_BOOKING_CHOICES : [],
     languages: PLATFORM_LOCALES.map(({ locale, label }) => ({ value: locale, label, icon: 'i-lucide-languages' })),
-    businessTypes: ALL_VERTICALS.filter(value => !options.verticals || options.verticals.has(value)).map(value => ({ value, ...presentation[value] })),
+    businessTypes: ALL_VERTICALS.map(value => ({ value, ...presentation[value] })),
   }
 }
 
 /** The first read and later answers evaluate the same flow and organization slug rules. */
-export async function readOnboardingFlow(env: CloudflareEnv, answers: z.infer<typeof onboardingAnswers>, options: { validateSubdomain: boolean; verticals?: ReadonlySet<string> | null } = { validateSubdomain: true }) {
+export async function readOnboardingFlow(env: CloudflareEnv, answers: z.infer<typeof onboardingAnswers>, options: { validateSubdomain: boolean } = { validateSubdomain: true }) {
   const slug = proposedOnboardingSubdomain(answers)
   let subdomainTaken: boolean | undefined
   if (options.validateSubdomain && answers.name.trim() && !answers.savedSubdomain && isOnboardingSubdomain(slug)) {
@@ -178,5 +178,5 @@ export async function readOnboardingFlow(env: CloudflareEnv, answers: z.infer<ty
     }
   }
   const domain = platformHostname(env)
-  return onboardingFlow(answers, { includedDomain: domain.includes('.') && !domain.includes(':') ? domain : undefined, subdomainTaken, verticals: options.verticals })
+  return onboardingFlow(answers, { includedDomain: domain.includes('.') && !domain.includes(':') ? domain : undefined, subdomainTaken })
 }

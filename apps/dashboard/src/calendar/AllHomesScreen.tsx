@@ -17,7 +17,8 @@ type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
 type Colors = Document['presentation']['theme']['light']
 type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark' }
-type Position = { firstDay: string; dayFraction: number; firstHome?: string }
+type RowPosition = { home: string; fraction: number; atEnd: boolean }
+type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type Selected = { ids: string[]; start: string; end: string }
 type Column = { date: string; weekday: string; day: string; label: string; today: boolean }
 type NightPrice = { visible: string; spoken: string }
@@ -184,7 +185,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   const [restored] = useState(() => returnTo?.scope === scope ? returnTo : undefined)
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true; returnTo = undefined; return () => { mounted.current = false } }, [])
-  const firstHome = useRef(restored?.position.firstHome)
+  const rowPosition = useRef(restored?.position.row)
   const [search, setSearch] = useState(restored?.search ?? document.search ?? '')
   const [showSearch, setShowSearch] = useState(false)
   const [picker, setPicker] = useState<'month' | 'view'>()
@@ -214,13 +215,14 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     if (!next) needsAlignment.current = true
     scroll.current = next
   }, [])
-  const pendingHome = useRef(restored?.position.firstHome)
+  const pendingRow = useRef(restored?.position.row)
+  const listSize = useRef({ viewport: 0, content: 0 })
   const dragStart = useRef<{ row: CalendarRow; day: string } | null>(null)
   const dragged = useRef(false)
   const setList = useCallback((next: FlatList<CalendarRow> | null) => {
     if (!next && list.current) {
-      // Restore by home ID after reauthorization, without rendering the retired rows.
-      pendingHome.current = firstHome.current
+      pendingRow.current = rowPosition.current
+      listSize.current = { viewport: 0, content: 0 }
       dragStart.current = null
       dragged.current = false
     }
@@ -332,21 +334,40 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     const index = Math.floor(next)
     if (index < dayCount || index + 2 * dayCount > trackDays) jump(addLocalDays(trackOrigin.current, index), next - index)
   }
-  const rememberRows = useRef(({ viewableItems }: { viewableItems: Array<{ item: CalendarRow; isViewable: boolean }> }) => {
-    if (pendingHome.current) return
-    const top = viewableItems.find(item => item.isViewable)
-    if (top) firstHome.current = top.item.home.product_id
-  }).current
+  const rememberRow = useCallback((offset: number, maxOffset: number) => {
+    const y = Math.min(maxOffset, Math.max(0, offset))
+    const index = Math.floor(y / rowHeight)
+    const home = rows[index]?.home.product_id
+    rowPosition.current = home ? { home, fraction: y / rowHeight - index, atEnd: maxOffset > 0 && maxOffset - y <= 1 } : undefined
+  }, [rows, rowHeight])
+  const onRowScroll = useCallback(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentSize, contentOffset } = nativeEvent
+    // A resize can issue scroll events before the new list layout is measured.
+    if (pendingRow.current || layoutMeasurement.height <= 0 || Math.abs(layoutMeasurement.height - listSize.current.viewport) > 1) return
+    rememberRow(contentOffset.y, Math.max(0, contentSize.height - layoutMeasurement.height))
+  }, [rememberRow])
   const restoreRow = useCallback(() => {
-    if (!pendingHome.current || !list.current || !rows.length) return
-    const index = rows.findIndex(row => row.home.product_id === pendingHome.current)
-    pendingHome.current = undefined
-    if (index >= 0) list.current.scrollToIndex({ index, animated: false })
-    else firstHome.current = undefined
-  }, [rows])
+    const anchor = pendingRow.current
+    const { viewport, content } = listSize.current
+    if (!anchor || !list.current || viewport <= 0 || content <= 0) return
+    const index = rows.findIndex(row => row.home.product_id === anchor.home)
+    pendingRow.current = undefined
+    const maxOffset = Math.max(0, content - viewport)
+    // Keep the last homes in view when the selection footer changes the viewport height.
+    const y = index < 0 ? 0 : anchor.atEnd ? maxOffset : Math.min(maxOffset, (index + anchor.fraction) * rowHeight)
+    list.current.scrollToOffset({ offset: y, animated: false })
+    rememberRow(y, maxOffset)
+  }, [rememberRow, rows, rowHeight])
+  const resizeRows = useCallback((axis: 'viewport' | 'content', size: number) => {
+    const measurement = listSize.current
+    if (size <= 0 || measurement[axis] === size) return
+    if (axis === 'viewport' && measurement.viewport > 0 && !pendingRow.current) pendingRow.current = rowPosition.current
+    measurement[axis] = size
+    restoreRow()
+  }, [restoreRow])
   const open = useCallback(async (to: string, query?: Record<string, string>) => {
     const index = Math.floor(liveColumn.current)
-    const position = { firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, firstHome: firstHome.current }
+    const position = { firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, row: pendingRow.current ?? rowPosition.current }
     returnTo = { scope, position, selected, search }
     setActionError('')
     try {
@@ -430,10 +451,10 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   }, [focusCell, jump, rows, selected, window])
   const rowLayout = useCallback((_: ArrayLike<CalendarRow> | null | undefined, index: number) =>
     ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight])
-  const updateRows = useCallback((width: number, height: number) => {
-    if (width > 0 && height > 0) restoreRow()
+  const updateRows = useCallback((_: number, height: number) => {
+    resizeRows('content', height)
     focusCell()
-  }, [restoreRow, focusCell])
+  }, [resizeRows, focusCell])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
     <HomeRow row={item} columns={columns} bookings={data.bookings} bars={bars.get(item.home.product_id)} labelInset={labelInset} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
@@ -450,7 +471,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   const addStay = !refreshing && document.add_stay_to
   function filterHomes(text: string) {
     focused.current = undefined
-    firstHome.current = pendingHome.current = undefined
+    rowPosition.current = pendingRow.current = undefined
     setSearch(text)
     list.current?.scrollToOffset({ offset: 0, animated: false })
   }
@@ -586,7 +607,8 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
           {rows.length > 0 && <FlatList ref={setList} data={rows} testID="all-homes-grid" nestedScrollEnabled
             getItemLayout={rowLayout}
             initialNumToRender={Math.max(1, Math.ceil(layout.height / rowHeight))}
-            windowSize={3} keyExtractor={homeKey} onViewableItemsChanged={rememberRows}
+            windowSize={3} keyExtractor={homeKey} onScroll={onRowScroll} scrollEventThrottle={16}
+            onLayout={({ nativeEvent: { layout: box } }) => resizeRows('viewport', box.height)}
             onContentSizeChange={updateRows} renderItem={renderRow}
           />}
         </View>
@@ -596,7 +618,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
         {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>
-    {selected && (refreshing || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+    {selected && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
       <Text style={{color: colors.text}}>{selected.start} – {selected.end}</Text>
       <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length} action={() => {
         const first = selectedRows[0]!

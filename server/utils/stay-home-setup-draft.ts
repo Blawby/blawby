@@ -7,20 +7,20 @@ import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server
 import { parsePostalAddress } from '~/utils/postal-address'
 import { isCurrencyCode } from '~/shared/currencies'
 import { stayHomeDraftInput, STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_TITLE_LIMIT, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, type StayHomeDraftInput, type StayHomeSetupResponse } from '~/shared/stay-home-setup'
-import { STAY_AMENITIES, STAY_AMENITY_GROUPS, STAY_LISTING_TYPES, STAY_PROPERTY_TYPE_GROUPS, STAY_PROPERTY_TYPES } from '~/shared/stay-listing'
+import { stayAmenities, stayAmenityGroups, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
-import { STAY_SAFETY_FIELDS, STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
+import { staySafetyFields, STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
 import { currencySymbol } from '~/server/utils/offering-setup'
 
-const propertyChoices = Object.entries(STAY_PROPERTY_TYPES).map(([value, { label, icon }]) => ({
+const propertyChoices = Object.entries(stayPropertyTypes()).map(([value, { label, icon }]) => ({
   value,
   label: value === 'house' ? 'House' : value === 'apartment' ? 'Apartment' : label,
   icon,
 }))
 const prominentTypes = ['house', 'apartment']
 const typesByName = propertyChoices.filter(choice => !prominentTypes.includes(choice.value)).sort((a, b) => a.label.localeCompare(b.label, 'en'))
-export const propertyGroups = Object.entries(STAY_PROPERTY_TYPE_GROUPS)
+export const propertyGroups = Object.entries(stayPropertyTypeGroups())
 
 export const highlightChoices = [
   { value: 'peaceful', label: 'Peaceful', icon: 'i-lucide-leaf', line: 'Slow down and unwind in a peaceful setting.' },
@@ -31,7 +31,7 @@ export const highlightChoices = [
   { value: 'spacious', label: 'Spacious', icon: 'i-lucide-expand', line: 'Settle in with plenty of room to spread out.' },
 ]
 export const disclosures = (['exterior_security_cameras', 'noise_decibel_monitors', 'weapons_on_property'] as const).map(key => ({
-  key, label: STAY_SAFETY_FIELDS[key].name, required: false, detail_key: STAY_SAFETY_FIELDS[key].detailsKey,
+  key, label: staySafetyFields()[key].name, required: false, detail_key: staySafetyFields()[key].detailsKey,
 }))
 const priceFields = [
   { key: 'base_price', label: 'Base price', required: true },
@@ -51,7 +51,7 @@ export const stayHomeSetupSteps = [
   ] },
   { id: 'property', title: 'Which of these best describes your place?', action: 'Next',
     choices: [...prominentTypes.map(type => propertyChoices.find(choice => choice.value === type)!), ...typesByName] },
-  { id: 'access', title: 'What space will guests have?', action: 'Next', choices: Object.entries(STAY_LISTING_TYPES).map(([value, type]) => ({
+  { id: 'access', title: 'What space will guests have?', action: 'Next', choices: Object.entries(stayListingTypes()).map(([value, type]) => ({
     value, label: value === 'private_room' ? 'Private room' : type.label, detail: type.description,
     icon: value === 'entire_place' ? 'i-lucide-house' : value === 'private_room' ? 'i-lucide-door-closed' : 'i-lucide-bed-double',
   })) },
@@ -64,8 +64,8 @@ export const stayHomeSetupSteps = [
     { key: 'bathrooms', label: 'Bathrooms', min: 0, max: 50, step: 0.5 },
   ] },
   { id: 'amenities', title: 'Tell guests what your place offers', action: 'Next',
-    groups: Object.values(STAY_AMENITY_GROUPS).map(group => ({
-      label: group.label, choices: group.amenities.map(value => ({ value, label: STAY_AMENITIES[value].label, icon: STAY_AMENITIES[value].icon, symbol: STAY_AMENITIES[value].symbol })),
+    groups: Object.values(stayAmenityGroups()).map(group => ({
+      label: group.label, choices: group.amenities.map(value => ({ value, label: stayAmenities()[value].label, icon: stayAmenities()[value].icon, symbol: stayAmenities()[value].symbol })),
     })) },
   { id: 'photos', title: 'Add photos of your place', action: 'Next', max_photos: MAX_ORDERED_MEDIA_ASSETS },
   { id: 'title', title: 'Give your listing a title', action: 'Next', name_label: 'Listing title', max_length: STAY_SETUP_TITLE_LIMIT },

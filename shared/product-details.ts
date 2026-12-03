@@ -1,5 +1,7 @@
+import { useMemoize } from '@vueuse/core'
+import { platformText } from '~/shared/platform-locales'
 import { PRODUCT_LIMITS } from './product-limits.ts'
-import { STAY_SAFETY_DETAIL_FIELDS, STAY_SAFETY_FIELDS, STAY_SAFETY_DETAIL_KEYS } from './stay-safety.ts'
+import { staySafetyDetailFields, staySafetyFields, STAY_SAFETY_DETAIL_KEYS } from './stay-safety.ts'
 import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 
 /** Named product facts shared by validation, CMS, MCP, localization and templates. */
@@ -8,7 +10,7 @@ export const PRODUCT_KINDS = ['dish', 'experience', 'service', 'stay', 'table', 
 export function editableProductKinds(kind?: ProductKind) {
   return PRODUCT_KINDS.filter(value => kind === undefined || (value === 'stay') === (kind === 'stay'))
 }
-export const PRODUCT_KIND_LABELS = { dish: 'Food or drink', experience: 'Experience or class', service: 'Practice area or consultation', stay: 'Place to stay', table: 'Table reservation', item: 'Physical item' } as const
+export const productKindLabels = useMemoize((locale: string = 'en') => ({ dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'), experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'), service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'), stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'), table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'), item: platformText(locale, 'cms_metadata.registry.physical_item_9768ab') } as const), { getKey: (locale: string = 'en') => locale })
 export type ProductKind = typeof PRODUCT_KINDS[number]
 /** The recognizable kind choices used by the CMS. */
 export const PRODUCT_KIND_ICONS = {
@@ -44,56 +46,56 @@ export interface ProductDetailField {
   kinds: readonly ProductKind[]
 }
 /** Public house rules. A missing choice means the host has not said. */
-export const STAY_HOUSE_RULE_TOGGLES = {
-  pets_allowed: { name: 'Pets allowed', description: 'Let guests know if they can bring pets.', allowedLabel: 'Pets allowed', disallowedLabel: 'No pets', value_type: 'boolean', kinds: ['stay'] },
-  events_allowed: { name: 'Events allowed', description: 'Whether guests may host events at the property.', allowedLabel: 'Events allowed', disallowedLabel: 'No events', value_type: 'boolean', kinds: ['stay'] },
-  smoking_allowed: { name: 'Smoking, vaping, e-cigarettes allowed', description: 'Whether guests may smoke or vape at the property.', allowedLabel: 'Smoking, vaping and e-cigarettes allowed', disallowedLabel: 'No smoking, vaping or e-cigarettes', value_type: 'boolean', kinds: ['stay'] },
-  quiet_hours: { name: 'Quiet hours', description: 'Hours when guests should keep noise to a minimum.', allowedLabel: 'Quiet hours', disallowedLabel: 'No quiet hours', value_type: 'boolean', kinds: ['stay'] },
-  commercial_photography_allowed: { name: 'Commercial photography and filming allowed', description: 'Whether guests may take commercial photos or film at the property.', allowedLabel: 'Commercial photography and filming allowed', disallowedLabel: 'No commercial photography or filming', value_type: 'boolean', kinds: ['stay'] },
-} as const
+export const stayHouseRuleToggles = useMemoize((locale: string = 'en') => ({
+  pets_allowed: { name: platformText(locale, 'cms_metadata.registry.pets_allowed_855f4b'), description: platformText(locale, 'cms_metadata.registry.let_guests_know_if_they_can_bring_pets_0570bc'), allowedLabel: platformText(locale, 'cms_metadata.registry.pets_allowed_855f4b'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_pets_6308a8'), value_type: 'boolean', kinds: ['stay'] },
+  events_allowed: { name: platformText(locale, 'cms_metadata.registry.events_allowed_f55f24'), description: platformText(locale, 'cms_metadata.registry.whether_guests_may_host_events_at_the_property_f6fbc7'), allowedLabel: platformText(locale, 'cms_metadata.registry.events_allowed_f55f24'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_events_2197f6'), value_type: 'boolean', kinds: ['stay'] },
+  smoking_allowed: { name: platformText(locale, 'cms_metadata.registry.smoking_vaping_e_cigarettes_allowed_92fd8f'), description: platformText(locale, 'cms_metadata.registry.whether_guests_may_smoke_or_vape_at_the_property_0348f6'), allowedLabel: platformText(locale, 'cms_metadata.registry.smoking_vaping_and_e_cigarettes_allowed_bbc0ec'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_smoking_vaping_or_e_cigarettes_f968d4'), value_type: 'boolean', kinds: ['stay'] },
+  quiet_hours: { name: platformText(locale, 'cms_metadata.registry.quiet_hours_bf0671'), description: platformText(locale, 'cms_metadata.registry.hours_when_guests_should_keep_noise_to_a_minimum_3a46de'), allowedLabel: platformText(locale, 'cms_metadata.registry.quiet_hours_bf0671'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_quiet_hours_c31b10'), value_type: 'boolean', kinds: ['stay'] },
+  commercial_photography_allowed: { name: platformText(locale, 'cms_metadata.registry.commercial_photography_and_filming_allowed_88ecaa'), description: platformText(locale, 'cms_metadata.registry.whether_guests_may_take_commercial_photos_or_film_at_the_property_0da97c'), allowedLabel: platformText(locale, 'cms_metadata.registry.commercial_photography_and_filming_allowed_88ecaa'), disallowedLabel: platformText(locale, 'cms_metadata.registry.no_commercial_photography_or_filming_662f1e'), value_type: 'boolean', kinds: ['stay'] },
+} as const), { getKey: (locale: string = 'en') => locale })
 export const STAY_QUIET_HOUR_TIMES = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`)
 
-const DETAIL_FIELDS = {
-  pricing_note: { name: 'Price wording', description: 'An explicitly stated price such as Market price; use only when no numeric price is set.', value_type: 'single_line_text', kinds: PRODUCT_KINDS },
-  tagline: { name: 'Short introduction', description: 'A short sentence shown below the product title.', value_type: 'single_line_text', kinds: PRODUCT_KINDS },
-  featured: { name: 'Featured', description: 'Highlight this item on the menu and homepage.', value_type: 'boolean', kinds: PRODUCT_KINDS },
-  dietary_notes: { icon: 'i-lucide-leaf', name: 'Dietary information', description: 'Merchant-stated dietary facts displayed with a dish.', value_type: 'list.single_line_text', kinds: ['dish'] },
-  allergens: { icon: 'i-lucide-triangle-alert', name: 'Allergens', description: 'Allergens the merchant states this dish contains.', value_type: 'list.single_line_text', kinds: ['dish'] },
-  ingredients: { icon: 'i-lucide-carrot', name: 'Ingredients', description: 'Ingredients shown in the dish details.', value_type: 'list.single_line_text', kinds: ['dish'] },
-  noodle: { icon: 'i-lucide-soup', name: 'Noodles', description: 'Authored noodle information shown as dish facts; these do not establish purchasable variants.', value_type: 'list.single_line_text', kinds: ['dish'] },
-  sizes: { icon: 'i-lucide-ruler', name: 'Serving sizes', description: 'Authored serving information; priced choices belong in variants.', value_type: 'list.single_line_text', kinds: ['dish'] },
-  soup: { icon: 'i-lucide-soup', name: 'Soup', description: 'Authored soup information shown with the dish.', value_type: 'list.single_line_text', kinds: ['dish'] },
-  toppings: { icon: 'i-lucide-salad', name: 'Toppings', description: 'Authored topping information; priced choices belong in variants.', value_type: 'list.single_line_text', kinds: ['dish'] },
-  meeting_point: { icon: 'i-lucide-map-pin', name: 'Where to meet', service_name: 'Office or call details', description: 'Instructions shown in the meeting section; meeting mode and video links are set in scheduling.', value_type: 'multi_line_text', kinds: ['experience', 'service'] },
-  included_items: { icon: 'i-lucide-package-check', name: 'What is included', service_name: 'What the consultation covers', description: 'Items or work included in the stated price, shown in their own public section.', value_type: 'list.single_line_text', kinds: ['experience', 'service'] },
-  what_to_bring: { icon: 'i-lucide-backpack', name: 'What to bring', description: 'Items customers should bring, shown in the preparation section.', value_type: 'list.single_line_text', kinds: ['experience', 'service'] },
-  preparation: { icon: 'i-lucide-clipboard-check', name: 'Before you arrive', service_name: 'Before your consultation', description: 'Preparation instructions shown to customers before a session or appointment.', value_type: 'multi_line_text', kinds: ['experience', 'service'] },
-  your_property: { name: 'Your property', description: 'The spaces and features guests should know about this home.', value_type: 'multi_line_text', kinds: ['stay'] },
-  guest_access: { name: 'Guest access', description: 'The spaces and facilities guests can use during their stay.', value_type: 'multi_line_text', kinds: ['stay'] },
-  interaction_with_guests: { name: 'Interaction with guests', description: 'How guests can contact the host and what support is available.', value_type: 'multi_line_text', kinds: ['stay'] },
-  other_details_to_note: { name: 'Other details to note', description: 'Additional information guests should know before booking.', value_type: 'multi_line_text', kinds: ['stay'] },
-  neighborhood_description: { name: 'Neighborhood description', description: 'Host-authored information about the neighborhood around this home.', value_type: 'multi_line_text', kinds: ['stay'], localizable: true, validations: { max_length: PRODUCT_LIMITS.description } },
-  getting_around: { name: 'Getting around', description: 'Host-authored transport and getting-around information for this home.', value_type: 'multi_line_text', kinds: ['stay'], localizable: true, validations: { max_length: PRODUCT_LIMITS.description } },
-  house_rules: { icon: 'i-lucide-notebook-pen', name: 'House rules', description: 'The host’s rules for guests staying in the home, shown with the listing.', value_type: 'multi_line_text', kinds: ['stay'] },
-  ...STAY_HOUSE_RULE_TOGGLES,
-  quiet_hours_start: { name: 'Quiet hours start time', description: 'Local start of quiet hours, required with quiet hours and its end time.', value_type: 'single_line_text', localizable: false, validations: { choices: STAY_QUIET_HOUR_TIMES }, kinds: ['stay'] },
-  quiet_hours_end: { name: 'Quiet hours end time', description: 'Local end of quiet hours, required with quiet hours and its start time.', value_type: 'single_line_text', localizable: false, validations: { choices: STAY_QUIET_HOUR_TIMES }, kinds: ['stay'] },
-  ...STAY_SAFETY_DETAIL_FIELDS,
-} as const
-export type ProductDetailKey = keyof typeof DETAIL_FIELDS
+const detailFields = useMemoize((locale: string = 'en') => ({
+  pricing_note: { name: platformText(locale, 'cms.price_wording'), description: platformText(locale, 'cms_metadata.registry.an_explicitly_stated_price_such_as_market_price_use_only_when_no_2c94b7'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
+  tagline: { name: platformText(locale, 'cms.short_introduction'), description: platformText(locale, 'cms_metadata.registry.a_short_sentence_shown_below_the_product_title_3bca29'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
+  featured: { name: platformText(locale, 'site.posts.featured'), description: platformText(locale, 'cms_metadata.registry.highlight_this_item_on_the_menu_and_homepage_585993'), value_type: 'boolean', kinds: PRODUCT_KINDS },
+  dietary_notes: { icon: 'i-lucide-leaf', name: platformText(locale, 'cms_metadata.registry.dietary_information_edf9fa'), description: platformText(locale, 'cms_metadata.registry.merchant_stated_dietary_facts_displayed_with_a_dish_66837c'), value_type: 'list.single_line_text', kinds: ['dish'] },
+  allergens: { icon: 'i-lucide-triangle-alert', name: platformText(locale, 'cms_metadata.registry.allergens_7e0b7d'), description: platformText(locale, 'cms_metadata.registry.allergens_the_merchant_states_this_dish_contains_fd02eb'), value_type: 'list.single_line_text', kinds: ['dish'] },
+  ingredients: { icon: 'i-lucide-carrot', name: platformText(locale, 'cms_metadata.registry.ingredients_87675d'), description: platformText(locale, 'cms_metadata.registry.ingredients_shown_in_the_dish_details_4f97f0'), value_type: 'list.single_line_text', kinds: ['dish'] },
+  noodle: { icon: 'i-lucide-soup', name: platformText(locale, 'cms_metadata.registry.noodles_9d9157'), description: platformText(locale, 'cms_metadata.registry.authored_noodle_information_shown_as_dish_facts_these_do_not_establish_purchasable_9d4006'), value_type: 'list.single_line_text', kinds: ['dish'] },
+  sizes: { icon: 'i-lucide-ruler', name: platformText(locale, 'cms_metadata.registry.serving_sizes_74f238'), description: platformText(locale, 'cms_metadata.registry.authored_serving_information_priced_choices_belong_in_variants_eab66a'), value_type: 'list.single_line_text', kinds: ['dish'] },
+  soup: { icon: 'i-lucide-soup', name: platformText(locale, 'cms_metadata.registry.soup_ee127f'), description: platformText(locale, 'cms_metadata.registry.authored_soup_information_shown_with_the_dish_2733a5'), value_type: 'list.single_line_text', kinds: ['dish'] },
+  toppings: { icon: 'i-lucide-salad', name: platformText(locale, 'cms_metadata.registry.toppings_bfe313'), description: platformText(locale, 'cms_metadata.registry.authored_topping_information_priced_choices_belong_in_variants_77505b'), value_type: 'list.single_line_text', kinds: ['dish'] },
+  meeting_point: { icon: 'i-lucide-map-pin', name: platformText(locale, 'cms_metadata.registry.where_to_meet_d782d6'), service_name: platformText(locale, 'cms_metadata.registry.office_or_call_details_5f0fc0'), description: platformText(locale, 'cms_metadata.registry.instructions_shown_in_the_meeting_section_meeting_mode_and_video_links_are_113214'), value_type: 'multi_line_text', kinds: ['experience', 'service'] },
+  included_items: { icon: 'i-lucide-package-check', name: platformText(locale, 'cms_metadata.registry.what_is_included_06cec1'), service_name: platformText(locale, 'cms_metadata.registry.what_the_consultation_covers_471aea'), description: platformText(locale, 'cms_metadata.registry.items_or_work_included_in_the_stated_price_shown_in_their_own_127fae'), value_type: 'list.single_line_text', kinds: ['experience', 'service'] },
+  what_to_bring: { icon: 'i-lucide-backpack', name: platformText(locale, 'site.experience_detail.what_to_bring'), description: platformText(locale, 'cms_metadata.registry.items_customers_should_bring_shown_in_the_preparation_section_fb8f3f'), value_type: 'list.single_line_text', kinds: ['experience', 'service'] },
+  preparation: { icon: 'i-lucide-clipboard-check', name: platformText(locale, 'cms_metadata.registry.before_you_arrive_455802'), service_name: platformText(locale, 'cms_metadata.registry.before_your_consultation_a1d604'), description: platformText(locale, 'cms_metadata.registry.preparation_instructions_shown_to_customers_before_a_session_or_appointment_c8f648'), value_type: 'multi_line_text', kinds: ['experience', 'service'] },
+  your_property: { name: platformText(locale, 'cms_metadata.registry.your_property_bd0763'), description: platformText(locale, 'cms_metadata.registry.the_spaces_and_features_guests_should_know_about_this_home_ee37c0'), value_type: 'multi_line_text', kinds: ['stay'] },
+  guest_access: { name: platformText(locale, 'cms_metadata.registry.guest_access_a96229'), description: platformText(locale, 'cms_metadata.registry.the_spaces_and_facilities_guests_can_use_during_their_stay_15ff75'), value_type: 'multi_line_text', kinds: ['stay'] },
+  interaction_with_guests: { name: platformText(locale, 'cms_metadata.registry.interaction_with_guests_d20960'), description: platformText(locale, 'cms_metadata.registry.how_guests_can_contact_the_host_and_what_support_is_available_d53339'), value_type: 'multi_line_text', kinds: ['stay'] },
+  other_details_to_note: { name: platformText(locale, 'cms_metadata.registry.other_details_to_note_da103c'), description: platformText(locale, 'cms_metadata.registry.additional_information_guests_should_know_before_booking_dfe157'), value_type: 'multi_line_text', kinds: ['stay'] },
+  neighborhood_description: { name: platformText(locale, 'stay.neighborhood_description'), description: platformText(locale, 'cms_metadata.registry.host_authored_information_about_the_neighborhood_around_this_home_6e12f3'), value_type: 'multi_line_text', kinds: ['stay'], localizable: true, validations: { max_length: PRODUCT_LIMITS.description } },
+  getting_around: { name: platformText(locale, 'stay.getting_around'), description: platformText(locale, 'cms_metadata.registry.host_authored_transport_and_getting_around_information_for_this_home_c496b7'), value_type: 'multi_line_text', kinds: ['stay'], localizable: true, validations: { max_length: PRODUCT_LIMITS.description } },
+  house_rules: { icon: 'i-lucide-notebook-pen', name: platformText(locale, 'cms.house_rules'), description: platformText(locale, 'cms_metadata.registry.the_host_s_rules_for_guests_staying_in_the_home_shown_with_94d406'), value_type: 'multi_line_text', kinds: ['stay'] },
+  ...stayHouseRuleToggles(locale),
+  quiet_hours_start: { name: platformText(locale, 'cms_metadata.registry.quiet_hours_start_time_4a563b'), description: platformText(locale, 'cms_metadata.registry.local_start_of_quiet_hours_required_with_quiet_hours_and_its_end_a1c963'), value_type: 'single_line_text', localizable: false, validations: { choices: STAY_QUIET_HOUR_TIMES }, kinds: ['stay'] },
+  quiet_hours_end: { name: platformText(locale, 'cms_metadata.registry.quiet_hours_end_time_71e5b6'), description: platformText(locale, 'cms_metadata.registry.local_end_of_quiet_hours_required_with_quiet_hours_and_its_start_e3bb1f'), value_type: 'single_line_text', localizable: false, validations: { choices: STAY_QUIET_HOUR_TIMES }, kinds: ['stay'] },
+  ...staySafetyDetailFields(locale),
+} as const), { getKey: (locale: string = 'en') => locale })
+export type ProductDetailKey = keyof ReturnType<typeof detailFields>
 /** The additional sections of a home's Description; its introduction is Product.description. */
 export const STAY_DESCRIPTION_DETAIL_KEYS = ['your_property', 'guest_access', 'interaction_with_guests', 'other_details_to_note'] as const satisfies readonly ProductDetailKey[]
 export const STAY_LOCATION_DETAIL_KEYS = ['neighborhood_description', 'getting_around'] as const satisfies readonly ProductDetailKey[]
-export const STAY_HOUSE_RULE_DETAIL_KEYS = [...Object.keys(STAY_HOUSE_RULE_TOGGLES) as Array<keyof typeof STAY_HOUSE_RULE_TOGGLES>, 'quiet_hours_start', 'quiet_hours_end', 'house_rules'] as const satisfies readonly ProductDetailKey[]
+export const STAY_HOUSE_RULE_DETAIL_KEYS = [...Object.keys(stayHouseRuleToggles()) as Array<keyof ReturnType<typeof stayHouseRuleToggles>>, 'quiet_hours_start', 'quiet_hours_end', 'house_rules'] as const satisfies readonly ProductDetailKey[]
 const STAY_FOCUSED_DETAIL_KEYS: ReadonlySet<string> = new Set([...STAY_DESCRIPTION_DETAIL_KEYS, ...STAY_HOUSE_RULE_DETAIL_KEYS, ...STAY_LOCATION_DETAIL_KEYS, ...STAY_SAFETY_DETAIL_KEYS])
 export function isStayFocusedDetail(key: string): boolean { return STAY_FOCUSED_DETAIL_KEYS.has(key) }
-export const PRODUCT_DETAIL_FIELDS: readonly ProductDetailField[] = Object.entries(DETAIL_FIELDS).map(([key, { service_name: _service, ...field }]: [string, typeof DETAIL_FIELDS[keyof typeof DETAIL_FIELDS] & { service_name?: string }]) => ({ ...field, id: key, key: key as ProductDetailKey, localizable: 'localizable' in field ? field.localizable : field.value_type !== 'boolean', validations: 'validations' in field ? field.validations : {} }))
+export const allProductDetailFields = useMemoize((locale: string = 'en'): readonly ProductDetailField[] => (Object.entries(detailFields(locale)).map(([key, { service_name: _service, ...field }]: [string, ReturnType<typeof detailFields>[keyof ReturnType<typeof detailFields>] & { service_name?: string }]) => ({ ...field, id: key, key: key as ProductDetailKey, localizable: 'localizable' in field ? field.localizable : field.value_type !== 'boolean', validations: 'validations' in field ? field.validations : {} }))), { getKey: (locale: string = 'en') => locale })
 /** A legal practice area names the shared consultation fields in a law office's words. */
-const SERVICE_NAMES: Partial<Record<ProductDetailKey, string>> = Object.fromEntries(Object.entries(DETAIL_FIELDS).flatMap(([key, field]) => 'service_name' in field ? [[key, field.service_name]] : []))
+const serviceDetailNames = useMemoize((locale: string = 'en'): Partial<Record<ProductDetailKey, string>> => (Object.fromEntries(Object.entries(detailFields(locale)).flatMap(([key, field]) => 'service_name' in field ? [[key, field.service_name]] : []))), { getKey: (locale: string = 'en') => locale })
 export const PRICING_NOTE_HANDLE = 'pricing_note'
 export const EXPERIENCE_ATTRIBUTE_HANDLES = { tagline: 'tagline', meetingPoint: 'meeting_point', includedItems: 'included_items', whatToBring: 'what_to_bring' } as const
-export function productDetailFields(kind: ProductKind): ProductDetailField[] {
-  return PRODUCT_DETAIL_FIELDS.filter(field => field.kinds.includes(kind)).map(field => kind === 'service' && SERVICE_NAMES[field.key] ? { ...field, name: SERVICE_NAMES[field.key]! } : field)
+export function productDetailFields(kind: ProductKind, locale = 'en'): ProductDetailField[] {
+  return allProductDetailFields(locale).filter(field => field.kinds.includes(kind)).map(field => kind === 'service' && serviceDetailNames(locale)[field.key] ? { ...field, name: serviceDetailNames(locale)[field.key]! } : field)
 }
 export function productDetailKey(field: Pick<ProductDetailField, 'key'>): ProductDetailKey { return field.key }
 export function assertProductKind(value: unknown): ProductKind {
@@ -112,8 +114,8 @@ export function validateProductDetails(kind: ProductKind, value: unknown, locali
   if (kind === 'stay' && !localizableOnly) {
     if (result.quiet_hours === true && (result.quiet_hours_start === undefined || result.quiet_hours_end === undefined)) throw new ProductDetailError('Quiet hours need both a start time and an end time')
     if (result.quiet_hours !== true && (result.quiet_hours_start !== undefined || result.quiet_hours_end !== undefined)) throw new ProductDetailError('Quiet hours must be enabled before setting their start and end times')
-    for (const [key, field] of Object.entries(STAY_SAFETY_FIELDS)) {
-      if (result[field.detailsKey] !== undefined && result[key as keyof typeof STAY_SAFETY_FIELDS] !== true) throw new ProductDetailError(`details.${field.detailsKey} requires details.${key} to be true`)
+    for (const [key, field] of Object.entries(staySafetyFields())) {
+      if (result[field.detailsKey] !== undefined && result[key as keyof ReturnType<typeof staySafetyFields>] !== true) throw new ProductDetailError(`details.${field.detailsKey} requires details.${key} to be true`)
     }
   }
   return result
@@ -139,10 +141,10 @@ export function patchProductDetails(kind: ProductKind, current: ProductDetails, 
 }
 
 /** One authored rule projection for the listing, saved summaries and team guide. */
-export function stayHouseRuleLines(details: ProductDetails, clock: (value: string) => string): string[] {
+export function stayHouseRuleLines(details: ProductDetails, clock: (value: string) => string, locale = 'en'): string[] {
   const lines: string[] = []
-  for (const [key, rule] of Object.entries(STAY_HOUSE_RULE_TOGGLES)) {
-    const value = details[key as keyof typeof STAY_HOUSE_RULE_TOGGLES]
+  for (const [key, rule] of Object.entries(stayHouseRuleToggles(locale))) {
+    const value = details[key as keyof ReturnType<typeof stayHouseRuleToggles>]
     if (typeof value !== 'boolean') continue
     if (key === 'quiet_hours' && value) {
       if (typeof details.quiet_hours_start !== 'string' || typeof details.quiet_hours_end !== 'string') throw new ProductDetailError('Quiet hours need both a start time and an end time')
@@ -165,7 +167,7 @@ const DEFAULT_MULTILINE_MAX_LENGTH = PRODUCT_LIMITS.description
 const DEFAULT_LIST_MAX_ITEMS = 100
 
 export function productDetailsSchema(kind?: ProductKind, localizableOnly = false, clearable = false): Record<string, unknown> {
-  const fields = kind ? productDetailFields(kind) : PRODUCT_DETAIL_FIELDS
+  const fields = kind ? productDetailFields(kind) : allProductDetailFields()
   return { type: 'object', additionalProperties: false, properties: Object.fromEntries(fields.filter(field => !localizableOnly || field.localizable).map(field => {
     if (field.value_type === 'boolean') return [field.key, { type: clearable ? ['boolean', 'null'] : 'boolean', description: field.description }]
     const multiline = field.value_type === 'multi_line_text'

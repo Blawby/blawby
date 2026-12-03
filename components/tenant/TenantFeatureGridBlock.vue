@@ -4,8 +4,8 @@
     <div class="tenant-container">
       <template v-if="individualPlans.length">
         <div class="mx-4 mb-12 text-center">
-          <h2 class="mb-2 text-3xl font-semibold text-highlighted">Pricing for Individuals &amp; Families</h2>
-          <p class="text-base text-muted">Income-based sliding scale rates</p>
+          <h2 class="mb-2 text-3xl font-semibold text-highlighted">{{ $t('cms.pricing_individuals_families') }}</h2>
+          <p class="text-base text-muted">{{ $t('cms.pricing_income_sliding_scale') }}</p>
         </div>
         <div class="mx-4 mb-12 grid grid-cols-1 gap-y-10 sm:mx-auto lg:grid-cols-2 lg:gap-x-8 xl:grid-cols-3">
           <TenantPricePlan v-for="plan in individualPlans" :key="`${plan.discount}-${plan.price}`" :plan="plan" />
@@ -14,11 +14,11 @@
 
       <template v-if="businessPlans.length">
         <div class="mx-4 mb-12 text-center">
-          <h2 class="mb-2 text-3xl font-semibold text-highlighted">Pricing for Small Business &amp; Nonprofits</h2>
-          <p class="text-base text-muted">Discounted rates for organizations</p>
+          <h2 class="mb-2 text-3xl font-semibold text-highlighted">{{ $t('cms.pricing_small_business_nonprofits') }}</h2>
+          <p class="text-base text-muted">{{ $t('cms.pricing_organization_discount') }}</p>
         </div>
         <div class="mx-4 mb-12 grid grid-cols-1 gap-y-10 sm:mx-auto lg:grid-cols-2 lg:gap-x-8 xl:grid-cols-3">
-          <TenantPricePlan v-for="plan in businessPlans" :key="`${plan.discount}-${plan.price}`" :plan="plan" />
+          <TenantPricePlan v-for="plan in businessPlans" :key="`${plan.discount}-${plan.price}`" :plan="plan" business />
         </div>
       </template>
 
@@ -26,7 +26,7 @@
 
       <div v-if="tableRows.length" class="mt-12 grid gap-6 lg:grid-cols-[1fr_2fr]">
         <div>
-          <h3 class="text-lg font-semibold text-highlighted">Federal Poverty Level Guidelines</h3>
+          <h3 class="text-lg font-semibold text-highlighted">{{ $t('cms.federal_poverty_guidelines') }}</h3>
           <p class="mt-2 text-sm leading-6 text-muted">{{ table.notice }}</p>
         </div>
         <div class="overflow-x-auto rounded-lg shadow ring-1 ring-default">
@@ -173,13 +173,13 @@
 </template>
 
 <script setup lang="ts">
-import { pricingCalculatorConfig, pricingCalculatorRows, pricingCalculatorTable } from '~/utils/pricing-calculator'
+import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRows, pricingCalculatorTable } from '~/utils/pricing-calculator'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock, TenantPageMedia } from '~/utils/tenant-page-blocks'
 import { blockText, blockRecords, isInternalRoute } from '~/utils/tenant-page-block-data'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
-const { localePath } = useI18n()
+const { locale, localePath } = useI18n()
 
 const heading = computed(() => blockText(props.block.data.title))
 const kicker = computed(() => blockText(props.block.data.eyebrow))
@@ -240,7 +240,7 @@ const businessPlans = computed(() => {
   return direct.length ? direct : plans.value.slice(4)
 })
 const table = computed(() => pricingCalculatorTable(calculator.value))
-const tableColumns = computed(() => (Array.isArray(table.value.columns) ? table.value.columns.map(String) : []))
+const tableColumns = computed(() => pricingCalculatorColumns(locale.value))
 const tableRows = computed(() => pricingCalculatorRows(calculator.value))
 
 // Articles data

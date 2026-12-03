@@ -3,10 +3,10 @@
     The page: its rows are its sections list and the fields a page has of its
     own. Each is a level below this one; the shell reads which is open.
   -->
-  <DashboardIndexPanel id="organization-page" :title="isNew ? newTitle : draft.title || 'Page'" :auto-open="navigationGroups[0]?.items.find(item => item.to)?.to ?? null" :create="firstStep">
+  <DashboardIndexPanel id="organization-page" :title="isNew ? newTitle : draft.title || $t('cms.page')" :auto-open="navigationGroups[0]?.items.find(item => item.to)?.to ?? null" :create="firstStep">
     <template v-if="!isNew && !loadError" #right>
-      <UTooltip text="Preview">
-        <UButton ref="previewButton" color="neutral" variant="ghost" icon="i-lucide-eye" aria-label="Preview" :to="previewPath" :disabled="saving || !previewUrl" class="size-10 rounded-full" data-testid="page-preview" />
+      <UTooltip :text="$t('cms.preview')">
+        <UButton ref="previewButton" color="neutral" variant="ghost" icon="i-lucide-eye" :aria-label="$t('cms.preview')" :to="previewPath" :disabled="saving || !previewUrl" class="size-10 rounded-full" data-testid="page-preview" />
       </UTooltip>
       <DashboardResourceLocalization
         :organization-id="organizationId"
@@ -25,7 +25,7 @@
       color="error"
       variant="soft"
       icon="i-lucide-triangle-alert"
-      title="Page could not be loaded"
+      :title="$t('cms.page_could_not_be_loaded')"
       :description="loadError"
     />
     <template v-else>
@@ -33,7 +33,7 @@
       <EditorNavigationList :groups="navigationGroups" :active-item="level.child.value" />
     </template>
   </DashboardIndexPanel>
-  <DashboardContentPreview v-model:open="previewOpen" title="Page preview" :content-title="data?.page?.title ?? ''" :src="previewUrl || null" :public-url="publicUrl" :viewport="previewViewport" :error="previewFailure" @update:viewport="changePreviewViewport" @after:leave="restorePreviewFocus" />
+  <DashboardContentPreview v-model:open="previewOpen" :title="$t('cms.page_preview')" :content-title="data?.page?.title ?? ''" :src="previewUrl || null" :public-url="publicUrl" :viewport="previewViewport" :error="previewFailure" @update:viewport="changePreviewViewport" @after:leave="restorePreviewFocus" />
 </template>
 
 <script lang="ts">
@@ -93,6 +93,10 @@ import {
   writeTenantPageLocalizedText,
   type TenantPageBlock,
 } from '~/utils/tenant-page-blocks'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 // The level runs while setup is still synchronous: it injects the record the
 // `<RouterView>` above rendered, and an `await` before it would bind nothing.
@@ -114,11 +118,11 @@ await load
 // surface shows, because the page may well still exist.
 watchEffect(() => {
   if (error.value && isNotFoundError(error.value)) {
-    showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+    showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
   }
 })
 const loadError = computed(() => (error.value && !isNotFoundError(error.value)
-  ? getErrorMessage(error.value, 'Failed to load this page')
+  ? getErrorMessage(error.value, t('cms.failed_to_load_this_page'))
   : null))
 
 /** The open child, for the create walk; with nothing open the walk starts at Title. */
@@ -138,8 +142,8 @@ function preview(value: string, empty: string) {
 
 const sectionsSummary = computed(() => {
   const count = draft.value.blocks.length
-  if (!count) return 'No sections yet'
-  return count === 1 ? '1 section' : `${count} sections`
+  if (!count) return t('cms.no_sections_yet')
+  return count === 1 ? t('cms.1_section') : t('cms.value_1_sections', { value_1: count })
 })
 
 /**
@@ -149,7 +153,7 @@ const sectionsSummary = computed(() => {
 const navigationGroups = computed<EditorNavigationGroup[]>(() => {
   const title = {
     id: 'title',
-    label: 'Title',
+    get label() { return t('cms.title') },
     summary: preview(draft.value.title, 'Not named yet'),
     placeholder: !draft.value.title.trim(),
     to: sectionUrl('title'),
@@ -161,7 +165,7 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
       items: [
         {
           id: 'sections',
-          label: 'Sections',
+          get label() { return t('cms.sections') },
           icon: 'i-lucide-panels-top-left',
           summary: sectionsSummary.value,
           placeholder: !draft.value.blocks.length,
@@ -170,7 +174,7 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
         title,
         {
           id: 'summary',
-          label: 'Summary',
+          get label() { return t('cms.summary') },
           summary: preview(draft.value.summary, 'Nothing written yet'),
           placeholder: !draft.value.summary.trim(),
           to: sectionUrl('summary'),
@@ -180,7 +184,7 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
     // A page a product owns says which, and leads back to it: one page, two ways in.
     ...(draft.value.product_id ? [{
       id: 'offering',
-      items: [{ id: 'offering', label: 'Offering', summary: 'The product this page shows', lead: { icon: 'i-lucide-briefcase' }, to: `/dashboard/${String(route.params.org_slug)}/products/${encodeURIComponent(draft.value.product_id)}` }],
+      items: [{ id: 'offering', get label() { return t('cms.offering') }, get summary() { return t('cms.the_product_this_page_shows') }, lead: { icon: 'i-lucide-briefcase' }, to: `/dashboard/${String(route.params.org_slug)}/products/${encodeURIComponent(draft.value.product_id)}` }],
     }] : []),
   ]
 })
@@ -211,7 +215,7 @@ async function save() {
     if (created) await navigateTo(`${level.to.value}/${page.id}`, { replace: true })
     else await level.close()
   } catch (cause) {
-    errorMessage.value = getErrorMessage(cause, 'Failed to save this page')
+    errorMessage.value = getErrorMessage(cause, t('cms.failed_to_save_this_page'))
   } finally {
     saving.value = false
   }
@@ -253,14 +257,14 @@ const localizationFields = computed(() => {
   const page = data.value?.page
   if (!page) return []
   const fields: Array<{ key: string; label: string; source: string | null; multiline?: boolean; rows?: number }> = [
-    { key: 'title', label: 'Title', source: page.title },
-    { key: 'summary', label: 'Summary', source: page.summary, multiline: true, rows: 3 },
+    { key: 'title', get label() { return t('cms.title') }, source: page.title },
+    { key: 'summary', get label() { return t('cms.summary') }, source: page.summary, multiline: true, rows: 3 },
   ]
   page.blocks.forEach((block, blockIndex) => {
-    tenantPageLocalizedTextFields(block).forEach((field) => {
+    tenantPageLocalizedTextFields(block, registryLocale.value).forEach((field) => {
       fields.push({
         key: blockFieldKey(block.id, field.path),
-        label: `${tenantPageBlockLabel(block.type)} ${blockIndex + 1} · ${field.label}`,
+        label: `${tenantPageBlockLabel(block.type, registryLocale.value)} ${blockIndex + 1} · ${field.label}`,
         source: field.value,
         multiline: true,
         rows: 3,
@@ -272,7 +276,7 @@ const localizationFields = computed(() => {
 
 async function loadPageLocalization(locale: string): Promise<Record<string, unknown>> {
   const source = data.value?.page
-  if (!source) throw new Error('The source page is unavailable.')
+  if (!source) throw new Error(t('cms.the_source_page_is_unavailable'))
   const generation = ++localizationGeneration
   let variant: TenantPageResponse | null = null
   let blocks = createTenantPageTranslationBlocks(toRaw(source.blocks))
@@ -298,8 +302,8 @@ async function loadPageLocalization(locale: string): Promise<Record<string, unkn
   localizationState = { locale, variant, blocks }
   source.blocks.forEach((sourceBlock) => {
     const block = blocks.find(candidate => tenantPageTranslationSourceBlockId(candidate) === sourceBlock.id)
-    if (!block) throw new Error(`The translation for source block ${sourceBlock.id} is unavailable.`)
-    tenantPageLocalizedTextFields(block).forEach((field) => {
+    if (!block) throw new Error(t('cms.the_translation_for_source_block_value_1_is_unavailable', { value_1: sourceBlock.id }))
+    tenantPageLocalizedTextFields(block, registryLocale.value).forEach((field) => {
       values[blockFieldKey(sourceBlock.id, field.path)] = field.value
     })
   })
@@ -309,14 +313,14 @@ async function loadPageLocalization(locale: string): Promise<Record<string, unkn
 async function savePageLocalization(locale: string, submitted: Record<string, unknown>): Promise<void> {
   const source = data.value?.page
   const state = localizationState
-  if (!source || !state || state.locale !== locale) throw new Error('Choose the language again before saving.')
+  if (!source || !state || state.locale !== locale) throw new Error(t('cms.choose_the_language_again_before_saving'))
   const title = submitted.title
-  if (typeof title !== 'string' || !title.trim()) throw new Error('Add the translated page title before saving.')
+  if (typeof title !== 'string' || !title.trim()) throw new Error(t('cms.add_the_translated_page_title_before_saving'))
   const blocks = structuredClone(toRaw(state.blocks))
   source.blocks.forEach((sourceBlock) => {
     const block = blocks.find(candidate => tenantPageTranslationSourceBlockId(candidate) === sourceBlock.id)
-    if (!block) throw new Error(`The translation for source block ${sourceBlock.id} is unavailable.`)
-    tenantPageLocalizedTextFields(block).forEach((field) => {
+    if (!block) throw new Error(t('cms.the_translation_for_source_block_value_1_is_unavailable', { value_1: sourceBlock.id }))
+    tenantPageLocalizedTextFields(block, registryLocale.value).forEach((field) => {
       const value = submitted[blockFieldKey(sourceBlock.id, field.path)]
       if (typeof value === 'string') writeTenantPageLocalizedText(block, field.path, value)
     })
@@ -344,5 +348,5 @@ async function savePageLocalization(locale: string, submitted: Record<string, un
   }
 }
 
-useSeoMeta({ title: 'Page | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.page_blawby_dashboard'), robots: 'noindex, nofollow' })
 </script>

@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel
     id="product-photo-visual-description"
-    title="Visual description"
-    lead="Describe what’s in this photo for guests using a screen reader."
+    :title="$t('cms.visual_description')"
+    :lead="$t('cms.describe_what_s_in_this_photo_for_guests_using_a_screen_reader')"
     :saving="p.saving.value"
     :disabled="!photo || !changed || draft.length > 500 || Boolean(p.loadError.value)"
     :error="p.loadError.value || p.photoError.value || ''"
@@ -12,8 +12,8 @@
   >
     <template v-if="photo">
       <img v-if="mediaStillUrl(photo)" :src="mediaStillUrl(photo) || undefined" :alt="photo.alt_text || ''" class="mb-6 max-h-60 w-full rounded-xl bg-elevated object-contain">
-      <UFormField label="Visual description" :hint="`${500 - draft.length} characters available`">
-        <UTextarea v-model="draft" aria-label="Visual description" :rows="6" :maxlength="500" :disabled="p.saving.value" autofocus class="w-full" />
+      <UFormField :label="$t('cms.visual_description')" :hint="$t('cms.value_1_characters_available', { value_1: 500 - draft.length })">
+        <UTextarea v-model="draft" :aria-label="$t('cms.visual_description')" :rows="6" :maxlength="500" :disabled="p.saving.value" autofocus class="w-full" />
       </UFormField>
     </template>
   </DashboardLeafPanel>
@@ -24,6 +24,8 @@ import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -49,7 +51,7 @@ async function save() {
     const result = await navigateTo(level.to.value!)
     if (isNavigationFailure(result)) throw result
   } catch (error) {
-    p.photoError.value = getErrorMessage(error, 'The visual description was saved, but the photo could not be opened')
+    p.photoError.value = getErrorMessage(error, t('cms.the_visual_description_was_saved_but_the_photo_could_not_be_opened'))
   }
 }
 </script>

@@ -5,7 +5,7 @@
     variant="ghost"
     square
     :avatar="{ src: renderedUser?.image ?? undefined, alt: displayName, size: 'md' }"
-    :aria-label="`Account: ${displayName}`"
+    :aria-label="$t('cms.account_value_1', { value_1: displayName })"
     data-testid="dashboard-account-link"
   />
 </template>

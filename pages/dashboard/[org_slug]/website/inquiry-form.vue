@@ -4,17 +4,17 @@
     beneath every record that holds a form (build/form-question-routes.ts); the
     owner says which record they edit and how it is written.
   -->
-  <DashboardIndexPanel id="form-questions" :title="owner.title" :lead="editing ? 'Move questions up or down. The new order is saved when you tap Done.' : owner.lead">
-    <DashboardEmptyState v-if="owner.error.value" :failure="owner.error.value" title="Questions could not be loaded" :description="owner.error.value" />
+  <DashboardIndexPanel id="form-questions" :title="owner.title" :lead="editing ? $t('cms.move_questions_up_or_down_the_new_order_is_saved_when_you') : owner.lead">
+    <DashboardEmptyState v-if="owner.error.value" :failure="owner.error.value" :title="$t('cms.questions_could_not_be_loaded')" :description="owner.error.value" />
     <template v-else-if="owner.questions.value">
       <UAlert v-if="saveError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="saveError" />
       <DashboardListEditor
         :editing="editing"
         :items="rows"
-        title="Questions"
-        empty-title="No questions yet"
+        :title="$t('cms.questions')"
+        :empty-title="$t('cms.no_questions_yet')"
         empty-illustration="/images/empty-states/questions.webp"
-        add-label="Add a question"
+        :add-label="$t('cms.add_a_question')"
         :add-to="`${level.path.value}/new`"
         :addable="!editing && owner.questions.value.length < FORM_QUESTION_LIMITS.questions"
         :disabled="saving"
@@ -24,10 +24,10 @@
         @move="move"
       >
         <template #actions>
-          <UButton v-if="editing" label="Cancel" color="neutral" variant="soft" :disabled="saving" @click="cancelEditing" />
+          <UButton v-if="editing" :label="$t('cms.cancel')" color="neutral" variant="soft" :disabled="saving" @click="cancelEditing" />
           <template v-else>
-            <UButton v-if="owner.localization.value && owner.questions.value.length" icon="i-lucide-languages" aria-label="Translate questions" color="neutral" variant="soft" square :to="translationsPath" />
-            <UButton label="Copy" icon="i-lucide-copy" color="neutral" variant="soft" :disabled="saving" data-testid="form-questions-copy" @click="copying = true" />
+            <UButton v-if="owner.localization.value && owner.questions.value.length" icon="i-lucide-languages" :aria-label="$t('cms.translate_questions')" color="neutral" variant="soft" square :to="translationsPath" />
+            <UButton :label="$t('cms.copy')" icon="i-lucide-copy" color="neutral" variant="soft" :disabled="saving" data-testid="form-questions-copy" @click="copying = true" />
           </template>
         </template>
       </DashboardListEditor>
@@ -48,6 +48,8 @@
 </template>
 
 <script setup lang="ts">
+
+
 import DashboardListEditor from '~/components/dashboard/DashboardListEditor.vue'
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
 import FormQuestionsCopySheet from '~/components/dashboard/FormQuestionsCopySheet.vue'
@@ -55,6 +57,9 @@ import { useFormQuestionsOwner } from '~/composables/useFormQuestionsOwner'
 import { FORM_QUESTION_LIMITS, type FormQuestion } from '~/shared/form-questions'
 import { formQuestionRowSummary } from '~/utils/form-question-editing'
 import { getErrorMessage } from '~/utils/errors'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const owner = await useFormQuestionsOwner()
@@ -69,7 +74,7 @@ const copying = ref(false)
 const draft = ref<FormQuestion[] | null>(null)
 const shown = computed(() => draft.value ?? owner.questions.value ?? [])
 const rows = computed(() => shown.value.map(question => ({
-  id: question.id, title: question.label, summary: formQuestionRowSummary(question),
+  id: question.id, title: question.label, summary: formQuestionRowSummary(question, presentationLocale.value),
   to: editing.value ? undefined : router.resolve({ path: `${level.path.value}/${question.id}`, query: route.query }).fullPath,
 })))
 
@@ -79,7 +84,7 @@ const localizationFields = computed(() => {
   if (!field) return []
   return (owner.questions.value ?? []).flatMap(question => [
     { key: `${field}.${question.id}.label`, label: question.label, source: question.label },
-    ...(question.help_text ? [{ key: `${field}.${question.id}.help_text`, label: `${question.label} · Help text`, source: question.help_text, multiline: true }] : []),
+    ...(question.help_text ? [{ key: `${field}.${question.id}.help_text`, get label() { return t('cms.value_1_help_text', { value_1: question.label }) }, source: question.help_text, multiline: true }] : []),
     ...question.choices.map(choice => ({ key: `${field}.${question.id}.choices.${choice.id}`, label: `${question.label} · ${choice.label}`, source: choice.label })),
   ])
 })
@@ -91,7 +96,7 @@ async function setEditing(value: boolean) {
   if (next && JSON.stringify(next) !== JSON.stringify(owner.questions.value)) {
     saving.value = true
     saveError.value = null
-    try { await owner.write(next) } catch (error) { saveError.value = getErrorMessage(error, 'The questions could not be saved'); return } finally { saving.value = false }
+    try { await owner.write(next) } catch (error) { saveError.value = getErrorMessage(error, t('cms.the_questions_could_not_be_saved')); return } finally { saving.value = false }
   }
   draft.value = null
   editing.value = false

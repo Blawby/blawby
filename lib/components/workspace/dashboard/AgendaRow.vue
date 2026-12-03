@@ -35,10 +35,12 @@ export type CalendarRowItem = Pick<AgendaItem, 'id' | 'starts_at' | 'timezone' |
 
 <script setup lang="ts">
 import { formatTimestamp } from '~/utils/timezone'
+const { locale: interfaceLocale } = useI18n()
+
 
 const props = defineProps<{ item: CalendarRowItem }>()
 const NuxtLink = resolveComponent('NuxtLink')
 const cancelled = computed(() => props.item.status === 'cancelled')
-const formattedTime = computed(() => formatTimestamp(props.item.starts_at, 'en', props.item.timezone, { hour: 'numeric', minute: '2-digit' }))
+const formattedTime = computed(() => formatTimestamp(props.item.starts_at, interfaceLocale.value, props.item.timezone, { hour: 'numeric', minute: '2-digit' }))
 const details = computed(() => [cancelled.value ? 'Cancelled' : null, !cancelled.value || props.item.kind === 'session' ? props.item.subtitle : null, props.item.location_title].filter(Boolean).join(' · '))
 </script>

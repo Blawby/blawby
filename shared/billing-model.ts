@@ -1,3 +1,5 @@
+import { useMemoize } from '@vueuse/core'
+import { platformText } from '~/shared/platform-locales'
 /**
  * Canonical billing-plan policy shared by server loaders and client billing
  * callers. Stripe may retain products for plans that are no longer sold; those
@@ -186,24 +188,24 @@ export function planMeters(planId: string): BillingMeterKey[] {
  * Markdown, the plan screen, Insights and Today — each turned on and off only
  * in Plan and billing.
  */
-export const SERVICES = Object.freeze({
+export const services = useMemoize((locale: string = 'en') => (Object.freeze({
   managed_ads: Object.freeze({
-    name: 'Managed ads',
-    description: 'Chris hand-manages the campaigns in your connected Google Ads account — budgets, creative direction and conversion rate — and meets with you weekly.',
-    price: `${ratePercent(AD_SPEND_RATE)}% of monthly ad spend`,
-    billing: 'Billed at the end of each month on your Business subscription. Connecting Google Ads and reading its results in Insights is free.',
-    consent: 'By turning it on you agree to the stated share of monthly ad spend, read from Google each day and billed on your plan invoice. Google bills the ad spend itself to your Google Ads account.',
-    ending: 'Turning it off stops Chris managing your campaigns. Today’s spend is excluded if you turn it off before the day closes in your Google Ads account’s time zone; earlier managed days are still billed. Keep Google Ads connected until earlier managed spend has been counted; each day is counted after two days.',
+    name: platformText(locale, 'cms_metadata.registry.managed_ads_2e972e'),
+    description: platformText(locale, 'cms_metadata.registry.chris_hand_manages_the_campaigns_in_your_connected_google_ads_account_budgets_9a1165'),
+    price: platformText(locale, 'cms_metadata.registry.value_1_of_monthly_ad_spend_8b2be7', { value_1: ratePercent(AD_SPEND_RATE) }),
+    billing: platformText(locale, 'cms_metadata.registry.billed_at_the_end_of_each_month_on_your_business_subscription_connecting_a66a90'),
+    consent: platformText(locale, 'cms_metadata.registry.by_turning_it_on_you_agree_to_the_stated_share_of_monthly_5e9203'),
+    ending: platformText(locale, 'cms_metadata.registry.turning_it_off_stops_chris_managing_your_campaigns_today_s_spend_is_7fb181'),
   }),
   strategy: Object.freeze({
-    name: 'SEO and marketing strategy',
-    description: 'Julia leads your SEO strategy, hand-writes blog posts written to rank, meets with you weekly and is on chat with you.',
-    price: `$${(SERVICE_PRICES.strategy.monthly / 100).toLocaleString('en-US')} per month`,
-    billing: 'Added to your plan subscription and billed monthly by Stripe, prorated from the day you agree.',
-    consent: 'By turning it on you agree to the stated monthly price, added to your plan subscription and charged to its card. Stripe charges today’s prorated share immediately.',
-    ending: 'Turning it off ends Julia’s service now. Stripe credits the unused part of this period to your next invoice.',
+    name: platformText(locale, 'cms_metadata.registry.seo_and_marketing_strategy_703d7f'),
+    description: platformText(locale, 'cms_metadata.registry.julia_leads_your_seo_strategy_hand_writes_blog_posts_written_to_rank_cb8f70'),
+    price: platformText(locale, 'cms_metadata.registry.value_1_per_month_05274f', { value_1: (SERVICE_PRICES.strategy.monthly / 100).toLocaleString('en-US') }),
+    billing: platformText(locale, 'cms_metadata.registry.added_to_your_plan_subscription_and_billed_monthly_by_stripe_prorated_from_2b93ff'),
+    consent: platformText(locale, 'cms_metadata.registry.by_turning_it_on_you_agree_to_the_stated_monthly_price_added_c20fd1'),
+    ending: platformText(locale, 'cms_metadata.registry.turning_it_off_ends_julia_s_service_now_stripe_credits_the_unused_0e9dbd'),
   }),
-})
+})), { getKey: (locale: string = 'en') => locale })
 
 export function normalizeBillingPlanId(value: unknown): string | null {
   if (typeof value !== 'string') return null

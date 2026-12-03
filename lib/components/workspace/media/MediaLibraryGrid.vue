@@ -10,8 +10,8 @@
       @drop.prevent="onDrop"
     >
       <UIcon name="i-lucide-upload" class="size-6 text-muted" />
-      <UButton size="sm" color="neutral" variant="outline" @click.stop="fileInput?.inputRef?.click()">+ Add files</UButton>
-      <p class="text-xs text-muted">Drag and drop images or videos</p>
+      <UButton size="sm" color="neutral" variant="outline" @click.stop="fileInput?.inputRef?.click()">{{ $t('cms.add_files') }}</UButton>
+      <p class="text-xs text-muted">{{ $t('cms.drag_and_drop_images_or_videos') }}</p>
       <UInput
         ref="fileInput"
         type="file"
@@ -23,12 +23,12 @@
 
     <div v-if="uploading" class="flex items-center gap-2 text-xs font-medium text-default">
       <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
-      <span>Uploading...</span>
+      <span>{{ $t('cms.uploading_72cb29') }}</span>
     </div>
 
     <!-- Error -->
     <UAlert v-if="uploadError" color="error" variant="soft" :description="uploadError" icon="i-lucide-triangle-alert" />
-    <DashboardEmptyState v-if="mediaError" :failure="mediaError" title="Media could not be loaded" :description="getErrorMessage(mediaError, 'Failed to load media')" />
+    <DashboardEmptyState v-if="mediaError" :failure="mediaError" :title="$t('cms.media_could_not_be_loaded')" :description="getErrorMessage(mediaError, $t('cms.failed_to_load_media'))" />
 
     <!-- Filters -->
     <div class="flex items-center gap-2">
@@ -44,9 +44,9 @@
     </div>
 
     <!-- Grid -->
-    <DashboardContentLoading v-if="mediaStatus === 'pending' && !media?.media.length" label="Loading media" />
+    <DashboardContentLoading v-if="mediaStatus === 'pending' && !media?.media.length" :label="$t('cms.loading_media')" />
 
-    <DashboardEmptyState v-else-if="!mediaError && media?.media.length === 0" :illustration="kindFilter === 'image' ? '/images/empty-states/photos.webp' : '/images/empty-states/search-empty.webp'" :title="kindFilter === 'image' ? 'No photos yet. Upload your first photo.' : 'No matching media.'" />
+    <DashboardEmptyState v-else-if="!mediaError && media?.media.length === 0" :illustration="kindFilter === 'image' ? '/images/empty-states/photos.webp' : '/images/empty-states/search-empty.webp'" :title="kindFilter === 'image' ? $t('cms.no_photos_yet_upload_your_first_photo') : $t('cms.no_matching_media')" />
 
     <div v-else class="grid grid-cols-4 gap-2 sm:grid-cols-5 lg:grid-cols-6 overflow-y-auto max-h-80">
       <button
@@ -113,6 +113,8 @@
 <script setup lang="ts">
 import { getErrorMessage } from '~/utils/errors'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+const { t } = useI18n()
+
 const dashboardApi = useDashboardApi()
 const props = defineProps<{
   organizationId: string
@@ -168,9 +170,9 @@ const computedAccept = computed(() => {
 })
 
 const kindOptions = [
-  { label: 'Images', value: 'image' },
-  { label: 'Videos', value: 'video' },
-  { label: 'All', value: ALL_MEDIA_KIND },
+  { get label() { return t('cms.images') }, value: 'image' },
+  { get label() { return t('cms.videos') }, value: 'video' },
+  { get label() { return t('cms.all') }, value: ALL_MEDIA_KIND },
 ]
 
 function onDrop(e: DragEvent) {
@@ -196,15 +198,15 @@ async function upload(file: File) {
   )
 
   if (!isImage && !isVideo) {
-    uploadError.value = 'Only images and videos are supported.'
+    uploadError.value = t('cms.only_images_and_videos_are_supported')
     return
   }
   if (!isAccepted) {
     uploadError.value = props.accept === 'video'
-      ? 'Only MP4 and WebM videos are supported.'
+      ? t('cms.only_mp4_and_webm_videos_are_supported')
       : props.accept === 'image'
-        ? 'Only image files are supported.'
-        : 'Only images, MP4 videos, and WebM videos are supported.'
+        ? t('cms.only_image_files_are_supported')
+        : t('cms.only_images_mp4_videos_and_webm_videos_are_supported')
     return
   }
 
@@ -212,7 +214,7 @@ async function upload(file: File) {
   try {
     const result = await uploadMedia(file)
     if (!result) {
-      uploadError.value = mediaUploadError.value ?? 'Upload failed.'
+      uploadError.value = mediaUploadError.value ?? t('cms.upload_failed')
       return
     }
 
@@ -223,15 +225,15 @@ async function upload(file: File) {
     )
     const asset = saved.media.find(entry => entry.id === uploadedAssetId)
     if (!asset || (asset.kind !== 'image' && asset.kind !== 'video') || asset.kind !== result.kind || asset.provider === 'static' || asset.file_size === null) {
-      throw new Error('The uploaded file could not be read back with its saved metadata.')
+      throw new Error(t('cms.the_uploaded_file_could_not_be_read_back_with_its_saved_metadata'))
     }
     await refresh()
     if (mediaError.value) throw mediaError.value
     emit('uploaded', { ...asset, kind: asset.kind, provider: asset.provider, file_size: asset.file_size })
   } catch (err) {
     uploadError.value = uploadedAssetId
-      ? `The file was uploaded, but the media library could not be read. Close and reopen the picker to select it. ${getErrorMessage(err, 'Failed to load media.')}`
-      : getErrorMessage(err, 'Upload failed.')
+      ? t('cms.the_file_was_uploaded_but_the_media_library_could_not_be_read', { value_1: getErrorMessage(err, t('cms.failed_to_load_media_48dba7')) })
+      : getErrorMessage(err, t('cms.upload_failed'))
   }
 }
 

@@ -4,8 +4,8 @@ import type { ConversationEntriesPage, ConversationPage } from '~/shared/message
 import type { HeldRead, HeldReads } from '~/composables/useDashboardInvalidations'
 
 /** The live session holds the five most recently read conversation heads, until the conversation, or access to its workspace, changes. */
-function beginConversation(held: HeldReads, id: string, reader: string | undefined) {
-  return held.begin(`conversation:${id}`, (event, page) =>
+function beginConversation(held: HeldReads, id: string, reader: string | undefined, locale: string) {
+  return held.begin(`conversation:${id}:${locale}`, (event, page) =>
     (event.type === 'CONVERSATION_LEAVE' && event.user_id === reader && event.conversation_id === id)
     || (event.type === 'access.changed' && (!isConversationPage(page) || page.conversation.organization_id === event.organization_id))
     || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === id))
@@ -17,6 +17,7 @@ function beginConversation(held: HeldReads, id: string, reader: string | undefin
  * unheld when its conversation, the reader's access or the connection changes.
  */
 export function useConversationPrefetch(personalScope = false) {
+  const { locale } = useI18n()
   const session = authClient.useSession()
   const userId = computed(() => session.value.data?.user.id)
   const dashboard = useDashboardOrganization()
@@ -36,14 +37,14 @@ export function useConversationPrefetch(personalScope = false) {
     if (event.type === 'access.changed') end()
     else if ('conversation_id' in event && !('scheduled' in event && event.scheduled)) end(event.conversation_id)
   }, { flush: 'sync' })
-  watch([realtime.status, realtime.reconnectEpoch, realtime.accessEnded, userId, organizationId], () => end(), { flush: 'sync' })
+  watch([realtime.status, realtime.reconnectEpoch, realtime.accessEnded, userId, organizationId, locale], () => end(), { flush: 'sync' })
   onBeforeUnmount(() => end())
 
   async function read(conversationId: string, signal: AbortSignal): Promise<ConversationPage | undefined> {
-    const reading = beginConversation(realtime.held, conversationId, userId.value)
+    const reading = beginConversation(realtime.held, conversationId, userId.value, locale.value)
     let page: ConversationPage
     try {
-      page = await applicationFetch<ConversationPage>(`/api/messages/${encodeURIComponent(conversationId)}`, { signal, validate: isConversationPage })
+      page = await applicationFetch<ConversationPage>(`/api/messages/${encodeURIComponent(conversationId)}`, { query: { locale: locale.value }, signal, validate: isConversationPage })
     } catch (error) {
       if (signal.aborted) return undefined
       reads.delete(conversationId)
@@ -60,7 +61,7 @@ export function useConversationPrefetch(personalScope = false) {
 
   return function prefetch(conversationId: string): Promise<ConversationPage | undefined> | undefined {
     if (!userId.value || realtime.status.value !== 'open' || (!personalScope && !organizationId.value)
-      || realtime.held.get(`conversation:${conversationId}`) || reads.has(conversationId)) return undefined
+      || realtime.held.get(`conversation:${conversationId}:${locale.value}`) || reads.has(conversationId)) return undefined
     const controller = new AbortController()
     reads.set(conversationId, controller)
     const reading = read(conversationId, controller.signal)
@@ -71,30 +72,31 @@ export function useConversationPrefetch(personalScope = false) {
 
 /** Both activity scopes use the same message endpoint and one request per head page. */
 export function useConversation(threadId: Ref<string> | ComputedRef<string>, personalScope = false) {
+  const { locale } = useI18n()
   const session = authClient.useSession()
   const userId = computed(() => session.value.data?.user.id)
   const dashboard = useDashboardOrganization()
   const realtime = useDashboardInvalidations()
   const organizationId = computed(() => personalScope ? undefined : dashboard.organizationId.value)
-  const key = computed(() => `messages:${personalScope ? 'account:' + (userId.value ?? '') : organizationId.value}:${threadId.value}`)
+  const key = computed(() => `messages:${personalScope ? 'account:' + (userId.value ?? '') : organizationId.value}:${threadId.value}:${locale.value}`)
   const path = computed(() => `/api/messages/${encodeURIComponent(threadId.value)}`)
   const readPage = (before: number, signal?: AbortSignal) => applicationFetch<ConversationEntriesPage>(path.value, {
-    query: { before }, signal, validate: isConversationEntriesPage,
+    query: { before, locale: locale.value }, signal, validate: isConversationEntriesPage,
   })
   let readConnectionEpoch = 0
   let holding: HeldRead | undefined
   const request = useAsyncData(key, (_app, { signal }) => {
     if (!personalScope && !organizationId.value) throw createError({ statusCode: 400, statusMessage: 'Conversation requires a workspace' })
     readConnectionEpoch = realtime.reconnectEpoch.value
-    holding = beginConversation(realtime.held, threadId.value, userId.value)
+    holding = beginConversation(realtime.held, threadId.value, userId.value, locale.value)
     // A head the list is already reading is this conversation's read; a failed or ended one is read here.
     const reading = realtime.conversationReads.get(threadId.value)
-    const open = () => applicationFetch<ConversationPage>(path.value, { signal, validate: isConversationPage })
+    const open = () => applicationFetch<ConversationPage>(path.value, { query: { locale: locale.value }, signal, validate: isConversationPage })
     return reading ? reading.then(page => page ?? open(), open) : open()
   }, { server: !personalScope })
 
   if (import.meta.client) {
-    const held = userId.value ? realtime.held.get(`conversation:${threadId.value}`) : undefined
+    const held = userId.value ? realtime.held.get(`conversation:${threadId.value}:${locale.value}`) : undefined
     // Seed the existing request state while its fresh, authorized read runs.
     if (isConversationPage(held) && request.pending.value && !request.data.value) request.data.value = held
     watch([request.status, request.data], ([status, page]) => {
@@ -106,7 +108,7 @@ export function useConversation(threadId: Ref<string> | ComputedRef<string>, per
 
   watch(request.error, error => {
     if (error?.statusCode === 401 || error?.statusCode === 403 || error?.statusCode === 404) {
-      realtime.held.take(`conversation:${threadId.value}`)
+      realtime.held.take(`conversation:${threadId.value}:${locale.value}`)
       request.data.value = undefined
     }
   }, { flush: 'sync' })

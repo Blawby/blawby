@@ -5,25 +5,25 @@
     off an empty day, so a week that has never been answered shows its times.
   -->
   <div>
-    <SettingRow :model-value="!closed" :label="closed ? 'Closed' : 'Open'" @update:model-value="setOpen" />
+    <SettingRow :model-value="!closed" :label="closed ? $t('cms_semantics.business_closed') : $t('cms_semantics.business_open')" @update:model-value="setOpen" />
     <div v-if="!closed" class="space-y-4 pt-6">
       <div v-for="period in periods" :key="period.index" class="flex items-end gap-3">
         <template v-if="!period.value.close">
-          <p class="flex-1 py-3 text-base text-highlighted">Open 24 hours</p>
-          <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" square aria-label="Remove open 24 hours" @click="removePeriod(period.index)" />
+          <p class="flex-1 py-3 text-base text-highlighted">{{ $t('cms.open_24_hours') }}</p>
+          <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" square :aria-label="$t('cms.remove_open_24_hours')" @click="removePeriod(period.index)" />
         </template>
         <template v-else>
-          <UFormField label="Opens at" class="flex-1">
+          <UFormField :label="$t('cms.opens_at')" class="flex-1">
             <UInput :model-value="pointTime(period.value.open)" type="time" class="w-full" @update:model-value="setTime(period.value as EditablePeriod, 'open', String($event))" />
           </UFormField>
-          <UFormField label="Closes at" class="flex-1">
+          <UFormField :label="$t('cms.closes_at')" class="flex-1">
             <UInput :model-value="pointTime(period.value.close)" type="time" class="w-full" @update:model-value="setTime(period.value as EditablePeriod, 'close', String($event))" />
           </UFormField>
-          <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" square aria-label="Remove this opening period" @click="removePeriod(period.index)" />
+          <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" square :aria-label="$t('cms.remove_this_opening_period')" @click="removePeriod(period.index)" />
         </template>
       </div>
-      <p v-if="overnight" class="text-sm text-muted">Closes after midnight, the following day.</p>
-      <UButton v-if="!allDay" icon="i-lucide-plus" color="neutral" variant="soft" class="rounded-full" label="Add hours" @click="addPeriod" />
+      <p v-if="overnight" class="text-sm text-muted">{{ $t('cms.closes_after_midnight_the_following_day') }}</p>
+      <UButton v-if="!allDay" icon="i-lucide-plus" color="neutral" variant="soft" class="rounded-full" :label="$t('cms.add_hours')" @click="addPeriod" />
     </div>
   </div>
 </template>

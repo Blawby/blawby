@@ -89,11 +89,11 @@
               </div>
               <div v-if="review && review.tax > 0" class="flex justify-between gap-4" data-payment-tax>
                 <dt class="text-default">{{ t('payment.tax') }}</dt>
-                <dd class="tabular-nums text-default">{{ paymentMoney(review.tax, review.currency) }}</dd>
+                <dd class="tabular-nums text-default">{{ paymentMoney(review.tax, review.currency, locale) }}</dd>
               </div>
               <div v-if="review && review.surcharge > 0" class="flex justify-between gap-4" data-payment-surcharge>
                 <dt class="text-default">{{ t('payment.surcharge') }}</dt>
-                <dd class="tabular-nums text-default">{{ paymentMoney(review.surcharge, review.currency) }}</dd>
+                <dd class="tabular-nums text-default">{{ paymentMoney(review.surcharge, review.currency, locale) }}</dd>
               </div>
             </dl>
           </div>
@@ -101,10 +101,10 @@
           <div class="flex justify-between items-baseline border-t border-default pt-5">
             <span class="font-semibold text-highlighted">{{ laterPayments.length || handoff.deposit?.balance_minor ? t('payment.due_today') : t('payment.total') }} <span class="underline">{{ handoff.currency }}</span></span>
             <span class="font-semibold text-highlighted tabular-nums" data-payment-total>
-              {{ paymentMoney(review ? review.total : handoff.subtotal, handoff.currency) }}
+              {{ paymentMoney(review ? review.total : handoff.subtotal, handoff.currency, locale) }}
             </span>
           </div>
-          <p v-if="review && review.tax_included > 0" class="text-xs text-muted" data-payment-tax-included>{{ t('payment.tax_included', { amount: paymentMoney(review.tax_included, review.currency) }) }}</p>
+          <p v-if="review && review.tax_included > 0" class="text-xs text-muted" data-payment-tax-included>{{ t('payment.tax_included', { amount: paymentMoney(review.tax_included, review.currency, locale) }) }}</p>
           <!-- A deposit toward the price (#2179): the rest is paid to the business at the start. -->
           <dl v-if="handoff.deposit && handoff.deposit.balance_minor > 0" class="border-t border-default pt-5 space-y-2 text-sm" data-payment-deposit>
             <div class="flex justify-between gap-4"><dt class="text-default">{{ t('payment.balance_at_start') }}</dt><dd class="tabular-nums text-default">{{ money(handoff.deposit.balance_minor) }}</dd></div>
@@ -148,7 +148,7 @@
           <UButton
             size="xl"
             block
-            :label="handoff.stay ? t('payment.pay_to_reserve', { amount: paymentMoney(review ? review.total : handoff.subtotal, handoff.currency) }) : review ? t('payment.pay', { amount: paymentMoney(review.total, review.currency) }) : t('payment.confirm')"
+            :label="handoff.stay ? t('payment.pay_to_reserve', { amount: paymentMoney(review ? review.total : handoff.subtotal, handoff.currency, locale) }) : review ? t('payment.pay', { amount: paymentMoney(review.total, review.currency, locale) }) : t('payment.confirm')"
             :loading="working || completing"
             :disabled="!review && !ready"
             class="font-semibold py-3.5 text-base"
@@ -278,7 +278,7 @@ const methodLabel = computed(() => {
   return method.brand && method.last4 ? `${cardBrandLabel(method.brand)} •••• ${method.last4}` : method.type
 })
 
-const money = (minor: number) => paymentMoney(minor, handoff.value!.currency)
+const money = (minor: number) => paymentMoney(minor, handoff.value!.currency, locale.value)
 const nightsLabel = (count: number) => count === 1 ? t('stay.one_night') : t('stay.nights_count', { count })
 const guestsLabel = (count: number) => `${count} ${t(count === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}`
 /** The months after today's, from the plan the checkout froze. */
@@ -312,7 +312,7 @@ const guests = computed(() => {
 })
 const stayPolicy = computed(() => {
   const policy = handoff.value?.stay?.cancellation_policy
-  return policy ? bookedPolicyTerms(policy) : null
+  return policy ? bookedPolicyTerms(policy, locale.value) : null
 })
 const policySummary = computed(() => {
   const value = handoff.value

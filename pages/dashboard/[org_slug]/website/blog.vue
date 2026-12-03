@@ -1,5 +1,5 @@
 <template>
-  <DashboardIndexPanel id="organization-blog" title="Blog">
+  <DashboardIndexPanel id="organization-blog" :title="$t('cms.blog')">
     <BlogPostList />
   </DashboardIndexPanel>
 </template>

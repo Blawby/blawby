@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="organization-blog-category"
-    :title="category?.name ?? 'Category'"
+    :title="category?.name ?? $t('cms.category')"
     :saving="saving"
     :disabled="(!form?.dirty && !actionError) || !name.trim()"
     :error="actionError || loadFailure"
@@ -19,14 +19,14 @@
       />
     </template>
     <UForm v-if="category" ref="form" :key="revision" :state="{ name, description, parent }" class="space-y-6" @submit="save">
-      <UFormField name="name" label="Name" required>
+      <UFormField name="name" :label="$t('cms.name')" required>
         <UInput v-model="name" autofocus class="w-full" />
       </UFormField>
-      <UFormField name="description" label="Description">
+      <UFormField name="description" :label="$t('cms.description')">
         <UTextarea v-model="description" :rows="4" autoresize class="w-full" />
       </UFormField>
       <!-- Where it sits: under another category of the collection, or at the top. Its page's address does not change. -->
-      <UFormField name="parent" label="Parent">
+      <UFormField name="parent" :label="$t('cms.parent')">
         <USelect v-model.nullable="parent" :items="parentOptions" value-key="value" class="w-full" />
       </UFormField>
     </UForm>
@@ -38,6 +38,8 @@ import DashboardResourceLocalization from '~/components/dashboard/DashboardResou
 import { isCategoryResponse, type DashboardArticleCategory } from '~/composables/useArticleCategories'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { getErrorMessage, isNotFoundError } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -51,17 +53,17 @@ const categoryId = computed(() => String(route.params.category_id))
 const { data: siblings, error, refresh } = await useArticleCategories(organizationId, 'blog', true, categoryId)
 const category = computed<DashboardArticleCategory | null>(() => siblings.value?.find(row => row.id === categoryId.value) ?? null)
 watchEffect(() => {
-  if (siblings.value && !category.value && level.mode.value !== 'yield') showError(createError({ statusCode: 404, statusMessage: 'Category not found' }))
+  if (siblings.value && !category.value && level.mode.value !== 'yield') showError(createError({ statusCode: 404, get statusMessage() { return t('cms.category_not_found') } }))
 })
 // A category the site does not have is not a page: it 404s rather than drawing an editor for it.
 watchEffect(() => {
-  if (level.mode.value !== 'yield' && error.value && isNotFoundError(error.value)) showError(createError({ statusCode: 404, statusMessage: 'Category not found' }))
+  if (level.mode.value !== 'yield' && error.value && isNotFoundError(error.value)) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.category_not_found') } }))
 })
-const loadFailure = computed(() => error.value && !isNotFoundError(error.value) ? getErrorMessage(error.value, 'The category could not be loaded') : '')
+const loadFailure = computed(() => error.value && !isNotFoundError(error.value) ? getErrorMessage(error.value, t('cms.the_category_could_not_be_loaded')) : '')
 
 const localizationFields = computed(() => [
-  { key: 'name', label: 'Name', source: category.value?.name },
-  { key: 'description', label: 'Description', source: category.value?.description, multiline: true },
+  { key: 'name', get label() { return t('cms.name') }, source: category.value?.name },
+  { key: 'description', get label() { return t('cms.description') }, source: category.value?.description, multiline: true },
 ])
 // A category without a parent is top-level; it cannot sit under itself or anything under it.
 const parentOptions = computed(() => {
@@ -71,7 +73,7 @@ const parentOptions = computed(() => {
     grew = false
     for (const row of all) if (row.parent_id && excluded.has(row.parent_id) && !excluded.has(row.id)) { excluded.add(row.id); grew = true }
   }
-  return [{ label: 'Top level', value: null }, ...all.filter(row => !excluded.has(row.id)).map(row => ({ label: row.name, value: row.id }))]
+  return [{ get label() { return t('cms.top_level') }, value: null }, ...all.filter(row => !excluded.has(row.id)).map(row => ({ label: row.name, value: row.id }))]
 })
 const name = ref('')
 const description = ref('')
@@ -101,7 +103,7 @@ async function save() {
     void refresh()
     void refreshNuxtData(`article-categories:${organizationId}:${saved.category.collection}`)
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'The category could not be saved')
+    actionError.value = getErrorMessage(cause, t('cms.the_category_could_not_be_saved'))
   } finally {
     saving.value = false
   }

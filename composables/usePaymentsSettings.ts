@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import type { Plan } from '~/server/utils/billing-plans'
 import type { StripeConnectedAccount, StripeConnectStatus, StripeCapabilityStatus, StripeConnectRequirement } from '~/server/utils/stripe-connect'
 import type { ConnectPayoutMethod } from '~/server/api/dashboard/connect/index.get'
@@ -114,6 +115,7 @@ const isAccountResponse = (value: unknown): value is AccountResponse =>
   isRecord(value) && value.success === true && (value.account === null || isConnectedAccount(value.account)) && isPayoutMethod(value.payout)
 
 export function useConnectAccount() {
+  const { t } = useI18n()
   const route = useRoute()
   const dashboardApi = useDashboardApi()
   const { data, error, status, refresh } = useAsyncData(`dashboard-connect:${String(route.params.org_slug)}`, () => dashboardApi<AccountResponse>('/api/dashboard/connect', { validate: isAccountResponse }), { server: false, lazy: true })
@@ -122,7 +124,7 @@ export function useConnectAccount() {
   const payout = computed(() => data.value?.payout ?? null)
   /** Keeps the payout row and replaces the account Stripe just reported. */
   const setAccount = (next: ConnectedAccount) => {
-    if (!data.value) throw new Error('Load payment settings before updating the account.')
+    if (!data.value) throw new Error(t('cms_metadata.stay.load_payment_settings_before_updating_the_account'))
     data.value = { ...data.value, account: next }
   }
   return { connect: data, connectError: error, connectPending: pending, refreshConnect: refresh, account, payout, setAccount }
@@ -140,15 +142,15 @@ export function useUnpaid() {
 }
 
 /** Stripe's status, in the words the payout rows use. */
-export function connectStatusPresentation(status: StripeConnectStatus | undefined): { label: string; description: string } {
+export function connectStatusPresentation(status: StripeConnectStatus | undefined, locale: string): { label: string; description: string } {
   switch (status) {
-    case 'ready': return { label: 'Ready', description: 'Stripe has enabled card payments for this business.' }
-    case 'action_required': return { label: 'Action required', description: 'Stripe needs more information from the business before card payments can be enabled.' }
-    case 'restricted': return { label: 'Restricted', description: 'Stripe has restricted card payments. Open Stripe onboarding to review the required action.' }
-    case 'pending_review': return { label: 'Pending review', description: 'Stripe is reviewing the submitted business information.' }
-    case 'creation_failed': return { label: 'Setup failed', description: 'Stripe account setup did not finish. Retry to continue.' }
-    case 'creating': return { label: 'Setup started', description: 'The Stripe account is being created.' }
-    default: return { label: 'Not started', description: 'Set up Stripe when you’re ready to accept payments through your website.' }
+    case 'ready': return { label: platformText(locale, 'cms_metadata.stay.ready'), description: platformText(locale, 'cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business') }
+    case 'action_required': return { label: platformText(locale, 'cms.action_required'), description: platformText(locale, 'cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled') }
+    case 'restricted': return { label: platformText(locale, 'cms_metadata.stay.restricted'), description: platformText(locale, 'cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action') }
+    case 'pending_review': return { label: platformText(locale, 'cms_metadata.stay.pending_review'), description: platformText(locale, 'cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information') }
+    case 'creation_failed': return { label: platformText(locale, 'cms_metadata.stay.setup_failed'), description: platformText(locale, 'cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue') }
+    case 'creating': return { label: platformText(locale, 'cms_metadata.stay.setup_started'), description: platformText(locale, 'cms_metadata.stay.the_stripe_account_is_being_created') }
+    default: return { label: platformText(locale, 'cms_metadata.stay.not_started'), description: platformText(locale, 'cms_metadata.stay.set_up_stripe_when_you_re_ready_to_accept_payments_through_your_website') }
   }
 }
 

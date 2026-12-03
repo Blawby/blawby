@@ -16,7 +16,7 @@
       />
       <!-- The workspace the shell is in is marked at the row's end. -->
       <template #item-trailing="{ item }">
-        <UIcon v-if="item.current" name="i-lucide-check" class="size-5 text-highlighted" aria-label="Current workspace" />
+        <UIcon v-if="item.current" name="i-lucide-check" class="size-5 text-highlighted" :aria-label="$t('cms.current_workspace')" />
       </template>
     </UDropdownMenu>
     <DashboardSidebarCollapseButton />

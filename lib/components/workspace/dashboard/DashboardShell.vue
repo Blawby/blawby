@@ -1,5 +1,5 @@
 <template>
-  <UApp portal="#dashboard-overlays">
+  <UApp portal="#dashboard-overlays" :locale="uiLocale">
     <div class="platform-theme" data-surface="dashboard" :data-banner="banner ? '' : undefined">
     <!-- Outside the fixed panel group, with the same theme and stack for drawers and their pickers. -->
     <div id="dashboard-overlays" class="relative z-50" />
@@ -9,13 +9,10 @@
           <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-warning opacity-75" />
           <span class="relative inline-flex size-2 rounded-full bg-warning" />
         </span>
-        <span class="min-w-0 truncate text-sm font-medium text-highlighted">
-          Impersonating <span class="font-semibold">{{ sessionData?.user?.email }}</span>
+        <span class="min-w-0 truncate text-sm font-medium text-highlighted"> <i18n-t keypath="cms.impersonating_content_1" scope="global"><template #content_1><span class="font-semibold">{{ sessionData?.user?.email }}</span></template></i18n-t>
         </span>
         <span v-if="impersonationError" class="text-xs text-error font-medium">{{ impersonationError }}</span>
-        <UButton size="xs" color="warning" variant="soft" :loading="stoppingImpersonation" @click="stopImpersonating">
-          Stop impersonating
-        </UButton>
+        <UButton size="xs" color="warning" variant="soft" :loading="stoppingImpersonation" @click="stopImpersonating"> {{ $t('cms.stop_impersonating') }} </UButton>
       </div>
     </div>
 
@@ -26,14 +23,11 @@
     >
       <DashboardSurface :presentation="dashboardPresentation" class="w-full max-w-xl">
         <img :src="getErrorIllustration(shellError)" width="112" height="112" alt="" class="mb-4 size-28 object-contain">
-        <h1 class="text-xl font-semibold text-highlighted">Dashboard context could not be loaded</h1>
+        <h1 class="text-xl font-semibold text-highlighted">{{ $t('cms.dashboard_context_could_not_be_loaded') }}</h1>
         <p class="mt-3 text-sm text-muted">{{ dashboardContextErrorMessage }}</p>
-        <p v-if="dashboardContextRequestId" class="mt-2 text-xs text-dimmed">
-          Request ID: {{ dashboardContextRequestId }}
+        <p v-if="dashboardContextRequestId" class="mt-2 text-xs text-dimmed"> {{ $t('cms.request_id_value_1', { value_1: dashboardContextRequestId }) }}
         </p>
-        <UButton class="mt-6" @click="retryDashboardContext">
-          Try again
-        </UButton>
+        <UButton class="mt-6" @click="retryDashboardContext"> {{ $t('cms.try_again') }} </UButton>
       </DashboardSurface>
     </div>
 
@@ -47,7 +41,7 @@
       :color="banner.color"
       :icon="banner.icon"
       :title="banner.title"
-      :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: banner.action }]"
+      :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'outline', onClick: banner.action }]"
       class="fixed inset-x-0 top-0 z-30 h-(--kc-dashboard-banner)"
       data-testid="dashboard-status-banner"
     />
@@ -76,7 +70,7 @@
     <nav
       v-if="showBottomNav"
       class="fixed inset-x-0 bottom-0 z-30 flex h-(--kc-dashboard-bottom-nav) items-stretch border-t border-default bg-default pb-[env(safe-area-inset-bottom)] md:hidden"
-      aria-label="Dashboard"
+      :aria-label="$t('cms.dashboard')"
       data-testid="dashboard-mobile-nav"
     >
       <NuxtLink
@@ -91,8 +85,8 @@
       >
         <span class="relative">
           <UIcon :name="item.icon" class="size-6 shrink-0" />
-          <UIcon v-if="item.badgeUnavailable" :id="`mobile-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="absolute -right-1.5 -top-1 size-3.5 text-warning" aria-hidden="true" aria-label="Unread messages could not be loaded" />
-          <span v-else-if="item.badge" :id="`mobile-nav-unread-${item.key}`" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-error" aria-hidden="true" aria-label="Unread" />
+          <UIcon v-if="item.badgeUnavailable" :id="`mobile-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="absolute -right-1.5 -top-1 size-3.5 text-warning" aria-hidden="true" :aria-label="$t('cms.unread_messages_could_not_be_loaded')" />
+          <span v-else-if="item.badge" :id="`mobile-nav-unread-${item.key}`" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-error" aria-hidden="true" :aria-label="$t('cms.unread')" />
         </span>
         <span class="text-xs leading-tight font-medium" data-testid="dashboard-nav-label">{{ item.label }}</span>
       </NuxtLink>
@@ -105,7 +99,7 @@
         data-testid="dashboard-mobile-nav-menu-link"
       >
         <UIcon name="i-lucide-menu" class="size-6 shrink-0" />
-        <span class="text-xs leading-tight font-medium" data-testid="dashboard-nav-label">Menu</span>
+        <span class="text-xs leading-tight font-medium" data-testid="dashboard-nav-label">{{ $t('cms.menu') }}</span>
       </NuxtLink>
     </nav>
     </div>
@@ -135,12 +129,15 @@ import DashboardMenuSlideover from '~/lib/components/workspace/dashboard/Dashboa
 import type { DashboardScopeHeaderModel } from '~/lib/components/workspace/dashboard/DashboardScopeHeader.vue'
 import { dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
 import { isDashboardWorkspaceLink, type DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
-import type { WorkspaceSectionId } from '~/utils/workspace-description'
+import { localizeWorkspaceDescription, type WorkspaceSectionId } from '~/utils/workspace-description'
 import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 import { authClient } from '~/lib/auth-client'
 import { reconcileAnalyticsConsent } from '~/composables/useAnalyticsConsentReconciliation'
 import { useAnalytics } from '~/composables/useAnalytics'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+const { t, locale, uiLocale } = useI18n()
+
+
 
 // ─────────────────────────────────────────────────────────────────────────
 // Dashboard shell architecture.
@@ -208,8 +205,9 @@ if (import.meta.client) {
     if (account && reader) void accountWorkspaces.execute()
   }, { immediate: true })
 }
-const accountLinks = computed(() => accountWorkspaces.data.value?.user_id === userId.value ? accountWorkspaces.data.value?.workspaces : undefined)
-const organizations = computed<readonly DashboardWorkspaceLink[]>(() => dashboard.state.value?.workspaces ?? accountLinks.value ?? [])
+const accountLinks = computed(() => accountWorkspaces.data.value?.user_id === userId.value
+  ? accountWorkspaces.data.value?.workspaces.map(link => ({ ...link, workspace: localizeWorkspaceDescription(link.workspace, locale.value) })) : undefined)
+const organizations = computed<readonly DashboardWorkspaceLink[]>(() => dashboard.workspaces.value ?? accountLinks.value ?? [])
 provide(dashboardWorkspaceLinksKey, organizations)
 const shellScopeKnown = computed(() => !session.value.isPending && (!accountScope.value || !userId.value || Boolean(accountLinks.value)))
 // What the shell could not load replaces it only when there is nothing to show.
@@ -233,7 +231,7 @@ defineShortcuts({
 const shellRefetchError = computed(() => {
   if (shellError.value) return null
   const error = session.value.error ?? (accountScope.value ? accountWorkspaces.error.value : null)
-  return error ? getErrorMessage(error, 'Your account could not be refreshed') : null
+  return error ? getErrorMessage(error, t('cms.your_account_could_not_be_refreshed')) : null
 })
 const platformTheme = usePlatformTheme()
 
@@ -259,7 +257,7 @@ watch(
 
 
 const dashboardContextErrorMessage = computed(() =>
-  getErrorMessage(shellError.value, 'Dashboard context request failed'),
+  getErrorMessage(shellError.value, t('cms.dashboard_context_request_failed')),
 )
 const dashboardContextRequestId = computed(() =>
   shellError.value instanceof ApiClientError
@@ -324,14 +322,14 @@ const scope = computed<'organization' | 'location'>(() => routeLocationSlug.valu
 const scopeHeaderModel = computed<DashboardScopeHeaderModel>(() => {
   return {
     current: {
-      label: personal.value ? 'Personal' : scopeOrganization.value?.name ?? 'Organization',
+      get label() { return personal.value ? t('cms.personal') : scopeOrganization.value?.name ?? t('cms.organization') },
       avatar: personal.value ? sessionData.value?.user?.image ?? undefined : scopeOrganizationAvatar.value,
       // A logo shown whole is fitted inside the avatar rather than cropped to fill it.
       avatarFit: !personal.value && (scopeOrganizationLogo.value?.presentation?.shape ?? 'original') === 'original' ? 'contain' : 'cover',
     },
     parent: null,
     // Each peer carries its mark from the workspace read (its `logo` placement); one without shows its initials.
-    peers: [{ label: 'Personal', avatar: sessionData.value?.user?.image ?? undefined, active: personal.value, onSelect: () => void selectOrganization(null) }, ...organizations.value.map((org) => ({
+    peers: [{ get label() { return t('cms.personal') }, avatar: sessionData.value?.user?.image ?? undefined, active: personal.value, onSelect: () => void selectOrganization(null) }, ...organizations.value.map((org) => ({
       id: org.id,
       label: org.name,
       avatar: org.image_url ?? undefined,
@@ -375,7 +373,7 @@ async function activateOrganization(org: { id: string, slug: string } | null) {
     // Staying put is the honest outcome: the session is still in the old
     // organization, so entering the new one would show a dashboard the session
     // is not actually in.
-    organizationSwitchError.value = error.message || 'Could not switch view'
+    organizationSwitchError.value = error.message || t('cms.could_not_switch_view')
     return
   }
   await session.value.refetch()
@@ -412,9 +410,9 @@ const navTargets = computed<DashboardMobileNavItem[]>(() => {
   // A flow that creates an organization, such as onboarding, declares it has no tabs.
   if (route.meta.tabs === false || !shellScopeKnown.value) return []
   if (personal.value) return [
-    { key: 'today', label: 'Today', icon: 'i-lucide-bookmark', to: '/dashboard/account' },
-    { key: 'calendar', label: 'Calendar', icon: 'i-lucide-calendar-days', to: '/dashboard/account/calendar' },
-    { key: 'messages', label: 'Messages', icon: 'i-lucide-message-square', to: '/dashboard/account/messages' },
+    { key: 'today', get label() { return t('cms.today') }, icon: 'i-lucide-bookmark', to: '/dashboard/account' },
+    { key: 'calendar', get label() { return t('cms.calendar') }, icon: 'i-lucide-calendar-days', to: '/dashboard/account/calendar' },
+    { key: 'messages', get label() { return t('cms.messages') }, icon: 'i-lucide-message-square', to: '/dashboard/account/messages' },
   ]
   const scoped = scopeOrganization.value
   if (!scoped) return []
@@ -482,7 +480,7 @@ async function stopImpersonating() {
     await refreshSession()
     await navigateTo('/dashboard')
   } catch (error) {
-    impersonationError.value = getErrorMessage(error, 'Failed to stop impersonation')
+    impersonationError.value = getErrorMessage(error, t('cms.failed_to_stop_impersonation'))
   } finally {
     stoppingImpersonation.value = false
   }

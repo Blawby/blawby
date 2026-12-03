@@ -3,33 +3,33 @@
     <DashboardListEditor
       v-model:editing="editing"
       :editable="false"
-      title="Posts"
+      :title="$t('cms.posts')"
       :items="listItems"
       :loading="status === 'pending'"
       :error="loadError"
-      empty-title="No posts yet"
+      :empty-title="$t('cms.no_posts_yet')"
       empty-illustration="/images/empty-states/articles.webp"
-      add-label="Write a post"
+      :add-label="$t('cms.write_a_post')"
       :removing-id="removingId"
       @add="openNew"
       @remove="removePost"
     >
       <template #filters>
-        <DashboardFilterPills id="post-filter" v-model="activeTab" label="Post status" :items="postTabs" />
+        <DashboardFilterPills id="post-filter" v-model="activeTab" :label="$t('cms.post_status')" :items="postTabs" />
       </template>
 
       <template #empty>
-        <DashboardEmptyState illustration="/images/empty-states/articles.webp" data-testid="posts-empty" :title="activeTab === 'all' ? 'No posts yet' : activeTab === 'draft' ? 'No drafts' : 'No live posts'" description="Write a post to share news, photos, or an upcoming event.">
+        <DashboardEmptyState illustration="/images/empty-states/articles.webp" data-testid="posts-empty" :title="activeTab === 'all' ? $t('cms.no_posts_yet') : activeTab === 'draft' ? $t('cms.no_drafts') : $t('cms.no_live_posts')" :description="$t('cms.write_a_post_to_share_news_photos_or_an_upcoming_event')">
           <template #actions>
-            <UButton label="Write a post" color="neutral" @click="openNew" />
+            <UButton :label="$t('cms.write_a_post')" color="neutral" @click="openNew" />
           </template>
         </DashboardEmptyState>
-        <DashboardContentLoading v-if="connectionStatus === 'pending'" label="Reading social accounts" />
-        <UAlert v-else-if="connectionError" class="mt-4" color="error" title="Social accounts could not be read" :description="getErrorMessage(connectionError, 'Connections could not be loaded')" />
+        <DashboardContentLoading v-if="connectionStatus === 'pending'" :label="$t('cms.reading_social_accounts_2be010')" />
+        <UAlert v-else-if="connectionError" class="mt-4" color="error" :title="$t('cms.social_accounts_could_not_be_read')" :description="getErrorMessage(connectionError, $t('cms.connections_could_not_be_loaded'))" />
         <div v-else-if="unconnectedChannels.length" class="mt-6 space-y-4 text-center">
-          <p class="text-sm text-muted">Connect your social accounts to publish posts from here.</p>
+          <p class="text-sm text-muted">{{ $t('cms.connect_your_social_accounts_to_publish_posts_from_here') }}</p>
           <div class="flex flex-wrap justify-center gap-3">
-            <UButton v-for="channel in unconnectedChannels" :key="channel.channel" :to="channel.connect_url" :label="`Connect ${channel.channel === 'facebook' ? 'Facebook' : 'Instagram'}`" color="neutral" variant="soft" />
+            <UButton v-for="channel in unconnectedChannels" :key="channel.channel" :to="channel.connect_url" :label="$t('cms.connect_value_1', { value_1: channel.channel === 'facebook' ? $t('cms.facebook') : $t('cms.instagram') })" color="neutral" variant="soft" />
           </div>
         </div>
       </template>
@@ -49,36 +49,34 @@
                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
                 :class="item.row.visibility === 'unlisted' ? 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'"
               >
-                {{ item.row.visibility === 'unlisted' ? 'Unlisted' : 'Listed' }}
+                {{ item.row.visibility === 'unlisted' ? $t('cms.unlisted') : $t('cms.listed') }}
               </span>
               <span
                 v-if="item.row.status === 'draft'"
                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
-              >
-                Draft
-              </span>
+              > {{ $t('cms.draft') }} </span>
             </div>
             <!-- Author & Channels -->
             <div class="flex items-center gap-2 text-xs sm:text-sm text-muted flex-wrap">
-              <span v-if="authorLabel(item.row)">By {{ authorLabel(item.row) }}</span>
+              <span v-if="authorLabel(item.row)">{{ $t('cms.by_value_1', { value_1: authorLabel(item.row) }) }}</span>
               <span v-if="authorLabel(item.row) && item.channels.length">·</span>
               <span v-if="item.channels.length" class="flex items-center gap-1.5">
-                <UIcon v-for="channel in item.channels" :key="channel" :name="channel === 'facebook' ? 'i-logos-facebook' : 'i-skill-icons-instagram'" class="size-3.5 shrink-0" :aria-label="`Published on ${channel}`" />
+                <UIcon v-for="channel in item.channels" :key="channel" :name="channel === 'facebook' ? 'i-logos-facebook' : 'i-skill-icons-instagram'" class="size-3.5 shrink-0" :aria-label="$t('cms.published_on_value_1', { value_1: channel })" />
               </span>
             </div>
             <!-- Updated & Published -->
             <div class="flex items-center gap-2 text-xs text-muted flex-wrap">
-              <span>Updated {{ formatDate(item.row.updated_at) }}</span>
+              <span>{{ $t('cms.updated_value_1', { value_1: formatDate(item.row.updated_at) }) }}</span>
               <span>·</span>
-              <span v-if="item.row.published_at">Published {{ formatDate(item.row.published_at) }}</span>
-              <span v-else class="italic">Not published</span>
+              <span v-if="item.row.published_at">{{ $t('cms.published_value_1', { value_1: formatDate(item.row.published_at) }) }}</span>
+              <span v-else class="italic">{{ $t('cms.not_published') }}</span>
             </div>
           </span>
         </span>
       </template>
     </DashboardListEditor>
     <div v-if="nextCursor" class="mt-4 flex justify-center">
-      <UButton color="neutral" variant="outline" :loading="loadingMore" @click="loadMore">Load more posts</UButton>
+      <UButton color="neutral" variant="outline" :loading="loadingMore" @click="loadMore">{{ $t('cms.load_more_posts') }}</UButton>
     </div>
   </div>
 </template>
@@ -88,6 +86,8 @@ import { formatTimestamp } from '~/utils/timezone'
 import DashboardListEditor from '~/components/dashboard/DashboardListEditor.vue'
 import { normalizePostMediaForForm, postListKey, usePostEditor, usePostConnections } from '~/composables/usePostEditor'
 import { getErrorMessage } from '~/utils/errors'
+const { t, locale: interfaceLocale } = useI18n()
+
 
 // The posts index: every post the organization has, or one location's when the
 // URL names it with `?location_id=`. Rendered by `posts.vue`, which owns the frame.
@@ -102,9 +102,9 @@ const locationId = useLocationScope()
 const editor = usePostEditor(organizationId, locationId)
 
 const postTabs = [
-  { value: 'all', label: 'All' },
-  { value: 'published', label: 'Live' },
-  { value: 'draft', label: 'Drafts' },
+  { value: 'all', get label() { return t('cms.all') } },
+  { value: 'published', get label() { return t('cms.live') } },
+  { value: 'draft', get label() { return t('cms.drafts') } },
 ]
 const activeTab = ref('all')
 const editing = ref(false)
@@ -138,7 +138,7 @@ const scoped = (path: string) => router.resolve({ path, query: { location_id: ro
 const moreError = ref<unknown>(null)
 const loadError = computed(() => {
   const cause = error.value ?? moreError.value
-  return cause ? getErrorMessage(cause, 'Failed to load posts') : null
+  return cause ? getErrorMessage(cause, t('cms.failed_to_load_posts')) : null
 })
 const nextCursor = computed(() => (data.value?.page_info.has_more ? data.value.page_info.next_cursor : null))
 const loadingMore = ref(false)
@@ -172,13 +172,13 @@ const listItems = computed(() => visiblePosts.value.map(row => ({
 // ── Row presentation ────────────────────────────────────
 function postTitle(post: ApiRecord): string {
   const title = String(post.title ?? '').trim()
-  return title || 'No headline'
+  return title || t('cms.no_headline')
 }
 
 /** Where it stands, then exactly one date. */
 function postSummary(post: ApiRecord): string {
-  if (post.status === 'published') return typeof post.published_at === 'string' ? `Live since ${formatDate(post.published_at)}` : 'Live'
-  return post.updated_at ? `Draft · edited ${formatDate(String(post.updated_at))}` : 'Draft'
+  if (post.status === 'published') return typeof post.published_at === 'string' ? t('cms.live_since_value_1', { value_1: formatDate(post.published_at) }) : t('cms.live')
+  return post.updated_at ? t('cms.draft_edited_value_1', { value_1: formatDate(String(post.updated_at)) }) : t('cms.draft')
 }
 
 function coverUrl(post: ApiRecord): string | null {
@@ -197,7 +197,7 @@ function authorLabel(post: ApiRecord): string | null {
 
 function formatDate(iso?: string | null) {
   if (!iso) return ''
-  return formatTimestamp(iso, 'en', 'UTC', { dateStyle: 'medium' })
+  return formatTimestamp(iso, interfaceLocale.value, 'UTC', { dateStyle: 'medium' })
 }
 
 // ── Creating ────────────────────────────────────────────

@@ -5,22 +5,20 @@
 
     <div>
       <UFormField name="email" class="border-b border-default">
-        <SettingRow v-model="draft.email" label="Email" :disabled="emailLocked || saving" />
+        <SettingRow v-model="draft.email" :label="$t('cms.email')" :disabled="emailLocked || saving" />
       </UFormField>
       <UFormField name="whatsapp" class="border-b border-default">
-        <SettingRow v-model="draft.whatsapp" label="WhatsApp" :disabled="!phoneVerified || saving" />
+        <SettingRow v-model="draft.whatsapp" :label="$t('cms.whatsapp')" :disabled="!phoneVerified || saving" />
       </UFormField>
       <!-- Reaches every device the person registered: the Blawby app and subscribed browsers. -->
       <UFormField name="push">
-        <SettingRow :model-value="draft.push" label="Push" :description="pushLine" :disabled="saving || enablingPush" @update:model-value="setPush">
-          <UButton v-if="offHere" label="Turn on" color="neutral" variant="link" class="p-0" :loading="enablingPush" @click="turnOnHere" />
+        <SettingRow :model-value="draft.push" :label="$t('cms.push')" :description="pushLine" :disabled="saving || enablingPush" @update:model-value="setPush">
+          <UButton v-if="offHere" :label="$t('cms.turn_on')" color="neutral" variant="link" class="p-0" :loading="enablingPush" @click="turnOnHere" />
         </SettingRow>
       </UFormField>
     </div>
 
-    <NuxtLink v-if="!phoneVerified" to="/dashboard/account/profile/personal" class="block text-sm text-muted underline underline-offset-2">
-      Add a WhatsApp number
-    </NuxtLink>
+    <NuxtLink v-if="!phoneVerified" to="/dashboard/account/profile/personal" class="block text-sm text-muted underline underline-offset-2"> {{ $t('cms.add_a_whatsapp_number') }} </NuxtLink>
   </UForm>
 </template>
 
@@ -28,6 +26,8 @@
 import SettingRow from '~/components/dashboard/SettingRow.vue'
 import { authClient } from '~/lib/auth-client'
 import { isMandatoryEmailCategory, isNotificationCategory, type NotificationCategory } from '~/shared/notification-categories'
+const { t } = useI18n()
+
 
 // The category is passed in rather than read from the route, because the index
 // route renders this leaf for the first category with no segment of its own.
@@ -37,7 +37,7 @@ const session = authClient.useSession()
 const sessionData = computed(() => session.value.data)
 const { preferences, save: savePreferences } = useNotificationPreferences(() => sessionData.value?.user?.id)
 
-if (!isNotificationCategory(props.category)) throw createError({ statusCode: 404, statusMessage: 'Page not found' })
+if (!isNotificationCategory(props.category)) throw createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } })
 
 const setting = computed(() => preferences.value?.[props.category] ?? null)
 const emailLocked = computed(() => isMandatoryEmailCategory(props.category))

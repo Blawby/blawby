@@ -4,10 +4,10 @@
     The category is a leaf below; where there is a pane, the first opens on
     arrival rather than sitting beside an empty column.
   -->
-  <DashboardIndexPanel id="account-notifications" title="Notifications" :auto-open="`${level.path.value}/${NOTIFICATION_CATEGORIES[0]}`">
+  <DashboardIndexPanel id="account-notifications" :title="$t('cms.notifications')" :auto-open="`${level.path.value}/${NOTIFICATION_CATEGORIES[0]}`">
     <UAlert v-if="error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="error" class="mb-6" />
     <!-- An alert email that bounced is said here, where the address it went to is, not inside a conversation. -->
-    <UAlert v-if="bounced_email" color="error" variant="soft" icon="i-lucide-mail-warning" :title="`Alerts to ${bounced_email.address} are bouncing`" :description="`The last one bounced ${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(bounced_email.failed_at))}${bounced_email.error ? `: ${bounced_email.error}` : '.'}`" class="mb-6" />
+    <UAlert v-if="bounced_email" color="error" variant="soft" icon="i-lucide-mail-warning" :title="$t('cms.alerts_to_value_1_are_bouncing', { value_1: bounced_email.address })" :description="$t('cms.the_last_one_bounced_value_1_value_2', { value_1: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(bounced_email.failed_at)), value_2: bounced_email.error ? `: ${bounced_email.error}` : '.' })" class="mb-6" />
     <EditorNavigationList :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
 </template>
@@ -15,7 +15,9 @@
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
-import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_LABELS, NOTIFICATION_CATEGORY_ICONS, describeNotificationSetting } from '~/shared/notification-categories'
+import { NOTIFICATION_CATEGORIES, notificationCategoryLabels, NOTIFICATION_CATEGORY_ICONS, describeNotificationSetting } from '~/shared/notification-categories'
+const { t } = useI18n()
+
 
 const level = useRouteLevel()
 
@@ -32,12 +34,12 @@ const groups = computed<EditorNavigationGroup[]>(() => [{
   id: 'categories',
   items: NOTIFICATION_CATEGORIES.map(category => ({
     id: category,
-    label: labels.value?.[category] ?? NOTIFICATION_CATEGORY_LABELS[category],
+    label: labels.value?.[category] ?? notificationCategoryLabels([], locale.value)[category],
     icon: NOTIFICATION_CATEGORY_ICONS[category],
-    summary: preferences.value ? describeNotificationSetting(preferences.value[category]) : '',
+    summary: preferences.value ? describeNotificationSetting(preferences.value[category], locale.value) : '',
     to: `${level.path.value}/${category}`,
   })),
 }])
 
-useSeoMeta({ title: 'Notifications | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.notifications_blawby_dashboard'), robots: 'noindex, nofollow' })
 </script>

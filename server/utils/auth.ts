@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { APIError, betterAuth, type Account, type BetterAuthPlugin } from 'better-auth'
 import { createAuthMiddleware, getOAuthState, isAPIError } from 'better-auth/api'
@@ -28,7 +29,7 @@ import { sendPasswordResetEmail, sendVerificationEmail } from '~/server/utils/au
 import { validatePassword } from '~/utils/password-validation'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
-import { organizationAccessControl, organizationRoleCards, organizationRoles } from '~/utils/organization-access'
+import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
 import { platformAdminAccessControl, platformAdminRoles } from '~/utils/platform-admin-access'
 import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
 import { handleStripeGa4Event } from '~/server/utils/stripe-ga4'
@@ -477,7 +478,7 @@ function buildAuth(env: CloudflareEnv) {
   // changed what Product News eligibility reads.
   const productNewsEligibilityChanged = new WeakSet<object>()
   const verifyNewStaffAccess = (roles: (keyof typeof organizationRoles)[], grants?: unknown) => {
-    if (!staffAccessWritesEnabled(env) && (roles.some(role => organizationRoleCards[role].vertical) || grants != null)) {
+    if (!staffAccessWritesEnabled(env) && (roles.some(role => organizationRoleDefinitions()[role].vertical) || grants != null)) {
       throw new APIError('SERVICE_UNAVAILABLE', { code: 'STAFF_ACCESS_ROLLOUT', message: 'New staff access is not available yet.' })
     }
   }
@@ -1269,16 +1270,16 @@ export async function linkedAccountAccessToken(
 export async function requireIntegrationAccount(
   env: CloudflareEnv,
   accountId: string,
-  expected: { userId: string; currentAccountId: string | null | undefined; providerId: string; scopes: readonly string[] },
+  expected: { userId: string; currentAccountId: string | null | undefined; providerId: string; scopes: readonly string[]; locale?: string },
 ): Promise<LinkedAccount> {
   const account = await readLinkedAccount(env, accountId)
   if (!account || account.providerId !== expected.providerId
     || (account.userId !== expected.userId && account.id !== expected.currentAccountId)) {
-    throw new HTTPError({ statusCode: 404, message: 'That account is not linked to you.' })
+    throw new HTTPError({ statusCode: 404, message: platformText(expected.locale ?? 'en', 'cms.insights_account_not_linked') })
   }
   const missing = expected.scopes.filter(scope => !account.scope?.split(',').some(granted => granted.trim() === scope))
   if (missing.length) {
-    throw new HTTPError({ statusCode: 403, message: `That account has not granted ${missing.join(', ')}. Connect it again.` })
+    throw new HTTPError({ statusCode: 403, message: platformText(expected.locale ?? 'en', 'cms.insights_account_scopes_missing', { scopes: missing.join(', ') }) })
   }
   return account
 }

@@ -10,6 +10,7 @@ import vietnameseMessages from '../i18n/catalogs/vi.json' with { type: 'json' }
 import simplifiedChineseMessages from '../i18n/catalogs/zh-Hans.json' with { type: 'json' }
 import traditionalChineseMessages from '../i18n/catalogs/zh-Hant.json' with { type: 'json' }
 import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
+import { createI18n } from 'vue-i18n'
 
 export interface PlatformLocale {
   locale: string
@@ -53,4 +54,28 @@ export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
 
 export function platformLocale(locale: string): PlatformLocale | null {
   return PLATFORM_LOCALES.find(candidate => candidate.locale === locale) ?? null
+}
+
+/** One provider configuration for component and shared-domain wording. Each instance owns its locale. */
+export function createPlatformI18n(locale: string) {
+  const catalog = platformLocale(locale)
+  if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
+  return createI18n({
+    legacy: false,
+    globalInjection: true,
+    flatJson: true,
+    locale,
+    fallbackLocale: false,
+    messages: { [locale]: { ...catalog.messages } },
+  })
+}
+
+// These composers only read bundled catalogs. No request can change their locale or messages.
+const translators = Object.fromEntries(PLATFORM_LOCALES.map(catalog => [catalog.locale, createPlatformI18n(catalog.locale).global.t]))
+
+export function platformText(locale: string, key: string, values: Record<string, string | number> = {}): string {
+  const catalog = platformLocale(locale)
+  if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
+  if (!Object.hasOwn(catalog.messages, key)) throw new Error(`Platform locale ${locale} is missing ${key}`)
+  return translators[locale]!(key, values)
 }

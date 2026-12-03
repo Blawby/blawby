@@ -1,18 +1,18 @@
 <template>
-  <DashboardIndexPanel id="location-photos" title="Media">
+  <DashboardIndexPanel id="location-photos" :title="$t('cms.media')">
     <div>
       <div class="space-y-6">
 
       <DashboardGridEditor
         v-model:selecting="selecting"
         v-model:selected="selectedIds"
-        title="Media"
+        :title="$t('cms.media')"
         :items="gridItems"
-        :error="photosError ? getErrorMessage(photosError, 'Failed to load media') : null"
-        empty-title="No location media yet"
+        :error="photosError ? getErrorMessage(photosError, $t('cms.failed_to_load_media')) : null"
+        :empty-title="$t('cms.no_location_media_yet')"
         empty-illustration="/images/empty-states/photos.webp"
-        add-label="Add media"
-        selection-title="Select media"
+        :add-label="$t('cms.add_media')"
+        :selection-title="$t('cms.select_media')"
         grid-class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3"
         :removing="galleryMutating"
         @add="openAttachModal"
@@ -20,11 +20,11 @@
         @remove-many="detachMany"
       >
         <template #actions>
-          <UButton icon="i-lucide-upload" color="neutral" variant="soft" :loading="uploading" aria-label="Upload a file" square @click="openUploadPicker" />
+          <UButton icon="i-lucide-upload" color="neutral" variant="soft" :loading="uploading" :aria-label="$t('cms.upload_a_file')" square @click="openUploadPicker" />
         </template>
 
         <template #filters>
-          <DashboardFilterPills id="photo-category" v-model="categoryFilter" label="Category" :items="categoryItems.map(item => ({ value: item.id, label: item.label }))" />
+          <DashboardFilterPills id="photo-category" v-model="categoryFilter" :label="$t('cms.category')" :items="categoryItems.map(item => ({ value: item.id, label: item.label }))" />
           <UAlert v-if="uploadError" color="error" variant="soft" :description="uploadError" icon="i-lucide-triangle-alert" class="mt-4" />
           <UInput ref="fileInput" type="file" accept="image/*,video/*" class="hidden" :disabled="uploading" @change="onFileSelect" />
         </template>
@@ -49,7 +49,7 @@
 
       <DashboardListItemDialog
         v-model:open="photoOpen"
-        :title="openPhotoAsset?.file_name || 'Media'"
+        :title="openPhotoAsset?.file_name || $t('cms.media')"
         removable
         :saving="galleryMutating"
         :removing="galleryMutating"
@@ -63,7 +63,7 @@
           :alt="openPhotoAsset.alt_text || openPhotoAsset.file_name || ''"
           class="mx-auto max-h-64 rounded-lg object-contain"
         >
-        <UFormField label="Category">
+        <UFormField :label="$t('cms.category')">
           <USelect v-model="photoCategory" :items="assignableCategories" value-key="id" label-key="label" class="w-full" />
         </UFormField>
       </DashboardListItemDialog>
@@ -75,13 +75,13 @@
           <div class="p-6">
             <div class="flex items-center justify-between gap-4">
               <div>
-                <h2 class="text-lg font-semibold text-highlighted">Attach existing media</h2>
-                <p class="mt-1 text-sm text-muted">Choose images or videos from the site media library for this location gallery.</p>
+                <h2 class="text-lg font-semibold text-highlighted">{{ $t('cms.attach_existing_media') }}</h2>
+                <p class="mt-1 text-sm text-muted">{{ $t('cms.choose_images_or_videos_from_the_site_media_library_for_this_location') }}</p>
               </div>
               <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="attachLoading" @click="loadAttachableMedia" />
             </div>
             <UAlert v-if="attachError" color="error" variant="soft" :description="attachError" icon="i-lucide-circle-alert" class="mt-4" />
-            <DashboardContentLoading v-if="attachLoading" label="Loading media" />
+            <DashboardContentLoading v-if="attachLoading" :label="$t('cms.loading_media')" />
             <div v-else class="mt-5 grid max-h-[60vh] grid-cols-3 gap-3 overflow-y-auto sm:grid-cols-5">
               <button
                 v-for="asset in attachableAssets"
@@ -98,9 +98,7 @@
                   class="h-full w-full object-cover"
                   loading="lazy"
                 />
-                <span class="absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1 text-xs text-white opacity-0 transition group-hover:opacity-100">
-                  Attach
-                </span>
+                <span class="absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1 text-xs text-white opacity-0 transition group-hover:opacity-100"> {{ $t('cms.attach') }} </span>
               </button>
             </div>
           </div>
@@ -115,6 +113,8 @@
 import DashboardGridEditor from '~/components/dashboard/DashboardGridEditor.vue'
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+const { t } = useI18n()
+
 
 const dashboardApi = useDashboardApi()
 definePageMeta({ layout: 'dashboard' })
@@ -166,7 +166,7 @@ const photosKey = computed(() => `dashboard-location-photos:${organizationId}:${
 const { data: photosResource, error: photosError, refresh: loadPhotos } = await useAsyncData(
   photosKey,
   async () => {
-    if (!locationId.value) throw createError({ statusCode: 404, statusMessage: 'Location not found' })
+    if (!locationId.value) throw createError({ statusCode: 404, get statusMessage() { return t('cms.location_not_found') } })
     return await dashboardApi<{ media: MediaAsset[] }>(`${organizationApiBase}/media`, {
       query: { owner_type: 'business_location', owner_id: locationId.value, slot: 'gallery', limit: '100' },
       validate: isMediaResponse,
@@ -178,7 +178,7 @@ const assets = computed(() => photosResource.value?.media ?? [])
 // The categories this business has, not every category the column can store:
 // a law firm was being offered Food and Menu.
 const categoryItems = computed(() => [
-  { id: 'all', label: 'All' },
+  { id: 'all', get label() { return t('cms.all') } },
   ...photoCategories(dashboard.organization.value?.vertical, assets.value.map(asset => asset.category)),
 ])
 
@@ -231,7 +231,7 @@ async function detachOpenPhoto() {
 }
 
 function categoryLabel(category: string | null) {
-  return categoryItems.value.find(item => item.id === (category || 'other'))?.label ?? 'Other'
+  return categoryItems.value.find(item => item.id === (category || 'other'))?.label ?? t('cms.other')
 }
 
 function openUploadPicker() {
@@ -261,11 +261,11 @@ async function uploadSelectedFile(file: File, existingOptions?: { category?: str
 
     const attached = await attachPhotoById(result.asset_id)
     if (!attached && !uploadError.value) {
-      uploadError.value = attachError.value || 'Failed to attach media'
+      uploadError.value = attachError.value || t('cms.failed_to_attach_media')
     }
   } catch (error) {
     if (!uploadError.value) {
-      uploadError.value = error instanceof Error ? error.message : 'Failed to upload file'
+      uploadError.value = error instanceof Error ? error.message : t('cms.failed_to_upload_file')
     }
   }
 }
@@ -281,7 +281,7 @@ async function loadAttachableMedia() {
     const attachedIds = new Set(assets.value.map(asset => asset.id))
     attachableAssets.value = res.media.filter(asset => !attachedIds.has(asset.id))
   } catch (error) {
-    attachError.value = error instanceof Error ? error.message : 'Failed to load media library'
+    attachError.value = error instanceof Error ? error.message : t('cms.failed_to_load_media_library')
   } finally {
     attachLoading.value = false
   }
@@ -305,7 +305,7 @@ async function patchAsset(asset: MediaAsset, body: ApiRecord) {
     await loadPhotos()
     return true
   } catch (error) {
-    photoError.value = error instanceof Error ? error.message : 'Failed to update photo'
+    photoError.value = error instanceof Error ? error.message : t('cms.failed_to_update_photo')
     return false
   }
 }
@@ -326,11 +326,11 @@ async function attachPhotoById(assetId: string): Promise<boolean> {
     return true
   } catch (error) {
     if (error instanceof ApiClientError && error.statusCode === 409) {
-      attachError.value = 'This photo is already attached.'
+      attachError.value = t('cms.this_photo_is_already_attached')
       await loadPhotos()
       return false
     }
-    attachError.value = error instanceof Error ? error.message : 'Failed to attach media'
+    attachError.value = error instanceof Error ? error.message : t('cms.failed_to_attach_media')
     return false
   } finally {
     galleryMutating.value = false
@@ -356,7 +356,7 @@ async function detachMany(ids: string[]) {
     })))
     selecting.value = false
   } catch (error) {
-    detachError.value = error instanceof Error ? error.message : 'Failed to remove media'
+    detachError.value = error instanceof Error ? error.message : t('cms.failed_to_remove_media')
   } finally {
     galleryMutating.value = false
     // Reload whatever the outcome. A rejected batch may still have detached some
@@ -365,5 +365,5 @@ async function detachMany(ids: string[]) {
   }
 }
 
-useSeoMeta({ title: 'Photos | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.photos_blawby_dashboard'), robots: 'noindex, nofollow' })
 </script>

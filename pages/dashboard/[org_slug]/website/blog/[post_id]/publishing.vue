@@ -1,10 +1,10 @@
 <template>
   <DashboardLeafPanel
     id="organization-blog-post-publishing"
-    title="Visibility"
+    :title="$t('cms.visibility')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
-    :save-label="editor.post.value?.status === 'published' ? 'Save' : 'Publish'"
+    :save-label="editor.post.value?.status === 'published' ? $t('cms.save') : $t('cms.publish')"
     :error="editor.actionError.value || editor.loadError.value"
     @cancel="editor.revert"
     @save="editor.save"
@@ -14,9 +14,9 @@
       Save is what the post becomes. One commit mechanism, like every leaf.
     -->
     <div v-if="editor.post.value" class="space-y-5" :inert="editor.saving.value">
-      <p v-if="editor.post.value?.status !== 'published'" class="text-sm text-muted">Saving here publishes the article now. Nothing is published later on its own.</p>
-      <UFormField label="Visibility" :description="editor.form.visibility === 'unlisted' ? 'Anyone with the link can read it. It stays out of the blog, search, feeds and the sitemap.' : 'Appears in the blog, search, feeds and the sitemap.'">
-        <USelect v-model="editor.form.visibility" :items="[{ label: 'Listed', value: 'listed' }, { label: 'Unlisted', value: 'unlisted' }]" :disabled="editor.saving.value" class="w-full" />
+      <p v-if="editor.post.value?.status !== 'published'" class="text-sm text-muted">{{ $t('cms.saving_here_publishes_the_article_now_nothing_is_published_later_on_its') }}</p>
+      <UFormField :label="$t('cms.visibility')" :description="editor.form.visibility === 'unlisted' ? $t('cms.anyone_with_the_link_can_read_it_it_stays_out_of_the') : $t('cms.appears_in_the_blog_search_feeds_and_the_sitemap')">
+        <USelect v-model="editor.form.visibility" :items="[{ label: $t('cms.listed'), value: 'listed' }, { label: $t('cms.unlisted'), value: 'unlisted' }]" :disabled="editor.saving.value" class="w-full" />
       </UFormField>
     </div>
   </DashboardLeafPanel>

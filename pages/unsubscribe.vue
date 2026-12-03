@@ -3,24 +3,20 @@
     <div class="space-y-4 p-2 text-center">
       <h1 class="text-xl font-semibold text-highlighted">{{ heading }}</h1>
       <p class="text-sm text-muted">{{ message }}</p>
-      <UButton v-if="state === 'ready'" size="lg" :loading="submitting" @click="submit">
-        Unsubscribe
-      </UButton>
-      <UButton v-else-if="state === 'done' && !reviewToken" to="/dashboard/account/profile/notifications" variant="subtle" size="lg">
-        Manage all notifications
-      </UButton>
+      <UButton v-if="state === 'ready'" size="lg" :loading="submitting" @click="submit"> {{ $t('cms.unsubscribe') }} </UButton>
+      <UButton v-else-if="state === 'done' && !reviewToken" to="/dashboard/account/profile/notifications" variant="subtle" size="lg"> {{ $t('cms.manage_all_notifications') }} </UButton>
 
       <!-- Turning everything in a category off is rarely what someone wants;
            the settings index is one link away before they commit to it. -->
-      <p v-if="state === 'ready' && !reviewToken" class="text-sm text-muted">
-        Or <NuxtLink to="/dashboard/account/profile/notifications" class="underline underline-offset-2">choose exactly what you receive</NuxtLink>.
-      </p>
+      <p v-if="state === 'ready' && !reviewToken" class="text-sm text-muted"> <i18n-t keypath="cms.or_content_1" scope="global"><template #content_1><NuxtLink to="/dashboard/account/profile/notifications" class="underline underline-offset-2">{{ $t('cms.choose_exactly_what_you_receive') }}</NuxtLink></template></i18n-t> </p>
     </div>
   </UCard>
 </template>
 
 <script setup lang="ts">
-import { NOTIFICATION_CATEGORY_LABELS, isNotificationCategory } from '~/shared/notification-categories'
+import { notificationCategoryLabels, isNotificationCategory } from '~/shared/notification-categories'
+const { t } = useI18n()
+
 
 // The click, not the page load, performs the write. A mail client or link
 // scanner that prefetches the URL must not silently unsubscribe someone —
@@ -32,13 +28,14 @@ import { NOTIFICATION_CATEGORY_LABELS, isNotificationCategory } from '~/shared/n
 definePageMeta({ layout: 'access', auth: false })
 
 const route = useRoute()
+const { locale } = useI18n()
 const state = ref<'ready' | 'done' | 'invalid'>('invalid')
 const submitting = ref(false)
 const failure = ref('')
 
 const reviewToken = computed(() => typeof route.query.reviewToken === 'string' ? route.query.reviewToken : '')
 const category = computed(() => (isNotificationCategory(route.query.category) ? route.query.category : null))
-const categoryLabel = computed(() => (category.value ? NOTIFICATION_CATEGORY_LABELS[category.value] : ''))
+const categoryLabel = computed(() => (category.value ? notificationCategoryLabels([], locale.value)[category.value] : ''))
 
 onMounted(() => {
   state.value = reviewToken.value || (category.value && typeof route.query.user === 'string' && typeof route.query.token === 'string')
@@ -88,8 +85,8 @@ async function submit() {
 
 useSocialMetadata({
   path: '/unsubscribe',
-  title: 'Unsubscribe | Blawby',
-  description: 'Manage your email subscription preferences.',
+  get title() { return t('cms.unsubscribe_blawby') },
+  get description() { return t('cms.manage_your_email_subscription_preferences') },
   socialImage: null,
   discoverability: 'private',
 })

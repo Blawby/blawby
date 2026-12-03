@@ -4,7 +4,7 @@
     color="neutral"
     variant="ghost"
     :icon="sidebarCollapsed ? appConfig.ui.icons.panelOpen : appConfig.ui.icons.panelClose"
-    :aria-label="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+    :aria-label="sidebarCollapsed ? $t('cms.expand_sidebar') : $t('cms.collapse_sidebar')"
     :data-sidebar-control-ready="mounted ? 'true' : undefined"
     @click="toggleSidebar"
   />

@@ -5,7 +5,7 @@
     <UButton color="neutral" variant="link" :label="cancelLabel" :disabled="loading" class="px-0 font-semibold text-highlighted underline-offset-4 hover:underline" :class="leaf && !desktopCancel ? 'lg:invisible' : undefined" @click="$emit('cancel')" />
     <div class="flex items-center gap-3">
       <slot name="secondary" />
-      <UButton :label="saveLabel || 'Save'" size="xl" :loading="loading" :disabled="disabled" @click="$emit('save')" />
+      <UButton :label="saveLabel || $t('cms.save')" size="xl" :loading="loading" :disabled="disabled" @click="$emit('save')" />
     </div>
   </div>
 </template>
@@ -23,7 +23,11 @@ const props = withDefaults(defineProps<{
   /** A leaf's footer: its Cancel exists only where the leaf is a sheet, never beside its index. */
   leaf?: boolean
   desktopCancel?: boolean
-}>(), { saveLabel: 'Save', cancelLabel: 'Cancel', loading: false, disabled: false, leaf: false })
+}>(), {loading: false, disabled: false, leaf: false})
+const { t } = useI18n()
+const saveLabel = computed(() => props.saveLabel === undefined ? t('cms.save') : props.saveLabel)
+const cancelLabel = computed(() => props.cancelLabel === undefined ? t('cms.cancel') : props.cancelLabel)
+
 
 defineEmits<{ cancel: []; save: [] }>()
 

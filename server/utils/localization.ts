@@ -1,3 +1,4 @@
+import { getCookie, getQuery } from 'nitro/h3'
 import { parseSiteNavigation, siteNavigationLabels } from '~/utils/site-navigation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { HTTPError, type H3Event } from 'nitro'
@@ -92,6 +93,13 @@ export function canonicalizeLocale(value: unknown): string {
   } catch {
     localizationError(400, 'LOCALE_NOT_CANONICAL', 'Locale must be a canonical BCP 47 language tag', { locale: value })
   }
+}
+
+/** The viewer's UI language; API clients without a preference retain English. */
+export function applicationLocale(event: H3Event): string {
+  const locale = assertExactCanonicalLocale((new URL(event.req.url).pathname.startsWith('/api/') ? getQuery(event).locale : undefined) ?? getCookie(event, 'blawby-language') ?? 'en')
+  if (!platformLocale(locale)) throw new HTTPError({ statusCode: 400, message: 'Unsupported application language', data: { code: 'INVALID_LOCALE', field: 'locale' } })
+  return locale
 }
 
 export function assertExactCanonicalLocale(value: unknown): string {

@@ -224,7 +224,7 @@ export async function handleAnalyticsTools(ctx: McpExecutorContext): Promise<unk
   if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
   // The tool's minimum role reads analytics: every page, every visit.
   return await readInsightsPage(ctx.organization.db, {
-    organizationId: ctx.organization.organizationId, slug: organization.slug, timezone: organization.timezone, defaultCurrency: organization.default_currency, userId: '', analytics: true,
+    locale: 'en', organizationId: ctx.organization.organizationId, slug: organization.slug, timezone: organization.timezone, defaultCurrency: organization.default_currency, userId: '', analytics: true,
   }, String(ctx.args.page ?? ''), {
     kind: optionalString(ctx.args, 'kind') ?? undefined,
     location_id: optionalString(ctx.args, 'location_id') ?? undefined,

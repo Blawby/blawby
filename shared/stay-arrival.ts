@@ -1,6 +1,6 @@
 import type { GuestStay, StayHome } from '~/server/domain/stays'
 import { isRecord } from '~/utils/api-clients'
-import { STAY_CHECK_IN_METHODS, STAY_CHECKOUT_TASKS, type StayCheckInMethod, type StayCheckoutTask } from './stay-listing'
+import { stayCheckInMethods, stayCheckoutTasks, type StayCheckInMethod, type StayCheckoutTask } from './stay-listing'
 import { isPublicProvider } from './member-scheduling'
 
 /** The private fields the listing editor reads from the canonical home response. */
@@ -19,9 +19,9 @@ export function stayCheckInWindow(start: string | null, end: string | null): str
 }
 
 export const isStayCheckInMethod = (value: unknown): value is StayCheckInMethod =>
-  typeof value === 'string' && Object.hasOwn(STAY_CHECK_IN_METHODS, value)
+  typeof value === 'string' && Object.hasOwn(stayCheckInMethods(), value)
 export const isStayCheckoutTask = (value: unknown): value is StayCheckoutTask =>
-  typeof value === 'string' && Object.hasOwn(STAY_CHECKOUT_TASKS, value)
+  typeof value === 'string' && Object.hasOwn(stayCheckoutTasks(), value)
 
 /** Validate the projection we consume, without asserting the rest of StayHome. */
 export function isStayArrivalGuide(value: unknown): value is StayArrivalGuide {

@@ -5,7 +5,7 @@
     :data-public-announcement="storageKey"
     :data-dismissible="announcement.dismissible"
     hidden
-    aria-label="Announcement"
+    :aria-label="t('site.announcement.label')"
     class="relative z-40 bg-action text-on-action"
   >
     <div class="tenant-container flex items-center justify-between gap-x-4 py-2.5 text-sm">
@@ -17,7 +17,7 @@
         </p>
         <a
           v-if="announcement.cta_label && announcement.cta_url"
-          :href="announcement.cta_url"
+          :href="destination ?? undefined"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex items-center gap-1 font-semibold underline underline-offset-4 hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
@@ -34,7 +34,7 @@
         v-if="announcement.dismissible"
         type="button"
         class="-mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-lg p-1 text-on-action opacity-75 hover:opacity-100 hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        aria-label="Dismiss announcement"
+        :aria-label="t('site.announcement.dismiss')"
         data-announcement-dismiss
       >
         <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -48,7 +48,7 @@
           <button
             type="button"
             class="absolute -right-3 -top-3 z-10 flex size-8 items-center justify-center rounded-full bg-elevated text-muted shadow-lg ring-1 ring-default hover:bg-muted hover:text-highlighted"
-            aria-label="Close"
+            :aria-label="t('site.announcement.close')"
             data-announcement-dismiss
           >
             <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -67,7 +67,7 @@
               <p v-if="announcement.description" class="text-sm leading-6 text-muted">{{ announcement.description }}</p>
               <a
                 v-if="announcement.cta_label && announcement.cta_url"
-                :href="announcement.cta_url"
+                :href="destination ?? undefined"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="mt-2 inline-flex w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-semibold text-on-action no-underline hover:opacity-90"
@@ -85,4 +85,9 @@
 <script setup lang="ts">
 defineProps<{ format: 'banner' | 'modal' }>()
 const { announcement, storageKey } = await usePublicAnnouncement()
+const { t, localePath } = useI18n()
+const destination = computed(() => {
+  const url = announcement.value?.cta_url
+  return url?.startsWith('/') && !url.startsWith('//') ? localePath(url) : url
+})
 </script>

@@ -1,33 +1,33 @@
 <template>
   <DashboardLeafPanel
     id="organization-strategy"
-    :title="SERVICES.strategy.name"
+    :title="servicesRegistry(registryLocale).strategy.name"
     :footer="!!screen && (screen.can_end || screen.can_agree || next?.id === 'payment_method')"
     :saving="busy"
-    :error="error || (servicesError ? getErrorMessage(servicesError, 'The service could not be loaded') : '')"
+    :error="error || (servicesError ? getErrorMessage(servicesError, $t('cms.the_service_could_not_be_loaded')) : '')"
     :disabled="!services"
-    :save-label="on ? 'Turn off' : next?.id === 'payment_method' ? next.label : 'Agree and turn on'"
+    :save-label="on ? $t('cms.turn_off') : next?.id === 'payment_method' ? next.label : $t('cms.agree_and_turn_on')"
     @save="next?.id === 'payment_method' && !on ? addPaymentMethod() : toggle()"
   >
     <div v-if="services && screen" class="mx-auto max-w-2xl space-y-6 pb-6">
       <UAlert v-if="success" color="success" variant="soft" icon="i-lucide-circle-check" :description="success" />
       <BillingServiceIntro :offer="serviceOffer" :price="priceLine" />
-      <p v-if="canUpdate === false" class="text-sm text-muted">Owners turn services on and off.</p>
+      <p v-if="canUpdate === false" class="text-sm text-muted">{{ $t('cms.owners_turn_services_on_and_off') }}</p>
       <ul v-if="screen" class="space-y-2 text-sm text-toned">
         <li v-for="requirement in screen.requirements" :key="requirement.id" class="flex items-center gap-2">
           <UIcon :name="requirement.met ? 'i-lucide-circle-check' : 'i-lucide-circle'" class="size-4" />{{ requirement.label }}
         </li>
       </ul>
       <DashboardSurface v-if="on" :presentation="dashboardPresentation" class="space-y-3 text-sm text-toned">
-        <p class="font-semibold text-highlighted">On since {{ formatExactDateTime(services!.strategy!.since) }}</p>
-        <p>{{ SERVICES.strategy.ending }}</p>
+        <p class="font-semibold text-highlighted">{{ $t('cms.on_since_value_1', { value_1: formatExactDateTime(services!.strategy!.since) }) }}</p>
+        <p>{{ servicesRegistry(registryLocale).strategy.ending }}</p>
       </DashboardSurface>
       <template v-else-if="canUpdate">
         <DashboardSurface v-if="next" :presentation="dashboardPresentation" class="space-y-3">
           <p class="text-sm text-toned">{{ next.detail }}</p>
           <UButton v-if="next.to" :to="next.to" :label="next.label" trailing-icon="i-lucide-arrow-right" />
         </DashboardSurface>
-        <p v-else-if="screen?.can_agree" class="text-sm text-toned">{{ SERVICES.strategy.consent }}</p>
+        <p v-else-if="screen?.can_agree" class="text-sm text-toned">{{ servicesRegistry(registryLocale).strategy.consent }}</p>
       </template>
     </div>
   </DashboardLeafPanel>
@@ -38,13 +38,17 @@ import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import BillingServiceIntro from '~/components/dashboard/BillingServiceIntro.vue'
 import { offer } from '~/shared/offers'
-import { SERVICES, SERVICE_PRICES, formatPlanPrice, formatPlanRecurring } from '~/shared/billing-model'
+import { services as servicesRegistry, SERVICE_PRICES, formatPlanPrice, formatPlanRecurring } from '~/shared/billing-model'
 import { isServices, useOrganizationServices } from '~/composables/usePaymentsSettings'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
-useSeoMeta({ title: 'SEO and marketing strategy | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.seo_and_marketing_strategy_blawby'), robots: 'noindex, nofollow' })
 
-const serviceOffer = offer('strategy')
+const serviceOffer = computed(() => (offer('strategy', registryLocale.value)))
 const dashboardApi = useDashboardApi()
 const { formatExactDateTime } = useHumanTime()
 const { openBillingPortal } = useOrganizationSubscription()
@@ -67,7 +71,7 @@ async function addPaymentMethod() {
   busy.value = true
   error.value = ''
   try { await openBillingPortal() }
-  catch (cause) { error.value = getErrorMessage(cause, 'Stripe’s billing portal could not be opened') }
+  catch (cause) { error.value = getErrorMessage(cause, t('cms.stripe_s_billing_portal_could_not_be_opened')) }
   finally { busy.value = false }
 }
 async function toggle() {
@@ -80,10 +84,10 @@ async function toggle() {
     servicesResource.value = updated
     attempt = crypto.randomUUID()
     await refreshServices()
-    if (servicesError.value) throw new Error(`The service changed, but its current requirements could not be read. ${getErrorMessage(servicesError.value, 'Reopen the service before another change.')}`)
+    if (servicesError.value) throw new Error(t('cms.the_service_changed_but_its_current_requirements_could_not_be_read_value', { value_1: getErrorMessage(servicesError.value, t('cms.reopen_the_service_before_another_change')) }))
     success.value = updated.services.strategy ? 'The strategy service is on. Julia will be in touch to set up your weekly meeting and chat.' : 'The strategy service is off.'
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'The strategy service could not be changed')
+    error.value = getErrorMessage(cause, t('cms.the_strategy_service_could_not_be_changed'))
   } finally {
     busy.value = false
   }

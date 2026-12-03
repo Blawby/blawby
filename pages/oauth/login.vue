@@ -9,7 +9,7 @@
       </div>
       <TenantIcon name="arrow-right-left" class="w-4 h-4 text-dimmed" />
       <div class="w-9 h-9 rounded-xl overflow-hidden bg-elevated border border-default flex items-center justify-center shrink-0">
-        <img src="/platform/blawby-180.png" alt="Blawby" class="w-full h-full object-cover" />
+        <img src="/platform/blawby-180.png" :alt="$t('cms.blawby')" class="w-full h-full object-cover" />
       </div>
     </div>
 
@@ -17,13 +17,12 @@
       <div class="border-b border-default px-6 py-5">
         <div class="text-center py-1">
           <h1 class="text-xl font-bold text-default">
-            {{ existingSession ? 'Connect your account' : 'Sign in to connect' }}
+            {{ existingSession ? $t('cms.connect_your_account') : $t('cms.sign_in_to_connect') }}
           </h1>
           <p class="text-sm text-muted mt-1">
             <span v-if="clientName">
-              <span class="font-semibold text-default">{{ clientName }}</span> is requesting access to Blawby
-            </span>
-            <span v-else>Sign in to grant access to an external application.</span>
+              <i18n-t keypath="cms.content_1_is_requesting_access_to_blawby" scope="global"><template #content_1><span class="font-semibold text-default">{{ clientName }}</span></template></i18n-t> </span>
+            <span v-else>{{ $t('cms.sign_in_to_grant_access_to_an_external_application') }}</span>
           </p>
         </div>
       </div>
@@ -41,45 +40,40 @@
               {{ accountInitial }}
             </div>
             <div class="min-w-0 flex-1">
-              <p class="text-sm font-semibold text-default truncate">{{ existingSession.name || 'Your account' }}</p>
+              <p class="text-sm font-semibold text-default truncate">{{ existingSession.name || $t('cms.your_account') }}</p>
               <p class="text-xs text-muted truncate">{{ existingSession.email }}</p>
             </div>
             <TenantIcon name="check-circle" class="w-4 h-4 text-green-500 shrink-0" />
           </div>
 
-          <UButton block size="lg" :loading="loading" :disabled="switching" @click="continueWithSession">
-            Continue as {{ existingSession.name?.split(' ')[0] || 'this account' }}
+          <UButton block size="lg" :loading="loading" :disabled="switching" @click="continueWithSession"> {{ $t('cms.continue_as_value_1', { value_1: existingSession.name?.split(' ')[0] || $t('cms.this_account') }) }}
           </UButton>
 
-          <USeparator label="or" />
+          <USeparator :label="$t('cms.or')" />
 
-          <UButton color="neutral" variant="ghost" size="sm" block :loading="switching" :disabled="loading" @click="switchAccount">
-            Sign in with a different account
-          </UButton>
+          <UButton color="neutral" variant="ghost" size="sm" block :loading="switching" :disabled="loading" @click="switchAccount"> {{ $t('cms.sign_in_with_a_different_account') }} </UButton>
         </div>
 
         <!-- No session / switch mode — show sign-in options -->
         <div v-else class="space-y-3 py-1">
-          <AuthGoogleButton label="Sign in with Google" :loading="loading || authLoading" @activate="handleGoogleSignIn" />
-          <AuthAppleButton label="Sign in with Apple" :loading="loading || authLoading" @activate="signInWithApple()" />
+          <AuthGoogleButton :label="$t('cms.sign_in_with_google')" :loading="loading || authLoading" @activate="handleGoogleSignIn" />
+          <AuthAppleButton :label="$t('cms.sign_in_with_apple')" :loading="loading || authLoading" @activate="signInWithApple()" />
 
-          <USeparator label="or" />
+          <USeparator :label="$t('cms.or')" />
 
           <AuthEmailSignInForm :callback-url="oauthAuthorizeUrl" @verification-required="showVerification" />
 
           <div v-if="verificationEmail" class="rounded-xl border border-default p-3 space-y-2">
-            <p class="text-sm text-muted">Verify your email before signing in.</p>
-            <p v-if="verificationResent" role="status" class="text-sm text-green-600">Verification email sent to {{ verificationEmail }}.</p>
-            <UButton color="neutral" variant="outline" block :loading="resendingVerification" @click="resendVerification">Resend verification</UButton>
+            <p class="text-sm text-muted">{{ $t('cms.verify_your_email_before_signing_in') }}</p>
+            <p v-if="verificationResent" role="status" class="text-sm text-green-600">{{ $t('cms.verification_email_sent_to_value_1', { value_1: verificationEmail }) }}</p>
+            <UButton color="neutral" variant="outline" block :loading="resendingVerification" @click="resendVerification">{{ $t('cms.resend_verification') }}</UButton>
           </div>
 
         </div>
       </div>
 
       <div class="border-t border-default px-6 py-4">
-        <p class="text-center text-xs text-dimmed">
-          You can remove this access at any time from your account settings.
-        </p>
+        <p class="text-center text-xs text-dimmed"> {{ $t('cms.you_can_remove_this_access_at_any_time_from_your_account_settings') }} </p>
       </div>
     </div>
 
@@ -89,6 +83,8 @@
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
 import { fetchOAuthClientPrelogin, oauthContinuationDestination } from '~/shared/auth/oauth-login'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'access', auth: false })
 
@@ -143,7 +139,7 @@ async function continueWithSession() {
     if (isSelectAccountFlow.value) {
       const { data, error: continueError } = await authClient.oauth2.continue({ selected: true })
       if (continueError) {
-        error.value = continueError.message || 'Could not continue authorization.'
+        error.value = continueError.message || t('cms.could_not_continue_authorization')
         return
       }
       const destination = oauthContinuationDestination(data)
@@ -159,7 +155,7 @@ async function continueWithSession() {
     // greyed out this button before; now it also holds the switch-account
     // button down, so the page offers nothing at all until a reload.
     redirecting = false
-    error.value = getErrorMessage(cause, 'Could not continue authorization.')
+    error.value = getErrorMessage(cause, t('cms.could_not_continue_authorization'))
   } finally {
     if (!redirecting) loading.value = false
   }
@@ -182,11 +178,11 @@ async function switchAccount() {
     // form while the server session was very much alive.
     const { error: signOutError } = await authClient.signOut()
     if (signOutError) {
-      error.value = signOutError.message || 'Could not sign out. Please try again.'
+      error.value = signOutError.message || t('cms.could_not_sign_out_please_try_again')
       return
     }
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Could not sign out. Please try again.')
+    error.value = getErrorMessage(cause, t('cms.could_not_sign_out_please_try_again'))
     return
   } finally {
     switching.value = false
@@ -222,10 +218,10 @@ async function resendVerification() {
       email: verificationEmail.value,
       callbackURL: oauthAuthorizeUrl.value,
     })
-    if (result?.error) error.value = result.error.message || 'Could not resend verification email.'
+    if (result?.error) error.value = result.error.message || t('cms.could_not_resend_verification_email')
     else verificationResent.value = true
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Could not resend verification email.')
+    error.value = getErrorMessage(cause, t('cms.could_not_resend_verification_email'))
   } finally {
     resendingVerification.value = false
   }

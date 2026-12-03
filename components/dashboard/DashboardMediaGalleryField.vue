@@ -11,7 +11,7 @@
       @dragend="draggingIndex = null"
     >
       <UIcon name="i-lucide-grip-vertical" class="size-4 shrink-0 text-muted" />
-      <UBadge v-if="index === 0 && coverFirst" color="primary" variant="soft" size="xs" class="shrink-0">Cover</UBadge>
+      <UBadge v-if="index === 0 && coverFirst" color="primary" variant="soft" size="xs" class="shrink-0">{{ $t('cms.cover') }}</UBadge>
       <span v-else class="w-11 shrink-0 text-center text-xs text-muted">{{ index + 1 }}</span>
       <div class="flex-1">
         <!-- The row's asset is owned by the parent (some pass a derived list),
@@ -21,7 +21,7 @@
           :selected-summary="summaryFor(item)"
           :organization-id="organizationId"
           accept="any"
-          title="Select media"
+          :title="$t('cms.select_media')"
           @change="emit('assetChange', index, $event)"
         />
       </div>
@@ -30,7 +30,7 @@
         color="neutral"
         variant="ghost"
         icon="i-lucide-chevron-up"
-        aria-label="Move media up"
+        :aria-label="$t('cms.move_media_up')"
         :disabled="index === 0"
         @click="emit('move', index, -1)"
       />
@@ -39,7 +39,7 @@
         color="neutral"
         variant="ghost"
         icon="i-lucide-chevron-down"
-        aria-label="Move media down"
+        :aria-label="$t('cms.move_media_down')"
         :disabled="index === items.length - 1"
         @click="emit('move', index, 1)"
       />
@@ -48,14 +48,12 @@
         color="error"
         variant="ghost"
         icon="i-lucide-x"
-        aria-label="Remove media"
+        :aria-label="$t('cms.remove_media')"
         @click="emit('remove', index)"
       />
     </div>
     <slot name="add">
-      <UButton size="sm" color="neutral" variant="soft" icon="i-lucide-plus" @click="emit('add')">
-        Add media
-      </UButton>
+      <UButton size="sm" color="neutral" variant="soft" icon="i-lucide-plus" @click="emit('add')"> {{ $t('cms.add_media') }} </UButton>
     </slot>
   </div>
 </template>

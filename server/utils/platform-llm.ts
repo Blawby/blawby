@@ -3,8 +3,7 @@ import { useRuntimeConfig } from 'nitro/runtime-config'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getRequestHost, getRequestProtocol } from 'nitro/h3';
-import { queryAll, queryFirst, type DbClient } from '../db/index.ts'
-import { getContentBlocksForDocument } from './content/documents.ts'
+import { queryAll, type DbClient } from '../db/index.ts'
 import { findAuthUsersByIds, type CloudflareEnv } from './auth.ts'
 import { collectionArticlePath } from '../../utils/article-collections.ts'
 import { tenantBlogPostPath } from '../../utils/tenant-blog-route.ts'
@@ -13,6 +12,9 @@ import { getPlatformOrganization } from './platform-organization.ts'
 import { transcriptMarkdown } from '../../utils/tenant-page-blocks.ts'
 import { articleCategoryNameSql } from './content/article-categories.ts'
 import { BLAWBY_BUG_REPORT_URL, BLAWBY_FEATURE_REQUEST_URL, BLAWBY_REPOSITORY_URL } from '../../shared/open-source.ts'
+import { getSourceLocale } from './organization-locales.ts'
+import { formatTenantLocalePath } from '../../utils/tenant-locale-path.ts'
+import type { PublishedArticleDetail } from '../../composables/usePublishedArticles.ts'
 
 /** A documentation page: an ordinary site page whose path starts with /docs. */
 interface PlatformLlmDocSummary {
@@ -221,9 +223,8 @@ function docMarkdownPath(path: string) {
   return `/docs-md${path.slice('/docs'.length)}.md`
 }
 
-export function renderPlatformDocMarkdown(doc: PlatformLlmDocDetail, origin: string) {
+export function renderPlatformDocMarkdown(doc: PlatformLlmDocDetail, origin: string, markdownPath = docMarkdownPath(doc.path)) {
   const path = doc.path
-  const markdownPath = docMarkdownPath(path)
   const canonicalUrl = absoluteUrl(origin, path)
   const body = renderContentBlocksForLlm(doc.content_blocks)
 
@@ -274,9 +275,7 @@ function renderBlogMarkdown(
 }
 
 /** An article is at /blog/<slug>, and its markdown mirror at /blog-md/<slug>.md. */
-export function renderTenantBlogMarkdown(post: TenantLlmBlogDetail, origin: string) {
-  const path = tenantBlogPostPath(post.slug)
-  const markdownPath = `/blog-md/${post.slug}.md`
+export function renderTenantBlogMarkdown(post: TenantLlmBlogDetail, origin: string, path = tenantBlogPostPath(post.slug), markdownPath = `/blog-md/${post.slug}.md`) {
   return renderBlogMarkdown(post, origin, { path, markdownPath })
 }
 
@@ -320,31 +319,27 @@ export async function listPublishedTenantBlogPostsForLlm(db: DbClient, organizat
   }))
 }
 
-export async function getPublishedDocBySlug(db: DbClient, organizationId: string, slug: string): Promise<PlatformLlmDocDetail | null> {
-  const row = await queryFirst<Omit<PlatformLlmDocSummary, 'path'>>(
-    db, `${DOC_SUMMARY_SELECT} AND slug = ?`, [organizationId, slug],
-  )
+export async function getPublishedDocBySlug(db: DbClient, organizationId: string, slug: string, env: CloudflareEnv, locale?: string): Promise<PlatformLlmDocDetail | null> {
+  const row = await getPublishedTenantBlogPostBySlug(db, organizationId, slug, env, 'docs', locale)
   if (!row) return null
-  const detail = withDocPath(row)
-  const contentBlocks = await getContentBlocksForDocument(db, detail.id)
-  if (!contentBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Documentation content document is missing' })
-  return { ...detail, content_blocks: contentBlocks }
+  const source = await getSourceLocale(db, organizationId)
+  return { ...row, path: formatTenantLocalePath(collectionArticlePath('docs', row.slug), locale ?? source, source), category: row.category ?? null }
 }
 
-export async function getPublishedTenantBlogPostBySlug(db: DbClient, organizationId: string, slug: string, collection?: 'blog' | 'docs') {
-  const detail = await queryFirst<Omit<TenantLlmBlogDetail, 'content_blocks'>>(
-    db,
-    `SELECT
-      p.id, p.title, p.slug, p.summary AS excerpt, ${articleCategoryNameSql('p.id')} AS category, p.published_at, p.updated_at
-     FROM content_documents p
-     WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.status = 'published' AND p.organization_id = ? AND p.visibility = 'listed'
-       ${collection ? "AND (p.metadata_json ->> '$.collection') = ?" : ''}`,
-    collection ? [slug, organizationId, collection] : [slug, organizationId],
-  )
-  if (!detail) return null
-  const contentBlocks = await getContentBlocksForDocument(db, detail.id)
-  if (!contentBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Blog content document is missing' })
-  return { ...detail, content_blocks: contentBlocks }
+export async function getPublishedTenantBlogPostBySlug(db: DbClient, organizationId: string, slug: string, env: CloudflareEnv, collection: 'blog' | 'docs' = 'blog', locale?: string): Promise<TenantLlmBlogDetail | null> {
+  const { getPublishedBlogPost } = await import('./content/publishing.ts')
+  const result = await getPublishedBlogPost(db, organizationId, collection, slug, locale ?? await getSourceLocale(db, organizationId), env)
+  if (!result || result.visibility !== 'listed') return null
+  const post = result as unknown as PublishedArticleDetail
+  if (typeof post.id !== 'string' || typeof post.title !== 'string' || typeof post.slug !== 'string' || !Array.isArray(post.content_blocks)) {
+    throw new HTTPError({ statusCode: 500, statusMessage: 'Published article content is invalid' })
+  }
+  const content_blocks = post.content_blocks.map(block => {
+    if (!Array.isArray(block.media)) throw new HTTPError({ statusCode: 500, statusMessage: 'Published article media is invalid' })
+    return { ...block, media: block.media }
+  })
+  return { id: post.id, title: post.title, slug: post.slug, excerpt: post.excerpt, category: post.category?.name ?? null,
+    published_at: post.published_at, updated_at: post.updated_at, content_blocks }
 }
 
 export function buildPlatformDocLinkEntries(docs: PlatformLlmDocSummary[], origin: string): PlatformLlmLinkEntry[] {

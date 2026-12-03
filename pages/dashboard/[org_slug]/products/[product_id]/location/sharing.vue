@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="location-sharing"
-    title="Location sharing"
+    :title="$t('cms.location_sharing')"
     :lead="sharedLead"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value && !(navigationError && !editor.dirty.value)"
@@ -14,18 +14,18 @@
     <template v-if="preview">
       <div class="flex items-start justify-between gap-6">
         <div>
-          <h2 class="text-base font-semibold">Show your home's specific location</h2>
-          <p id="location-sharing-description" class="mt-3 text-sm leading-6 text-muted">Show a precise pin on your public map. Your street address stays private in either setting. Guests receive your address after their reservation is confirmed.</p>
+          <h2 class="text-base font-semibold">{{ $t('cms.show_your_home_s_specific_location') }}</h2>
+          <p id="location-sharing-description" class="mt-3 text-sm leading-6 text-muted">{{ $t('cms.show_a_precise_pin_on_your_public_map_your_street_address_stays') }}</p>
         </div>
-        <USwitch v-model="specificLocation" aria-label="Show your home's specific location" aria-describedby="location-sharing-description" :disabled="editor.saving.value" class="mt-1 shrink-0" />
+        <USwitch v-model="specificLocation" :aria-label="$t('cms.show_your_home_s_specific_location')" aria-describedby="location-sharing-description" :disabled="editor.saving.value" class="mt-1 shrink-0" />
       </div>
       <figure class="mt-8 overflow-hidden rounded-xl border border-default">
-        <iframe v-if="preview.map_embed_url" :src="preview.map_embed_url" :title="preview.public_area?.approximate ? 'General location preview' : 'Specific location preview'" class="h-72 w-full" referrerpolicy="strict-origin-when-cross-origin" />
-        <p v-else class="p-6 text-sm text-muted">Add an address or map pin to preview the location guests will see.</p>
-        <figcaption class="border-t border-default px-4 py-4 text-sm text-muted">{{ specificLocation && !preview.public_area?.center ? 'Add a map pin to show your home’s specific location. Until then, your listing shows the approximate area.' : preview.public_area?.approximate ? 'Your listing shows the approximate area. Your exact pin and street address stay private.' : 'Your listing shows a precise pin. Your street address stays private.' }}</figcaption>
+        <iframe v-if="preview.map_embed_url" :src="preview.map_embed_url" :title="preview.public_area?.approximate ? $t('cms.general_location_preview') : $t('cms.specific_location_preview')" class="h-72 w-full" referrerpolicy="strict-origin-when-cross-origin" />
+        <p v-else class="p-6 text-sm text-muted">{{ $t('cms.add_an_address_or_map_pin_to_preview_the_location_guests_will') }}</p>
+        <figcaption class="border-t border-default px-4 py-4 text-sm text-muted">{{ specificLocation && !preview.public_area?.center ? $t('cms.add_a_map_pin_to_show_your_home_s_specific_location_until') : preview.public_area?.approximate ? $t('cms.your_listing_shows_the_approximate_area_your_exact_pin_and_street_address') : $t('cms.your_listing_shows_a_precise_pin_your_street_address_stays_private') }}</figcaption>
       </figure>
     </template>
-    <DashboardContentLoading v-else-if="!editor.error.value && !p.loadError.value" label="Loading location" />
+    <DashboardContentLoading v-else-if="!editor.error.value && !p.loadError.value" :label="$t('cms.loading_location')" />
   </DashboardLeafPanel>
 </template>
 
@@ -36,6 +36,8 @@ import { projectPublicLocation } from '~/shared/location-sharing'
 import { parseStayMapSharing } from '~/shared/stay-listing'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
@@ -59,7 +61,7 @@ async function save() {
     const result = await navigateTo(level.to.value)
     if (isNavigationFailure(result)) throw result
   } catch (error) {
-    navigationError.value = getErrorMessage(error, 'The setting was saved, but the editor could not be closed.')
+    navigationError.value = getErrorMessage(error, t('cms.the_setting_was_saved_but_the_editor_could_not_be_closed'))
   }
 }
 

@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
 import { isRecord } from '~/utils/api-clients'
 
@@ -36,24 +37,16 @@ export interface BookingDeposit {
   entries: DepositEntry[]
 }
 
-const DEPOSIT_LABELS: Partial<Record<ProductKind, string>> = {
-  stay: 'Security deposit',
-  service: 'Retainer in trust',
-  experience: 'Security deposit',
-  table: 'Security deposit',
-}
-
-export function depositLabel(kind: ProductKind): string {
-  const label = DEPOSIT_LABELS[kind]
-  if (!label) throw new Error(`A ${kind} is not booked, so it has no deposit`)
-  return label
+export function depositLabel(kind: ProductKind, locale = 'en'): string {
+  if (!['stay', 'service', 'experience', 'table'].includes(kind)) throw new Error(`A ${kind} is not booked, so it has no deposit`)
+  return platformText(locale, kind === 'service' ? 'cms.retainer_in_trust' : 'cms.security_deposit')
 }
 
 /** One line on where the deposit stands. */
-export function depositStatusLine(deposit: BookingDeposit, format: (minor: number) => string): string {
-  if (deposit.held_minor > 0) return `${format(deposit.held_minor)} held`
-  if (deposit.entries.length) return deposit.withheld_minor > 0 ? `${format(deposit.withheld_minor)} kept, the rest returned` : 'Returned'
-  return deposit.required_minor === null ? 'None' : `${format(deposit.required_minor)} not received yet`
+export function depositStatusLine(deposit: BookingDeposit, format: (minor: number) => string, locale = 'en'): string {
+  if (deposit.held_minor > 0) return platformText(locale, 'cms.value_1_held', { value_1: format(deposit.held_minor) })
+  if (deposit.entries.length) return deposit.withheld_minor > 0 ? platformText(locale, 'cms.deposit_kept_rest_returned', { amount: format(deposit.withheld_minor) }) : platformText(locale, 'cms.returned')
+  return deposit.required_minor === null ? platformText(locale, 'cms.none') : platformText(locale, 'cms.deposit_not_received_yet', { amount: format(deposit.required_minor) })
 }
 
 export function isBookingDeposit(value: unknown): value is BookingDeposit {

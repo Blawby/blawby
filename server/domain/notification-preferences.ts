@@ -64,13 +64,13 @@ export async function getNotificationPreferences(db: DbClient, userId: string): 
 }
 
 /** Category names in the words of every business this person is a member of. */
-export async function getNotificationCategoryLabels(db: DbClient, userId: string): Promise<Record<NotificationCategory, string>> {
+export async function getNotificationCategoryLabels(db: DbClient, userId: string, locale = 'en'): Promise<Record<NotificationCategory, string>> {
   const rows = await queryAll<{ vertical: string }>(
     db,
     'SELECT DISTINCT o.vertical FROM member m JOIN organization o ON o.id = m.organizationId WHERE m.userId = ?',
     [userId],
   )
-  return notificationCategoryLabels(rows.map(row => row.vertical))
+  return notificationCategoryLabels(rows.map(row => row.vertical), locale)
 }
 
 /**

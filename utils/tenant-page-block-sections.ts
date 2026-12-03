@@ -1,4 +1,6 @@
-import { TENANT_PAGE_BLOCK_REGISTRY, type TenantPageBlock, type TenantPageBlockType, type TenantPageField } from '~/utils/tenant-page-blocks'
+import { useMemoize } from '@vueuse/core'
+import { platformText } from '~/shared/platform-locales'
+import { tenantPageBlockRegistry, type TenantPageBlock, type TenantPageBlockType, type TenantPageField } from '~/utils/tenant-page-blocks'
 
 /**
  * Where a block's controls live in the editor chain.
@@ -15,7 +17,7 @@ import { TENANT_PAGE_BLOCK_REGISTRY, type TenantPageBlock, type TenantPageBlockT
 export type TenantPageBlockSectionKind = 'leaf' | 'list'
 
 /** The nested arrays a block stores its own records in. */
-export type TenantPageBlockCollection = keyof typeof TENANT_PAGE_RECORD_NOUNS
+export type TenantPageBlockCollection = keyof ReturnType<typeof tenantPageRecordNouns>
 
 export interface TenantPageBlockSection {
   /** The route segment, and the key the editors switch on. */
@@ -33,50 +35,50 @@ export interface TenantPageBlockSection {
   sources?: readonly string[]
 }
 
-const SECTION_PRESENTATION: Record<string, { label: string; icon?: string }> = {
-  content: { label: 'Content' },
-  copy: { label: 'Copy' },
-  button: { label: 'Button', icon: 'i-lucide-mouse-pointer-click' },
-  buttons: { label: 'Buttons', icon: 'i-lucide-mouse-pointer-click' },
-  settings: { label: 'Settings' },
-  items: { label: 'Items', icon: 'i-lucide-layout-list' },
-  steps: { label: 'Steps', icon: 'i-lucide-list-ordered' },
-  tiers: { label: 'Amounts', icon: 'i-lucide-hand-heart' },
-  headline: { label: 'Headline' },
-  pages: { label: 'Pages', icon: 'i-lucide-files' },
-  locations: { label: 'Locations', icon: 'i-lucide-map-pin' },
-  products: { label: 'Products', icon: 'i-lucide-package' },
-  materials: { label: 'Tools and supplies', icon: 'i-lucide-wrench' },
-  destination: { label: 'Destination', icon: 'i-lucide-navigation' },
-  calculator: { label: 'Calculator', icon: 'i-lucide-calculator' },
-  image: { label: 'Image', icon: 'i-lucide-image' },
-  icon: { label: 'Icon', icon: 'i-lucide-shapes' },
-  link: { label: 'Link' },
-  posts: { label: 'Posts', icon: 'i-lucide-megaphone' },
-  video: { label: 'Video', icon: 'i-lucide-video' },
-  search: { label: 'Search results', icon: 'i-lucide-search' },
-  booking: { label: 'Booking', icon: 'i-lucide-calendar-check' },
-}
+const sectionPresentation = useMemoize((locale: string = 'en'): Record<string, { label: string; icon?: string }> => ({
+  content: { label: platformText(locale, 'cms_metadata.registry.content_47bd29') },
+  copy: { label: platformText(locale, 'cms_metadata.registry.page_copy_section') },
+  button: { label: platformText(locale, 'cms.button'), icon: 'i-lucide-mouse-pointer-click' },
+  buttons: { label: platformText(locale, 'cms_metadata.registry.buttons_d45258'), icon: 'i-lucide-mouse-pointer-click' },
+  settings: { label: platformText(locale, 'cms.settings') },
+  items: { label: platformText(locale, 'cms.items'), icon: 'i-lucide-layout-list' },
+  steps: { label: platformText(locale, 'cms_metadata.registry.steps_1de3df'), icon: 'i-lucide-list-ordered' },
+  tiers: { label: platformText(locale, 'cms_metadata.registry.amounts_eea6a2'), icon: 'i-lucide-hand-heart' },
+  headline: { label: platformText(locale, 'cms.headline') },
+  pages: { label: platformText(locale, 'cms.pages'), icon: 'i-lucide-files' },
+  locations: { label: platformText(locale, 'cms.locations'), icon: 'i-lucide-map-pin' },
+  products: { label: platformText(locale, 'site.footer.products'), icon: 'i-lucide-package' },
+  materials: { label: platformText(locale, 'cms_metadata.registry.tools_and_supplies_d12e05'), icon: 'i-lucide-wrench' },
+  destination: { label: platformText(locale, 'cms_metadata.registry.destination_293d40'), icon: 'i-lucide-navigation' },
+  calculator: { label: platformText(locale, 'cms_metadata.registry.calculator_668b80'), icon: 'i-lucide-calculator' },
+  image: { label: platformText(locale, 'cms.image'), icon: 'i-lucide-image' },
+  icon: { label: platformText(locale, 'cms.icon'), icon: 'i-lucide-shapes' },
+  link: { label: platformText(locale, 'cms.link') },
+  posts: { label: platformText(locale, 'cms.posts'), icon: 'i-lucide-megaphone' },
+  video: { label: platformText(locale, 'cms_metadata.registry.video_d534be'), icon: 'i-lucide-video' },
+  search: { label: platformText(locale, 'cms_metadata.registry.search_results_e978b0'), icon: 'i-lucide-search' },
+  booking: { label: platformText(locale, 'cms_metadata.registry.booking_948e03'), icon: 'i-lucide-calendar-check' },
+}), { getKey: (locale: string = 'en') => locale })
 
 /** How one record of a nested collection is named in its list and its heading. */
-export const TENANT_PAGE_RECORD_NOUNS = {
-  items: { one: 'Item', add: 'Add an item' },
-  buttons: { one: 'Button', add: 'Add a button' },
-  steps: { one: 'Step', add: 'Add a step' },
-  tiers: { one: 'Tier', add: 'Add a tier' },
-  problem_items: { one: 'Item', add: 'Add an item' },
-  solution_items: { one: 'Item', add: 'Add an item' },
-}
+export const tenantPageRecordNouns = useMemoize((locale: string = 'en') => ({
+  items: { one: platformText(locale, 'cms.item'), add: platformText(locale, 'cms_metadata.registry.add_an_item_d94420') },
+  buttons: { one: platformText(locale, 'cms.button'), add: platformText(locale, 'cms_metadata.registry.add_a_button_b1d61a') },
+  steps: { one: platformText(locale, 'cms.step'), add: platformText(locale, 'cms_metadata.registry.add_a_step_e45a44') },
+  tiers: { one: platformText(locale, 'cms_metadata.registry.tier_cb9e86'), add: platformText(locale, 'cms_metadata.registry.add_a_tier_3190ef') },
+  problem_items: { one: platformText(locale, 'cms.item'), add: platformText(locale, 'cms_metadata.registry.add_an_item_d94420') },
+  solution_items: { one: platformText(locale, 'cms.item'), add: platformText(locale, 'cms_metadata.registry.add_an_item_d94420') },
+}), { getKey: (locale: string = 'en') => locale })
 
-const COLLECTIONS = new Set(Object.keys(TENANT_PAGE_RECORD_NOUNS))
+const COLLECTIONS = new Set(Object.keys(tenantPageRecordNouns()))
 
 /**
  * A block's sections are the distinct `section` values its fields declare, in
  * declaration order. They used to be a second hand-written table beside the
  * registry, which is how a block could grow a field the editor never showed.
  */
-function blockSections(type: TenantPageBlockType): readonly TenantPageBlockSection[] {
-  const fields = TENANT_PAGE_BLOCK_REGISTRY[type]?.fields ?? {}
+function blockSections(type: TenantPageBlockType, locale = 'en'): readonly TenantPageBlockSection[] {
+  const fields = tenantPageBlockRegistry(locale)[type]?.fields ?? {}
   const sections: TenantPageBlockSection[] = []
   for (const [key, field] of Object.entries(fields)) {
     const sectionKey = field.section ?? 'content'
@@ -87,15 +89,15 @@ function blockSections(type: TenantPageBlockType): readonly TenantPageBlockSecti
       if (isList && !existing.collection) {
         existing.kind = 'list'
         existing.collection = key as TenantPageBlockCollection
-        existing.label = SECTION_PRESENTATION[key]?.label ?? field.label
-        existing.icon = SECTION_PRESENTATION[key]?.icon
+        existing.label = sectionPresentation(locale)[key]?.label ?? field.label
+        existing.icon = sectionPresentation(locale)[key]?.icon
       }
       continue
     }
     sections.push({
       key: isList ? key : sectionKey,
-      label: SECTION_PRESENTATION[isList ? key : sectionKey]?.label ?? field.label,
-      icon: SECTION_PRESENTATION[isList ? key : sectionKey]?.icon,
+      label: sectionPresentation(locale)[isList ? key : sectionKey]?.label ?? field.label,
+      icon: sectionPresentation(locale)[isList ? key : sectionKey]?.icon,
       kind: isList ? 'list' : 'leaf',
       ...(isList ? { collection: key as TenantPageBlockCollection } : {}),
       ...(field.availableWhen?.field === 'source' ? { sources: field.availableWhen.equals } : {}),
@@ -104,9 +106,9 @@ function blockSections(type: TenantPageBlockType): readonly TenantPageBlockSecti
   return sections
 }
 
-const BLOCK_SECTIONS: Record<TenantPageBlockType, readonly TenantPageBlockSection[]> = Object.fromEntries(
-  (Object.keys(TENANT_PAGE_BLOCK_REGISTRY) as TenantPageBlockType[]).map(type => [type, blockSections(type)]),
-) as Record<TenantPageBlockType, readonly TenantPageBlockSection[]>
+const sectionsByBlockType = useMemoize((locale: string = 'en'): Record<TenantPageBlockType, readonly TenantPageBlockSection[]> => (Object.fromEntries(
+  (Object.keys(tenantPageBlockRegistry(locale)) as TenantPageBlockType[]).map(type => [type, blockSections(type, locale)]),
+) as Record<TenantPageBlockType, readonly TenantPageBlockSection[]>), { getKey: (locale: string = 'en') => locale })
 
 /** An unset `source` means the block authors its own rows. */
 export function tenantPageBlockSource(block: TenantPageBlock): string {
@@ -115,14 +117,14 @@ export function tenantPageBlockSource(block: TenantPageBlock): string {
 }
 
 /** The sections this block actually has, given what it currently stores. */
-export function tenantPageBlockSections(block: TenantPageBlock): readonly TenantPageBlockSection[] {
-  const sections = BLOCK_SECTIONS[block.type] ?? []
+export function tenantPageBlockSections(block: TenantPageBlock, locale = 'en'): readonly TenantPageBlockSection[] {
+  const sections = sectionsByBlockType(locale)[block.type] ?? []
   const source = tenantPageBlockSource(block)
   return sections.filter(section => !section.sources || section.sources.includes(source))
 }
 
-export function tenantPageBlockLabel(type: string): string {
-  return TENANT_PAGE_BLOCK_REGISTRY[type as TenantPageBlockType]?.label ?? type
+export function tenantPageBlockLabel(type: string, locale = 'en'): string {
+  return tenantPageBlockRegistry(locale)[type as TenantPageBlockType]?.label ?? type
 }
 
 /** One concern of a record inside a nested collection. */
@@ -131,39 +133,39 @@ export interface TenantPageRecordSection {
   label: string
 }
 
-const GRID_ITEM_SECTIONS: readonly TenantPageRecordSection[] = [
-  { key: 'copy', label: 'Copy' },
-  { key: 'image', label: 'Image' },
-  { key: 'link', label: 'Link' },
-]
+const gridItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+  { key: 'copy', label: platformText(locale, 'cms_metadata.registry.page_copy_section') },
+  { key: 'image', label: platformText(locale, 'cms.image') },
+  { key: 'link', label: platformText(locale, 'cms.link') },
+]), { getKey: (locale: string = 'en') => locale })
 
-const FEATURE_ITEM_SECTIONS: readonly TenantPageRecordSection[] = [
-  { key: 'copy', label: 'Copy' },
-  { key: 'icon', label: 'Icon' },
-  { key: 'image', label: 'Image' },
-  { key: 'link', label: 'Link' },
-]
+const featureItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+  { key: 'copy', label: platformText(locale, 'cms_metadata.registry.page_copy_section') },
+  { key: 'icon', label: platformText(locale, 'cms.icon') },
+  { key: 'image', label: platformText(locale, 'cms.image') },
+  { key: 'link', label: platformText(locale, 'cms.link') },
+]), { getKey: (locale: string = 'en') => locale })
 
-const SHOWCASE_ITEM_SECTIONS: readonly TenantPageRecordSection[] = [
-  { key: 'copy', label: 'Statement' },
-  { key: 'pictures', label: 'Pictures' },
-]
+const showcaseItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+  { key: 'copy', label: platformText(locale, 'cms.statement') },
+  { key: 'pictures', label: platformText(locale, 'cms_metadata.registry.pictures_1e6245') },
+]), { getKey: (locale: string = 'en') => locale })
 
-const LANGUAGE_ITEM_SECTIONS: readonly TenantPageRecordSection[] = [
-  { key: 'copy', label: 'Language' },
-  { key: 'image', label: 'Picture' },
-]
+const languageItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+  { key: 'copy', label: platformText(locale, 'cms.language') },
+  { key: 'image', label: platformText(locale, 'cms_metadata.registry.picture_9a1c54') },
+]), { getKey: (locale: string = 'en') => locale })
 
-const STEP_ITEM_SECTIONS: readonly TenantPageRecordSection[] = [
-  { key: 'copy', label: 'Step' },
-]
+const stepItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+  { key: 'copy', label: platformText(locale, 'cms.step') },
+]), { getKey: (locale: string = 'en') => locale })
 
-const PERSON_SECTIONS: readonly TenantPageRecordSection[] = [
-  { key: 'name', label: 'Name' },
-  { key: 'role', label: 'Role' },
-  { key: 'bio', label: 'Bio' },
-  { key: 'photo', label: 'Photo' },
-]
+const personSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+  { key: 'name', label: platformText(locale, 'cms.name') },
+  { key: 'role', label: platformText(locale, 'cms_metadata.registry.team_person_job_title') },
+  { key: 'bio', label: platformText(locale, 'cms.bio') },
+  { key: 'photo', label: platformText(locale, 'cms.photo') },
+]), { getKey: (locale: string = 'en') => locale })
 
 /**
  * A record with one concern is a leaf and has no sections of its own — a button
@@ -173,16 +175,16 @@ const PERSON_SECTIONS: readonly TenantPageRecordSection[] = [
  */
 export function tenantPageRecordSections(
   blockType: TenantPageBlockType,
-  collection: TenantPageBlockCollection,
+  collection: TenantPageBlockCollection, locale = 'en',
 ): readonly TenantPageRecordSection[] {
   if (collection !== 'items') return []
   if (blockType === 'faq') return []
-  if (blockType === 'team_grid') return PERSON_SECTIONS
-  if (blockType === 'feature_grid') return FEATURE_ITEM_SECTIONS
-  if (blockType === 'showcase') return SHOWCASE_ITEM_SECTIONS
-  if (blockType === 'language_reach') return LANGUAGE_ITEM_SECTIONS
-  if (blockType === 'steps') return STEP_ITEM_SECTIONS
-  return GRID_ITEM_SECTIONS
+  if (blockType === 'team_grid') return personSections(locale)
+  if (blockType === 'feature_grid') return featureItemSections(locale)
+  if (blockType === 'showcase') return showcaseItemSections(locale)
+  if (blockType === 'language_reach') return languageItemSections(locale)
+  if (blockType === 'steps') return stepItemSections(locale)
+  return gridItemSections(locale)
 }
 
 function text(value: unknown): string {
@@ -194,13 +196,13 @@ export function tenantPageRecordTitle(
   record: Record<string, unknown>,
   blockType: TenantPageBlockType,
   collection: TenantPageBlockCollection,
-  index: number,
+  index: number, locale = 'en',
 ): string {
-  const fallback = `${TENANT_PAGE_RECORD_NOUNS[collection].one} ${index + 1}`
+  const fallback = `${tenantPageRecordNouns(locale)[collection].one} ${index + 1}`
   if (collection === 'buttons') return text(record.label) || fallback
   if (collection === 'steps') return text(record.name) || fallback
   if (collection === 'tiers') return text(record.title) || text(record.amount) || fallback
-  if (blockType === 'faq') return text(record.title) || text(record.question) || `Question ${index + 1}`
+  if (blockType === 'faq') return text(record.title) || text(record.question) || platformText(locale, 'cms_metadata.registry.question_value_1_26e36e', { value_1: index + 1 })
   if (blockType === 'team_grid') {
     return [text(record.first_name), text(record.last_name)].filter(Boolean).join(' ') || fallback
   }
@@ -216,9 +218,9 @@ export function tenantPageRecordTitle(
  */
 export function tenantPageBlockFieldsForSection(
   block: TenantPageBlock,
-  sectionKey: string,
+  sectionKey: string, locale = 'en',
 ): Array<{ key: string; field: TenantPageField }> {
-  const fields = TENANT_PAGE_BLOCK_REGISTRY[block.type]?.fields ?? {}
+  const fields = tenantPageBlockRegistry(locale)[block.type]?.fields ?? {}
   const source = tenantPageBlockSource(block)
   const entries = Object.entries(fields)
     .filter(([key, field]) => {

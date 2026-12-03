@@ -3,17 +3,14 @@
 
       <!-- Header -->
       <div class="mb-6">
-        <img src="/platform/blawby.svg" alt="Blawby Logo" width="32" height="32" class="h-8 mb-4">
+        <img src="/platform/blawby.svg" :alt="$t('cms.blawby_logo')" width="32" height="32" class="h-8 mb-4">
         <h1 class="text-2xl font-bold text-default tracking-tight mt-0.5">
-          {{ clientName || 'This app' }} wants to access your Blawby Account.
-        </h1>
+          {{ $t('cms.value_1_wants_to_access_your_blawby_account', { value_1: clientName || $t('cms.this_app') }) }} </h1>
       </div>
 
       <!-- Signed-in account -->
       <div v-if="currentUser" class="mb-6">
-        <p class="text-sm text-muted">
-          Logged in as
-          <span v-if="currentUser.name" class="text-default font-medium">{{ currentUser.name }} · </span>
+        <p class="text-sm text-muted"> {{ $t('cms.logged_in_as') }} <span v-if="currentUser.name" class="text-default font-medium">{{ currentUser.name }} · </span>
           <span class="text-default font-medium">{{ currentUser.email }}</span>.
           <button
             type="button"
@@ -21,16 +18,14 @@
             :disabled="switchingAccount"
             @click="switchAccount"
           >
-            {{ switchingAccount ? 'Signing out…' : '(Not you?)' }}
+            {{ switchingAccount ? $t('cms.signing_out') : $t('cms.not_you') }}
           </button>
         </p>
       </div>
 
       <!-- Permissions -->
       <div class="mb-8">
-        <p class="text-sm font-bold text-default mb-4">
-          You agree that <span class="font-bold">{{ clientName || 'this app' }}</span> will be able to:
-        </p>
+        <p class="text-sm font-bold text-default mb-4"> <i18n-t keypath="cms.you_agree_that_content_1_will_be_able_to" scope="global"><template #content_1><span class="font-bold">{{ clientName || $t('cms.this_app_d2c823') }}</span></template></i18n-t> </p>
 
         <div class="space-y-5">
           <div
@@ -58,24 +53,14 @@
       <!-- Actions -->
       <UAlert v-if="error" role="alert" class="mb-4" color="error" variant="soft" :description="error" />
 
-      <PlatformButton id="oauth-consent-agree" size="lg" block :loading="accepting" :disabled="denying || switchingAccount" @click="accept">
-        Agree
-      </PlatformButton>
+      <PlatformButton id="oauth-consent-agree" size="lg" block :loading="accepting" :disabled="denying || switchingAccount" @click="accept"> {{ $t('cms.agree') }} </PlatformButton>
 
-      <PlatformButton id="oauth-consent-cancel" variant="ghost" size="sm" block class="mt-3" :loading="denying" :disabled="accepting || switchingAccount" @click="deny">
-        Cancel
-      </PlatformButton>
+      <PlatformButton id="oauth-consent-cancel" variant="ghost" size="sm" block class="mt-3" :loading="denying" :disabled="accepting || switchingAccount" @click="deny"> {{ $t('cms.cancel') }} </PlatformButton>
 
       <!-- Legal footnotes -->
       <div class="mt-6 space-y-2">
-        <p class="text-xs text-dimmed">
-          You can remove this access at any time in your
-          <NuxtLink href="/dashboard/account/profile" class="underline underline-offset-2 hover:text-default transition-colors">account settings</NuxtLink>.
-        </p>
-        <p class="text-xs text-dimmed">
-          To learn more about how {{ clientName || 'this app' }} collects, uses, shares and protects your personal data please read
-          <span class="font-medium">{{ clientName ? `${clientName}'s` : "the App's" }} Privacy Policy</span>.
-        </p>
+        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.you_can_remove_this_access_at_any_time_in_your_content_1" scope="global"><template #content_1><NuxtLink href="/dashboard/account/profile" class="underline underline-offset-2 hover:text-default transition-colors">{{ $t('cms.account_settings_487f83') }}</NuxtLink></template></i18n-t> </p>
+        <p class="text-xs text-dimmed"> <i18n-t keypath="cms.to_learn_more_about_how_value_1_collects_uses_shares_and_protects" scope="global"><template #value_1>{{ clientName || $t('cms.this_app_d2c823') }}</template><template #content_1><span class="font-medium">{{ $t('cms.value_1_privacy_policy', { value_1: clientName ? `${clientName}'s` : $t('cms.the_app_s') }) }}</span></template></i18n-t> </p>
       </div>
 
   </div>
@@ -86,6 +71,8 @@ import { $fetch } from 'ofetch'
 import type { PlatformIconName } from '~/components/platform/PlatformIcon.vue'
 import { authClient } from '~/lib/auth-client'
 import { fetchOAuthClientPrelogin, oauthContinuationDestination } from '~/shared/auth/oauth-login'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'access', auth: false })
 
@@ -117,7 +104,7 @@ const permissionGroups = computed(() => {
   if (scopes.has('openid')) {
     groups.push({
       icon: 'fingerprint',
-      title: 'Verify your identity',
+      get title() { return t('cms.verify_your_identity') },
       items: ['Confirm you are who you say you are'],
     })
   }
@@ -125,7 +112,7 @@ const permissionGroups = computed(() => {
   if (scopes.has('tenant')) {
     groups.push({
       icon: 'layout-dashboard',
-      title: 'Access your Blawby workspace',
+      get title() { return t('cms.access_your_blawby_workspace') },
       items: [
         'Read and edit your website, products, prices, articles, translations, and location settings',
         'Save attachments as public media and publish to your website or connected Facebook and Instagram accounts',
@@ -140,7 +127,7 @@ const permissionGroups = computed(() => {
   if (scopes.has('offline_access')) {
     groups.push({
       icon: 'key',
-      title: 'Keep this connection active',
+      get title() { return t('cms.keep_this_connection_active') },
       items: ['Continue accessing these permissions when you are not signed in, until you revoke access'],
     })
   }
@@ -150,7 +137,7 @@ const permissionGroups = computed(() => {
   if (unknown.length) {
     groups.push({
       icon: 'key',
-      title: 'Additional permissions',
+      get title() { return t('cms.additional_permissions') },
       items: unknown,
     })
   }
@@ -177,12 +164,12 @@ async function switchAccount() {
     // past it lands the user on a sign-in form with their session intact.
     const { error: signOutError } = await authClient.signOut()
     if (signOutError) {
-      error.value = signOutError.message || 'Could not sign out. Please try again.'
+      error.value = signOutError.message || t('cms.could_not_sign_out_please_try_again')
       switchingAccount.value = false
       return
     }
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Could not sign out. Please try again.')
+    error.value = getErrorMessage(cause, t('cms.could_not_sign_out_please_try_again'))
     switchingAccount.value = false
     return
   }
@@ -198,12 +185,12 @@ async function submitConsent(accept: boolean) {
     })
     const destination = oauthContinuationDestination(result)
     if (!destination) {
-      error.value = 'The authorization server did not send us anywhere to continue. Start the connection again from the app.'
+      error.value = t('cms.the_authorization_server_did_not_send_us_anywhere_to_continue_start_the')
       return
     }
     window.location.href = destination
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Something went wrong. Please try again.')
+    error.value = getErrorMessage(cause, t('cms.something_went_wrong_please_try_again'))
   }
 }
 

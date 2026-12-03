@@ -9,11 +9,11 @@
       </DashboardShell>
       <!-- Offline, one bar and one state stand in for every screen's own failure, as Bumble's offline mode does. -->
       <template v-if="offline">
-        <div class="fixed inset-x-0 top-0 z-[100] bg-neutral-900 py-3 text-center text-sm font-semibold text-white" role="status" data-testid="offline-bar">You’re using Blawby offline</div>
+        <div class="fixed inset-x-0 top-0 z-[100] bg-neutral-900 py-3 text-center text-sm font-semibold text-white" role="status" data-testid="offline-bar">{{ $t('cms.offline.status') }}</div>
         <div class="fixed inset-x-0 bottom-0 top-11 z-[90] flex flex-col items-center justify-center gap-5 bg-default px-6 text-center" data-testid="offline-state">
           <div class="flex size-28 items-center justify-center rounded-full bg-neutral-500 text-white"><UIcon name="i-lucide-wifi-off" class="size-11" /></div>
-          <h1 class="text-2xl font-bold text-highlighted">No internet connection</h1>
-          <p class="max-w-sm text-muted">Blawby needs the internet to show your bookings and messages. It reconnects as soon as you’re back online.</p>
+          <h1 class="text-2xl font-bold text-highlighted">{{ $t('cms.offline.title') }}</h1>
+          <p class="max-w-sm text-muted">{{ $t('cms.offline.description') }}</p>
         </div>
       </template>
     </UTheme>
@@ -27,6 +27,7 @@ import '~/assets/css/dashboard.css'
 
 const nuxt = useNuxtApp()
 const route = useRoute()
+const { locale } = useI18n()
 // Keep the shell mounted when navigating from a private dashboard document.
 const document = useState('dashboard:server-document', () => (import.meta.server || nuxt.isHydrating)
   && typeof route.params.org_slug === 'string'
@@ -77,4 +78,5 @@ useHead({
     ...(import.meta.dev ? [] : [{ rel: 'stylesheet' as const, href: '/_nuxt/surfaces/dashboard.css' }]),
   ],
 })
+useHead(() => ({ htmlAttrs: { lang: locale.value } }))
 </script>

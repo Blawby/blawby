@@ -122,7 +122,7 @@
         <TenantButton class="shrink-0 font-medium" :disabled="!checkIn || !checkOut" @click="$emit('done')">{{ t('stay.save_dates') }}</TenantButton>
       </template>
       <template v-else>
-        <button type="button" class="flex size-9 items-center justify-center rounded-lg text-muted hover:bg-muted hover:text-default" aria-label="Keyboard navigation" @click="focusCalendarGrid">
+        <button type="button" class="flex size-9 items-center justify-center rounded-lg text-muted hover:bg-muted hover:text-default" :aria-label="t('cms.keyboard_navigation')" @click="focusCalendarGrid">
           <UIcon name="i-lucide-keyboard" class="size-5" />
         </button>
         <div class="flex items-center gap-4">

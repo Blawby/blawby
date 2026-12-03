@@ -40,6 +40,7 @@ import { creationRequestHash, organizationEventQuery } from '~/server/utils/orga
 import { qaListQuery } from '~/server/utils/location-qa'
 import type { QaDocument } from '~/server/utils/location-qa'
 import { platformLocale } from '~/shared/platform-locales'
+import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectLocalizedMediaAlt, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { badRequest, notFound } from '~/server/utils/api-response'
 
 export interface TenantPageEditorInput {
@@ -526,7 +527,7 @@ function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
       AND json_extract(b.data_json, '$.source') = 'page_qa'))` }
   const locale = { sql: '(SELECT locale FROM page_scope)' }
   const material = tenantPageBlockQueries(scoped, document)
-  if (editor) material.push(qaListQuery(scoped, null, locale, true, pageWithFaq))
+  if (editor) material.push(qaListQuery(scoped, null, locale, true, pageWithFaq), publicLocalizationsQuery(scoped, locale))
   return {
     statement: page,
     queries: [
@@ -537,10 +538,14 @@ function prepareTenantPageSnapshot(page: BatchQuery, editor: boolean) {
       })),
     ],
     // Public readers append their own statements to this batch, so only the editor's own FAQ read is read here.
-    read([result, blockRows, mediaRows, faqRows]: D1Result[]) {
+    read([result, blockRows, mediaRows, faqRows, localizationRows]: D1Result[]) {
       const row = result!.results[0] as (PageRepresentationRow & ContentDocumentRow & { public_path?: string | null; source_path: string | null }) | undefined
       if (!row) return null
       const blocks = tenantPageBlocksFromRows([blockRows!, mediaRows!])
+      if (editor && row.id !== row.page_id) {
+        const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
+        for (const block of blocks) block.media = projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations)
+      }
       const faq = editor ? faqRows!.results as QaDocument[] : undefined
       if (faq?.length) for (const block of blocks) {
         if (block.type === 'faq' && block.data.source === 'page_qa' && (!Array.isArray(block.data.items) || !block.data.items.length)) {

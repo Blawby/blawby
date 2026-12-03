@@ -4,7 +4,7 @@
     v-if="screen"
     id="organization-members-invite"
     :title="screen.title"
-    :save-label="step === 'email' ? 'Next' : savedInvitation ? screen.resend_label : screen.save_label"
+    :save-label="step === 'email' ? $t('cms.next') : savedInvitation ? screen.resend_label : screen.save_label"
     :saving="inviting"
     :disabled="step === 'email' ? !validEmail : !selectedRoles.length"
     :error="inviteError"
@@ -19,7 +19,7 @@
     <div v-else class="space-y-6">
       <DashboardSurface :presentation="dashboardPresentation" as="button" type="button" class="flex w-full items-center gap-3 text-left" :disabled="inviting" @click="step = 'email'">
         <span class="min-w-0 flex-1"><span class="block text-sm text-muted">{{ screen.email_label }}</span><span class="block truncate font-medium text-highlighted">{{ email.trim() }}</span></span>
-        <span class="text-sm font-medium text-highlighted underline">Edit</span>
+        <span class="text-sm font-medium text-highlighted underline">{{ $t('cms.edit') }}</span>
       </DashboardSurface>
       <fieldset class="space-y-2" :disabled="inviting">
         <legend class="mb-2 font-medium">{{ screen.role_label }}</legend>
@@ -39,11 +39,14 @@
 </template>
 
 <script setup lang="ts">
+const { locale: registryLocale } = useI18n()
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { authClient } from '~/lib/auth-client'
-import { staffInviteScreen } from '~/shared/staff-invite'
+import { staffInviteScreen, presentStaffInvite } from '~/shared/staff-invite'
 import { isOrganizationMembersData, organizationMembersKey, type OrganizationMembersData } from '~/utils/organization-members'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const route = useRoute()
@@ -53,11 +56,12 @@ const dashboardApi = useDashboardApi()
 const toast = useToast()
 const rosterKey = organizationMembersKey(String(route.params.org_slug))
 const { data: roster } = useNuxtData<OrganizationMembersData>(rosterKey)
-const { data: screen, error } = await useAsyncData(
+const { data: savedScreen, error } = await useAsyncData(
   () => `staff-invite:${String(route.params.org_slug)}`,
   () => dashboardApi('/api/dashboard/members', { query: { view: 'invite' }, validate: (value): value is ReturnType<typeof staffInviteScreen.parse> => staffInviteScreen.safeParse(value).success }),
 )
 if (error.value) throw error.value
+const screen = computed(() => savedScreen.value ? presentStaffInvite(savedScreen.value, registryLocale.value) : null)
 
 const email = ref('')
 const step = ref<'email' | 'role'>('email')
@@ -93,7 +97,7 @@ async function sendInvite() {
   inviteError.value = ''
   try {
     const organizationId = screen.value?.organization_id
-    if (!organizationId || organizationId !== dashboard.organization.value?.id || !selectedRoles.value.length) throw new Error('Invitation details are unavailable')
+    if (!organizationId || organizationId !== dashboard.organization.value?.id || !selectedRoles.value.length) throw new Error(t('cms.invitation_details_are_unavailable'))
     const listingAccess = Object.entries(grants.value).filter(([, access]) => access !== 'none').map(([listing_id, access]) => ({ listing_id, access }))
     const result = await authClient.$fetch<{ id: string }>('/organization/invite-member', {
       method: 'POST', body: {
@@ -101,17 +105,17 @@ async function sendInvite() {
         ...(listingAccess.length ? { listing_access: JSON.stringify(listingAccess) } : {}),
       },
     })
-    if (result.error) throw new Error(result.error.message || 'Failed to send invite.')
-    if (!result.data) throw new Error('The invitation could not be read back')
+    if (result.error) throw new Error(result.error.message || t('cms.failed_to_send_invite'))
+    if (!result.data) throw new Error(t('cms.the_invitation_could_not_be_read_back'))
     savedInvitation.value = result.data.id
     const members = await dashboardApi('/api/dashboard/members', { validate: isOrganizationMembersData })
     roster.value = members
     const delivery = members.invitations.find(invitation => invitation.id === savedInvitation.value)?.delivery
-    if (!delivery?.sent) throw new Error(delivery?.message ?? 'Invitation saved. Email delivery is unconfirmed.')
-    toast.add({ title: 'Invitation sent', color: 'success' })
+    if (!delivery?.sent) throw new Error(delivery?.message ?? t('cms.invitation_saved_email_delivery_is_unconfirmed'))
+    toast.add({ get title() { return t('cms.invitation_sent') }, color: 'success' })
     await navigateTo(level.to.value ?? '/dashboard')
   } catch (error) {
-    inviteError.value = error instanceof Error ? error.message : 'Failed to send invite.'
+    inviteError.value = error instanceof Error ? error.message : t('cms.failed_to_send_invite')
   } finally {
     inviting.value = false
   }

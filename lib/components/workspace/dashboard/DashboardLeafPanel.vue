@@ -33,7 +33,7 @@
         <UButton
           ref="closeButton"
           icon="i-lucide-x"
-          aria-label="Close"
+          :aria-label="$t('cms.close')"
           color="neutral"
           variant="soft"
           square
@@ -113,7 +113,10 @@ const props = withDefaults(defineProps<{
   /** Keep the explicit Cancel action beside a focused lodging editor. */
   desktopCancel?: boolean
   backTo?: string
-}>(), { saving: false, disabled: false, error: '', saveLabel: 'Save', footer: true })
+}>(), {saving: false, disabled: false, error: '', footer: true})
+const { t } = useI18n()
+const saveLabel = computed(() => props.saveLabel === undefined ? t('cms.save') : props.saveLabel)
+
 
 const emit = defineEmits<{ save: []; cancel: [] }>()
 

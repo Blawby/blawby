@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -12,7 +13,7 @@ import { membershipBySlugQuery } from '~/server/utils/member-access'
 import { dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 
 export function readDashboardTodayDocument(event: H3Event, orgSlug: string, preloaded?: () => ReturnType<ReturnType<typeof prepareToday>['read']>) {
-  return oncePerRequest(event, `dashboard-today:${orgSlug}`, async () => {
+  return oncePerRequest(event, `dashboard-today:${orgSlug}:${applicationLocale(event)}`, async () => {
     if (!preloaded) return readDashboardToday(event, orgSlug)
     return finalizeRequestMetrics(event, 'dashboard-today', await preloaded())
   })
@@ -27,13 +28,14 @@ export async function readDashboardToday(event: H3Event, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required. Use /dashboard/{orgSlug} routes.', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const query = getQuery(event)
+  const locale = applicationLocale(event)
   const range = query.range ?? 'today'
   if (range !== 'today' && range !== 'upcoming') throw new HTTPError({ statusCode: 400, message: 'range must be today or upcoming', data: { code: 'INVALID_TODAY_QUERY', field: 'range' } })
   // Installed iOS clients use Better Auth bearer sessions and share this URL.
   const native = /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
     ? { env, event, query: parseTaskListQuery(query, { range }) } : undefined
   const now = new Date()
-  const prepare = (user: string | BatchQuery) => prepareToday({ slug, membership: membershipBySlugQuery(slug, user), range, now,
+  const prepare = (user: string | BatchQuery) => prepareToday({ slug, membership: membershipBySlugQuery(slug, user), range, now, locale,
     staffAccessWrites: staffAccessWritesEnabled(env), native, presentation: { env, event } })
   let plan: ReturnType<typeof prepare> | undefined
   const auth: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }

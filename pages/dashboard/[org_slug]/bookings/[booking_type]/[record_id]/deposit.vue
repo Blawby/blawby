@@ -1,28 +1,28 @@
 <template>
   <DashboardLeafPanel
     id="booking-deposit-panel"
-    :title="deposit?.label ?? 'Deposit'"
-    :lead="deposit ? 'What you ask for, and what you received, returned or kept. Blawby moves no money here.' : undefined"
+    :title="deposit?.label ?? $t('cms.deposit')"
+    :lead="deposit ? $t('cms.what_you_ask_for_and_what_you_received_returned_or_kept_blawby') : undefined"
     :save-label="null"
     :footer="false"
-    :error="deposit ? error : 'This booking has no price, so it has no deposit.'"
+    :error="deposit ? error : $t('cms.this_booking_has_no_price_so_it_has_no_deposit')"
   >
     <template v-if="deposit && currency">
       <div class="divide-y divide-default border-y border-default">
         <button type="button" :class="rowClass" data-testid="deposit-required" @click="openRequired">
           <span class="min-w-0 flex-1">
-            <span class="block font-medium">Amount you ask for</span>
-            <span class="block text-sm text-muted">{{ deposit.required_minor === null ? 'None' : money(deposit.required_minor) }}</span>
+            <span class="block font-medium">{{ $t('cms.amount_you_ask_for') }}</span>
+            <span class="block text-sm text-muted">{{ deposit.required_minor === null ? $t('cms_semantics.no_deposit') : money(deposit.required_minor) }}</span>
           </span>
           <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
         </button>
         <div class="flex items-center justify-between py-4 text-sm">
-          <span class="font-medium text-highlighted">Held now</span>
+          <span class="font-medium text-highlighted">{{ $t('cms.held_now') }}</span>
           <span class="text-highlighted" data-testid="deposit-held">{{ money(deposit.held_minor) }}</span>
         </div>
       </div>
 
-      <h3 class="mt-6 text-sm font-semibold text-highlighted">Recorded</h3>
+      <h3 class="mt-6 text-sm font-semibold text-highlighted">{{ $t('cms.recorded') }}</h3>
       <ul v-if="deposit.entries.length" class="mt-2 divide-y divide-default" data-testid="deposit-entries">
         <li v-for="entry in deposit.entries" :key="entry.id" class="flex items-start gap-3 py-3 text-sm">
           <span class="min-w-0 flex-1">
@@ -30,10 +30,10 @@
             <span class="block text-muted">{{ day(entry.paid_on) }}<template v-if="entry.kind !== 'withheld'"> · {{ METHOD_LABELS[entry.method] }}</template><template v-if="entry.reference"> · {{ entry.reference }}</template></span>
             <span v-if="entry.note" class="block text-muted">{{ entry.note }}</span>
           </span>
-          <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" :aria-label="`Remove ${KIND_LABELS[entry.kind].toLowerCase()} of ${money(entry.amount_minor)}`" :loading="removing === entry.id" @click="removeEntry(entry)" />
+          <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" :aria-label="$t('cms.remove_value_1_of_value_2', { value_1: KIND_LABELS[entry.kind].toLowerCase(), value_2: money(entry.amount_minor) })" :loading="removing === entry.id" @click="removeEntry(entry)" />
         </li>
       </ul>
-      <DashboardEmptyState v-else illustration="/images/empty-states/payments.webp" title="Nothing recorded yet." />
+      <DashboardEmptyState v-else illustration="/images/empty-states/payments.webp" :title="$t('cms.nothing_recorded_yet')" />
 
       <div class="mt-4 divide-y divide-default border-t border-default">
         <button v-for="kind in DEPOSIT_ENTRY_KINDS" :key="kind" type="button" :class="rowClass" :disabled="kind !== 'received' && deposit.held_minor === 0" :data-testid="`deposit-${kind}`" @click="openEntry(kind)">
@@ -42,27 +42,27 @@
       </div>
     </template>
 
-    <DashboardListItemDialog v-model:open="requiredOpen" title="Amount you ask for" save-label="Save" :saving="saving" :removable="deposit?.required_minor != null" :removing="saving" :error="dialogError" @save="saveRequired(requiredDraft)" @remove="saveRequired(null)">
-      <UFormField :label="`Amount (${currency})`">
+    <DashboardListItemDialog v-model:open="requiredOpen" :title="$t('cms.amount_you_ask_for')" :save-label="$t('cms.save')" :saving="saving" :removable="deposit?.required_minor != null" :removing="saving" :error="dialogError" @save="saveRequired(requiredDraft)" @remove="saveRequired(null)">
+      <UFormField :label="$t('cms.amount_value_1', { value_1: currency })">
         <UInput v-model="requiredDraft" inputmode="decimal" autocomplete="off" data-testid="deposit-required-input" />
       </UFormField>
     </DashboardListItemDialog>
 
-    <DashboardListItemDialog v-model:open="entryOpen" :title="entryKind ? ACTION_LABELS[entryKind] : ''" save-label="Record" :saving="saving" :save-disabled="!entryDraft.amount || (entryKind === 'withheld' && !entryDraft.note.trim())" :error="dialogError" @save="saveEntry">
+    <DashboardListItemDialog v-model:open="entryOpen" :title="entryKind ? ACTION_LABELS[entryKind] : ''" :save-label="$t('cms.record')" :saving="saving" :save-disabled="!entryDraft.amount || (entryKind === 'withheld' && !entryDraft.note.trim())" :error="dialogError" @save="saveEntry">
       <div class="space-y-4">
-        <UFormField :label="`Amount (${currency})`" :hint="entryKind !== 'received' && deposit ? `${money(deposit.held_minor)} held` : undefined">
+        <UFormField :label="$t('cms.amount_value_1', { value_1: currency })" :hint="entryKind !== 'received' && deposit ? $t('cms.value_1_held', { value_1: money(deposit.held_minor) }) : undefined">
           <UInput v-model="entryDraft.amount" inputmode="decimal" autocomplete="off" data-testid="deposit-entry-amount" />
         </UFormField>
-        <UFormField v-if="entryKind !== 'withheld'" label="How">
+        <UFormField v-if="entryKind !== 'withheld'" :label="$t('cms.how')">
           <USelect v-model="entryDraft.method" :items="DEPOSIT_METHODS.map(value => ({ value, label: METHOD_LABELS[value] }))" class="w-full" />
         </UFormField>
-        <UFormField label="Date">
+        <UFormField :label="$t('cms.date')">
           <UInput v-model="entryDraft.paid_on" type="date" />
         </UFormField>
-        <UFormField v-if="entryKind !== 'withheld'" label="Reference" hint="Optional">
+        <UFormField v-if="entryKind !== 'withheld'" :label="$t('cms.reference')" :hint="$t('cms.optional')">
           <UInput v-model="entryDraft.reference" autocomplete="off" />
         </UFormField>
-        <UFormField :label="entryKind === 'withheld' ? 'What it was kept for' : 'Note'" :hint="entryKind === 'withheld' ? undefined : 'Optional'">
+        <UFormField :label="entryKind === 'withheld' ? $t('cms.what_it_was_kept_for') : $t('cms.note')" :hint="entryKind === 'withheld' ? undefined : $t('cms.optional')">
           <UTextarea v-model="entryDraft.note" :rows="3" class="w-full" data-testid="deposit-entry-note" />
         </UFormField>
       </div>
@@ -78,13 +78,15 @@ import { DEPOSIT_ENTRY_KINDS, DEPOSIT_METHODS, isBookingDeposit, type DepositEnt
 import { formatMinorAmount, majorAmountToMinor, minorAmountToMajor } from '~/shared/prices'
 import { isRecord } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
+const { t, locale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
-const KIND_LABELS: Record<DepositEntryKind, string> = { received: 'Received', returned: 'Returned', withheld: 'Kept' }
-const ACTION_LABELS: Record<DepositEntryKind, string> = { received: 'Record money received', returned: 'Record money returned', withheld: 'Keep part of it' }
+const KIND_LABELS: Record<DepositEntryKind, string> = { get received() { return t('cms.received') }, get returned() { return t('cms.returned') }, get withheld() { return t('cms.kept') } }
+const ACTION_LABELS: Record<DepositEntryKind, string> = { get received() { return t('cms.record_money_received') }, get returned() { return t('cms.record_money_returned') }, get withheld() { return t('cms.keep_part_of_it') } }
 const KIND_ICONS: Record<DepositEntryKind, string> = { received: 'i-lucide-arrow-down-left', returned: 'i-lucide-arrow-up-right', withheld: 'i-lucide-hand-coins' }
-const METHOD_LABELS: Record<DepositMethod, string> = { cash: 'Cash', bank_transfer: 'Bank transfer', card_external: 'Card, outside Blawby', other: 'Other' }
+const METHOD_LABELS: Record<DepositMethod, string> = { get cash() { return t('cms.cash') }, get bank_transfer() { return t('cms.bank_transfer') }, get card_external() { return t('cms.card_outside_blawby') }, get other() { return t('cms.other') } }
 const rowClass = 'flex w-full items-center gap-3 py-4 text-left text-sm text-highlighted disabled:opacity-50'
 
 const editor = inject(bookingEditorKey, null)
@@ -94,11 +96,11 @@ const deposit = computed(() => context.value?.current ?? null)
 const currency = computed(() => {
   const code = deposit.value?.currency
   if (code === undefined) return null
-  if (!isCurrencyCode(code)) throw new Error(`Unsupported deposit currency ${code}`)
+  if (!isCurrencyCode(code)) throw new Error(t('cms.unsupported_deposit_currency_value_1', { value_1: code }))
   return code
 })
-const money = (minor: number) => formatMinorAmount(minor, currency.value!)
-const day = (date: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
+const money = (minor: number) => formatMinorAmount(minor, currency.value!, locale.value)
+const day = (date: string) => new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
 
 const error = ref('')
 const dialogError = ref('')
@@ -115,7 +117,7 @@ function openRequired() {
 
 function minorFrom(value: string) {
   const minor = majorAmountToMinor(value.trim(), currency.value!)
-  if (minor <= 0) throw new Error('Enter an amount above zero')
+  if (minor <= 0) throw new Error(t('cms.enter_an_amount_above_zero'))
   return minor
 }
 
@@ -131,7 +133,7 @@ async function write(run: () => Promise<unknown>, onDone: () => void) {
     await editor!.refresh()
     onDone()
   } catch (failure) {
-    dialogError.value = getErrorMessage(failure, 'The deposit could not be saved')
+    dialogError.value = getErrorMessage(failure, t('cms.the_deposit_could_not_be_saved'))
   } finally {
     saving.value = false
   }
@@ -140,7 +142,7 @@ async function write(run: () => Promise<unknown>, onDone: () => void) {
 function saveRequired(value: string | null) {
   void write(async () => {
     const answer = await dashboardApi(base(), { method: 'PUT', body: { deposit_minor: value === null ? null : minorFrom(value) }, validate: isRecord })
-    if (answer.deposit !== null && !isBookingDeposit(answer.deposit)) throw new Error('The saved deposit could not be read back')
+    if (answer.deposit !== null && !isBookingDeposit(answer.deposit)) throw new Error(t('cms.the_saved_deposit_could_not_be_read_back'))
   }, () => { requiredOpen.value = false })
 }
 
@@ -177,7 +179,7 @@ async function removeEntry(entry: DepositEntry) {
     await dashboardApi(`${base()}/entries/${encodeURIComponent(entry.id)}`, { method: 'DELETE', validate: isRecord })
     await editor!.refresh()
   } catch (failure) {
-    error.value = getErrorMessage(failure, 'The entry could not be removed')
+    error.value = getErrorMessage(failure, t('cms.the_entry_could_not_be_removed'))
   } finally {
     removing.value = null
   }

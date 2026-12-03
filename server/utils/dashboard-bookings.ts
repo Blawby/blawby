@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
 import { calendarPresentation } from '~/shared/dashboard-presentation'
@@ -17,7 +18,6 @@ import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount }
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
 import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, stayAccessFor, stayCalendarOf, stayCalendarQueries, stayDetailFrom, stayDetailQuery, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
-import { sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { isChannelManagedStay, stayGuestFirstName } from '~/shared/bookings'
@@ -121,7 +121,6 @@ export function prepareDashboardBookingRead(membership: BatchQuery, bookingId: s
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
     threadOperationalRecordQuery(conversationId),
     pendingStayChangesQuery({ bookingId, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
-    sourceLocaleQuery(organizationId),
     ...home.queries,
   ].map(query => withViewer(membership, {
     query: `WITH reservation AS (${managed}) ${query.query}`,
@@ -148,11 +147,11 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
   const rows = preloaded ?? await executeBatch(db, [membership, ...plan.queries], { operation: 'Read the staff reservation' })
   const { access, organization, booking, session } = await dashboardBookingContext(event, 'read', undefined, record, rows)
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
-  const agreementOf = () => bookingAgreementFromRows(env, rows.slice(plan.agreementOffset), viewer, { userId: session.user.id, name: session.user.name })
+  const agreementOf = () => bookingAgreementFromRows(env, rows.slice(plan.agreementOffset), viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))
   if (booking.unit === 'slot') {
     const facts = rows.slice(2, plan.stayOffset)
     const canReadPayments = await roleAllows({ ...organization, permissions: { payments: ['read'] } })
-    return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments), ...await agreementOf() }, manage: access.manage }
+    return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
   }
   if (!access.manage) {
     const [stayRows, houseRows, media] = await executeBatch(db, [
@@ -172,7 +171,7 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
     const home = { ...house, image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
     return { booking: nightBooking(stay), manage: false as const, home }
   }
-  const [stayRows, threadRows, mapping, channelRows, accountRows, operations, changes, locale, ...homeRows] = rows.slice(plan.stayOffset, plan.agreementOffset)
+  const [stayRows, threadRows, mapping, channelRows, accountRows, operations, changes, ...homeRows] = rows.slice(plan.stayOffset, plan.agreementOffset)
   const stay = stayDetailFrom(access, stayRows!.results[0])
   const home = plan.home.read(homeRows)
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined
@@ -190,7 +189,7 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
   const available_actions = releaseNights ? ['release_nights'] : operationalRecord ? requestActions(operationalRecord, new Date().toISOString())
     : stay.status === 'cancelled' || channelOwned ? [] : ['edit', 'cancel']
   const pending_changes = stay.channel === 'airbnb' && channelOwned && changes!.results.length
-    ? pendingStayChangesFromRows(changes!.results, bookingId, sourceLocaleFromRows(organization.id, locale!.results).locale)
+    ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event))
     : []
   return { booking: { ...nightBooking(stay), available_actions, pending_changes, ...await agreementOf() }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest }
 }

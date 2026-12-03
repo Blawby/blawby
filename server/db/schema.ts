@@ -8,9 +8,9 @@ import { sqliteTable, sqliteView, integer, text, real, unique, uniqueIndex, inde
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core"
 import type { CONTENT_DOCUMENT_KINDS } from "../../shared/content-registries"
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "../../shared/notification-categories"
-import { STAY_AMENITIES, STAY_MAP_SHARING_MODES, type StayAmenity } from "../../shared/stay-listing"
-import { STAY_PHOTO_ROOM_TYPES, type StayPhotoRoomType } from "../../shared/stay-photos"
-import { STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES, type StayHomeAccessibilityFeature, type StayRoomAccessibilityFeature } from "../../shared/stay-accessibility"
+import { stayAmenities, STAY_MAP_SHARING_MODES, type StayAmenity } from "../../shared/stay-listing"
+import { stayPhotoRoomTypes, type StayPhotoRoomType } from "../../shared/stay-photos"
+import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibilityFeature, type StayRoomAccessibilityFeature } from "../../shared/stay-accessibility"
 
 export const account = sqliteTable("account", {
 	id: text().primaryKey(),
@@ -1388,7 +1388,7 @@ export const product_stay_photo_rooms = sqliteTable("product_stay_photo_rooms", 
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_stay_photo_rooms_home_fk" }).onDelete("cascade"),
 	unique("product_stay_photo_rooms_scope_id_unique").on(table.organization_id, table.product_id, table.id),
 	unique("product_stay_photo_rooms_scope_order_unique").on(table.organization_id, table.product_id, table.sort_order),
-	check("product_stay_photo_rooms_type_check", sql`type IN (${sql.raw(Object.keys(STAY_PHOTO_ROOM_TYPES).map(type => `'${type}'`).join(', '))})`),
+	check("product_stay_photo_rooms_type_check", sql`type IN (${sql.raw(Object.keys(stayPhotoRoomTypes()).map(type => `'${type}'`).join(', '))})`),
 	check("product_stay_photo_rooms_order_check", sql`sort_order >= 0`),
 	check("product_stay_photo_rooms_created_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at`),
 	check("product_stay_photo_rooms_details_version_check", sql`details_version >= 1`),
@@ -1407,7 +1407,7 @@ export const product_stay_photo_room_amenities = sqliteTable("product_stay_photo
 }, table => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.room_id, table.amenity_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.room_id], foreignColumns: [product_stay_photo_rooms.organization_id, product_stay_photo_rooms.product_id, product_stay_photo_rooms.id], name: "product_stay_photo_room_amenities_room_fk" }).onDelete("cascade"),
-	check("product_stay_photo_room_amenities_code_check", sql`amenity_code IN (${sql.raw(Object.keys(STAY_AMENITIES).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_photo_room_amenities_code_check", sql`amenity_code IN (${sql.raw(Object.keys(stayAmenities()).map(code => `'${code}'`).join(', '))})`),
 ]);
 
 // An absent feature answer is unknown; stored answers are explicit yes/no.
@@ -1420,7 +1420,7 @@ export const product_stay_room_accessibility = sqliteTable("product_stay_room_ac
 }, table => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.room_id, table.feature_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.room_id], foreignColumns: [product_stay_photo_rooms.organization_id, product_stay_photo_rooms.product_id, product_stay_photo_rooms.id], name: "product_stay_room_accessibility_room_fk" }).onDelete("cascade"),
-	check("product_stay_room_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(STAY_ROOM_ACCESSIBILITY_FEATURES).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_room_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(stayRoomAccessibilityDefinitions()).map(code => `'${code}'`).join(', '))})`),
 	check("product_stay_room_accessibility_available_check", sql`available IN (0, 1)`),
 ]);
 
@@ -1433,7 +1433,7 @@ export const product_stay_accessibility = sqliteTable("product_stay_accessibilit
 }, (table) => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.feature_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_stay_accessibility_home_fk" }).onDelete("cascade"),
-	check("product_stay_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(stayHomeAccessibilityDefinitions()).map(code => `'${code}'`).join(', '))})`),
 	check("product_stay_accessibility_available_check", sql`available IN (0, 1)`),
 ]);
 

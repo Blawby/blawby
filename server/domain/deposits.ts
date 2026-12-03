@@ -52,7 +52,7 @@ type StoredEntry = Omit<DepositEntry, 'kind'> & { purpose: 'deposit' | 'deposit_
  * booking paid later with no total yet, the business's own. Null only when the
  * business has no currency at all; required_minor is null while it asks for none.
  */
-export function presentDeposit(row: unknown): BookingDeposit | null {
+export function presentDeposit(row: unknown, locale = 'en'): BookingDeposit | null {
   if (!row) return null
   const { deposit_minor: required, currency, kind, entries_json: entriesJson } = row as DepositRow
   const stored = JSON.parse(entriesJson) as StoredEntry[]
@@ -65,7 +65,7 @@ export function presentDeposit(row: unknown): BookingDeposit | null {
   }))
   const total = (which: DepositEntryKind) => entries.filter(entry => entry.kind === which).reduce((sum, entry) => sum + entry.amount_minor, 0)
   const returned = total('returned'), withheld = total('withheld')
-  return { label: depositLabel(kind), currency, required_minor: required, held_minor: total('received') - returned - withheld, returned_minor: returned, withheld_minor: withheld, entries }
+  return { label: depositLabel(kind, locale), currency, required_minor: required, held_minor: total('received') - returned - withheld, returned_minor: returned, withheld_minor: withheld, entries }
 }
 
 export async function readBookingDeposit(db: DbClient, organizationId: string, bookingId: string): Promise<BookingDeposit | null> {

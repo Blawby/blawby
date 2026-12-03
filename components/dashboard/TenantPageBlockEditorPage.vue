@@ -15,14 +15,14 @@
     @cancel="revertDraft"
     @save="saveOpenSection"
   >
-    <UFormField v-if="isNew" label="Section type" required class="mb-6">
+    <UFormField v-if="isNew" :label="$t('cms.section_type')" required class="mb-6">
       <USelect
         :model-value="newType"
         :items="typeOptions"
         value-key="value"
         label-key="label"
         class="w-full"
-        placeholder="Choose a section type"
+        :placeholder="$t('cms.choose_a_section_type')"
         @update:model-value="chooseType($event)"
       />
     </UFormField>
@@ -31,8 +31,8 @@
       color="neutral"
       variant="soft"
       icon="i-lucide-minus"
-      title="Divider"
-      description="This section draws a line between the sections around it. Reorder or remove it from the Sections list."
+      :title="$t('cms.divider')"
+      :description="$t('cms.this_section_draws_a_line_between_the_sections_around_it_reorder_or')"
     />
     <TenantPageBlockFields
       v-else-if="singleSection && block"
@@ -45,14 +45,14 @@
   </DashboardLeafPanel>
 
   <DashboardIndexPanel v-else id="organization-page-block" :title="blockLabel" :auto-open="navigationGroups[0]?.items.find(item => item.to)?.to ?? null" :create="newBlock && sections.length ? firstStep : null">
-    <UFormField v-if="isNew && !loadError" label="Section type" required class="mb-6">
+    <UFormField v-if="isNew && !loadError" :label="$t('cms.section_type')" required class="mb-6">
       <USelect
         :model-value="newType"
         :items="typeOptions"
         value-key="value"
         label-key="label"
         class="w-full"
-        placeholder="Choose a section type"
+        :placeholder="$t('cms.choose_a_section_type')"
         @update:model-value="chooseType($event)"
       />
     </UFormField>
@@ -68,13 +68,13 @@
 <script lang="ts">
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import {
-  TENANT_PAGE_BLOCK_REGISTRY,
+  tenantPageBlockRegistry,
   createTenantPageBlock,
   isTenantPageBlockAllowed,
   type TenantPageBlock,
   type TenantPageBlockType,
 } from '~/utils/tenant-page-blocks'
-import { TENANT_PAGE_RECORD_NOUNS, tenantPageBlockLabel, tenantPageBlockSections, tenantPageBlockFieldsForSection, type TenantPageBlockSection } from '~/utils/tenant-page-block-sections'
+import { tenantPageRecordNouns, tenantPageBlockLabel, tenantPageBlockSections, tenantPageBlockFieldsForSection, type TenantPageBlockSection } from '~/utils/tenant-page-block-sections'
 
 /** The block and the way its leaves commit, for the section and record levels below it. */
 export interface TenantPageBlockEditor {
@@ -100,6 +100,10 @@ import TenantPageBlockFields from '~/components/dashboard/TenantPageBlockFields.
 import { getErrorMessage, showNotFound } from '~/utils/errors'
 import { tenantPageEditorKey } from '~/components/dashboard/TenantPageEditorPage.vue'
 import { createTenantPageEditorData, validateTenantPageBlock } from '~/utils/tenant-page-editor'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 const props = defineProps<{ organizationId: string; pageId: string; blockId: string }>()
 
@@ -119,8 +123,8 @@ const block = computed<TenantPageBlock | null>(() => (isNew.value
   ? newBlock.value
   : draft.value.blocks.find(candidate => candidate.id === props.blockId) ?? null))
 
-const blockLabel = computed(() => (isNew.value ? newTitle.value : block.value ? tenantPageBlockLabel(block.value.type) : 'Section'))
-const sections = computed<readonly TenantPageBlockSection[]>(() => (block.value ? tenantPageBlockSections(block.value) : []))
+const blockLabel = computed(() => (isNew.value ? newTitle.value : block.value ? tenantPageBlockLabel(block.value.type, registryLocale.value) : t('cms.section')))
+const sections = computed<readonly TenantPageBlockSection[]>(() => (block.value ? tenantPageBlockSections(block.value, registryLocale.value) : []))
 /** A block with one concern is that concern; there is no row to open it with. */
 const singleSection = computed(() => (sections.value.length === 1 ? sections.value[0]! : null))
 /** A divider, or a block of one non-list concern, is edited here rather than a level down. */
@@ -139,7 +143,7 @@ watchEffect(() => {
   if (!known) showNotFound()
 })
 
-const typeOptions = computed(() => Object.values(TENANT_PAGE_BLOCK_REGISTRY)
+const typeOptions = computed(() => Object.values(tenantPageBlockRegistry(registryLocale.value))
   .filter(definition => isTenantPageBlockAllowed(definition, draft.value.recipe, draft.value.page_type, organization.value?.vertical))
   .map(definition => ({ label: definition.label, value: definition.type, icon: definition.icon })))
 const newType = computed(() => newBlock.value?.type)
@@ -152,25 +156,25 @@ function chooseType(value: unknown) {
 
 function sectionSummary(section: TenantPageBlockSection): { summary: string; placeholder: boolean } {
   const current = block.value
-  if (!current) return { summary: 'Nothing yet', placeholder: true }
+  if (!current) return { get summary() { return t('cms.nothing_yet') }, placeholder: true }
   if (section.kind === 'list') {
     const records = Array.isArray(current.data[section.collection!]) ? (current.data[section.collection!] as unknown[]).length : 0
-    const noun = TENANT_PAGE_RECORD_NOUNS[section.collection!].one.toLowerCase()
-    if (!records) return { summary: `No ${noun}s yet`, placeholder: true }
+    const noun = tenantPageRecordNouns(registryLocale.value)[section.collection!].one.toLowerCase()
+    if (!records) return { get summary() { return t('cms.no_value_1_s_yet', { value_1: noun }) }, placeholder: true }
     return { summary: records === 1 ? `1 ${noun}` : `${records} ${noun}s`, placeholder: false }
   }
   if (section.key === 'image') {
     const has = current.media.some(item => item.slot === 'media')
-    return { summary: has ? 'Chosen' : 'No image yet', placeholder: !has }
+    return { get summary() { return has ? t('cms.chosen') : t('cms.no_image_yet') }, placeholder: !has }
   }
-  const summary = tenantPageBlockFieldsForSection(current, section.key).map(({ key, field }) => {
+  const summary = tenantPageBlockFieldsForSection(current, section.key, registryLocale.value).map(({ key, field }) => {
     const value = field.store === 'level' ? current.level : current.data[key]
     if (field.kind === 'enum') return field.options?.find(option => option.value === value)?.label ?? ''
     if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
-    if (Array.isArray(value)) return value.length ? `${value.length} selected` : ''
+    if (Array.isArray(value)) return value.length ? t('cms.value_1_selected', { value_1: value.length }) : ''
     return ''
   }).filter(Boolean).join(' · ')
-  return { summary: summary || 'Nothing yet', placeholder: !summary }
+  return { get summary() { return summary || t('cms.nothing_yet') }, placeholder: !summary }
 }
 
 const navigationGroups = computed<EditorNavigationGroup[]>(() => {
@@ -231,14 +235,14 @@ async function create() {
     draft.value.blocks = [...draft.value.blocks, { ...pending, position: draft.value.blocks.length }]
     const page = await commit()
     const created = page.blocks.find(candidate => candidate.id === pending.id)
-    if (!created) throw new Error('The section was not created.')
+    if (!created) throw new Error(t('cms.the_section_was_not_created'))
     newBlock.value = null
     // The section it became, not the `new` form it was.
     await navigateTo(`${level.to.value}/${created.id}`, { replace: true })
   } catch (cause) {
     // The page was not written, so the draft must not keep pretending it was.
     revert()
-    errorMessage.value = getErrorMessage(cause, 'Failed to add this section')
+    errorMessage.value = getErrorMessage(cause, t('cms.failed_to_add_this_section'))
   } finally {
     saving.value = false
   }
@@ -253,7 +257,7 @@ async function save() {
     if (isLeaf.value) await navigateTo(level.to.value ?? '/dashboard')
     else await level.close()
   } catch (cause) {
-    errorMessage.value = getErrorMessage(cause, 'Failed to save this page')
+    errorMessage.value = getErrorMessage(cause, t('cms.failed_to_save_this_page'))
   } finally {
     saving.value = false
   }

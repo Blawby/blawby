@@ -1,7 +1,7 @@
 <template>
   <USlideover
     v-model:open="open"
-    title="Menu"
+    :title="$t('cms.menu')"
     :ui="{
       body: 'overflow-y-auto',
       // Nuxt UI floats the close button with `absolute end-4`, which would leave
@@ -16,7 +16,7 @@
         <UButton
           v-if="!personal"
           icon="i-lucide-search"
-          aria-label="Search"
+          :aria-label="$t('cms.search')"
           color="neutral"
           variant="ghost"
           square

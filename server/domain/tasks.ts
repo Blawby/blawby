@@ -1,6 +1,7 @@
+import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { assignedOperationsRoles, isOrganizationRole, organizationRoleCards, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
+import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
@@ -1195,8 +1196,8 @@ function maintenancePlacesQuery(organization: { sql: string; params?: unknown[] 
 }
 
 /** `taskAssigneesQuery`'s rows as people, the viewer as "You". */
-export function taskAssignees(rows: unknown[], userId: string): TaskPerson[] {
-  return (rows as Array<{ id: string; userId: string; name: string }>).map(member => ({ type: 'member' as const, id: member.id, name: member.userId === userId ? 'You' : member.name, initial: member.name.trim().charAt(0).toUpperCase(), you: member.userId === userId }))
+export function taskAssignees(rows: unknown[], userId: string, locale: string = 'en'): TaskPerson[] {
+  return (rows as Array<{ id: string; userId: string; name: string }>).map(member => ({ type: 'member' as const, id: member.id, name: member.userId === userId ? platformText(locale, 'cms.you_08b041') : member.name, initial: member.name.trim().charAt(0).toUpperCase(), you: member.userId === userId }))
 }
 
 /** The members a manager can give work to; empty for anyone who cannot assign. */
@@ -1342,7 +1343,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
   if (claimRole !== null) {
     if (!staffAccessWritesEnabled(viewer.principal.env)) fail(503, 'STAFF_ACCESS_ROLLOUT', 'Offering work for claiming is not available yet')
     if (typeof claimRole !== 'string' || !isOrganizationRole(claimRole) || !claimRoles.includes(claimRole)
-      || !organizationRoleCards[claimRole].access.includes('tasks') || typeof productId !== 'string' || assignedMemberId !== null) {
+      || !organizationRoleDefinitions()[claimRole].access.includes('tasks') || typeof productId !== 'string' || assignedMemberId !== null) {
       fail(422, 'INVALID_TASK_CLAIM_ROLE', 'Choose an eligible role and listing for available work', 'claim_role')
     }
   }
@@ -1362,7 +1363,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
 
   // Everything the write checks, read in one round trip: a replay, the assignee, the place, the organization, the reported message, the listing offered for claiming.
   type Place = { location_id: string; timezone: string }
-  const roleVertical = typeof claimRole === 'string' && isOrganizationRole(claimRole) ? organizationRoleCards[claimRole].vertical ?? null : null
+  const roleVertical = typeof claimRole === 'string' && isOrganizationRole(claimRole) ? organizationRoleDefinitions()[claimRole].vertical ?? null : null
   const [replayRows, assigneeRows, placeRows, organizationRows, reportRows, listingRows] = (await executeBatch(db, [
     creationRecordQuery(eventKey),
     assigneeQuery(organizationId, requested),

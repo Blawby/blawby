@@ -2,21 +2,21 @@
   <div class="space-y-6">
     <!-- The cover, then the rest a guest swipes through. -->
     <template v-if="organizationId">
-      <UFormField label="Photos and video">
+      <UFormField :label="$t('cms.photos_and_video')">
         <DashboardCoverPhotoField
           :organization-id="organizationId"
           :model-value="coverMediaId"
           :preview-url="coverPreviewUrl"
-          preview-alt="Post photo"
+          :preview-alt="$t('cms.post_photo')"
           accept="any"
-          title="Select post media"
-          empty-label="Add a photo or video"
+          :title="$t('cms.select_post_media')"
+          :empty-label="$t('cms.add_a_photo_or_video')"
           @update:model-value="coverMediaId = $event"
           @change="setCover"
         />
       </UFormField>
 
-      <UFormField label="More photos and videos">
+      <UFormField :label="$t('cms.more_photos_and_videos')">
         <DashboardMediaGalleryField
           :items="galleryItems"
           :organization-id="organizationId"
@@ -27,8 +27,8 @@
           @asset-change="(index: number, asset) => setGalleryAsset(index, asset)"
         >
           <template #add>
-            <MediaPicker :organization-id="organizationId" accept="any" title="Select post media" @change="addGalleryAsset">
-              <UButton as="span" color="neutral" variant="soft" icon="i-lucide-plus" label="Add media" />
+            <MediaPicker :organization-id="organizationId" accept="any" :title="$t('cms.select_post_media')" @change="addGalleryAsset">
+              <UButton as="span" color="neutral" variant="soft" icon="i-lucide-plus" :label="$t('cms.add_media')" />
             </MediaPicker>
           </template>
         </DashboardMediaGalleryField>

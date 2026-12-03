@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="menu-section-photo"
-    title="Photo"
+    :title="$t('cms.photo')"
     :error="c.imageError.value"
     :footer="false"
   >
@@ -11,7 +11,7 @@
       :model-value="c.image.value?.asset_id ?? null"
       :preview-url="c.image.value?.public_url ?? null"
       :preview-alt="c.image.value?.alt_text || c.form.name"
-      :title="c.noun.value === 'section' ? 'Section photo' : 'Collection photo'"
+      :title="c.noun.value === 'section' ? $t('cms.section_photo') : $t('cms.collection_photo')"
       testid="menu-section-photo"
       @update:model-value="c.setImage"
     />

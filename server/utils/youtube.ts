@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { HTTPError } from 'nitro'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { isoDurationSeconds, youTubeWatchUrl } from '~/shared/youtube-video'
@@ -190,16 +191,16 @@ export async function channelReport(accessToken: string, channelId: string, star
  * Not on the plan, not connected and an account that has not granted the
  * YouTube scopes are each refused with their reason.
  */
-export async function youtubeAccess(env: CloudflareEnv, organizationId: string) {
+export async function youtubeAccess(env: CloudflareEnv, organizationId: string, locale = 'en') {
   if (!await hasOrganizationEntitlement(env, organizationId, 'managed_service')) {
-    throw new HTTPError({ statusCode: 403, message: 'YouTube requires the Growth plan.', data: { code: 'ENTITLEMENT_REQUIRED', entitlement: 'managed_service' } })
+    throw new HTTPError({ statusCode: 403, message: platformText(locale, 'cms.insights_youtube_requires_the_growth_plan'), data: { code: 'ENTITLEMENT_REQUIRED', entitlement: 'managed_service' } })
   }
   const integration = await readIntegration(env.DB, organizationId, 'youtube')
   if (!integration) {
-    throw new HTTPError({ statusCode: 409, message: 'YouTube is not connected for this organization. Connect it in Settings -> Connections first.', data: { code: 'INTEGRATION_NOT_CONNECTED' } })
+    throw new HTTPError({ statusCode: 409, message: platformText(locale, 'cms.insights_youtube_is_not_connected_for_this_organization_connect_it_in_settings_connections_first'), data: { code: 'INTEGRATION_NOT_CONNECTED' } })
   }
   // The organization's own connection: the account it names may be another administrator's.
-  await requireIntegrationAccount(env, integration.account_id, { userId: '', currentAccountId: integration.account_id, providerId: 'google', scopes: INTEGRATION_SCOPES.youtube })
+  await requireIntegrationAccount(env, integration.account_id, { userId: '', currentAccountId: integration.account_id, providerId: 'google', scopes: INTEGRATION_SCOPES.youtube, locale })
   const { accessToken } = await linkedAccountAccessToken(env, integration.account_id)
   return { accessToken, channel_id: integration.target_id, channel_title: integration.target_name }
 }

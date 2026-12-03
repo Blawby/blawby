@@ -1,10 +1,10 @@
 <template>
   <DashboardIndexPanel
     id="organization-localization"
-    title="Languages"
+    :title="$t('cms.languages')"
   >
     <UAlert v-if="actionError" class="mb-6" color="error" variant="soft" :description="actionError" />
-    <DashboardEmptyState v-if="loadError" :failure="loadError" title="Languages could not be loaded" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="loadError" :title="$t('cms.languages_could_not_be_loaded')" :description="loadError" />
 
     <template v-else-if="settings">
       <div class="w-full py-2">
@@ -16,8 +16,7 @@
             class="hover:underline focus:outline-none cursor-pointer"
             data-testid="translation-task-button"
             @click="tasksModalOpen = true"
-          >
-            You have {{ activeTasks.length }} translation {{ activeTasks.length === 1 ? 'task' : 'tasks' }}
+          > {{ $t('cms.you_have_value_1_translation_value_2', { value_1: activeTasks.length, value_2: activeTasks.length === 1 ? $t('cms.task') : $t('cms.tasks') }) }}
           </button>
         </div>
 
@@ -30,8 +29,7 @@
             data-testid="source-language-row"
           >
             <span class="text-base font-normal text-highlighted">
-              {{ sourceLanguage.label }} (Default)
-            </span>
+              {{ $t('cms.value_1_default', { value_1: sourceLanguage.label }) }} </span>
           </div>
 
           <!-- Additional languages -->
@@ -43,10 +41,10 @@
           >
             <span class="text-base font-normal text-highlighted">
               {{ language.label }}
-              <span class="ml-2 text-xs text-muted">{{ language.status === 'published' ? 'Published' : 'Draft' }}</span>
+              <span class="ml-2 text-xs text-muted">{{ language.status === 'published' ? $t('cms.published') : $t('cms.draft') }}</span>
             </span>
 
-            <UButton v-if="language.status === 'disabled'" label="Publish" variant="ghost" :disabled="busyLocale !== null" @click="publishLanguage(language)" />
+            <UButton v-if="language.status === 'disabled'" :label="$t('cms.publish')" variant="ghost" :disabled="busyLocale !== null" @click="publishLanguage(language)" />
             <button
               v-else
               type="button"
@@ -55,7 +53,7 @@
               @click="deleteLanguage(language)"
             >
               <UIcon name="i-lucide-trash-2" class="size-4" />
-              <span>Hide</span>
+              <span>{{ $t('cms.hide') }}</span>
             </button>
           </div>
         </div>
@@ -63,7 +61,7 @@
         <!-- Add a language button (Airbnb Parity) -->
         <div class="mt-8">
           <UButton
-            label="Add a language"
+            :label="$t('cms.add_a_language')"
             icon="i-lucide-plus"
             color="neutral"
             variant="outline"
@@ -81,14 +79,12 @@
               <button
                 type="button"
                 class="absolute left-0 p-1 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 transition cursor-pointer"
-                aria-label="Close"
+                :aria-label="$t('cms.close')"
                 @click="addModalOpen = false"
               >
                 <UIcon name="i-lucide-x" class="size-5 text-highlighted" />
               </button>
-              <h3 class="text-lg font-semibold text-highlighted">
-                Add a language
-              </h3>
+              <h3 class="text-lg font-semibold text-highlighted"> {{ $t('cms.add_a_language') }} </h3>
             </div>
 
             <div class="max-h-96 overflow-y-auto py-1 pr-1 space-y-1">
@@ -104,9 +100,7 @@
                   @click.stop="toggleCatalogSelection(catalog.locale)"
                 />
               </div>
-              <p v-if="availableCatalogs.length === 0" class="text-center py-6 text-sm text-muted">
-                All supported languages are already added.
-              </p>
+              <p v-if="availableCatalogs.length === 0" class="text-center py-6 text-sm text-muted"> {{ $t('cms.all_supported_languages_are_already_added') }} </p>
             </div>
 
             <div class="flex items-center justify-between pt-6 border-t border-neutral-200 dark:border-neutral-800 mt-4">
@@ -114,11 +108,9 @@
                 type="button"
                 class="text-base font-semibold text-highlighted underline underline-offset-4 hover:opacity-70 transition cursor-pointer"
                 @click="addModalOpen = false"
-              >
-                Cancel
-              </button>
+              > {{ $t('cms.cancel') }} </button>
               <UButton
-                label="Save"
+                :label="$t('cms.save')"
                 color="neutral"
                 class="rounded-xl px-6 py-2.5 font-semibold bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-100 cursor-pointer disabled:opacity-40"
                 :disabled="selectedCatalogs.length === 0 || savingCatalogs"
@@ -142,6 +134,8 @@
 <script setup lang="ts">
 import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
 import TranslationTasksModal, { type TranslationTask } from '~/components/dashboard/TranslationTasksModal.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -220,7 +214,7 @@ const { data: settings, error: settingsError, refresh: refreshSettings } = await
 
 const progressRows = computed(() => settings.value?.progress.map(progress => ({ ...progress, label: settings.value!.languages.find(language => language.locale === progress.locale)!.label })) ?? [])
 
-const loadError = computed(() => settingsError.value ? (settingsError.value instanceof Error ? settingsError.value.message : 'Languages could not be loaded.') : null)
+const loadError = computed(() => settingsError.value ? (settingsError.value instanceof Error ? settingsError.value.message : t('cms.languages_could_not_be_loaded_7ac394')) : null)
 
 const sourceLanguage = computed(() => settings.value?.languages.find(language => Boolean(language.is_source)) ?? null)
 const additionalLanguages = computed(() => (settings.value?.languages ?? []).filter(language => !language.is_source))
@@ -289,7 +283,7 @@ async function saveSelectedLanguages() {
     addModalOpen.value = false
     await refreshSettings()
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : 'Adding languages failed.'
+    actionError.value = error instanceof Error ? error.message : t('cms.adding_languages_failed')
   } finally {
     savingCatalogs.value = false
   }
@@ -297,10 +291,10 @@ async function saveSelectedLanguages() {
 
 async function deleteLanguage(language: Language) {
   const confirmed = await confirmDialog.open({
-    title: `Hide ${language.label}?`,
-    description: 'Its translations will remain saved and visitors will no longer see them.',
-    confirmLabel: 'Hide language',
-    cancelLabel: 'Cancel',
+    get title() { return t('cms.hide_value_1', { value_1: language.label }) },
+    get description() { return t('cms.its_translations_will_remain_saved_and_visitors_will_no_longer_see_them') },
+    get confirmLabel() { return t('cms.hide_language') },
+    get cancelLabel() { return t('cms.cancel') },
   })
   if (!confirmed) return
 
@@ -313,7 +307,7 @@ async function deleteLanguage(language: Language) {
     })
     await refreshSettings()
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : 'Hiding language failed.'
+    actionError.value = error instanceof Error ? error.message : t('cms.hiding_language_failed')
   } finally {
     busyLocale.value = null
   }
@@ -329,7 +323,7 @@ async function publishLanguage(language: Language) {
     })
     await refreshSettings()
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : 'Publishing language failed.'
+    actionError.value = error instanceof Error ? error.message : t('cms.publishing_language_failed')
   } finally {
     busyLocale.value = null
   }

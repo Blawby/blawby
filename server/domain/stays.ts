@@ -34,7 +34,7 @@ import { executeRefund, requirePayment, type Payment } from '~/server/domain/pay
 import { paymentsStripe } from '~/server/utils/stripe-connect'
 import { isRecord } from '~/server/utils/type-guards'
 import { isStayCheckInMethod, STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT, type StayArrivalGuide } from '~/shared/stay-arrival'
-import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, isStayAmenity, parseStayAmenityAnswers, parseStayMapSharing, STAY_ALARM_DETAIL_KEYS, STAY_CANCELLATION_POLICIES, STAY_LONG_TERM_CANCELLATION_POLICIES, type StayAmenityAnswer, type StayMapSharing, STAY_CHECK_IN_METHODS, STAY_CHECKOUT_TASKS, STAY_AMENITIES, STAY_AMENITY_GROUPS, STAY_PROPERTY_TYPE_GROUPS, STAY_PROPERTY_TYPES, type StayAmenity, type StayCancellationPolicy, type StayCheckInMethod, type StayCheckoutTask, type StayListingType, type StayLongTermCancellationPolicy, type StayPropertySizeUnit, type StayPropertyType, type StayPropertyTypeGroup } from '~/shared/stay-listing'
+import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, isStayAmenity, parseStayAmenityAnswers, parseStayMapSharing, STAY_ALARM_DETAIL_KEYS, stayCancellationPolicies, stayLongTermCancellationPolicies, type StayAmenityAnswer, type StayMapSharing, stayCheckInMethods, stayCheckoutTasks, stayAmenities, stayAmenityGroups, stayPropertyTypeGroups, stayPropertyTypes, type StayAmenity, type StayCancellationPolicy, type StayCheckInMethod, type StayCheckoutTask, type StayListingType, type StayLongTermCancellationPolicy, type StayPropertySizeUnit, type StayPropertyType, type StayPropertyTypeGroup } from '~/shared/stay-listing'
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
 import { addLocalDays, formatTime, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
@@ -62,7 +62,7 @@ import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/util
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
 import { mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { isStayPhotoRoomType, isStaySleepingArrangements, MAX_STAY_BEDS_PER_TYPE, type StayPhotoRoom, type StayPhotoRoomType } from '~/shared/stay-photos'
-import { isStayHomeAccessibility, isStayRoomAccessibility, STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
+import { isStayHomeAccessibility, isStayRoomAccessibility, stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
 import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { requireStays } from '~/server/utils/cms-capabilities'
 
@@ -800,8 +800,8 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
     ...('calendar_rules' in body ? { calendar_rules: homeCalendarRules(body.calendar_rules) } : {}),
     base_price_minor: basePrice(),
     // Left out, the product writer gives a new home Airbnb's own; an empty one is refused before the location is made.
-    ...policy('cancellation_policy', STAY_CANCELLATION_POLICIES),
-    ...policy('long_term_cancellation_policy', STAY_LONG_TERM_CANCELLATION_POLICIES),
+    ...policy('cancellation_policy', stayCancellationPolicies()),
+    ...policy('long_term_cancellation_policy', stayLongTermCancellationPolicies()),
     assigned_member_id: text('assigned_member_id', 200, true)!,
   }
   if (home.email !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(home.email)) fail(422, 'INVALID_DETAIL', 'Enter a valid contact email', 'email')
@@ -861,7 +861,7 @@ function arrivalPatch(body: Record<string, unknown>): Record<string, string | nu
   }
   if ('check_in_method' in body) {
     const method = body.check_in_method
-    if (method !== null && !isStayCheckInMethod(method)) fail(422, 'INVALID_DETAIL', `check_in_method must be one of ${Object.keys(STAY_CHECK_IN_METHODS).join(', ')}, or null`, 'check_in_method')
+    if (method !== null && !isStayCheckInMethod(method)) fail(422, 'INVALID_DETAIL', `check_in_method must be one of ${Object.keys(stayCheckInMethods()).join(', ')}, or null`, 'check_in_method')
     patch.check_in_method = method as string | null
   }
   if ('checkout_instructions' in body) {
@@ -873,7 +873,7 @@ function arrivalPatch(body: Record<string, unknown>): Record<string, string | nu
       if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) fail(422, 'INVALID_DETAIL', `${field} must be { task, details }`, field)
       const { task, details, ...rest } = entry as Record<string, unknown>
       if (Object.keys(rest).length) fail(422, 'INVALID_DETAIL', `${field} takes only task and details`, `${field}.${Object.keys(rest)[0]}`)
-      if (typeof task !== 'string' || !Object.hasOwn(STAY_CHECKOUT_TASKS, task)) fail(422, 'INVALID_DETAIL', `${field}.task must be one of ${Object.keys(STAY_CHECKOUT_TASKS).join(', ')}`, `${field}.task`)
+      if (typeof task !== 'string' || !Object.hasOwn(stayCheckoutTasks(), task)) fail(422, 'INVALID_DETAIL', `${field}.task must be one of ${Object.keys(stayCheckoutTasks()).join(', ')}`, `${field}.task`)
       if (tasks.has(task)) fail(422, 'INVALID_DETAIL', `${field}.task is already listed`, `${field}.task`)
       tasks.add(task)
       const text = typeof details === 'string' ? details.trim() : details
@@ -1800,7 +1800,7 @@ function airbnbBookingSettings(home: AirbnbHomeSettings, details: Product['detai
 function airbnbCancellationSettings(home: AirbnbHomeSettings): Record<string, unknown> | { refusal: string; field: string } {
   const categories: Partial<Record<StayCancellationPolicy, string>> = AIRBNB_CANCELLATION_CATEGORIES
   const category = home.cancellation_policy ? categories[home.cancellation_policy] : undefined
-  if (home.cancellation_policy && !category) return { refusal: `Airbnb has no ${STAY_CANCELLATION_POLICIES[home.cancellation_policy].label} cancellation policy. Choose Flexible, Moderate, Limited or Firm for a home that syncs with Airbnb.`, field: 'cancellation_policy' }
+  if (home.cancellation_policy && !category) return { refusal: `Airbnb has no ${stayCancellationPolicies()[home.cancellation_policy].label} cancellation policy. Choose Flexible, Moderate, Limited or Firm for a home that syncs with Airbnb.`, field: 'cancellation_policy' }
   const settings = {
     ...(category ? { cancellation_policy_category: category } : {}),
     ...(home.long_term_cancellation_policy ? { lts_cancellation_policy_id: AIRBNB_LONG_TERM_CANCELLATION_IDS[home.long_term_cancellation_policy] } : {}),
@@ -4137,16 +4137,16 @@ export function channelReservationAmounts(result: D1Result, from: string, until:
 const entries = <T extends object>(vocabulary: Record<string, T>) => Object.entries(vocabulary).map(([code, entry]) => ({ code, ...entry }))
 
 export const STAY_HOME_VOCABULARY = {
-  property_type_groups: Object.entries(STAY_PROPERTY_TYPE_GROUPS).map(([code, group]) => ({
-    code, label: group.label, types: group.types.map(type => ({ code: type, ...STAY_PROPERTY_TYPES[type] })),
+  property_type_groups: Object.entries(stayPropertyTypeGroups()).map(([code, group]) => ({
+    code, label: group.label, types: group.types.map(type => ({ code: type, ...stayPropertyTypes()[type] })),
   })),
-  amenity_groups: Object.entries(STAY_AMENITY_GROUPS).map(([code, group]) => ({
-    code, label: group.label, amenities: group.amenities.map(amenity => ({ code: amenity, ...STAY_AMENITIES[amenity] })),
+  amenity_groups: Object.entries(stayAmenityGroups()).map(([code, group]) => ({
+    code, label: group.label, amenities: group.amenities.map(amenity => ({ code: amenity, ...stayAmenities()[amenity] })),
   })),
-  cancellation_policies: entries(STAY_CANCELLATION_POLICIES),
-  long_term_cancellation_policies: entries(STAY_LONG_TERM_CANCELLATION_POLICIES),
-  check_in_methods: entries(STAY_CHECK_IN_METHODS),
-  checkout_tasks: entries(STAY_CHECKOUT_TASKS),
-  accessibility_features: entries(STAY_HOME_ACCESSIBILITY_FEATURES),
-  room_accessibility_features: entries(STAY_ROOM_ACCESSIBILITY_FEATURES),
+  cancellation_policies: entries(stayCancellationPolicies()),
+  long_term_cancellation_policies: entries(stayLongTermCancellationPolicies()),
+  check_in_methods: entries(stayCheckInMethods()),
+  checkout_tasks: entries(stayCheckoutTasks()),
+  accessibility_features: entries(stayHomeAccessibilityDefinitions()),
+  room_accessibility_features: entries(stayRoomAccessibilityDefinitions()),
 }

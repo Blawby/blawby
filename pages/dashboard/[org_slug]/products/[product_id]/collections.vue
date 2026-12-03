@@ -15,12 +15,12 @@
             </span>
           </NuxtLink>
           <div class="mt-4 flex gap-2">
-            <UButton label="Move" :aria-label="'Move from ' + collection.name" color="neutral" variant="soft" :disabled="blocked" @click="openMove(collection.id)" />
+            <UButton :label="$t('cms.move')" :aria-label="'Move from ' + collection.name" color="neutral" variant="soft" :disabled="blocked" @click="openMove(collection.id)" />
             <UButton :label="'Remove from ' + noun" :aria-label="'Remove from ' + collection.name" color="neutral" variant="ghost" :disabled="blocked" @click="removeFrom(collection.id)" />
           </div>
         </li>
       </ul>
-      <p v-else class="text-sm text-muted">{{ noun === 'section' ? 'Not in a menu section.' : 'Not in a collection.' }}</p>
+      <p v-else class="text-sm text-muted">{{ noun === 'section' ? $t('cms.not_in_a_menu_section') : $t('cms.not_in_a_collection') }}</p>
     </template>
 
     <DashboardListItemDialog
@@ -29,12 +29,12 @@
       :removable="false"
       :saving="p.saving.value"
       :save-disabled="!addTarget || blocked"
-      save-label="Add"
+      :save-label="$t('cms.add')"
       :error="addError"
       @save="addTo"
     >
       <URadioGroup v-if="addTargets.length" v-model="addTarget" :items="addTargets" variant="card" :disabled="blocked" />
-      <p v-else class="text-sm text-muted">{{ noun === 'section' ? 'This dish is already in every section.' : 'This item is already in every collection.' }}</p>
+      <p v-else class="text-sm text-muted">{{ noun === 'section' ? $t('cms.this_dish_is_already_in_every_section') : $t('cms.this_item_is_already_in_every_collection') }}</p>
     </DashboardListItemDialog>
     <CollectionMoveDialog
       v-model:open="moveOpen"
@@ -58,6 +58,8 @@ import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDia
 import CollectionMoveDialog from '~/components/dashboard/CollectionMoveDialog.vue'
 import type { Collection } from '~/server/types/products'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
@@ -68,21 +70,21 @@ await catalog.load
 const { locations, error: locationsError } = await useOrganizationLocations({ includeInactive: true })
 const noun = computed(() => p.product.value?.kind === 'dish' ? 'section' : 'collection')
 const error = ref<string | null>(null)
-const loadError = computed(() => p.loadError.value || (locationsError.value ? getErrorMessage(locationsError.value, 'The section locations could not be loaded') : null) || (catalog.error.value ? getErrorMessage(catalog.error.value, 'The sections could not be loaded') : null))
+const loadError = computed(() => p.loadError.value || (locationsError.value ? getErrorMessage(locationsError.value, t('cms.the_section_locations_could_not_be_loaded')) : null) || (catalog.error.value ? getErrorMessage(catalog.error.value, t('cms.the_sections_could_not_be_loaded')) : null))
 const blocked = computed(() => p.saving.value || Boolean(loadError.value) || !p.product.value)
 const memberships = computed(() => {
   if (!p.product.value || loadError.value) return []
   return p.product.value.collections.map(membership => {
     const collection = catalog.collections.value.find(collection => collection.id === membership.collection_id)
-    if (!collection) throw createError({ statusCode: 500, statusMessage: 'The saved section could not be loaded' })
+    if (!collection) throw createError({ statusCode: 500, get statusMessage() { return t('cms.the_saved_section_could_not_be_loaded') } })
     return collection
   })
 })
 function scopeLabel(collection: Collection) {
-  if (collection.location_id === null) return 'Shared by every location'
+  if (collection.location_id === null) return t('cms.shared_by_every_location')
   const location = locations.value.find(location => location.id === collection.location_id)
-  if (!location) throw createError({ statusCode: 500, statusMessage: 'The section location could not be loaded' })
-  return location.status === 'active' ? location.title : `${location.title} · Location inactive`
+  if (!location) throw createError({ statusCode: 500, get statusMessage() { return t('cms.the_section_location_could_not_be_loaded') } })
+  return location.status === 'active' ? location.title : t('cms.value_1_location_inactive', { value_1: location.title })
 }
 function sectionPath(collection: Collection) {
   return router.resolve({ path: '/dashboard/' + String(route.params.org_slug) + '/products/menu/' + collection.id, query: { location_id: collection.location_id ?? undefined, kind: route.query.kind === 'dish' ? 'dish' : undefined } }).fullPath
@@ -105,14 +107,14 @@ function openAdd() {
 async function addTo() {
   if (blocked.value || !addTarget.value || !p.product.value) return
   const expected = addSnapshots.value[addTarget.value]
-  if (!expected) { addError.value = 'Choose a section from the current list.'; return }
+  if (!expected) { addError.value = t('cms.choose_a_section_from_the_current_list'); return }
   p.saving.value = true
   addError.value = null
   try {
     await catalog.setCollectionProducts(addTarget.value, expected.includes(p.product.value.id) ? expected : [...expected, p.product.value.id], expected)
     await p.reload()
     addOpen.value = false
-  } catch (cause) { addError.value = getErrorMessage(cause, 'The membership could not be added') }
+  } catch (cause) { addError.value = getErrorMessage(cause, t('cms.the_membership_could_not_be_added')) }
   finally { p.saving.value = false }
 }
 async function removeFrom(collectionId: string) {
@@ -124,7 +126,7 @@ async function removeFrom(collectionId: string) {
   try {
     await catalog.setCollectionProducts(collectionId, expected.filter(id => id !== productId), expected)
     await p.reload()
-  } catch (cause) { error.value = getErrorMessage(cause, 'The membership could not be removed') }
+  } catch (cause) { error.value = getErrorMessage(cause, t('cms.the_membership_could_not_be_removed')) }
   finally { p.saving.value = false }
 }
 const moveOpen = ref(false)
@@ -140,7 +142,7 @@ async function refreshCurrent() {
   p.saving.value = true
   error.value = null
   try { await p.reload() }
-  catch (cause) { error.value = getErrorMessage(cause, 'The item could not be read again') }
+  catch (cause) { error.value = getErrorMessage(cause, t('cms.the_item_could_not_be_read_again')) }
   finally { p.saving.value = false }
 }
 watch(() => route.params.product_id, () => {

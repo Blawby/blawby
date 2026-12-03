@@ -2,7 +2,7 @@
   <DashboardLeafPanel
     id="product-rooms"
     :title="p.sectionLabels['rooms']"
-    lead="Set the number of bedrooms, beds, and bathrooms available to guests."
+    :lead="$t('cms.set_the_number_of_bedrooms_beds_and_bathrooms_available_to_guests')"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
     :save-label="p.saveLabel.value"
@@ -12,7 +12,7 @@
   >
     <div v-if="p.isNew.value || p.product.value" class="space-y-6">
       <div class="grid gap-6 sm:grid-cols-3">
-        <UFormField label="Bedrooms">
+        <UFormField :label="$t('cms.bedrooms')">
           <UInput
             :model-value="p.form.stay_bedrooms"
             type="number"
@@ -25,7 +25,7 @@
           />
         </UFormField>
 
-        <UFormField label="Beds">
+        <UFormField :label="$t('cms.beds')">
           <UInput
             :model-value="p.form.stay_beds"
             type="number"
@@ -37,7 +37,7 @@
           />
         </UFormField>
 
-        <UFormField label="Bathrooms">
+        <UFormField :label="$t('cms.bathrooms')">
           <UInput
             :model-value="p.form.stay_bathrooms"
             type="number"

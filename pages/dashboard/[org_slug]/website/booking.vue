@@ -25,8 +25,8 @@
         class="mt-6 flex items-center justify-between gap-4"
       >
         <div>
-          <p class="font-semibold text-highlighted">How you get paid</p>
-          <p class="text-sm text-muted">Manage your Stripe account and payouts.</p>
+          <p class="font-semibold text-highlighted">{{ $t('cms.how_you_get_paid') }}</p>
+          <p class="text-sm text-muted">{{ $t('cms.manage_your_stripe_account_and_payouts') }}</p>
         </div>
         <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" />
       </DashboardSurface>
@@ -50,9 +50,7 @@
         data-testid="booking-intake-questions-link"
       >
         <div class="space-y-0.5">
-          <div class="font-semibold text-sm sm:text-base text-highlighted transition">
-            Intake questions
-          </div>
+          <div class="font-semibold text-sm sm:text-base text-highlighted transition"> {{ $t('cms.intake_questions') }} </div>
           <div class="text-xs sm:text-sm text-muted">
             {{ questionsSummary }}
           </div>
@@ -64,11 +62,16 @@
 </template>
 
 <script setup lang="ts">
+
+
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import LodgingBookingChoices from '~/lib/components/workspace/settings/LodgingBookingChoices.vue'
 import { organizationSettingsEditorKey } from '~/lib/components/workspace/settings/OrganizationSettingsPage.vue'
 import { formQuestionsSummary } from '~/utils/form-question-editing'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 const NuxtLink = resolveComponent('NuxtLink')
 
 definePageMeta({ layout: 'dashboard' })
@@ -85,7 +88,7 @@ const questionsPath = computed(() => `/dashboard/${route.params.org_slug}/websit
 
 const questionsSummary = computed(() => {
   const list = editor.inquiryQuestions.value
-  if (!list || list.length === 0) return 'No custom questions · Contact fields only'
-  return formQuestionsSummary(list)
+  if (!list || list.length === 0) return t('cms.no_custom_questions_contact_fields_only')
+  return formQuestionsSummary(list, presentationLocale.value)
 })
 </script>

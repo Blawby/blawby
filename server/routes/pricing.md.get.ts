@@ -4,7 +4,7 @@ import { useRuntimeConfig } from 'nitro/runtime-config'
 import { cloudflareEnv, textResponse } from '~/server/utils/api-response'
 import { getCachedPlans, type EnvWithOrganizationCache, type Plan } from '~/server/utils/billing-plans'
 import { TENANT_TYPES } from '~/utils/tenant-routing'
-import { BASIC_HOMES, BUSINESS_PLAN_ID, homePrice, nextHomePrice, PAYMENTS_FEE, pricingNotice, SERVICES } from '~/shared/billing-model'
+import { BASIC_HOMES, BUSINESS_PLAN_ID, homePrice, nextHomePrice, PAYMENTS_FEE, pricingNotice, services } from '~/shared/billing-model'
 import { PRICING_COMPARISON, comparisonValue } from '~/shared/pricing-comparison'
 import { getPublishedTenantPage } from '~/server/utils/content/pages'
 import { renderContentBlocksForLlm, resolvePublicOrigin } from '~/server/utils/platform-llm'
@@ -64,7 +64,7 @@ export function renderPlansMarkdown(plans: Plan[], origin: string): string {
   lines.push('')
   lines.push('## Add-ons')
   lines.push('Services from Blawby\'s own people, added to a paid plan from Plan and billing.')
-  for (const service of [SERVICES.managed_ads, SERVICES.strategy]) {
+  for (const service of [services().managed_ads, services().strategy]) {
     lines.push(`- **${service.name}**: ${service.price}. ${service.description} ${service.billing}`)
   }
   lines.push('')

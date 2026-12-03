@@ -2,7 +2,7 @@
   <!-- A review: the guest's words, read-only, and the one thing the owner decides about it. -->
   <DashboardIndexPanel
     id="organization-review-record"
-    :title="record ? `Review from ${record.author_name}` : 'Review'"
+    :title="record ? $t('cms.review_from_value_1', { value_1: record.author_name }) : $t('cms.review')"
     :auto-open="record && record.status !== 'private' ? `${recordPath}/visibility` : null"
   >
     <UAlert
@@ -11,8 +11,8 @@
       color="error"
       variant="soft"
       icon="i-lucide-triangle-alert"
-      title="Review could not be loaded"
-      :description="getErrorMessage(loadError, 'Reviews request failed')"
+      :title="$t('cms.review_could_not_be_loaded')"
+      :description="getErrorMessage(loadError, $t('cms.reviews_request_failed'))"
     />
     <UAlert
       v-if="errorMessage"
@@ -24,17 +24,17 @@
     />
     <div v-if="record" class="mb-6 space-y-3" data-testid="review-record">
       <div class="flex flex-wrap items-center gap-2">
-        <UBadge color="warning" variant="soft">{{ record.rating }} stars</UBadge>
-        <span class="text-xs text-muted">{{ new Date(record.created_at).toLocaleDateString() }}</span>
+        <UBadge color="warning" variant="soft">{{ $t('cms.value_1_stars', { value_1: record.rating }) }}</UBadge>
+        <span class="text-xs text-muted">{{ new Date(record.created_at).toLocaleDateString(locale) }}</span>
       </div>
       <p v-if="record.title" class="text-sm font-semibold text-highlighted">{{ record.title }}</p>
       <p v-if="record.content" class="whitespace-pre-line text-sm text-muted">{{ record.content }}</p>
       <p v-if="record.category_ratings.length" class="text-xs text-muted" data-testid="review-category-ratings">{{ record.category_ratings.map(rating => `${categoryLabel(rating.category)} ${rating.rating}`).join(' · ') }}</p>
       <div v-if="record.private_feedback" class="rounded-md bg-muted px-3 py-2" data-testid="review-private-feedback">
-        <p class="text-xs font-medium text-highlighted">Private feedback</p>
+        <p class="text-xs font-medium text-highlighted">{{ $t('cms.private_feedback') }}</p>
         <p class="mt-1 whitespace-pre-line text-sm text-muted">{{ record.private_feedback }}</p>
       </div>
-      <p v-if="record.status === 'private'" class="text-sm text-muted">The guest shared this privately, so it can’t be published.</p>
+      <p v-if="record.status === 'private'" class="text-sm text-muted">{{ $t('cms.the_guest_shared_this_privately_so_it_can_t_be_published') }}</p>
     </div>
     <EditorNavigationList v-if="record && record.status !== 'private'" :groups="navigationGroups" :active-item="level.child.value" />
   </DashboardIndexPanel>
@@ -61,11 +61,15 @@ export const reviewEditorKey = Symbol('review-editor') as InjectionKey<ReviewEdi
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { getErrorMessage } from '~/utils/errors'
-import { REVIEW_CATEGORIES, REVIEW_SUBJECTS } from '~/shared/review-questions'
+import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
+const { t, locale } = useI18n()
 
-const QUESTIONS: ReadonlyArray<{ key: string; label: string }> = REVIEW_SUBJECTS.flatMap(subject => [...REVIEW_CATEGORIES[subject]])
+
+const questions = computed(() => REVIEW_SUBJECTS.flatMap(subject => [...reviewCategories(locale.value)[subject]]))
 function categoryLabel(key: string) {
-  return QUESTIONS.find(question => question.key === key)?.label ?? key
+  const question = questions.value.find(question => question.key === key)
+  if (!question) throw new Error(`Unknown review category: ${key}`)
+  return question.label
 }
 
 // The location the URL scopes this to with `?location_id=`, or none for the whole site.
@@ -89,7 +93,7 @@ const { data, error: loadError } = await useDashboardReviews(organizationId, loc
 const record = computed(() => data.value?.reviews.find(row => row.id === reviewId.value) ?? null)
 // A review that is not there is not a page, so it 404s rather than rendering an empty record.
 watchEffect(() => {
-  if (data.value && !record.value) showError(createError({ statusCode: 404, statusMessage: 'Review not found' }))
+  if (data.value && !record.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.review_not_found') } }))
 })
 watch(record, (row) => { if (row) form.status = row.status }, { immediate: true })
 
@@ -97,7 +101,7 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => [
   {
     id: 'review',
     items: [
-      { id: 'visibility', label: 'Status', summary: REVIEW_STATUS_LABELS[form.status], to: router.resolve({ path: `${recordPath.value}/visibility`, query: route.query }).fullPath },
+      { id: 'visibility', get label() { return t('cms.status') }, summary: REVIEW_STATUS_LABELS[form.status], to: router.resolve({ path: `${recordPath.value}/visibility`, query: route.query }).fullPath },
     ],
   },
 ])
@@ -125,7 +129,7 @@ async function save() {
     realtime.held.hold(held, data.value, Date.now() + 30_000, 16)
     await level.close()
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, 'Review could not be updated')
+    errorMessage.value = getErrorMessage(error, t('cms.review_could_not_be_updated'))
   } finally {
     saving.value = false
   }
@@ -138,5 +142,5 @@ function revert() {
 
 provide(reviewEditorKey, { form, saving, saveDisabled, errorMessage, revert, save })
 
-useSeoMeta({ title: 'Review | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.review_blawby_dashboard'), robots: 'noindex, nofollow' })
 </script>

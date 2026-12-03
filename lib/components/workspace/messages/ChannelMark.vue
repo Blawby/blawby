@@ -5,7 +5,7 @@
     :class="large ? 'size-8' : 'size-[22px]'"
     :style="{ backgroundColor: STAY_CHANNEL_COLORS[channel] }"
     role="img"
-    :aria-label="`Booked through ${STAY_CHANNEL_LABELS[channel]}`"
+    :aria-label="$t('cms.booked_through_value_1', { value_1: STAY_CHANNEL_LABELS[channel] })"
   >
     <UIcon v-if="channel === 'airbnb'" name="i-simple-icons-airbnb" :class="large ? 'size-4' : 'size-3'" />
     <img v-else-if="channel === 'direct'" src="/platform/blawby.svg" alt="" class="brightness-0 invert" :class="large ? 'size-4' : 'size-3'">

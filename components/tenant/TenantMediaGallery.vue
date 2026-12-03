@@ -14,10 +14,10 @@
     <div v-if="media.length > 1" class="flex items-center justify-between border-t border-default px-4 sm:px-0">
       <button type="button" class="inline-flex items-center border-t-2 border-transparent pl-1 pt-4 text-sm font-medium text-muted hover:border-accented hover:text-toned cursor-pointer" @click="previous">
         <svg class="mr-3 size-5 text-dimmed" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.56l3.22 3.22a.75.75 0 1 1-1.06 1.06l-4.5-4.5a.75.75 0 0 1 0-1.06l4.5-4.5a.75.75 0 0 1 1.06 1.06L5.56 9.25h10.69A.75.75 0 0 1 17 10Z" clip-rule="evenodd" /></svg>
-        Prev
+        {{ $t('site.carousel.previous') }}
       </button>
       <button type="button" class="inline-flex items-center border-t-2 border-transparent pl-1 pt-4 text-sm font-medium text-muted hover:border-accented hover:text-toned cursor-pointer" @click="next">
-        Next
+        {{ $t('site.carousel.next') }}
         <svg class="ml-3 size-5 text-dimmed" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.69l-3.22-3.22a.75.75 0 0 1 1.06-1.06l4.5 4.5a.75.75 0 0 1 0 1.06l-4.5 4.5a.75.75 0 0 1 1.06-1.06l3.22-3.22H3.75A.75.75 0 0 1 3 10Z" clip-rule="evenodd" /></svg>
       </button>
     </div>
@@ -25,7 +25,7 @@
 
   <div class="top-2 hidden h-min w-full flex-1 flex-col-reverse flex-wrap pt-8 md:sticky md:flex">
     <div v-if="media.length > 1" class="mx-auto mt-3 w-full px-4 sm:p-0">
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-6" role="tablist" aria-label="Service media">
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-6" role="tablist" :aria-label="$t('cms.media')">
         <button
           v-for="(item, index) in media"
           :key="item.asset_id"

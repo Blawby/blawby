@@ -5,15 +5,15 @@
     Deleting is the list's own edit state, offered on the rows Better Auth lets
     this account delete; a new organization starts here.
   -->
-  <DashboardIndexPanel id="account-organizations" title="Organizations">
-    <UAlert v-if="marksError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(marksError, 'Organization details could not be loaded.')">
-      <template #actions><UButton color="error" variant="soft" size="xs" @click="() => refreshOrganizations()">Retry</UButton></template>
+  <DashboardIndexPanel id="account-organizations" :title="$t('cms.organizations')">
+    <UAlert v-if="marksError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(marksError, $t('cms.organization_details_could_not_be_loaded'))">
+      <template #actions><UButton color="error" variant="soft" size="xs" @click="() => refreshOrganizations()">{{ $t('cms.retry') }}</UButton></template>
     </UAlert>
     <DashboardListEditor v-if="marksData"
       v-model:editing="editing"
-      title="Organizations"
+      :title="$t('cms.organizations')"
       :items="items"
-      empty-title="No organizations yet"
+      :empty-title="$t('cms.no_organizations_yet')"
       empty-illustration="/images/empty-states/homes.webp"
       :add-label="createAction?.label"
       :addable="Boolean(createAction && !resumeAction)"
@@ -50,6 +50,9 @@ import { dashboardScopeHeaderModelKey } from '~/lib/components/workspace/dashboa
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { WEBSITE_ONBOARDING_PATH, type WebsiteSetupAction } from '~/shared/onboarding-flow'
 import { onboardingLink } from '~/composables/useOnboardingFlow'
+import { localizeWorkspaceLabel } from '~/utils/workspace-description'
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -83,7 +86,7 @@ const createAction = computed(() => {
 })
 
 function describe(mark: OrganizationMark | undefined) {
-  return mark ? `${mark.workspace.label} · ${organizationRoleLabel(mark.role)}` : null
+  return mark ? `${localizeWorkspaceLabel(mark.workspace.label, registryLocale.value)} · ${organizationRoleLabel(mark.role, registryLocale.value)}` : null
 }
 
 type Row = (typeof items.value)[number]

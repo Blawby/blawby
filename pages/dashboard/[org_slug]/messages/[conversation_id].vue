@@ -1,8 +1,8 @@
 <template>
-  <DashboardIndexPanel id="organization-messages-thread" :title="conversation?.title ?? 'Conversation'" fill :auto-open="reservationOpened || route.query.intent === 'booking-change' ? null : reservationTo">
+  <DashboardIndexPanel id="organization-messages-thread" :title="conversation?.title ?? $t('cms.conversation')" fill :auto-open="reservationOpened || route.query.intent === 'booking-change' ? null : reservationTo">
     <!-- Airbnb's thread header: who is in it, what it is about, and one way into "In this conversation". No row of buttons. -->
     <template v-if="conversation" #center>
-      <button type="button" class="me-auto flex min-w-0 items-center gap-3 overflow-hidden rounded-full py-1 pe-2 text-left hover:bg-elevated" :data-thread-id="conversation.id" aria-label="In this conversation" @click="sheetOpen = true">
+      <button type="button" class="me-auto flex min-w-0 items-center gap-3 overflow-hidden rounded-full py-1 pe-2 text-left hover:bg-elevated" :data-thread-id="conversation.id" :aria-label="$t('cms.in_this_conversation')" @click="sheetOpen = true">
         <span class="flex shrink-0 -space-x-3">
           <InboxAvatar v-for="(person, index) in headerPeople" :key="index" :name="person.name" :initial="[...person.name.trim()][0]?.toUpperCase() ?? ''" :image="person.image" :support="conversation.kind === 'support'" size="sm" class="ring-2 ring-default" />
         </span>
@@ -17,20 +17,20 @@
     <!-- Sent and upcoming messages for this guest, one round button beside the header rather than a row above the composer. -->
     <template v-if="scheduledTo || sessionTo" #right>
       <!-- The session it is about: who is going, and each guest's own conversation. -->
-      <UTooltip v-if="sessionTo" text="Open the session">
-        <UButton :to="sessionTo" icon="i-lucide-calendar" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" aria-label="Open the session" />
+      <UTooltip v-if="sessionTo" :text="$t('cms.open_the_session')">
+        <UButton :to="sessionTo" icon="i-lucide-calendar" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" :aria-label="$t('cms.open_the_session')" />
       </UTooltip>
-      <UTooltip v-if="scheduledTo" text="Sent and upcoming">
-        <UButton :to="scheduledTo" icon="i-lucide-clock" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" aria-label="Sent and upcoming" />
+      <UTooltip v-if="scheduledTo" :text="$t('cms.sent_and_upcoming')">
+        <UButton :to="scheduledTo" icon="i-lucide-clock" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" :aria-label="$t('cms.sent_and_upcoming')" />
       </UTooltip>
     </template>
 
-    <UAlert v-if="doneError" color="error" variant="soft" title="Done could not be saved" :description="getErrorMessage(doneError, 'The request failed')" class="mx-4 mb-2" />
+    <UAlert v-if="doneError" color="error" variant="soft" :title="$t('cms.done_could_not_be_saved')" :description="getErrorMessage(doneError, $t('cms.the_request_failed'))" class="mx-4 mb-2" />
     <OrderPanel v-if="!personalScope && conversation?.order_id" :key="conversation.order_id" :conversation-id="threadId" class="mx-4 mb-3" @updated="refresh()" />
     <ConversationThread :key="threadId" :thread-id="threadId" :history="history" :personal-scope="personalScope" :reservation-to="reservationTo" :closing="closing" @done="done" @accept="accept" @decline="declining = $event" />
-    <DashboardListItemDialog :open="declining !== null" title="Can’t do it" save-label="Hand it on" :saving="closing" :error="doneError ? getErrorMessage(doneError, 'The clean could not be handed on') : null" @update:open="value => { if (!value) declining = null }" @save="decline">
-      <p class="mb-3 text-sm text-muted">It goes to the home’s next cleaner, or back to the host.</p>
-      <UTextarea v-model="declineReason" variant="none" :rows="3" :maxlength="500" placeholder="Why (optional)" class="w-full" />
+    <DashboardListItemDialog :open="declining !== null" :title="$t('cms.can_t_do_it')" :save-label="$t('cms.hand_it_on')" :saving="closing" :error="doneError ? getErrorMessage(doneError, $t('cms.the_clean_could_not_be_handed_on')) : null" @update:open="value => { if (!value) declining = null }" @save="decline">
+      <p class="mb-3 text-sm text-muted">{{ $t('cms.it_goes_to_the_home_s_next_cleaner_or_back_to_the') }}</p>
+      <UTextarea v-model="declineReason" variant="none" :rows="3" :maxlength="500" :placeholder="$t('cms.why_optional')" class="w-full" />
     </DashboardListItemDialog>
     <TurnoverChecklistSheet v-if="checklist" :key="checklist.path" v-model:open="checklistOpen" :checklist="checklist.checklist" :path="checklist.path" @done="checklist = null; refresh()" />
     <ConversationSheet v-if="data" v-model:open="sheetOpen" v-model:manage-guests="manageGuests" :can-manage-guests="canManageGuests" :booking-party="bookingParty" :page="data" :history="history" :on-left="left" :booking-to="reservationTo" @moved="moved" @participants-changed="refresh()" />
@@ -48,6 +48,8 @@ import { isTaskChecklist, type TaskChecklist } from '~/shared/turnover-checklist
 import { manageReservationGuestsKey, removeInboxConversationKey } from '~/lib/components/workspace/messages/guest-thread-client'
 import { accountReservationPath, guestConversationPath } from '~/shared/messages-contract'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', tab: 'messages', key: route => `${route.params.org_slug ?? 'account'}:${route.params.conversation_id}` })
 
@@ -162,5 +164,5 @@ async function moved(transition: string) {
   else await refresh()
 }
 
-useSeoMeta({ title: 'Conversation | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.conversation_blawby'), robots: 'noindex, nofollow' })
 </script>

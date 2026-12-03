@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="product-checkout-instruction"
-    :title="task ? STAY_CHECKOUT_TASKS[task].label : 'Checkout instruction'"
+    :title="task ? stayCheckoutTasks(registryLocale)[task].label : $t('cms.checkout_instruction')"
     desktop-cancel
     :saving="p.saving.value"
     :disabled="!p.arrivalManage.value || !changed || (task === 'additional' && !details.trim())"
@@ -10,17 +10,19 @@
     @save="save"
   >
     <div v-if="task && p.arrivalDraft.value && !p.arrivalError.value" class="space-y-6">
-      <UTextarea v-model="details" :aria-label="STAY_CHECKOUT_TASKS[task].label" :rows="7" :maxlength="STAY_CHECKOUT_DETAILS_LIMIT" :placeholder="task === 'additional' ? 'Describe your request' : 'Add details (optional)'" :disabled="p.saving.value || !p.arrivalManage.value" autofocus class="w-full" />
+      <UTextarea v-model="details" :aria-label="stayCheckoutTasks(registryLocale)[task].label" :rows="7" :maxlength="STAY_CHECKOUT_DETAILS_LIMIT" :placeholder="task === 'additional' ? $t('cms.describe_your_request') : $t('cms.add_details_optional')" :disabled="p.saving.value || !p.arrivalManage.value" autofocus class="w-full" />
       <p class="text-sm text-muted">{{ details.length }}/{{ STAY_CHECKOUT_DETAILS_LIMIT }}</p>
-      <UButton v-if="existing && p.arrivalManage.value" label="Remove instruction" icon="i-lucide-trash-2" color="neutral" variant="outline" :disabled="p.saving.value" @click="remove" />
+      <UButton v-if="existing && p.arrivalManage.value" :label="$t('cms.remove_instruction')" icon="i-lucide-trash-2" color="neutral" variant="outline" :disabled="p.saving.value" @click="remove" />
     </div>
   </DashboardLeafPanel>
 </template>
 
 <script setup lang="ts">
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_CHECKOUT_TASKS } from '~/shared/stay-listing'
+import { stayCheckoutTasks } from '~/shared/stay-listing'
 import { isStayCheckoutTask, STAY_CHECKOUT_DETAILS_LIMIT } from '~/shared/stay-arrival'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
@@ -51,8 +53,10 @@ async function remove() {
   await p.saveArrival(['checkout_instructions'], level.to.value ?? undefined)
 }
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && !task.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (p.product.value && !p.loadError.value && !task.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 onBeforeRouteUpdate((to, from) => { if ('task' in to.params && 'task' in from.params && to.params.task !== from.params.task) p.revert() })
 onBeforeRouteLeave(() => p.revert())
+
+const { locale: registryLocale } = useI18n()
 </script>

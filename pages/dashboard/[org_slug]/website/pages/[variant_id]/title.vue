@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="organization-page-title"
-    title="Title"
+    :title="$t('cms.title')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :save-label="editor.saveLabel.value"
@@ -10,8 +10,8 @@
     @save="editor.save"
   >
     <template v-if="!editor.loadError.value">
-      <p class="mb-2 text-sm font-semibold text-muted">{{ charactersRemaining }}/200 available</p>
-      <UInput v-model="editor.draft.value.title" aria-label="Title" maxlength="200" autofocus class="w-full" />
+      <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_200_available', { value_1: charactersRemaining }) }}</p>
+      <UInput v-model="editor.draft.value.title" :aria-label="$t('cms.title')" maxlength="200" autofocus class="w-full" />
     </template>
   </DashboardLeafPanel>
 </template>

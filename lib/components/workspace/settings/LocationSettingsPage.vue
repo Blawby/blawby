@@ -3,8 +3,8 @@
     The gear's list: what a guest never sees about this location, one row per
     setting, each a leaf below. Languages is a row that opens the sheet.
   -->
-  <DashboardIndexPanel id="location-settings" title="Settings" :auto-open="editor.navigationGroups.value[0]?.items.find(item => item.to)?.to ?? null">
-    <DashboardEmptyState v-if="editor.error.value" :failure="editor.error.value" title="Location settings could not be loaded" :description="editor.error.value" />
+  <DashboardIndexPanel id="location-settings" :title="$t('cms.settings')" :auto-open="editor.navigationGroups.value[0]?.items.find(item => item.to)?.to ?? null">
+    <DashboardEmptyState v-if="editor.error.value" :failure="editor.error.value" :title="$t('cms.location_settings_could_not_be_loaded')" :description="editor.error.value" />
     <EditorNavigationList v-else-if="editor.location.value" :groups="editor.navigationGroups.value" :active-item="level.child.value" />
   </DashboardIndexPanel>
 
@@ -403,11 +403,13 @@ export async function useLocationEditor(organizationId: string, locationId: Ref<
 <script setup lang="ts">
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
 import EditorNavigationList from '~/components/dashboard/EditorNavigationList.vue'
+const { t } = useI18n()
+
 
 const level = useRouteLevel()
 const dashboardLocation = useDashboardLocation()
 const organizationId = useDashboardOrganizationId()
 const editor = await useLocationEditor(organizationId, dashboardLocation.currentLocationId, null, level.path)
 
-useSeoMeta({ title: 'Settings | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.settings_blawby'), robots: 'noindex, nofollow' })
 </script>

@@ -5,7 +5,7 @@ import { prepareDashboardLocations } from '~/server/utils/dashboard-context'
 import { prepareCollectionList } from '~/server/utils/product-management'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
-import { PRODUCT_KIND_LABELS, editableProductKinds, productDetailFields } from '~/shared/product-details'
+import { productKindLabels, editableProductKinds, productDetailFields } from '~/shared/product-details'
 import { isCurrencyCode } from '~/shared/currencies'
 import { isMembershipProduct, offeredPrice } from '~/shared/memberships'
 import { formatProductMoney, formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
@@ -129,8 +129,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? ['Online'] : [])].join(', '))] : []),
       { ...leaf('publication', 'Website visibility', published ? 'Published' : 'Hidden'), status: published ? 'success' : 'neutral' },
       leaf('order-url', dish ? 'Ordering link' : item ? 'External link' : service ? 'External consultation link' : 'External booking link', product.order_url ?? undefined),
-      ...(manages ? [leaf('kind', 'Type', PRODUCT_KIND_LABELS[product.kind])] : []),
+      ...(manages ? [leaf('kind', 'Type', productKindLabels()[product.kind])] : []),
     ] }
-    return { locations, collections, offering, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind).map(value => ({ value, label: PRODUCT_KIND_LABELS[value] })) : [] }
+    return { locations, collections, offering, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels()[value] })) : [] }
   } }
 }

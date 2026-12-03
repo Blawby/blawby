@@ -1,18 +1,19 @@
+import { platformText } from '~/shared/platform-locales'
+import type { ProductKind } from '~/shared/product-details'
 import { isPlatformMessageAuthor } from '~/shared/messages-contract'
-import { agreementRequestLine } from '~/shared/agreements'
 import { HTTPError } from 'nitro'
 import { jobAssigneeSql, sessionPrepTaskQueries } from '~/server/domain/tasks'
 import { BOOKING_ENDS_SQL, BOOKING_RECORDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
   MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, SUPPORT_CONVERSATION_SQL,
-  archiveQuery, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard,
+  archiveQuery, isEventMessage, conversationAccessDenied, participantGuard, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
 import { conversationGuestName } from './inbox'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { GuestThreadSubmissionType, InboxRow, ListGuestThreadsOptions } from './types'
-import { calendarDate, clockTime, firstName, initial, listTime, localDateKey, providerInstant, stayWhen } from './presentation'
+import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, listTime, localDateKey, providerInstant, stayWhen } from './presentation'
 import { formatCalendarRange } from '~/utils/timezone'
 import { pastByRuleSql, pastSql, type GuestThreadMailbox } from './mailbox'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
@@ -184,17 +185,18 @@ type ListRow = {
   record_stored_ends_at: string | null
   record_timezone: string | null
   record_title: string | null
-  order_label: string | null
+  order_number: number | null
+  product_kind: ProductKind | null
+  vertical: string | null
   record_image_url: string | null
   latest_message_id: string | null
   unread: number
-  latest_author_kind: string | null
+  latest_author_kind: MessageRow['author_kind'] | null
   latest_author_user_id: string | null
   latest_actor_name: string | null
   latest_event_name: string | null
   latest_body: string | null
-  /** A signing request's signers, as JSON, so the person it asks reads it as theirs. */
-  latest_signers: string | null
+  latest_payload_json: string
   latest_provider_inserted_at: string | null
   latest_occurred_at: string | null
   latest_photos: number
@@ -234,7 +236,8 @@ export function conversationListQuery(organizationId: string | null, opts: ListG
       (SELECT COALESCE(sc.internal_name, p.name) FROM products p LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
         WHERE p.organization_id = gt.organization_id AND p.id = COALESCE(op.product_id, ps.product_id)) AS record_title,
       -- A buyer's order conversation is about its order, not the branch it ships from.
-      (SELECT 'Order #' || ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_label,
+      (SELECT ord.number FROM orders ord WHERE ord.organization_id = gt.organization_id AND ord.conversation_id = gt.id) AS order_number,
+      booked_product.kind AS product_kind, o.vertical,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
@@ -246,6 +249,7 @@ export function conversationListQuery(organizationId: string | null, opts: ListG
     FROM ${scope.from}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
+    LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(op.product_id, ps.product_id)
     WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
     ORDER BY gt.last_message_at DESC, gt.id
     LIMIT ? OFFSET ?
@@ -256,8 +260,7 @@ export function conversationListQuery(organizationId: string | null, opts: ListG
       COALESCE(CASE WHEN listed.kind = 'session' AND e.author_kind = 'guest' THEN (${SESSION_AUTHOR_NAME_SQL('listed', 'e')}) END,
         u.name, CASE WHEN e.event_name = '${MIRRORED_EVENT}' AND json_type(e.payload_json, '$.meta.name') = 'text'
         THEN NULLIF(trim(json_extract(e.payload_json, '$.meta.name')), '') END) AS latest_actor_name,
-      e.event_name AS latest_event_name, e.body AS latest_body,
-      CASE WHEN e.event_name = 'agreement.sent' THEN json_extract(e.payload_json, '$.signers') END AS latest_signers,
+      e.event_name AS latest_event_name, e.body AS latest_body, e.payload_json AS latest_payload_json,
       json_extract(e.payload_json, '$.provider_inserted_at') AS latest_provider_inserted_at, e.occurred_at AS latest_occurred_at,
       (SELECT COUNT(*) FROM media_placements mp WHERE mp.owner_type = 'message' AND mp.owner_id = e.id AND mp.slot = 'attachments' AND mp.status = 'active') AS latest_photos,
       CASE WHEN listed.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', person.user_id, 'name', person.name))
@@ -273,28 +276,36 @@ export function conversationListQuery(organizationId: string | null, opts: ListG
 }
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {
+  const locale = opts.locale ?? 'en'
   return rows.map(row => {
     if (row.latest_message_id && (row.latest_author_kind === null || row.latest_occurred_at === null)) throw new Error(`The latest message of conversation ${row.id} could not be read`)
     const message: LatestMessage | undefined = row.latest_author_kind !== null && row.latest_occurred_at !== null ? {
       authorKind: row.latest_author_kind, actorUserId: row.latest_author_user_id, actorName: row.latest_actor_name, eventName: row.latest_event_name,
-      text: row.latest_body && row.latest_signers && row.latest_author_user_id !== opts.userId
-        ? agreementRequestLine(row.latest_body, JSON.parse(row.latest_signers), { userId: opts.userId, booker: Boolean(opts.buyerAudience) && row.user_id === opts.userId }) : row.latest_body,
+      text: row.latest_body,
       photos: row.latest_photos,
       sentAt: row.latest_provider_inserted_at ? providerInstant(row.latest_provider_inserted_at) : row.latest_occurred_at,
     } : undefined
+    const request = row.kind === 'team' || row.kind === 'session' ? null : parseGuestRequest(row)
+    const support = row.support === 1
+    const guestName = request ? conversationGuestName(request, support, row.reply_channel === 'airbnb') : platformText(locale, 'cms_metadata.messages.guests')
+    if (message && isEventMessage({ author_kind: message.authorKind, event_name: message.eventName })) {
+      const mine = message.actorUserId === opts.userId
+      const actor = conversationEventActor({ author_kind: message.authorKind, author_user_id: message.actorUserId, event_name: message.eventName }, { userId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), name: message.actorName, guestName, organizationName: row.organization_name, locale })
+      message.text = conversationEventText({ id: row.latest_message_id!, event_name: message.eventName, body: row.latest_body, payload_json: row.latest_payload_json }, actor, guestName, Boolean(opts.buyerAudience), row.reply_channel === 'airbnb', locale, row.product_kind, row.vertical, row.order_number, mine ? undefined : { userId: opts.userId, booker: Boolean(opts.buyerAudience) && row.user_id === opts.userId })
+    }
     const when = row.record_unit === 'nights' && row.record_starts_at && row.record_stored_ends_at && row.record_timezone
-      ? stayWhen(bookingDay(row.record_starts_at, row.record_timezone), bookingDay(row.record_stored_ends_at, row.record_timezone), now, row.time_zone)
-      : row.record_starts_at ? `${calendarDate(localDateKey(row.record_starts_at, row.time_zone))}, ${clockTime(row.record_starts_at, row.time_zone)}` : null
-    const time = listTime(message ? message.sentAt : row.created_at, row.time_zone, now)
+      ? stayWhen(bookingDay(row.record_starts_at, row.record_timezone), bookingDay(row.record_stored_ends_at, row.record_timezone), now, row.time_zone, locale)
+      : row.record_starts_at ? `${calendarDate(localDateKey(row.record_starts_at, row.time_zone), locale)}, ${clockTime(row.record_starts_at, row.time_zone, locale)}` : null
+    const time = listTime(message ? message.sentAt : row.created_at, row.time_zone, now, locale)
     if (row.kind === 'team') {
       if (row.team_people === null) throw new Error(`The members of team conversation ${row.id} could not be read`)
       const others = (JSON.parse(row.team_people) as { user_id: string; name: string }[]).filter(person => person.user_id !== opts.userId).map(person => person.name)
-      const title = row.name ?? row.record_title ?? (others.length ? others.join(', ') : 'You')
+      const title = row.name ?? row.record_title ?? (others.length ? new Intl.ListFormat(locale, { type: 'conjunction' }).format(others) : platformText(locale, 'cms.you_08b041'))
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'team', title, avatar_initial: initial(title), image_url: row.record_image_url, channel: 'direct',
         home: row.record_unit === 'nights' ? row.record_title : row.location_title, when,
-        preview: message ? messagePreview(message.text, message.photos) : '',
-        preview_from: message ? message.actorUserId === opts.userId ? 'You' : message.actorName ? firstName(message.actorName) : 'Blawby' : null,
+        preview: message ? messagePreview(message.text, message.photos, locale) : '',
+        preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null,
         time, unread: row.unread === 1,
       } satisfies InboxRow
     }
@@ -302,21 +313,18 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       // A class or experience date is headed by itself, for its hosts and its guests alike.
       const title = row.record_title ?? row.organization_name
       const from = !message ? null
-        : message.actorUserId === opts.userId ? 'You'
-          : message.authorKind === 'guest' ? message.actorName ? firstName(message.actorName) : 'Guest'
+        : message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041')
+          : message.authorKind === 'guest' ? message.actorName ? firstName(message.actorName) : platformText(locale, 'cms.guest')
             : opts.buyerAudience ? row.organization_name
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos) : '', preview_from: from, time, unread: row.unread === 1,
+        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1,
       } satisfies InboxRow
     }
-    const request = parseGuestRequest(row)
-    const support = row.support === 1
-    const guestName = conversationGuestName(request, support, row.reply_channel === 'airbnb')
     const shownName = opts.buyerAudience ? row.organization_name : guestName
     const traveler = opts.buyerAudience && row.user_id !== opts.userId
-    const inquiry = request.kind === 'booking' ? request.payload.inquiry : undefined
+    const inquiry = request?.kind === 'booking' ? request.payload.inquiry : undefined
     return {
       id: row.id,
       ...opts.includeSortKey && { last_message_at: row.last_message_at },
@@ -325,36 +333,36 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       avatar_initial: initial(shownName),
       image_url: support ? null : row.record_image_url,
       channel: row.reply_channel === 'airbnb' ? 'airbnb' : 'direct',
-      home: row.order_label ?? row.location_title,
-      when: support || traveler ? null : when ?? (inquiry ? formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, 'en-US') : null),
-      preview: message ? messagePreview(message.text, message.photos) : '',
-      preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name }) : null,
+      home: row.order_number === null ? row.location_title : platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
+      when: support || traveler ? null : when ?? (inquiry ? formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, locale) : null),
+      preview: message ? messagePreview(message.text, message.photos, locale) : '',
+      preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }) : null,
       time,
       unread: row.unread === 1,
     } satisfies InboxRow
   })
 }
 
-type LatestMessage = { authorKind: string; actorUserId: string | null; actorName: string | null; eventName: string | null; text: string | null; photos: number; sentAt: string }
+type LatestMessage = { authorKind: MessageRow['author_kind']; actorUserId: string | null; actorName: string | null; eventName: string | null; text: string | null; photos: number; sentAt: string }
 
 /** "You", or the sender's first name, before the preview. */
-function previewFrom(message: LatestMessage, context: { guestName: string; viewerId: string; primaryGuestId: string | null; buyer: boolean; business: string }): string {
+function previewFrom(message: LatestMessage, context: { guestName: string; viewerId: string; primaryGuestId: string | null; buyer: boolean; business: string; locale: string }): string {
   // The booking's own opening message is the guest's, as the conversation draws it.
   if (message.authorKind === 'guest' || message.eventName === OPENING_EVENT) {
-    if (message.actorUserId === context.viewerId || (context.buyer && context.primaryGuestId === context.viewerId && message.actorUserId === null)) return 'You'
+    if (message.actorUserId === context.viewerId || (context.buyer && context.primaryGuestId === context.viewerId && message.actorUserId === null)) return platformText(context.locale, 'cms.you_08b041')
     if (message.actorUserId && message.actorUserId !== context.primaryGuestId && message.actorName) return firstName(message.actorName)
     return context.guestName
   }
   if (isPlatformMessageAuthor(message.authorKind) && message.eventName === MIRRORED_EVENT) return 'Airbnb Support'
   if (context.buyer) return context.business
-  if (message.authorKind === 'member' && message.actorUserId === context.viewerId) return 'You'
+  if (message.authorKind === 'member' && message.actorUserId === context.viewerId) return platformText(context.locale, 'cms.you_08b041')
   if (message.authorKind === 'member' && message.actorUserId) {
     if (!message.actorName) throw new Error('A team reply has no author name')
     return firstName(message.actorName)
   }
   // Typed on Airbnb by whoever hosts there; older mirrors carry no sender name.
   if (message.authorKind === 'member' && message.eventName === MIRRORED_EVENT) return message.actorName ?? context.business
-  return isPlatformMessageAuthor(message.authorKind) ? 'Blawby' : 'Deleted account'
+  return isPlatformMessageAuthor(message.authorKind) ? 'Blawby' : platformText(context.locale, 'cms_metadata.messages.deleted_account')
 }
 
 /**

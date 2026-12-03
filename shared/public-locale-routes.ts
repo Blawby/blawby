@@ -8,7 +8,7 @@ export function isDocumentOnlyPublicPath(path: string): boolean {
 export const PUBLIC_SOURCE_ROUTE_ROOTS = new Set([
   'about', 'article', 'blog', 'booking-changes', 'bookings', 'contact', 'docs', 'experiences', 'help', 'locations',
   'donate', 'menu', 'photos', 'policies', 'posts', 'pricing', 'privacy', 'products',
-  'qa', 'reservations', 'reviews', 'schedule', 'services', 'terms', 'third-party-notices',
+  'qa', 'reservations', 'reviews', 'schedule', 'services', 'templates', 'terms', 'third-party-notices',
 ])
 
 export function isPublicSourceRouteRoot(value: string): boolean {

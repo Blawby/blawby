@@ -1,11 +1,11 @@
 <template>
   <DashboardEmptyState
     illustration="/images/empty-states/locked.webp"
-    :title="`${name} is included with ${planName}`"
-    :description="dashboard.canUpdateBilling.value ? undefined : 'Ask a workspace owner to upgrade from Plan and billing.'"
+    :title="$t('cms_metadata.integrations.included_with_plan', { name, plan: planName })"
+    :description="dashboard.canUpdateBilling.value ? undefined : $t('cms_metadata.integrations.ask_owner_to_upgrade')"
   >
     <template v-if="dashboard.canUpdateBilling.value" #actions>
-      <UButton :to="destination">Upgrade to {{ planName }}</UButton>
+      <UButton :to="destination">{{ $t('cms_metadata.integrations.upgrade_to_plan', { plan: planName }) }}</UButton>
     </template>
   </DashboardEmptyState>
 </template>

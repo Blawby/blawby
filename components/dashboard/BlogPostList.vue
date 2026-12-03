@@ -3,13 +3,13 @@
     <DashboardListEditor
       v-model:editing="editing"
       :editable="false"
-      title="Blog"
+      :title="$t('cms.blog')"
       :items="listItems"
       :loading="status === 'pending'"
       :error="loadError"
-      empty-title="No posts yet"
+      :empty-title="$t('cms.no_posts_yet')"
       empty-illustration="/images/empty-states/articles.webp"
-      add-label="Write a post"
+      :add-label="$t('cms.write_a_post')"
       :removing-id="removingId"
       :reorderable="orderedCollection !== null"
       :add-to="router.resolve({ path: blogCreatePath(orgSlug), query: orderedCollection ? { collection: orderedCollection } : {} }).fullPath"
@@ -17,10 +17,10 @@
       @move="moveArticle"
     >
       <template #actions>
-        <UButton label="Categories" icon="i-lucide-folder" color="neutral" variant="soft" :to="`${level.path.value}/categories`" data-testid="blog-categories-link" />
+        <UButton :label="$t('cms.categories')" icon="i-lucide-folder" color="neutral" variant="soft" :to="`${level.path.value}/categories`" data-testid="blog-categories-link" />
       </template>
       <template #filters>
-        <DashboardFilterPills id="blog-filter" v-model="activeTab" label="Post status" :items="statusTabs" />
+        <DashboardFilterPills id="blog-filter" v-model="activeTab" :label="$t('cms.post_status')" :items="statusTabs" />
       </template>
 
       <template #item="{ item }">
@@ -39,35 +39,33 @@
                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
                 :class="item.row.visibility === 'unlisted' ? 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'"
               >
-                {{ item.row.visibility === 'unlisted' ? 'Unlisted' : 'Listed' }}
+                {{ item.row.visibility === 'unlisted' ? $t('cms.unlisted') : $t('cms.listed') }}
               </span>
               <span
                 v-if="item.row.status === 'draft'"
                 class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
-              >
-                Draft
-              </span>
+              > {{ $t('cms.draft') }} </span>
             </div>
             <!-- Author & Category -->
             <div class="flex items-center gap-1.5 text-xs sm:text-sm text-muted flex-wrap">
-              <span v-if="authorLabel(item.row)">By {{ authorLabel(item.row) }}</span>
+              <span v-if="authorLabel(item.row)">{{ $t('cms.by_value_1', { value_1: authorLabel(item.row) }) }}</span>
               <span v-if="authorLabel(item.row) && item.row.category?.name">·</span>
               <span v-if="item.row.category?.name" class="font-medium text-highlighted">{{ item.row.category.name }}</span>
-              <span v-else class="italic">No category</span>
+              <span v-else class="italic">{{ $t('cms.no_category') }}</span>
             </div>
             <!-- Updated & Published -->
             <div class="flex items-center gap-2 text-xs text-muted flex-wrap">
-              <span>Updated {{ formatDate(item.row.updated_at) }}</span>
+              <span>{{ $t('cms.updated_value_1', { value_1: formatDate(item.row.updated_at) }) }}</span>
               <span>·</span>
-              <span v-if="item.row.published_at">Published {{ formatDate(item.row.published_at) }}</span>
-              <span v-else class="italic">Not published</span>
+              <span v-if="item.row.published_at">{{ $t('cms.published_value_1', { value_1: formatDate(item.row.published_at) }) }}</span>
+              <span v-else class="italic">{{ $t('cms.not_published') }}</span>
             </div>
           </span>
         </span>
       </template>
     </DashboardListEditor>
     <div v-if="nextCursor" class="mt-4 flex justify-center">
-      <UButton color="neutral" variant="outline" :loading="loadingMore" @click="loadMore">Load more posts</UButton>
+      <UButton color="neutral" variant="outline" :loading="loadingMore" @click="loadMore">{{ $t('cms.load_more_posts') }}</UButton>
     </div>
     <UAlert v-if="listError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="listError" />
 
@@ -83,6 +81,8 @@ import { blogCreatePath } from '~/server/utils/dashboard-links'
 import { getErrorMessage } from '~/utils/errors'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { formatTimestamp } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 // The blog index. Rendered by `blog.vue`, which owns the frame.
 const dashboardApi = useDashboardApi()
@@ -101,9 +101,9 @@ const isPlatform = computed(() => orgSlug === 'platform')
 // exist as a status now, and a post created from this list starts as one.
 // Only Blawby platform has documentation; tenant sites only have a blog.
 const statusTabs = computed(() => [
-  { value: 'all', label: 'All' },
-  { value: 'draft', label: 'Drafts' },
-  { value: 'published', label: 'Live' },
+  { value: 'all', get label() { return t('cms.all') } },
+  { value: 'draft', get label() { return t('cms.drafts') } },
+  { value: 'published', get label() { return t('cms.live') } },
   ...(isPlatform.value ? ARTICLE_COLLECTION_SLUGS.map(slug => ({ value: slug, label: ARTICLE_COLLECTIONS[slug].label })) : []),
 ])
 const activeTab = ref('all')
@@ -152,7 +152,7 @@ const { data, error, status, refresh } = await useWebsiteIndexData(
 const moreError = ref<unknown>(null)
 const loadError = computed(() => {
   const cause = error.value ?? moreError.value
-  return cause ? getErrorMessage(cause, 'Failed to load posts') : null
+  return cause ? getErrorMessage(cause, t('cms.failed_to_load_posts')) : null
 })
 const nextCursor = computed(() => (data.value?.page_info.has_more ? data.value.page_info.next_cursor : null))
 const loadingMore = ref(false)
@@ -178,13 +178,13 @@ const visiblePosts = computed(() => (orderedCollection.value ? collectionOrder.v
 
 const listItems = computed(() => visiblePosts.value.map(row => ({
   id: row.id,
-  title: row.title.trim() || 'Untitled post',
+  get title() { return row.title.trim() || t('cms.untitled_post') },
   summary: postSummary(row),
   to: `${level.path.value}/${row.id}`,
   row,
 })))
 
-const STATUS_LABELS: Record<string, string> = { draft: 'Draft', published: 'Live' }
+const STATUS_LABELS: Record<string, string> = { get draft() { return t('cms.draft') }, get published() { return t('cms.live') } }
 
 /** Where it is in its life, then what it is filed under, then one date. */
 function postSummary(post: BlogPost): string {
@@ -225,7 +225,7 @@ function authorLabel(post: BlogPost): string | null {
 function formatDate(iso: string | null | undefined) {
   if (!iso) return ''
   const timezone = organization.value?.timezone
-  if (!timezone) throw createError({ statusCode: 503, statusMessage: 'Organization timezone is unavailable' })
+  if (!timezone) throw createError({ statusCode: 503, get statusMessage() { return t('cms.organization_timezone_is_unavailable') } })
   return formatTimestamp(iso, locale.value, timezone, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
@@ -258,7 +258,7 @@ async function commitOrder() {
     })
     if (localOrder.value === pending) localOrder.value = null
   } catch (error) {
-    listError.value = getErrorMessage(error, 'Failed to save the new order')
+    listError.value = getErrorMessage(error, t('cms.failed_to_save_the_new_order'))
   }
   await refresh()
 }
@@ -292,7 +292,7 @@ async function removePost(item: { id: string }) {
   } catch (error) {
     const currentKey = `dashboard-blog-posts:${organizationId}:${orderedCollection.value ?? statusFilter.value ?? 'all'}`
     if (base && currentKey === targetKey) data.value = base
-    listError.value = getErrorMessage(error, 'Failed to delete the post')
+    listError.value = getErrorMessage(error, t('cms.failed_to_delete_the_post'))
   } finally {
     removingId.value = null
   }

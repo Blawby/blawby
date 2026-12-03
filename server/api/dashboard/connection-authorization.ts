@@ -44,7 +44,7 @@ export default defineHandler(async event => {
   if (event.req.method === 'POST') {
     const { db, organization } = await getDashboardMemberContext(event)
     if (!personally) await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-    const entitlement = personally ? 'calendar_sync' : INTEGRATIONS.find(item => item.key === integration)?.entitlement
+    const entitlement = personally ? 'calendar_sync' : INTEGRATIONS().find(item => item.key === integration)?.entitlement
     if (entitlement && !await hasOrganizationEntitlement(env, organization.id, entitlement)) {
       throw new HTTPError({ statusCode: 403, message: 'Your plan does not include this connection.', data: { code: 'ENTITLEMENT_REQUIRED' } })
     }

@@ -1,4 +1,4 @@
-import { organizationLocationIndex } from '~/utils/workspace-description'
+import { locationIndexTitle, organizationLocationIndex } from '~/utils/workspace-description'
 import type { DashboardLocation } from '~/composables/useDashboardOrganization'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { dashboardFetch } from '~/composables/dashboardFetch'
@@ -7,6 +7,7 @@ type LocationIndex = ReturnType<typeof organizationLocationIndex<DashboardLocati
 
 /** The shared location resource also consumes the product editor's authorized batch. */
 export async function useOrganizationLocations(options: { includeInactive?: boolean; initial?: DashboardLocation[]; organization_id?: string; enabled?: MaybeRefOrGetter<boolean> } = {}) {
+  const { locale, t } = useI18n()
   const route = useRoute()
   const orgSlug = computed(() => String(route.params.org_slug || ''))
   const dashboard = useDashboardOrganization()
@@ -21,7 +22,7 @@ export async function useOrganizationLocations(options: { includeInactive?: bool
   }), { immediate: options.initial === undefined, enabled })
   if (options.initial !== undefined) {
     const organization = dashboard.organization.value
-    if (!organization || options.organization_id !== organization.id) throw createError({ statusCode: 409, statusMessage: 'The workspace changed while its locations were loading' })
+    if (!organization || options.organization_id !== organization.id) throw createError({ statusCode: 409, statusMessage: t('cms_metadata.form.the_workspace_changed_while_its_locations_were_loading') })
     load.clear()
     load.data.value = organizationLocationIndex(organization, options.includeInactive ? options.initial : options.initial.filter(location => location.status === 'active'))
     load.status.value = 'success'
@@ -30,5 +31,11 @@ export async function useOrganizationLocations(options: { includeInactive?: bool
   }
   const { data, error, pending } = await load
   const locations = computed(() => data.value?.locations ?? [])
-  return { index: data, locations, error, pending }
+  const index = computed(() => {
+    if (!data.value) return data.value
+    const organization = dashboard.organization.value
+    if (!organization) throw createError({ statusCode: 409, statusMessage: t('cms.organization_context_is_unavailable') })
+    return { ...data.value, title: locationIndexTitle(organization.vertical, locale.value) }
+  })
+  return { index, locations, error, pending }
 }

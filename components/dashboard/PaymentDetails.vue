@@ -2,22 +2,22 @@
   <div class="mt-5">
     <div class="mt-4">
       <p class="text-sm font-medium text-highlighted">{{ amountLabel }}</p>
-      <p class="mt-1 text-sm text-muted">{{ paymentMoney(payment.captured_amount, payment.currency) }}</p>
-      <p v-if="payment.surcharge_amount" class="mt-1 text-sm text-muted" data-payment-surcharge>Includes a {{ paymentMoney(payment.surcharge_amount, payment.currency) }} card surcharge</p>
+      <p class="mt-1 text-sm text-muted">{{ paymentMoney(payment.captured_amount, payment.currency, presentationLocale) }}</p>
+      <p v-if="payment.surcharge_amount" class="mt-1 text-sm text-muted" data-payment-surcharge>{{ $t('cms.includes_a_value_1_card_surcharge', { value_1: paymentMoney(payment.surcharge_amount, payment.currency, presentationLocale) }) }}</p>
     </div>
     <div v-if="payment.refunded_amount" class="mt-4">
-      <p class="text-sm font-medium text-highlighted">Refunded</p>
-      <p class="mt-1 text-sm text-muted">{{ paymentMoney(payment.refunded_amount, payment.currency) }}</p>
+      <p class="text-sm font-medium text-highlighted">{{ $t('cms.refunded') }}</p>
+      <p class="mt-1 text-sm text-muted">{{ paymentMoney(payment.refunded_amount, payment.currency, presentationLocale) }}</p>
     </div>
     <div v-for="refund in shownRefunds" :key="refund.id" class="mt-4">
       <p class="text-sm font-medium text-highlighted">{{ refundLabel(refund.status) }}</p>
-      <p class="mt-1 text-sm text-muted">{{ refund.amount === null ? 'Everything still held for this payment' : paymentMoney(refund.amount, payment.currency) }}</p>
+      <p class="mt-1 text-sm text-muted">{{ refund.amount === null ? $t('cms.everything_still_held_for_this_payment') : paymentMoney(refund.amount, payment.currency, presentationLocale) }}</p>
       <p v-if="refund.note" class="mt-1 text-sm text-muted">“{{ refund.note }}”</p>
     </div>
     <div class="mt-4">
       <NuxtLink v-if="payment.receipt_url" :to="payment.receipt_url" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 py-2.5 text-sm text-highlighted">
         <UIcon name="i-lucide-receipt" class="size-4 shrink-0 text-highlighted" />
-        <span class="min-w-0 flex-1 text-sm font-medium text-highlighted">Get receipt</span>
+        <span class="min-w-0 flex-1 text-sm font-medium text-highlighted">{{ $t('cms.get_receipt') }}</span>
         <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" />
       </NuxtLink>
       <slot name="actions" />
@@ -26,12 +26,17 @@
 </template>
 
 <script setup lang="ts">
+
+
 import {paymentMoney,paymentStateLabel,type PaymentDisplay,type PaymentRefundDisplay} from '~/shared/payment-display'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 
 const props=withDefaults(defineProps<{payment:PaymentDisplay;refunds?:PaymentRefundDisplay[]}>(),{refunds:()=>[]})
 // Money that has landed reads "Amount paid"; anything else reads its state.
-const amountLabel=computed(()=>props.payment.captured_amount>0?'Amount paid':paymentStateLabel(props.payment))
+const amountLabel=computed(()=>props.payment.captured_amount>0?t('cms.amount_paid'):paymentStateLabel(props.payment, presentationLocale.value))
 // A succeeded refund is in the refunded amount and shows again only for what the business said; the rest are still moving or did not.
 const shownRefunds=computed(()=>props.refunds.filter(refund=>refund.status!=='succeeded'||refund.note))
-function refundLabel(status:string){return status==='succeeded'?'Refund sent':status==='failed'?'Refund failed':status==='canceled'?'Refund cancelled':'Refund on its way'}
+function refundLabel(status:string){return status==='succeeded'?t('cms.refund_sent'):status==='failed'?t('cms.refund_failed'):status==='canceled'?t('cms.refund_cancelled'):t('cms.refund_on_its_way')}
 </script>

@@ -1,6 +1,9 @@
 import { cloudflareEnv, textResponse } from '~/server/utils/api-response'
 import {
   getPublishedDocBySlug, renderPlatformDocMarkdown, resolvePublicOrigin, } from '~/server/utils/platform-llm'
+import { getSourceLocale } from '~/server/utils/organization-locales'
+import { assertExactCanonicalLocale } from '~/server/utils/localization'
+import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 
 /**
  * The markdown mirror of one documentation article. It used to answer at
@@ -19,10 +22,13 @@ export default defineHandler(async (event) => {
   const db = env.db
   if (!db) return textResponse('Database not available\n', { status: 500 })
 
-  const doc = await getPublishedDocBySlug(db, organizationId, slug)
+  const source = await getSourceLocale(db, organizationId)
+  const locale = assertExactCanonicalLocale(getRouterParam(event, 'locale') ?? source)
+  const doc = await getPublishedDocBySlug(db, organizationId, slug, env, locale)
   if (!doc) return textResponse('Documentation not found\n', { status: 404 })
 
-  return textResponse(renderPlatformDocMarkdown(doc, resolvePublicOrigin(event)), {}, 'text/markdown; charset=utf-8')
+  return textResponse(renderPlatformDocMarkdown(doc, resolvePublicOrigin(event),
+    formatTenantLocalePath(`/docs-md/${encodeURIComponent(doc.slug)}.md`, locale, source)), {}, 'text/markdown; charset=utf-8')
 })
 import { defineHandler } from 'nitro';
 import { getRouterParam } from 'nitro/h3';

@@ -12,7 +12,8 @@ const eventId = track ? crypto.randomUUID() : ''
 const attribution = readAttributionParams(new URLSearchParams(search))
 const referrer = document.referrer ? new URL(document.referrer) : null
 const page = {
-  eventId, path, fullPath: path + search + hash, enteredAt, durationSent: false, pageviewReady: Promise.resolve(false),
+  eventId, path, fullPath: path + search + hash, enteredAt, durationSent: false,
+  referrer: document.referrer || null, pageviewReady: Promise.resolve(false),
   pageview: track ? {
     event_id: eventId, event_type: 'pageview', page_path: path, occurred_at: new Date(enteredAt).toISOString(), attribution,
     ...(referrer && ['https:', 'http:'].includes(referrer.protocol) ? { referrer_host: referrer.hostname } : {}),

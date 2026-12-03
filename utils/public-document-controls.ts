@@ -47,7 +47,8 @@ export function installPublicDocumentControls(
       if (!consent?.APIReady) return
       const accepted = choice.dataset.consentValue === 'true'
       consent.set({ [purpose]: accepted })
-      if (accepted) consent.sendQueuedEvents()
+      // Defer releasing queued interaction events so pending landing pageviews flush first on consent.
+      if (accepted) queueMicrotask(() => consent.sendQueuedEvents())
       const notice = choice.closest<HTMLElement>('[data-public-consent]')
       if (notice) notice.hidden = true
       return

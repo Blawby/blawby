@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Image, Pressable, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle, type AccessibilityRole } from 'react-native'
+import { Image, Pressable, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Plus, ChevronRight, CircleCheck } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -58,12 +58,11 @@ export function Layout(props: Props) {
   if (node.condition === 'device_error' && !device?.error) return null
 
   const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} node={child} />
-  const role = node.role === 'heading' ? 'header' : node.role as AccessibilityRole | undefined
-  const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, accessibilityRole: role,
+  const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
     'aria-selected': node.selected, accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
 
   if (node.binding === 'device_actions') return <>{current?.actions.map(action =>
-    <Pressable key={action.kind} testID={node.id} accessibilityRole="button" disabled={busy}
+    <Pressable key={action.kind} testID={node.id} role="button" disabled={busy}
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
   if (node.kind === 'image') return <Image {...aria} accessible={Boolean(node.accessibility_label)}
     source={{ uri: new URL(node.url!, props.origin).href }} resizeMode={s.image_fit} style={{
@@ -85,7 +84,7 @@ export function Layout(props: Props) {
       <WebsitePreview embeddingOrigin={props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
     </View>
     const previewStyle = [frame, { overflow: 'hidden' } as const]
-    if (node.action) return <Pressable {...aria} accessibilityRole="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!)}>
+    if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!)}>
       <View pointerEvents="none" style={{ flex: 1 }}>{preview}</View>
     </Pressable>
     return <View {...aria} style={previewStyle} onLayout={onLayout} pointerEvents="none">{preview}</View>
@@ -102,12 +101,12 @@ export function Layout(props: Props) {
     : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
   if (node.kind === 'menu') return <View style={{ alignItems: 'flex-end' }}>
-    <Pressable {...aria} accessibilityRole="button" accessibilityState={{ expanded: menuOpen }}
+    <Pressable {...aria} role="button" accessibilityState={{ expanded: menuOpen }}
       style={frame} onPress={() => setMenuOpen(value => !value)}>{children}</Pressable>
-    {menuOpen && node.options?.map(option => <Pressable key={option.label} accessibilityRole="menuitem"
+    {menuOpen && node.options?.map(option => <Pressable key={option.label} role="menuitem"
       onPress={() => { setMenuOpen(false); props.action(option.action) }} style={{ padding: 10, backgroundColor: ink.card }}>
       <Text style={{ color: ink.text }}>{option.label}</Text></Pressable>)}</View>
-  if (node.action) return <Pressable {...aria} accessibilityRole={role ?? 'button'} disabled={busy}
+  if (node.action) return <Pressable {...aria} role={node.role ?? 'button'} disabled={busy}
     style={layout} onPress={() => props.action(node.action!)}>{children}</Pressable>
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
   return <View {...aria} style={layout}>{children}</View>

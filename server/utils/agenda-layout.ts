@@ -145,7 +145,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     primary: { ...buttonStyle, background: 'text', foreground: 'background', fill_width: true }, secondary: { ...buttonStyle, fill_width: true },
     site_button: { ...buttonStyle, background: 'text', foreground: 'background' },
     error: { ...type(p.body_size, 400, 21), foreground: 'error' }, empty: { fill_width: true, align: 'center', gap: p.gap },
-    site: { ...surface, max_width: 792, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, radius: p.corner_radius },
+    site: { ...surface, max_width: 792, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, preview_scale: 0.5, radius: p.corner_radius },
   }
   return styles
 }

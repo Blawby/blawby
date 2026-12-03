@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addLocalDays, calendarDayOffset, isValidCalendarDate } from '../../../../shared/calendar-date'
 import {
   homeCalendarWindowSchema,
@@ -53,47 +53,29 @@ function firstMissingWindow(wanted: CalendarWindow, windows: CalendarWindow[], m
   return { from, to }
 }
 
-function scopedQuery(endpoint: string, path: string): URLSearchParams {
-  const [pathname, query, extra] = endpoint.split('?')
-  if (pathname !== path || !query || extra !== undefined || query.includes('#')) throw new Error('Invalid calendar endpoint.')
-  return new URLSearchParams(query)
-}
-
-const calendarPath = '/api/dashboard/bookings/calendar'
-
 function inventoryScope(endpoint: string) {
-  const params = scopedQuery(endpoint, calendarPath)
+  const [path, query] = endpoint.split('?')
+  const params = new URLSearchParams(query)
   const slug = params.get('org')
-  if (!slug || params.getAll('org').length !== 1 ||
-    params.get('unit') !== 'nights' || params.getAll('unit').length !== 1 ||
-    params.has('from') || params.has('to') || params.has('view') || params.has('include_homes') ||
-    params.getAll('location_id').length > 1 || params.getAll('product_id').length > 1) {
+  if (path !== '/api/dashboard/bookings/calendar' || !slug || params.get('unit') !== 'nights') {
     throw new Error('Invalid All Homes calendar scope.')
   }
-  return { slug, location: params.get('location_id'), product: params.get('product_id') }
+  return { root: '/dashboard/' + encodeURIComponent(slug) + '/', product: params.get('product_id') }
 }
 
-function readCalendarPayload(input: unknown, window: CalendarWindow, slug: string, location: string | null, product: string | null): HomeCalendarWindow {
+function readCalendarPayload(input: unknown, window: CalendarWindow, root: string, product: string | null): HomeCalendarWindow {
   const payload = homeCalendarWindowSchema.parse(input)
   if (payload.from !== window.from || payload.to !== window.to) throw new Error('Unexpected calendar dates.')
   const dates = Array.from({ length: calendarDayOffset(window.from, window.to) }, (_, index) => addLocalDays(window.from, index))
   const homes = new Set<string>()
-  const withinDashboard = (to: string) => to.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !to.includes('\\')
+  const withinDashboard = (to: string) => to.startsWith(root) && !to.includes('\\')
   for (const { home, to, night_editor: editor, nights } of payload.homes) {
     if (homes.has(home.product_id) || (product !== null && home.product_id !== product) || !withinDashboard(to) ||
       nights.length !== dates.length || nights.some((night, index) => night.date !== dates[index])) {
       throw new Error('Unexpected calendar home or nights.')
     }
     homes.add(home.product_id)
-    if (editor) {
-      const write = scopedQuery(editor.path, `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights`)
-      const readback = inventoryScope(editor.readback)
-      if (!withinDashboard(editor.to) || write.getAll('org').length !== 1 || write.get('org') !== slug ||
-        write.get('location_id') !== location || readback.slug !== slug ||
-        readback.location !== location || readback.product !== home.product_id) {
-        throw new Error('Unexpected calendar editor scope.')
-      }
-    }
+    if (editor && !withinDashboard(editor.to)) throw new Error('Unexpected calendar editor destination.')
   }
   const bookings = new Set<string>()
   for (const stay of payload.bookings) {
@@ -154,7 +136,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision }: 
   const [attempt, setAttempt] = useState(0)
   const reload = useCallback(() => setAttempt(previous => previous + 1), [])
   const { endpoint, max_days: maxDays } = operation
-  const { slug, location, product } = inventoryScope(endpoint)
+  const { root, product } = useMemo(() => inventoryScope(endpoint), [endpoint])
   const key = JSON.stringify([scope, endpoint, revision, attempt])
   const active = cache?.key === key ? cache : undefined
   const from = viewport?.from
@@ -185,7 +167,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision }: 
       try {
         const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
         if (controller.signal.aborted) return
-        const payload = readCalendarPayload(response, window, slug, location, product)
+        const payload = readCalendarPayload(response, window, root, product)
         pending.current = null
         setCache(previous => extendCache(key, previous?.key === key ? previous : undefined, payload, limit))
       } catch (error) {
@@ -198,7 +180,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision }: 
       }
     }
     void load(missing)
-  }, [active, endpoint, from, key, location, maxDays, product, read, slug, to])
+  }, [active, endpoint, from, key, maxDays, product, read, root, to])
 
   const error = viewport && active?.failure && overlaps(active.failure.window, viewport) ? active.failure.error : null
   const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData

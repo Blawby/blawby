@@ -19,10 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: rejected-today
-            ref: 122a4f3c9a47dc83ffe84a5d0fcb04fc1a97119a
-          - name: last-accepted
-            ref: c5361d2cf593c2a5c3cf193eba0bae3442aa1666
+          - name: lazy-locales
+            ref: 91a973c8ffc5d6be507c30239de1d60168b0c6f3
     env:
       YARN_ENABLE_GLOBAL_CACHE: "false"
       YARN_CACHE_FOLDER: .yarn/cache

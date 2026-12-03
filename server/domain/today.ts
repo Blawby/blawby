@@ -6,7 +6,7 @@ import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { prepareTaskList, openWorkQuery, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskViewer, type OpenWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
-import { bookingWelcomesQuery, bookingWelcomeViews, setupQueries, setupViews } from '~/server/domain/opportunities'
+import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay } from '~/server/domain/requests'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicture } from '~/server/notifications/hero'
@@ -92,10 +92,13 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     // Whether each arriving stay's home is ready: the stored status of the turnover before it.
     withViewer(membership, { query: `SELECT b.id, ${turnoverBeforeSql('b')} AS turnover FROM bookings b
       WHERE b.organization_id = ${org} AND b.product_session_id IS NULL AND b.status = 'confirmed' AND b.starts_at <= ? AND b.ends_at >= ?`, params: [wideTo, wideFrom] }),
-    // The setup the business has not finished is Today's, after the day's cards.
-    ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
-    withViewer(membership, taskAssigneesQuery(managed)),
-    ...(staffAccessWrites ? [withViewer(membership, staffListingsQuery(managed.sql, '(SELECT vertical FROM viewer)'))] : []),
+    ...(input.document
+      ? (range === 'today' ? [withViewer(membership, publishedFirstOfferingQuery(management))] : [])
+      : [
+          ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
+          withViewer(membership, taskAssigneesQuery(managed)),
+          ...(staffAccessWrites ? [withViewer(membership, staffListingsQuery(managed.sql, '(SELECT vertical FROM viewer)'))] : []),
+        ]),
   ]
   const count = queries.length
   queries.push(...[...(tasks?.queries ?? []), ...homes.queries].map(query => withViewer(membership, query)))
@@ -106,7 +109,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
 }
 
 async function presentToday(
-  [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, factResult, unpricedResult, improvementResult, assigneeResult, listingResult]: D1Result[],
+  [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
     homes: import('~/server/domain/stays').StayHome[] },
@@ -395,12 +398,15 @@ async function presentToday(
       to: recordPath(bookingId, work.guest_conversation_id, work.viewer_seated), draft: null })
   }
 
-  // The business's unfinished setup, after the day's cards: each opens the editor or settings that finishes it.
   const quiet = cards.length === 0
-  const setup = setupViews(factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], { locale })
-  const suggestions = setup?.opportunities ?? []
+  const [factResult, unpricedResult, improvementResult, assigneeResult, listingResult] = input.document ? [] : supportingResults
+  const suggestions = input.document ? [] : setupViews(
+    factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], { locale },
+  )?.opportunities ?? []
   const connectedHome = context.homes.some(home => home.live && home.channel?.status === 'connected')
-  const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || setup?.has_published_offering)
+  const published = input.document && range === 'today' &&
+    (supportingResults[0]!.results[0] as { published: number } | undefined)?.published === 1
+  const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || published)
   const push = input.document && input.presentation?.notificationOffers ? devicePushConfiguration(input.presentation.env) : null
   const notificationOffer = push && (push.web || push.ios || push.android) && range === 'today' && !native?.query.kind && !native?.query.location_id
     && viewer.onboarding_status === 'active' && (viewer.status === 'active' || viewer.status === 'inactive')
@@ -434,11 +440,11 @@ async function presentToday(
   const canUpdateOperations = await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { operations: ['update'] } })
   const response: BusinessToday = {
     title: heading(cards, range, locale), cards: cards.map(({ noun: _noun, order: _order, bookings: _bookings, day: _day, ...card }) => card),
-    ...(manage && staffAccessWrites ? { claim_options: {
+    ...(!input.document && manage && staffAccessWrites ? { claim_options: {
       roles: taskClaimRoleChoices(viewer.vertical, locale),
       listings: listingResult!.results as NonNullable<BusinessToday['claim_options']>['listings'],
     } } : {}),
-    assignees: taskAssignees(assigneeResult!.results, viewer.user_id, locale), resolved_at: now.toISOString(), website: null,
+    assignees: input.document ? [] : taskAssignees(assigneeResult!.results, viewer.user_id, locale), resolved_at: now.toISOString(), website: null,
     home_context: { homes: context.homes, manage: canUpdateOperations },
     actions: {
       add_task: await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['create'] } }),
@@ -478,7 +484,7 @@ async function presentToday(
   const feed = { ...response, website }
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
-      viewer.organization_id, viewer.slug, range, feed, notificationOffer, heading(cards, range, locale, true), locale,
+      viewer.organization_id, viewer.slug, range, feed, notificationOffer, locale,
     ),
     notification_offer: notificationOffer,
   } : null
@@ -492,11 +498,10 @@ async function presentToday(
  * "Nothing needs you today". Setup is not counted: a business with only setup
  * left reads "Finish setting up to take bookings".
  */
-function heading(cards: Card[], range: Range, locale: string, showNextSteps = false): string {
+function heading(cards: Card[], range: Range, locale: string): string {
   const counted = cards.filter(card => card.noun !== 'setup')
   if (!counted.length) {
     if (cards.some(card => /^(product.create|product.readiness):/.test(card.id))) return platformText(locale, 'cms_metadata.today.finish_setting_up_to_take_bookings')
-    if (showNextSteps && cards.length) return platformText(locale, 'site.posts.next_steps')
     return platformText(locale, range === 'today' ? 'cms_metadata.today.nothing_needs_you_today' : 'cms_metadata.today.nothing_needs_you_in_the_coming_days')
   }
   const parts = (Object.keys(NOUNS) as Noun[]).filter(noun => noun !== 'setup').flatMap((noun) => {

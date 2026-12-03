@@ -45,7 +45,7 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: '
 
 /** The same node tree supplies the controls, their order, artwork, type and interaction to all compact and wide renderers. */
 export function businessTodayScreen(
-  organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday, offer: NotificationOffer | null, heading: string, locale: string,
+  organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday, offer: NotificationOffer | null, locale: string,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -63,7 +63,7 @@ export function businessTodayScreen(
       { ...trigger, kind: 'menu', accessibility_label: platformText(locale, 'cms.add'), options: operations })
   }
   const site = range === 'today' && !data.cards.length ? data.website : null
-  const title: Node = { ...text('today-title', heading, 'heading'), role: 'heading' }
+  const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
   const content: Node[] = []
   if (site) {
     content.push(group('column', 'today-website', 'site', [

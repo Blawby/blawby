@@ -45,7 +45,7 @@ function connect({ hostId, apiBaseUrl, language, calendarModeSelection }: Native
         reject(error) { cleanup(); reject(error) },
       })
       try {
-        Brownfield.sendMessage({ ...data, id, hostId, type })
+        Brownfield.sendMessage({ id, hostId, payload: JSON.stringify({ type, ...data }) })
       } catch (error) {
         pending.delete(id)
         cleanup()

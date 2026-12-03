@@ -4,7 +4,7 @@ import { promisify } from 'node:util'
 import { expect, request, test } from '@playwright/test'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { compareAppVersions, parseAppVersion } from '../../server/utils/app-version'
-import { ALL_VERTICALS } from '../../utils/vertical-copy'
+import { ALL_VERTICALS, getVerticalLabel } from '../../utils/vertical-copy'
 import { testBaseUrl } from '../e2e/test-env'
 
 // Every iOS build people have installed reads this server. Each one is built
@@ -68,9 +68,9 @@ test('the seed has a workspace of every business type the server can send', asyn
     expect(signedIn.status()).toBe(200)
     const listed = await api.get('/api/account/organizations?onboarding_status=active')
     expect(listed.status()).toBe(200)
-    const { organizations } = await listed.json() as { organizations: Array<{ vertical: string }> }
-    const seeded = new Set(organizations.map(organization => organization.vertical))
-    expect(ALL_VERTICALS.filter(vertical => !seeded.has(vertical)), 'Add a business of each missing type to tests/e2e/seed, owned by the platform administrator').toEqual([])
+    const { organizations } = await listed.json() as { organizations: Array<{ workspace: { label: string } }> }
+    const seeded = new Set(organizations.map(organization => organization.workspace.label))
+    expect(ALL_VERTICALS.filter(vertical => !seeded.has(getVerticalLabel(vertical))), 'Add a business of each missing type to tests/e2e/seed, owned by the platform administrator').toEqual([])
   } finally { await api.dispose() }
 })
 

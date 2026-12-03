@@ -32,12 +32,13 @@ export async function readDashboardToday(event: H3Event, orgSlug?: string) {
   const range = query.range ?? 'today'
   if (range !== 'today' && range !== 'upcoming') throw new HTTPError({ statusCode: 400, message: 'range must be today or upcoming', data: { code: 'INVALID_TODAY_QUERY', field: 'range' } })
   // Installed iOS clients use Better Auth bearer sessions and share this URL.
-  const native = query.document !== 'true' && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
+  const document = query.document === 'true'
+  const native = !document && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
     ? { env, event, query: parseTaskListQuery(query, { range }) } : undefined
   const now = new Date()
   const presentation = { env, event, notificationOffers: true }
   const prepare = (user: string | BatchQuery) => prepareToday({ slug, membership: membershipBySlugQuery(slug, user), range, now, locale,
-    staffAccessWrites: staffAccessWritesEnabled(env), native, presentation })
+    staffAccessWrites: staffAccessWritesEnabled(env), native, presentation, document })
   let plan: ReturnType<typeof prepare> | undefined
   const auth: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
   const session = await getDashboardSession(event, env, auth)

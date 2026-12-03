@@ -3,7 +3,7 @@ import { taskFormReference } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
 import type { BusinessToday, TodayCard, TodayItem } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-presentation'
-import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/today-screen'
+import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationOffer } from '~/shared/today-screen'
 import { todayIllustration } from '~/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
@@ -44,9 +44,11 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: '
 }
 
 /** The same node tree supplies the controls, their order, artwork, type and interaction to all compact and wide renderers. */
-export function agendaLayout(organizationId: string, slug: string, range: 'today' | 'upcoming', data: Omit<BusinessToday, 'screen'>, locale: string): DashboardLayout {
+export function businessTodayScreen(
+  organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday, offer: NotificationOffer | null, heading: string, locale: string,
+): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
-  const styles = agendaStyles(data.notification_offer?.max_width)
+  const styles = agendaStyles()
   const headerChildren: Node[] = [agendaFilters(workspaceAgendaFilters(slug, locale), range, locale)]
   const operations: NonNullable<Node['options']> = []
   if (data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
@@ -60,45 +62,52 @@ export function agendaLayout(organizationId: string, slug: string, range: 'today
     headerChildren.push(only ? { ...trigger, accessibility_label: only.label, action: only.action } :
       { ...trigger, kind: 'menu', accessibility_label: platformText(locale, 'cms.add'), options: operations })
   }
+  const site = range === 'today' && !data.cards.length ? data.website : null
+  const title: Node = { ...text('today-title', heading, 'heading'), role: 'heading' }
   const content: Node[] = []
-  const offer = data.notification_offer
-  if (offer) {
-    styles.bell = { width: offer.image_size, height: offer.image_size, image_fit: 'contain' }
-    content.push({ ...group('column', 'notification-offer', 'offer', [
-      group('row', 'notification-message', 'lead', [
-        group('column', 'notification-copy', 'copy', [{ ...text('notification-title', offer.title, 'offer_title'), role: 'heading' }, text('notification-detail', offer.detail, 'detail')]),
-        { kind: 'image', id: 'notification-image', url: offer.image_url, style: 'bell' },
-      ]),
-      { kind: 'text', id: 'notification-status', style: 'detail', role: 'status', condition: 'device_detail', binding: 'device_detail' },
-      { kind: 'text', id: 'notification-error', style: 'error', role: 'alert', condition: 'device_error', binding: 'device_error' },
-      group('row', 'notification-actions', 'actions', [{ id: 'notification-enable', kind: 'text', style: 'primary', binding: 'device_actions' },
-        { ...text('notification-dismiss', offer.dismiss_label, 'secondary'), action: { kind: 'dismiss_notification_offer' } }]),
-    ]), condition: 'device_offer' })
-  }
-  const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
-  if (data.cards.length || data.website) content.push(title)
-  else {
-    styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
-    content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
-  }
-  if (data.cards.length) content.push({ ...group('grid', 'today-list', 'grid', data.cards.map(agendaCard)), role: 'list' })
-  if (data.website) {
-    const site = data.website
+  if (site) {
     content.push(group('column', 'today-website', 'site', [
       { id: 'site-preview', kind: 'preview', url: site.preview_url, accessibility_label: site.preview_label, style: 'preview' },
       text('site-status', site.status_label, 'detail'),
-      group('row', 'site-actions', 'actions', [
-        { ...text('site-open', site.preview_label, 'secondary'), action: { kind: 'route', to: site.preview_url, presentation: 'external' } },
-        { ...text('site-action', site.action.label, 'primary'), action: site.action.type === 'publish'
-          ? { ...route(site.action.to, 'website_publish'), context: { website_address: site.address } }
-          : { kind: 'route', to: site.action.to, presentation: 'external' } },
-      ]),
+      { ...text('site-action', site.action.label, 'site_button'), action: site.action.type === 'publish'
+        ? { ...route(site.action.to, 'website_publish'), context: { website_address: site.address } }
+        : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
+  } else if (data.cards.length) {
+    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(agendaCard)), role: 'list' })
+  } else {
+    styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
+    content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
   }
-  return { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles }
+  const sheet = offer ? notificationSheet(offer, styles, locale) : undefined
+  return agendaScreenSchema.parse({
+    title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
+    layout: { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
+    refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS, sheet,
+  })
 }
 
-function agendaStyles(offerWidth?: number): DashboardLayout['styles'] {
+function notificationSheet(offer: NotificationOffer, styles: DashboardLayout['styles'], locale: string): NonNullable<AgendaScreen['sheet']> {
+  const dismiss = { kind: 'dismiss_notification_offer' } as const
+  styles.bell = { width: offer.image_size, height: offer.image_size, image_fit: 'contain' }
+  return {
+    id: 'notification-offer', role: 'dialog', accessibility_label: offer.title, close_label: platformText(locale, 'cms.close'),
+    compact_below: 640, max_width: offer.max_width, corner_radius: 24, dismiss_action: dismiss,
+    content: { ...group('column', 'notification-offer-content', 'offer', [
+      { kind: 'image', id: 'notification-image', url: offer.image_url, style: 'bell' },
+      { ...text('notification-title', offer.title, 'offer_title'), role: 'heading' },
+      text('notification-detail', offer.detail, 'offer_detail'),
+      { kind: 'text', id: 'notification-status', style: 'offer_detail', role: 'status', condition: 'device_detail', binding: 'device_detail' },
+      { kind: 'text', id: 'notification-error', style: 'error', role: 'alert', condition: 'device_error', binding: 'device_error' },
+      group('column', 'notification-actions', 'actions', [
+        { id: 'notification-enable', kind: 'text', style: 'primary', binding: 'device_actions' },
+        { ...text('notification-dismiss', offer.dismiss_label, 'secondary'), action: dismiss },
+      ]),
+    ]), condition: 'device_offer' },
+  }
+}
+
+function agendaStyles(): DashboardLayout['styles'] {
   const p = dashboardPresentation
   const surface: DashboardLayoutStyle = { fill_width: true, padding_x: p.card_padding, padding_y: p.card_padding,
     radius: p.corner_radius, background: 'card', foreground: 'text', border_width: p.card_border_width, border_color: 'card',
@@ -128,10 +137,12 @@ function agendaStyles(offerWidth?: number): DashboardLayout['styles'] {
     action_row: { fill_width: true, gap: p.gap, align: 'center', justify: 'between', min_height: 44 },
     divider: { fill_width: true, height: 1, background: 'border' }, labels: { grow: true, align: 'start', gap: 2 },
     action_title: type(p.body_size, 600, 21), action_detail: { ...type(p.body_size - 1, 400, 19), foreground: 'secondary' },
-    offer: { ...surface, gap: p.gap, align: 'start', max_width: offerWidth ?? 576 },
-    lead: { fill_width: true, gap: p.gap, align: 'center', justify: 'between' }, copy: { grow: true, gap: p.gap / 2, align: 'start' },
-    offer_title: type(p.title_size, 600, 24, 'Jost'), actions: { fill_width: true, gap: p.gap, align: 'center', wrap: true },
-    primary: { ...buttonStyle, background: 'text', foreground: 'background' }, secondary: buttonStyle,
+    offer: { fill_width: true, gap: p.gap + 4, align: 'center', padding_x: 24, padding_y: 24 },
+    offer_title: { ...type(24, 600, 30, 'Jost'), text_align: 'center' },
+    offer_detail: { ...type(15, 400, 22), text_align: 'center', foreground: 'secondary' },
+    actions: { fill_width: true, gap: 8, align: 'stretch' },
+    primary: { ...buttonStyle, background: 'text', foreground: 'background', fill_width: true }, secondary: { ...buttonStyle, fill_width: true },
+    site_button: { ...buttonStyle, background: 'text', foreground: 'background' },
     error: { ...type(p.body_size, 400, 21), foreground: 'error' }, empty: { fill_width: true, align: 'center', gap: p.gap },
     site: { ...surface, max_width: 576, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, radius: p.corner_radius },
   }
@@ -144,17 +155,19 @@ function agendaCard(card: TodayItem): DashboardLayoutNode {
     ?? (isOfferingSetupPath(card.to.split('?')[0]!) ? 'offering_onboarding' : 'dashboard_destination')),
     ...(card.destination ? { query: card.destination.query } : {}), ...(card.draft ? { draft: card.draft } : {}) } : undefined
   let update: Extract<DashboardLayoutAction, { kind: 'submit' }> | undefined
+  if ((card.claim || card.done) && !card.id.startsWith('task:')) throw new Error('Only Today task cards can mutate a task')
+  const taskId = card.id.slice('task:'.length)
   if (card.claim) {
-    const { path, version, task_id } = card.claim
+    const { path, version } = card.claim
     update = { kind: 'submit', method: 'PATCH', endpoint: path, body: { claim: true, version },
-      expect: { task: { id: task_id, version: version + 1, assignee: { you: true } } } }
+      expect: { task: { id: taskId, version: version + 1, assignee: { you: true } } } }
   } else if (card.done) {
     update = { kind: 'submit', method: 'POST', endpoint: card.done.path, body: {},
-      expect: { task: { id: card.done.task_id, status: 'done' } } }
+      expect: { task: { id: taskId, status: 'done' } } }
   }
   if (card.when) children.push(text('when:' + card.id, card.when, 'body_text'))
-  if (card.image_url || card.illustration_url) children.push({ id: 'image:' + card.id, kind: 'image',
-    url: card.image_url ?? card.illustration_url!, style: card.image_url ? 'graphic' : 'art' })
+  children.push({ id: 'image:' + card.id, kind: 'image',
+    url: card.image_url ?? todayIllustration[card.icon], style: card.image_url ? 'graphic' : 'art' })
   children.push(text('title:' + card.id, card.headline, 'title'))
   if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
   if (navigate && update) children.splice(0, children.length, {

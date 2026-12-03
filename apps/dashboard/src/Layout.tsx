@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
-import { Image, Pressable, Text, View, type TextStyle, type ViewStyle, type AccessibilityRole } from 'react-native'
+import { Image, Pressable, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle, type AccessibilityRole } from 'react-native'
 import { Plus, ChevronRight, CircleCheck } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
-import type { NotificationOffer } from '../../../shared/today-screen'
+import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DeviceSnapshot, DeviceCommand } from './host'
 import { fontStyle } from './fonts'
 import { WebsitePreview } from './WebsitePreview'
@@ -14,7 +14,7 @@ interface Props {
   styles: DashboardLayout['styles']
   ink: Ink
   origin: string
-  offer: NotificationOffer | null
+  deviceStates?: NotificationSheet['states']
   device?: DeviceSnapshot
   busy: boolean
   action(value: DashboardLayoutAction): void
@@ -44,19 +44,16 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
     textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
   }
 }
-export function showsDeviceOffer(offer: NotificationOffer | null | undefined, device?: DeviceSnapshot) {
-  return Boolean(device && !device.dismissed && !device.registered && offer?.notification_control.states[device.status]?.show_in_offer)
-}
 export function Layout(props: Props) {
-  const { node, styles, ink, device, offer, busy } = props
+  const { node, styles, ink, device, deviceStates, busy } = props
   const [width, setWidth] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
-  const s = node.style ? styles[node.style] ?? {} : {}
+  const s = node.style ? styles[node.style] : {}
+  if (!s) throw new Error('Missing dashboard style ' + node.style)
   const frame = nativeStyle(s, ink)
   const label = textStyle(s, ink)
-  const current = device && offer?.notification_control.states[device.status]
+  const current = device && deviceStates?.[device.status]
   const detail = current?.show_offer_detail ? current.detail : undefined
-  if (node.condition === 'device_offer' && !showsDeviceOffer(offer, device)) return null
   if (node.condition === 'device_detail' && !detail) return null
   if (node.condition === 'device_error' && !device?.error) return null
 
@@ -78,17 +75,20 @@ export function Layout(props: Props) {
     return <Icon size={s.width} color={label.color as string} />
   }
   if (node.kind === 'preview') {
-    const scale = s.preview_scale ?? 1
-    const size = (100 / scale + '%') as `${number}%`
-    const preview = <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0,
-      width: size, height: size, transformOrigin: 'top left', transform: [{ scale }] }}>
+    const viewport = s.preview_viewport_width
+    if (!viewport || !s.image_ratio) throw new Error('The website preview requires a viewport width and aspect ratio')
+    const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)
+    const preview = <View pointerEvents="none" style={width > 0 ? {
+      position: 'absolute', top: 0, left: 0, width: viewport, height: viewport / s.image_ratio,
+      transformOrigin: 'top left', transform: [{ scale: width / viewport }],
+    } : { width: '100%', height: '100%' }}>
       <WebsitePreview embeddingOrigin={props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
     </View>
     const previewStyle = [frame, { overflow: 'hidden' } as const]
-    if (node.action) return <Pressable {...aria} accessibilityRole="link" style={previewStyle} onPress={() => props.action(node.action!)}>
+    if (node.action) return <Pressable {...aria} accessibilityRole="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!)}>
       <View pointerEvents="none" style={{ flex: 1 }}>{preview}</View>
     </Pressable>
-    return <View {...aria} style={previewStyle} pointerEvents="none">{preview}</View>
+    return <View {...aria} style={previewStyle} onLayout={onLayout} pointerEvents="none">{preview}</View>
   }
   if (node.kind === 'grid') {
     const gap = s.gap ?? 0

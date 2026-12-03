@@ -1,7 +1,8 @@
 <template><div ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" /></template>
 
 <script setup lang="ts">
-import { mountDashboard } from '@blawby/dashboard/web'
+import { createDashboardRoot } from '@blawby/dashboard/web'
+import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
 import { authClient } from '~/lib/auth-client'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
@@ -37,7 +38,8 @@ const host: DashboardHost = {
       window.open(url.href, '_blank', 'noopener,noreferrer')
     } else {
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-      await router[action.replace ? 'replace' : 'push'](action.to)
+      const result = await router[action.replace ? 'replace' : 'push'](action.to)
+      if (result && !isNavigationFailure(result, NavigationFailureType.duplicated)) throw result
     }
   },
   async device(command, retry) {
@@ -61,12 +63,16 @@ const host: DashboardHost = {
 onMounted(() => {
   let initialDocument = props.initialDocument
   const initialPath = props.documentPath
-  const stop = watch(() => [props.documentPath, route.fullPath, locale.value, session.value.data?.session.id, colorMode.value], (_, __, cleanup) => {
+  const stop = watch(() => [props.screen, props.documentPath, locale.value, session.value.data?.session.id] as const, (_, __, cleanup) => {
     if (!surface.value || !session.value.data?.session.id) return
-    const unmount = mountDashboard(surface.value, { screen: props.screen, documentPath: props.documentPath, host,
-      initialDocument: initialPath === props.documentPath ? initialDocument : undefined, route: route.fullPath, colorScheme: colorMode.value === 'dark' ? 'dark' : 'light' })
+    const root = createDashboardRoot(surface.value)
+    const first = initialPath === props.documentPath ? initialDocument : undefined
     initialDocument = undefined
-    cleanup(unmount)
+    const stopRender = watchEffect(() => root.render({
+      screen: props.screen, documentPath: props.documentPath, initialDocument: first, host,
+      route: route.fullPath, colorScheme: colorMode.value === 'dark' ? 'dark' : 'light',
+    }))
+    cleanup(() => { stopRender(); root.unmount() })
   }, { immediate: true })
   onBeforeUnmount(stop)
 })

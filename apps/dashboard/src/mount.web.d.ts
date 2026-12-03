@@ -1,2 +1,5 @@
 import type { DashboardProps } from './host'
-export declare function mountDashboard(element: HTMLElement, props: DashboardProps): () => void
+export declare function createDashboardRoot(element: HTMLElement): {
+  render(props: DashboardProps): void
+  unmount(): void
+}

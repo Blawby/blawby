@@ -1,9 +1,10 @@
 import { platformText } from '~/shared/platform-locales'
-import { taskFormReference } from '~/shared/task-form'
+import { taskFormReference, taskFormReturnPath } from '~/shared/task-form'
 import type { AgendaItem } from './dashboard-agenda'
+import { deviceNotificationStates } from './device-notifications'
 import type { BusinessToday, TodayCard, TodayItem } from '~/shared/dashboard-today'
 import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-presentation'
-import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationOffer } from '~/shared/today-screen'
+import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
@@ -45,7 +46,8 @@ function agendaFilters(items: ReturnType<typeof personalAgendaFilters>, range: '
 
 /** The same node tree supplies the controls, their order, artwork, type and interaction to all compact and wide renderers. */
 export function businessTodayScreen(
-  organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday, offer: NotificationOffer | null, locale: string,
+  organizationId: string, slug: string, range: 'today' | 'upcoming', data: BusinessToday,
+  notification: { platforms: NotificationSheet['platforms']; detail: string } | null, locale: string,
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -53,7 +55,7 @@ export function businessTodayScreen(
   const operations: NonNullable<Node['options']> = []
   if (data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
     action: { kind: 'route', to: base + (range === 'today' ? '?create=task' : '?create=task&range=upcoming'),
-      presentation: 'dialog', document: taskFormReference(organizationId, range, locale) } })
+      presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range, locale) } })
   if (data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
     action: { ...route(base + '/bookings/stay/new', 'create_stay'), context: { homes: data.home_context.homes.map(home => ({ ...home })) } } })
   if (operations.length) {
@@ -80,7 +82,7 @@ export function businessTodayScreen(
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
   }
-  const sheet = offer ? notificationSheet(offer, styles, locale) : undefined
+  const sheet = notification ? notificationSheet(notification.platforms, notification.detail, styles, locale) : undefined
   return agendaScreenSchema.parse({
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
     layout: { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
@@ -88,23 +90,25 @@ export function businessTodayScreen(
   })
 }
 
-function notificationSheet(offer: NotificationOffer, styles: DashboardLayout['styles'], locale: string): NonNullable<AgendaScreen['sheet']> {
+function notificationSheet(platforms: NotificationSheet['platforms'], detail: string, styles: DashboardLayout['styles'], locale: string): NotificationSheet {
+  const title = platformText(locale, 'cms_metadata.device_notifications.offer')
   const dismiss = { kind: 'dismiss_notification_offer' } as const
-  styles.bell = { width: offer.image_size, height: offer.image_size, image_fit: 'contain' }
+  styles.bell = { width: 120, height: 120, image_fit: 'contain' }
   return {
-    id: 'notification-offer', role: 'dialog', accessibility_label: offer.title, close_label: platformText(locale, 'cms.close'),
-    compact_below: 640, max_width: offer.max_width, corner_radius: 24, dismiss_action: dismiss,
-    content: { ...group('column', 'notification-offer-content', 'offer', [
-      { kind: 'image', id: 'notification-image', url: offer.image_url, style: 'bell' },
-      { ...text('notification-title', offer.title, 'offer_title'), role: 'heading' },
-      text('notification-detail', offer.detail, 'offer_detail'),
+    id: 'notification-offer', role: 'dialog', accessibility_label: title, close_label: platformText(locale, 'cms.close'),
+    compact_below: 640, max_width: 432, corner_radius: 24, dismiss_action: dismiss,
+    platforms, states: deviceNotificationStates(locale),
+    content: group('column', 'notification-offer-content', 'offer', [
+      { kind: 'image', id: 'notification-image', url: '/images/today/notification-bell.webp', style: 'bell' },
+      { ...text('notification-title', title, 'offer_title'), role: 'heading' },
+      text('notification-detail', detail, 'offer_detail'),
       { kind: 'text', id: 'notification-status', style: 'offer_detail', role: 'status', condition: 'device_detail', binding: 'device_detail' },
       { kind: 'text', id: 'notification-error', style: 'error', role: 'alert', condition: 'device_error', binding: 'device_error' },
       group('column', 'notification-actions', 'actions', [
         { id: 'notification-enable', kind: 'text', style: 'primary', binding: 'device_actions' },
-        { ...text('notification-dismiss', offer.dismiss_label, 'secondary'), action: dismiss },
+        { ...text('notification-dismiss', platformText(locale, 'cms.not_now'), 'secondary'), action: dismiss },
       ]),
-    ]), condition: 'device_offer' },
+    ]),
   }
 }
 
@@ -145,7 +149,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     primary: { ...buttonStyle, background: 'text', foreground: 'background', fill_width: true }, secondary: { ...buttonStyle, fill_width: true },
     site_button: { ...buttonStyle, background: 'text', foreground: 'background' },
     error: { ...type(p.body_size, 400, 21), foreground: 'error' }, empty: { fill_width: true, align: 'center', gap: p.gap },
-    site: { ...surface, max_width: 792, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, preview_scale: 0.5, radius: p.corner_radius },
+    site: { ...surface, max_width: 792, gap: p.gap, align: 'start' }, preview: { fill_width: true, image_ratio: 16 / 9, preview_viewport_width: 1440, radius: p.corner_radius },
   }
   return styles
 }

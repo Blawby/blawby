@@ -29,7 +29,6 @@ export default defineHandler(async event => {
   const feed = todayFeedSchema.parse({ cards: items.map(item => agendaToTodayCard(item, { resolved_at, locale })), resolved_at })
   const today = document === 'true' ? {
     screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items),
-    notification_offer: null,
   } : feed
   return jsonResponse(finalizeRequestMetrics(event, 'account-today', today), {
     headers: { 'cache-control': 'private, no-store' },

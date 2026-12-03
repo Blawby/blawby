@@ -3,7 +3,7 @@ import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, use
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import type { DashboardLayoutAction, DashboardLayoutNode, ExpectedFields } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
-import { Layout, showsDeviceOffer } from './Layout'
+import { Layout } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 import { DocumentForm } from './DocumentForm'
 
@@ -14,13 +14,18 @@ function matches(value: unknown, fields: ExpectedFields): boolean {
     return typeof expected === 'object' ? matches(actual, expected) : actual === expected
   })
 }
-function findDialog(node: DashboardLayoutNode, route?: string): RouteAction | undefined {
+function routeKey(path: string, origin: string) {
+  const url = new URL(path, origin)
+  url.searchParams.sort()
+  return url.origin + url.pathname + url.search
+}
+function findDialog(node: DashboardLayoutNode, route: string, origin: string): RouteAction | undefined {
   const actions = [node.action, ...(node.options ?? []).map(option => option.action)]
   for (const action of actions) {
-    if (action?.kind === 'route' && action.presentation === 'dialog' && action.to === route) return action
+    if (action?.kind === 'route' && action.presentation === 'dialog' && routeKey(action.to, origin) === route) return action
   }
   for (const child of node.children ?? []) {
-    const result = findDialog(child, route)
+    const result = findDialog(child, route, origin)
     if (result) return result
   }
 }
@@ -29,12 +34,14 @@ export function Dashboard({ host, documentPath, route, initialDocument, colorSch
   const [document, setDocument] = useState<TodayScreenResponse>()
   const [device, setDevice] = useState<DeviceSnapshot>()
   const [error, setError] = useState('')
-  const [dialog, setDialog] = useState<RouteAction>()
+  const [nativeDialog, setNativeDialog] = useState<RouteAction>()
+  const consumedRoute = useRef<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const latest = useRef(0)
   const first = useRef(initialDocument)
   const painted = useRef(false)
+  const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   const refresh = useCallback(async () => {
@@ -60,27 +67,33 @@ export function Dashboard({ host, documentPath, route, initialDocument, colorSch
     const timer = setInterval(() => { if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh() }, interval * 1000)
     return () => clearInterval(timer)
   }, [document?.screen.refresh_interval_seconds, refresh])
-  const offer = document?.notification_offer
-  const available = offer && (Platform.OS === 'web' ? Boolean(offer.push.web) : Platform.OS === 'ios' ? offer.push.ios : offer.push.android)
+  const sheet = document?.screen.sheet
+  const platform = Platform.OS
+  const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])
+  const readDevice = useCallback(async () => {
+    const read = ++deviceRevision.current
+    try {
+      const snapshot = await host.device('notificationState')
+      if (read === deviceRevision.current) setDevice(snapshot)
+    } catch (cause) {
+      if (read === deviceRevision.current) setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }, [host])
   useEffect(() => {
     if (!available) { setDevice(undefined); return }
-    let version = 0
-    async function inspect() {
-      const read = ++version
-      try {
-        const result = await host.device('notificationState')
-        if (version === read) setDevice(result)
-      } catch (cause) {
-        if (version === read) setError(cause instanceof Error ? cause.message : String(cause))
-      }
-    }
-    void inspect()
-    const unsubscribe = host.subscribeDevice(() => void inspect())
-    return () => { version++; unsubscribe() }
-  }, [host, available])
+    const unsubscribe = host.subscribeDevice(() => void readDevice())
+    void readDevice()
+    return () => { deviceRevision.current++; unsubscribe() }
+  }, [host, available, readDevice])
+  const routeDialog = document && route
+    ? findDialog(document.screen.layout.header, routeKey(route, host.apiBaseUrl), host.apiBaseUrl)
+    : undefined
+  const dialog = Platform.OS === 'web' ? routeDialog : nativeDialog
   useEffect(() => {
-    if (document && route) setDialog(findDialog(document.screen.layout.header, route))
-  }, [route, document?.screen.layout.header])
+    if (Platform.OS === 'web' || !document || consumedRoute.current === route) return
+    consumedRoute.current = route
+    setNativeDialog(routeDialog)
+  }, [document, route, routeDialog])
 
   async function act(run: () => Promise<void>) {
     if (lock.current) return
@@ -98,27 +111,33 @@ export function Dashboard({ host, documentPath, route, initialDocument, colorSch
           if (Platform.OS === 'web') await host.openRoute(action)
           else setPath(action.document.endpoint)
         } else if (action.document && action.presentation === 'dialog') {
-          setDialog(action)
           if (Platform.OS === 'web') await host.openRoute(action)
+          else setNativeDialog(action)
         } else await host.openRoute(action)
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
         if (!matches(response, action.expect)) throw new Error('The server did not confirm the requested change')
         await refresh()
       } else if (action.kind === 'dismiss_notification_offer') {
-        setDevice(await host.device('dismissNotifications'))
-      } else throw new Error('Unsupported dashboard action ' + action.kind)
+        await updateDevice('dismissNotifications')
+      }
     })
   }
+  async function updateDevice(command: DeviceCommand) {
+    const revision = ++deviceRevision.current
+    const snapshot = await host.device(command, command === 'notificationState')
+    if (deviceRevision.current === revision) setDevice(snapshot)
+    else await readDevice()
+  }
   function deviceAction(command: DeviceCommand) {
-    return act(async () => setDevice(await host.device(command, command === 'notificationState')))
+    return act(() => updateDevice(command))
   }
   const screen = document?.screen
   const ink = screen?.presentation[scheme === 'dark' ? 'dark' : 'light']
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} offer={offer ?? null} device={device}
+      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} deviceStates={sheet?.states} device={device}
       busy={busy} action={perform} deviceAction={deviceAction} />
   }
   function onPaint(_width: number, height: number) {
@@ -126,22 +145,25 @@ export function Dashboard({ host, documentPath, route, initialDocument, colorSch
     painted.current = true
     host.rendered?.().catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
   }
-  const sheet = !dialog && screen?.sheet && showsDeviceOffer(offer, device) ? screen.sheet : undefined
+  const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
-    {error && !sheet ? <Pressable accessibilityRole="button" onPress={() => void refresh()}><Text accessibilityRole="alert" style={{ color: ink?.text, padding: 16 }}>{error}</Text></Pressable> : null}
+    {error && !showSheet ? <Pressable accessibilityRole="button" onPress={() => void refresh()}><Text accessibilityRole="alert" style={{ color: ink?.text, padding: 16 }}>{error}</Text></Pressable> : null}
     {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {renderNode(screen.layout.header)}
       {renderNode(screen.layout.body)}
     </ScrollView> : !error && <ActivityIndicator />}
-    {sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} busy={busy}
+    {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} busy={busy}
       dismiss={() => void perform(sheet.dismiss_action)}>
       {renderNode(sheet.content)}
       {error ? <Text accessibilityRole="alert" style={{ color: ink.text }}>{error}</Text> : null}
     </DocumentSheet>}
     {dialog?.document && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
       close={async (returnTo, saved) => {
-        if (returnTo && Platform.OS === 'web') await host.openRoute({ to: returnTo, presentation: 'page', replace: true })
-        setDialog(undefined)
+        if (Platform.OS === 'web') {
+          const to = returnTo ?? dialog.return_to
+          if (!to) throw new Error('The dialog has no return route')
+          await host.openRoute({ to, presentation: 'page', replace: true })
+        } else setNativeDialog(undefined)
         if (saved) await refresh()
       }} />}
   </View>

@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { Dashboard } from './Dashboard'
 import type { DashboardProps } from './host'
 
-export function mountDashboard(element: HTMLElement, props: DashboardProps) {
+export function createDashboardRoot(element: HTMLElement) {
   const root = createRoot(element)
-  root.render(<Dashboard {...props} />)
-  return () => root.unmount()
+  return {
+    render(props: DashboardProps) { root.render(<Dashboard {...props} />) },
+    unmount() { root.unmount() },
+  }
 }

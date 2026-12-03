@@ -79,7 +79,14 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
   }
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const color = ink?.text
-  function cancel() { if (!locked.current) void close(doc?.form.return_to) }
+  async function cancel() {
+    if (locked.current) return
+    locked.current = true
+    setBusy(true)
+    try { await close(doc?.form.return_to) }
+    catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)) }
+    finally { locked.current = false; setBusy(false) }
+  }
   return <Modal visible accessibilityLabel={doc?.title} animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
     <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: ink?.background }} contentContainerStyle={{ padding: 24, gap: 16 }}>
       {doc ? <><Text accessibilityRole="header" style={{ color, fontSize: 24, fontWeight: '600' }}>{doc.title}</Text>

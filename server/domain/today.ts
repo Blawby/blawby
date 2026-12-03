@@ -23,7 +23,7 @@ import { prepareStayHomesDocument } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
 import { notificationCategoryLabels } from '~/shared/notification-categories'
-import { deviceNotificationControl, devicePushConfiguration } from '~/server/utils/device-notifications'
+import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
 import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
 import { turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
 
@@ -407,28 +407,16 @@ async function presentToday(
   const published = input.document && range === 'today' &&
     (supportingResults[0]!.results[0] as { published: number } | undefined)?.published === 1
   const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || published)
-  const push = input.document && input.presentation?.notificationOffers ? devicePushConfiguration(input.presentation.env) : null
-  const notificationOffer = push && (push.web || push.ios || push.android) && range === 'today' && !native?.query.kind && !native?.query.location_id
+  const platforms = input.document && input.presentation?.notificationOffers ? configuredNotificationPlatforms(input.presentation.env) : null
+  const notification = platforms && (platforms.web || platforms.ios || platforms.android) && range === 'today' && !native?.query.kind && !native?.query.location_id
     && viewer.onboarding_status === 'active' && (viewer.status === 'active' || viewer.status === 'inactive')
     && (!administration || !quiet || connectedHome || publishedAndReady)
-    ? (() => {
-      const notificationControl = deviceNotificationControl(locale)
-      return {
-        push,
-        title: platformText(locale, 'cms_metadata.device_notifications.offer'),
+    ? {
+        platforms,
         detail: !manage ? platformText(locale, 'cms_metadata.device_notifications.assigned')
           : viewer.vertical === 'agency' ? platformText(locale, 'cms_metadata.device_notifications.inquiry')
             : platformText(locale, 'cms_metadata.device_notifications.category', { category: notificationCategoryLabels(viewer.vertical ? [viewer.vertical] : [], locale).reservations_bookings.toLocaleLowerCase(locale) }),
-        image_url: '/images/today/notification-bell.webp',
-        enable_label: notificationControl.states.off.actions[0]!.label,
-        dismiss_label: platformText(locale, 'cms.not_now'),
-        image_size: 120,
-        max_width: 432,
-        button: notificationControl.button,
-        presentation: notificationControl.presentation,
-        notification_control: notificationControl,
       }
-    })()
     : null
   const opportunities = (range === 'today' || quiet ? suggestions : []).filter(step => quiet || step.id.startsWith('payments.connect:') || step.id.startsWith('product.create:') || step.id.startsWith('product.readiness:')).slice(0, 3)
   for (const [index, step] of opportunities.entries()) {
@@ -484,9 +472,8 @@ async function presentToday(
   const feed = { ...response, website }
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
-      viewer.organization_id, viewer.slug, range, feed, notificationOffer, locale,
+      viewer.organization_id, viewer.slug, range, feed, notification, locale,
     ),
-    notification_offer: notificationOffer,
   } : null
   return { ...feed, document,
     ...(sections ? { tasks: sections, opportunities: privateSite ? opportunities.slice(0, 3) : opportunities, opportunity_issues: [] } : {}),

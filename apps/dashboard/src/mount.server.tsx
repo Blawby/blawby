@@ -11,7 +11,7 @@ export function renderToday(document: TodayScreenResponse, origin: string) {
   const interactive = () => { throw new Error('Dashboard actions require the browser host') }
   const html = renderToStaticMarkup(<View style={{ alignItems: 'center' }}>
     {[layout.header, layout.body].map(node => <Layout key={node.id} node={node} styles={layout.styles}
-      ink={ink} origin={origin} offer={document.notification_offer} busy={false} action={interactive} deviceAction={interactive} />)}
+      ink={ink} origin={origin} busy={false} action={interactive} deviceAction={interactive} />)}
   </View>)
   // React Native Web exposes the compiled rules alongside its server-rendered markup.
   const sheet = (StyleSheet as typeof StyleSheet & { getSheet(): { id: string; textContent: string } }).getSheet()

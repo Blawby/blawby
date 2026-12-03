@@ -1,10 +1,10 @@
 import React, { useRef, type ReactNode } from 'react'
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { X } from './Glyphs'
-import type { AgendaScreen } from '../../../shared/today-screen'
+import type { NotificationSheet } from '../../../shared/today-screen'
 
 export function DocumentSheet({ sheet, background, foreground, busy, dismiss, children }: {
-  sheet: NonNullable<AgendaScreen['sheet']>
+  sheet: NotificationSheet
   background: string
   foreground: string
   busy: boolean

@@ -1,7 +1,11 @@
 <template>
   <ClientOnly>
     <ExpoDashboardHost screen="today" :document-path="documentPath" :initial-document="firstRead" />
-    <template #fallback><div class="min-w-0 flex-1" v-html="markup" /></template>
+    <template #fallback>
+      <!-- React DOM escapes the document values while rendering the shared Expo layout. -->
+      <!-- eslint-disable-next-line vue/no-v-html -->
+      <div class="min-w-0 flex-1" v-html="markup" />
+    </template>
   </ClientOnly>
 </template>
 

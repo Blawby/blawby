@@ -638,16 +638,14 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'update_google_ads_conversion_action',
-    description: 'Update a Google Ads conversion action’s goal setting (primary_for_goal), whether it counts in the Conversions column (include_in_conversions_metric), status (ENABLED or HIDDEN) or name.',
+    description: 'Update a Google Ads conversion action’s goal setting (primary_for_goal: true for Primary, false for Secondary) or name.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
     required: ['conversion_action_id'],
     inputSchema: {
       conversion_action_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric conversion action ID from list_conversion_actions.' },
-      status: { type: 'string', enum: ['ENABLED', 'HIDDEN'] },
-      primary_for_goal: { type: 'boolean' },
-      include_in_conversions_metric: { type: 'boolean' },
+      primary_for_goal: { type: 'boolean', description: 'True for Primary conversion action, false for Secondary.' },
       name: { type: 'string', minLength: 1, maxLength: 100 },
     },
     outputSchema: object({ conversion_action_id: string, resource_names: array(string) }),
@@ -982,9 +980,7 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     const connection = await resolveGoogleAdsCredentials(ctx)
     const updated = await updateGoogleAdsConversionAction(connection, {
       conversionActionId: requiredString(args, 'conversion_action_id'),
-      status: (optionalString(args, 'status') ?? undefined) as 'ENABLED' | 'HIDDEN' | undefined,
       primaryForGoal: typeof args.primary_for_goal === 'boolean' ? args.primary_for_goal : undefined,
-      includeInConversionsMetric: typeof args.include_in_conversions_metric === 'boolean' ? args.include_in_conversions_metric : undefined,
       name: optionalString(args, 'name') ?? undefined,
     })
     await recordGoogleAdsMutationEvent(ctx, {

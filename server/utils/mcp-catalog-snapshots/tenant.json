@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a806a9d6d08532e898dc40e7479d319048b3fab0ab038a78014d1b03279a19f8",
-  "documentationFingerprint": "sha256:4f9a93610a03cf5459cada33e5bc3593afd8a3b9b95749dbb53291aa4b5cfee6",
+  "fingerprint": "sha256:f8f1e74f2abfc06d10c8a7909753af90b0fcbf2569ae523169956e28484f0500",
+  "documentationFingerprint": "sha256:aaa85c85c007f4de8fd4cbd185f7ac261dc49688bdea24b947b0d232225d6fee",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -123362,7 +123362,7 @@
     {
       "name": "update_google_ads_conversion_action",
       "title": "Update Google Ads conversion action",
-      "description": "Update a Google Ads conversion action’s goal setting (primary_for_goal), whether it counts in the Conversions column (include_in_conversions_metric), status (ENABLED or HIDDEN) or name.",
+      "description": "Update a Google Ads conversion action’s goal setting (primary_for_goal: true for Primary, false for Secondary) or name.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -123370,9 +123370,6 @@
             "description": "Numeric conversion action ID from list_conversion_actions.",
             "pattern": "^[0-9]+$",
             "type": "string"
-          },
-          "include_in_conversions_metric": {
-            "type": "boolean"
           },
           "name": {
             "maxLength": 100,
@@ -123386,14 +123383,8 @@
             "type": "string"
           },
           "primary_for_goal": {
+            "description": "True for Primary conversion action, false for Secondary.",
             "type": "boolean"
-          },
-          "status": {
-            "enum": [
-              "ENABLED",
-              "HIDDEN"
-            ],
-            "type": "string"
           }
         },
         "required": [

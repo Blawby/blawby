@@ -1040,28 +1040,61 @@ export async function listGoogleAdsKeywords(
       negative?: boolean
       keyword?: { text?: string; matchType?: string }
     }
+  }
+  type KeywordMetricRow = {
+    adGroupCriterion?: { criterionId?: string | number }
     metrics?: { impressions?: string | number; clicks?: string | number; costMicros?: string | number; conversions?: string | number }
   }
 
-  const agRows = await searchGoogleAdsRows<AdGroupKwRow>(connection, `
-    SELECT campaign.id, campaign.name, ad_group.id, ad_group.name,
-      ad_group_criterion.criterion_id, ad_group_criterion.resource_name, ad_group_criterion.status, ad_group_criterion.negative,
-      ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type,
-      metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions
-    FROM ad_group_criterion
-    WHERE ${filters.join(' AND ')}
-    ORDER BY metrics.impressions DESC, ad_group_criterion.criterion_id DESC
-    LIMIT 500
-  `, 'Google Ads list keywords failed')
+  // Google Ads v25 rejects metrics.* on FROM ad_group_criterion, so criteria metadata and
+  // positive-keyword metrics from keyword_view are queried cleanly and joined by criterionId.
+  const metricFilters = ["ad_group_criterion.type = 'KEYWORD'", "ad_group_criterion.status != 'REMOVED'", "ad_group.status != 'REMOVED'", "campaign.status != 'REMOVED'"]
+  if (input.campaignId) metricFilters.push(`campaign.id = ${requireNumericId(input.campaignId, 'campaign_id')}`)
+  if (input.adGroupId) metricFilters.push(`ad_group.id = ${requireNumericId(input.adGroupId, 'ad_group_id')}`)
+  if (input.status && input.status !== 'ALL') metricFilters.push(`ad_group_criterion.status = '${input.status}'`)
+
+  const [agRows, metricRows] = await Promise.all([
+    searchGoogleAdsRows<AdGroupKwRow>(connection, `
+      SELECT campaign.id, campaign.name, ad_group.id, ad_group.name,
+        ad_group_criterion.criterion_id, ad_group_criterion.resource_name, ad_group_criterion.status, ad_group_criterion.negative,
+        ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type
+      FROM ad_group_criterion
+      WHERE ${filters.join(' AND ')}
+      ORDER BY ad_group_criterion.criterion_id DESC
+      LIMIT 500
+    `, 'Google Ads list keywords failed'),
+    searchGoogleAdsRows<KeywordMetricRow>(connection, `
+      SELECT ad_group_criterion.criterion_id,
+        metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions
+      FROM keyword_view
+      WHERE ${metricFilters.join(' AND ')}
+      ORDER BY metrics.impressions DESC
+      LIMIT 500
+    `, 'Google Ads list keyword metrics failed'),
+  ])
+
+  const metricsByCriterion = new Map<string, { impressions: number; clicks: number; costMicros: number; conversions: number }>()
+  for (const row of metricRows) {
+    const id = row.adGroupCriterion?.criterionId ? String(row.adGroupCriterion.criterionId) : null
+    if (!id) continue
+    metricsByCriterion.set(id, {
+      impressions: Number(row.metrics?.impressions ?? 0),
+      clicks: Number(row.metrics?.clicks ?? 0),
+      costMicros: Number(row.metrics?.costMicros ?? 0),
+      conversions: Number(row.metrics?.conversions ?? 0),
+    })
+  }
 
   const items: GoogleAdsKeywordItem[] = agRows.map((row) => {
     const criterion = row.adGroupCriterion
     if (!row.campaign?.id || !row.adGroup?.id || !criterion?.criterionId || !criterion.keyword?.text || !criterion.keyword.matchType || !criterion.status) {
       throw new Error('Google Ads returned an incomplete keyword row')
     }
+    const criterionId = String(criterion.criterionId)
+    const m = metricsByCriterion.get(criterionId)
     return {
       scope: 'ad_group',
-      criterionId: String(criterion.criterionId),
+      criterionId,
       resourceName: criterion.resourceName ?? `customers/${cleanCustomerId(connection.customerId)}/adGroupCriteria/${row.adGroup.id}~${criterion.criterionId}`,
       campaignId: String(row.campaign.id),
       campaignName: row.campaign.name ?? '',
@@ -1071,10 +1104,10 @@ export async function listGoogleAdsKeywords(
       matchType: criterion.keyword.matchType,
       status: criterion.status,
       negative: criterion.negative ?? false,
-      impressions: Number(row.metrics?.impressions ?? 0),
-      clicks: Number(row.metrics?.clicks ?? 0),
-      costMicros: Number(row.metrics?.costMicros ?? 0),
-      conversions: Number(row.metrics?.conversions ?? 0),
+      impressions: m?.impressions ?? 0,
+      clicks: m?.clicks ?? 0,
+      costMicros: m?.costMicros ?? 0,
+      conversions: m?.conversions ?? 0,
     }
   })
 
@@ -1514,27 +1547,18 @@ export async function upsertGoogleAdsCampaignSitelinks(
   return { campaignId: input.campaignId, resourceNames, requestId }
 }
 
-/** Updates a Google Ads conversion action's goal priority, Conversions inclusion, status or name. */
+/** Updates a Google Ads conversion action's goal priority (`primaryForGoal`) or name. */
 export async function updateGoogleAdsConversionAction(
   connection: GoogleAdsConnection,
-  input: { conversionActionId: string; status?: 'ENABLED' | 'HIDDEN'; primaryForGoal?: boolean; includeInConversionsMetric?: boolean; name?: string },
+  input: { conversionActionId: string; primaryForGoal?: boolean; name?: string },
 ) {
   requireNumericId(input.conversionActionId, 'conversion_action_id')
   const cid = cleanCustomerId(connection.customerId)
   const update: Record<string, unknown> = { resourceName: `customers/${cid}/conversionActions/${input.conversionActionId}` }
   const mask: string[] = []
-  if (input.status !== undefined) {
-    if (input.status !== 'ENABLED' && input.status !== 'HIDDEN') throw new HTTPError({ statusCode: 400, message: 'Conversion action status must be ENABLED or HIDDEN' })
-    update.status = input.status
-    mask.push('status')
-  }
   if (input.primaryForGoal !== undefined) {
     update.primaryForGoal = input.primaryForGoal
     mask.push('primaryForGoal')
-  }
-  if (input.includeInConversionsMetric !== undefined) {
-    update.includeInConversionsMetric = input.includeInConversionsMetric
-    mask.push('includeInConversionsMetric')
   }
   if (input.name !== undefined) {
     const trimmed = input.name.trim()
@@ -1542,7 +1566,7 @@ export async function updateGoogleAdsConversionAction(
     update.name = trimmed
     mask.push('name')
   }
-  if (!mask.length) throw new HTTPError({ statusCode: 400, message: 'Supply at least one conversion action field to update' })
+  if (!mask.length) throw new HTTPError({ statusCode: 400, message: 'Supply primary_for_goal or name to update' })
   const { resourceNames, requestId } = await mutateGoogleAds(connection, [{ conversionActionOperation: { update, updateMask: mask.join(',') } }], 'Google Ads update conversion action failed')
   return { conversionActionId: input.conversionActionId, resourceNames, requestId }
 }

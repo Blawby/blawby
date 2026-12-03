@@ -101,13 +101,17 @@
         </div>
       </header>
 
-      <ExpoDashboardHost
-        v-if="view === 'homes'"
-        screen="all_homes"
-        :document-path="allHomesPath"
-        :initial-document="allHomesInitial"
-        class="min-h-0 flex-1"
-      />
+      <ClientOnly v-if="view === 'homes'">
+        <ExpoDashboardHost
+          screen="all_homes"
+          :document-path="allHomesPath"
+          :initial-document="allHomesInitial"
+          class="min-h-0 flex-1"
+        />
+        <template #fallback>
+          <DashboardContentLoading :label="$t('cms.loading_calendar')" />
+        </template>
+      </ClientOnly>
       <CalendarGrid v-else-if="view === 'places'" />
       <template v-else-if="view !== 'year'">
         <DashboardContentLoading v-if="month.status === 'loading'" :label="$t('cms.loading_month')" />
@@ -316,6 +320,7 @@ import AgendaRow from '~/lib/components/workspace/dashboard/AgendaRow.vue'
 import { dashboardGutterClass } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 import AgendaFilters from './AgendaFilters.vue'
 import CalendarGrid from './CalendarGrid.vue'
+import ExpoDashboardHost from './ExpoDashboardHost.client.vue'
 import { closureOnDate, getDateIntervals, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, localNow } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'

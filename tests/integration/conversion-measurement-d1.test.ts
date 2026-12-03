@@ -145,6 +145,14 @@ test('consent is enforced for GA delivery and withdrawal erases stored identifie
       country: null, region: null, city: null, locationId: null, pageId: null, pageType: null, recipe: null, now: '2026-09-10T03:01:00.000Z' })
     assert.deepEqual(await zarazPageviewDelivery(db, { ...handoff, eventId: 'declined-pageview', cookieHeader: `kc_analytics_consent=${encodeURIComponent('{"kc_analytics":false}')}` }), { dispatch: false, status: 'consent_rejected' })
     assert.equal((await readGa4Delivery(db, 'declined-pageview'))?.status, 'consent_rejected')
+    assert.equal(await recordZarazPageviewReceipt(db, { ...handoff, eventId: 'declined-pageview', status: 'dispatched' }), false)
+    // A visitor who has not yet decided is pending (no_consent_context) and transitions forward once consent is accepted on that page.
+    await recordTenantPageview(db, { eventId: 'pending-pageview', organizationId: 'org-platform', timezone: 'Asia/Bangkok', sessionId: SESSION, visitorId: VISITOR,
+      pagePath: '/landing?gclid=test', locale: 'en', referrerHost: null, attribution: {}, internalHosts: ['platform.example'], userAgent: 'Desktop', ipHash: 'h',
+      country: null, region: null, city: null, locationId: null, pageId: null, pageType: null, recipe: null, now: '2026-09-10T03:02:00.000Z' })
+    assert.deepEqual(await zarazPageviewDelivery(db, { ...handoff, eventId: 'pending-pageview', cookieHeader: '' }), { dispatch: false, status: 'no_consent_context' })
+    assert.equal(await recordZarazPageviewReceipt(db, { ...handoff, eventId: 'pending-pageview', status: 'dispatched' }), true)
+    assert.equal((await readGa4Delivery(db, 'pending-pageview'))?.status, 'dispatched')
     // The native events exist regardless of the consent decision.
     assert.equal(await db.prepare("SELECT count(*) FROM analytics_events WHERE json_extract(payload_json, '$.event_name') = 'sign_up'").first('count(*)'), 2)
     const accepted = await recordAndDeliverConversion({ GA4_API_SECRET: 'secret' }, db, request('{"kc_analytics":true}'), { ...signup('user-c') })

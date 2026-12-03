@@ -5,11 +5,12 @@ import { INSIGHTS_KINDS, INSIGHTS_PAGES, INSIGHTS_STORED_PAGE_IDS, insightsPageS
 import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, optionalString } from './execution'
 import { readInsightsPage } from '~/server/domain/insights'
-import { queryFirst } from '~/server/db'
+import { queryAll, queryFirst } from '~/server/db'
 import { HTTPError } from 'nitro'
 import { readIntegration } from '~/server/utils/organization-integrations'
 import { linkedAccountAccessToken } from '~/server/utils/auth'
-import { runGa4Report, type Ga4ReportInput } from '~/server/utils/google-analytics'
+import { getGa4PropertyConfig, runGa4RealtimeReport, runGa4Report, type Ga4ReportInput } from '~/server/utils/google-analytics'
+import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { querySearchAnalytics, type SearchAnalyticsInput } from '~/server/utils/google-search-console'
 import { getTranscript, getVideo, listUploads, youtubeAccess } from '~/server/utils/youtube'
 
@@ -76,6 +77,88 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
         }, required: ['dimensions', 'metrics'] } },
       },
       required: ['property_id', 'time_zone', 'currency', 'row_count', 'property_quota', 'rows'],
+    },
+  }),
+  organizationTool({
+    name: 'query_google_analytics_realtime',
+    description: 'Run a realtime report (last 30 minutes) on the connected Google Analytics 4 property for activeUsers, screenPageViews, eventCount or keyEvents by eventName, unifiedScreenName, country, platform or minutesAgo.',
+    domain: 'analytics',
+    minimumRole: 'admin',
+    required: ['metrics'],
+    inputSchema: {
+      dimensions: { type: 'array', maxItems: 9, items: { type: 'string', pattern: '^[A-Za-z0-9_:]+$' } },
+      metrics: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: '^[A-Za-z0-9_:]+$' } },
+      filters: { type: 'array', maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['dimension', 'match', 'value'], properties: {
+        dimension: { type: 'string', pattern: '^[A-Za-z0-9_:]+$' },
+        match: { type: 'string', enum: ['EXACT', 'BEGINS_WITH', 'ENDS_WITH', 'CONTAINS', 'FULL_REGEXP'] },
+        value: { type: 'string', maxLength: 500 },
+      } } },
+      minute_ranges: { type: 'array', maxItems: 4, items: { type: 'object', additionalProperties: false, properties: {
+        start_minutes_ago: { type: 'integer', minimum: 0, maximum: 29 },
+        end_minutes_ago: { type: 'integer', minimum: 0, maximum: 29 },
+        name: { type: 'string', maxLength: 40 },
+      } } },
+      limit: { type: 'integer', minimum: 1, maximum: 10000 },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        property_id: string,
+        row_count: { type: 'integer' },
+        property_quota: { type: ['object', 'null'] },
+        rows: { type: 'array', items: { type: 'object', properties: {
+          dimensions: { type: 'object', additionalProperties: string }, metrics: { type: 'object', additionalProperties: { type: 'number' } },
+        }, required: ['dimensions', 'metrics'] } },
+      },
+      required: ['property_id', 'row_count', 'property_quota', 'rows'],
+    },
+  }),
+  organizationTool({
+    name: 'get_google_analytics_config',
+    description: 'Inspect the connected Google Analytics 4 property configuration via Admin API: property metadata, web data streams (including measurement IDs), configured key events (conversions), Google Ads links and Blawby’s stored GA4 integration.',
+    domain: 'analytics',
+    minimumRole: 'admin',
+    outputSchema: {
+      type: 'object',
+      properties: {
+        integration: {
+          type: 'object',
+          properties: { property_id: string, property_name: nullableString, measurement_id: nullableString },
+          required: ['property_id', 'property_name', 'measurement_id'],
+        },
+        property: {
+          type: 'object',
+          properties: { property_id: string, display_name: nullableString, time_zone: nullableString, currency_code: nullableString, industry_category: nullableString },
+          required: ['property_id', 'display_name', 'time_zone', 'currency_code', 'industry_category'],
+        },
+        data_streams: { type: 'array', items: { type: 'object', properties: {
+          stream_id: nullableString, display_name: nullableString, type: nullableString, measurement_id: nullableString, default_uri: nullableString,
+        }, required: ['stream_id', 'display_name', 'type', 'measurement_id', 'default_uri'] } },
+        key_events: { type: 'array', items: { type: 'object', properties: {
+          event_name: nullableString, counting_method: nullableString, default_value: { type: ['number', 'null'] }, default_currency: nullableString, create_time: nullableString,
+        }, required: ['event_name', 'counting_method', 'default_value', 'default_currency', 'create_time'] } },
+        google_ads_links: { type: 'array', items: { type: 'object', properties: {
+          resource_name: nullableString, customer_id: nullableString, ads_personalization_enabled: { type: ['boolean', 'null'] }, create_time: nullableString,
+        }, required: ['resource_name', 'customer_id', 'ads_personalization_enabled', 'create_time'] } },
+      },
+      required: ['integration', 'property', 'data_streams', 'key_events', 'google_ads_links'],
+    },
+  }),
+  organizationTool({
+    name: 'reconcile_analytics_tracking',
+    description: 'Reconcile Cloudflare Zaraz analytics triggers and host isolation for this organization, and return this organization’s configured measurement ID, active public hostnames and 7-day native GA4 delivery status summary.',
+    domain: 'analytics',
+    minimumRole: 'admin',
+    outputSchema: {
+      type: 'object',
+      properties: {
+        organization_id: string,
+        measurement_id: nullableString,
+        hostnames: { type: 'array', items: string },
+        zaraz: { type: 'object', properties: { status: string, updated: { type: 'boolean' } }, required: ['status', 'updated'] },
+        pageview_delivery_7d: { type: 'array', items: { type: 'object', properties: { status: string, count: { type: 'integer' } }, required: ['status', 'count'] } },
+      },
+      required: ['organization_id', 'measurement_id', 'hostnames', 'zaraz', 'pageview_delivery_7d'],
     },
   }),
   organizationTool({
@@ -203,6 +286,52 @@ export async function handleAnalyticsTools(ctx: McpExecutorContext): Promise<unk
       offset: args.offset ?? 0,
     })
     return { property_id: target, time_zone: report.timeZone, currency: report.currencyCode, row_count: report.rowCount, property_quota: report.propertyQuota, rows: report.rows }
+  }
+  if (ctx.toolName === 'query_google_analytics_realtime') {
+    const { accessToken, target } = await googleReportAccess(ctx, 'google_analytics')
+    const args = ctx.args as { dimensions?: string[]; metrics: string[]; filters?: Ga4ReportInput['filters']; minute_ranges?: Array<{ start_minutes_ago?: number; end_minutes_ago?: number; name?: string }>; limit?: number }
+    const report = await runGa4RealtimeReport(accessToken, target, {
+      dimensions: args.dimensions ?? [],
+      metrics: args.metrics,
+      filters: args.filters ?? [],
+      minuteRanges: args.minute_ranges?.map(r => ({ startMinutesAgo: r.start_minutes_ago, endMinutesAgo: r.end_minutes_ago, name: r.name })),
+      limit: args.limit ?? 100,
+    })
+    return { property_id: target, row_count: report.rowCount, property_quota: report.propertyQuota, rows: report.rows }
+  }
+  if (ctx.toolName === 'get_google_analytics_config') {
+    const integration = await readIntegration(ctx.organization.db, ctx.organization.organizationId, 'google_analytics')
+    const { accessToken, target } = await googleReportAccess(ctx, 'google_analytics')
+    const config = await getGa4PropertyConfig(accessToken, target)
+    return {
+      integration: {
+        property_id: target,
+        property_name: integration?.target_name ?? null,
+        measurement_id: integration?.measurement_id ?? null,
+      },
+      ...config,
+    }
+  }
+  if (ctx.toolName === 'reconcile_analytics_tracking') {
+    const zaraz = await reconcileZarazAnalytics(ctx.organization.env, ctx.organization.db)
+    const [integration, domains, delivery] = await Promise.all([
+      readIntegration(ctx.organization.db, ctx.organization.organizationId, 'google_analytics'),
+      queryAll<{ domain: string }>(ctx.organization.db, `SELECT domain FROM organization_domains WHERE organization_id = ? AND status = 'active' ORDER BY domain`, [ctx.organization.organizationId]),
+      queryAll<{ status: string | null; count: number }>(ctx.organization.db, `
+        SELECT COALESCE(json_extract(payload_json, '$.ga4_delivery.status'), 'unrecorded') AS status, COUNT(*) AS count
+        FROM analytics_events
+        WHERE organization_id = ? AND kind = 'pageview' AND created_at >= datetime('now', '-7 days')
+        GROUP BY COALESCE(json_extract(payload_json, '$.ga4_delivery.status'), 'unrecorded')
+        ORDER BY count DESC
+      `, [ctx.organization.organizationId]),
+    ])
+    return {
+      organization_id: ctx.organization.organizationId,
+      measurement_id: integration?.measurement_id ?? null,
+      hostnames: domains.map(row => row.domain.toLowerCase()),
+      zaraz: { status: zaraz.status, updated: zaraz.updated },
+      pageview_delivery_7d: delivery.map(row => ({ status: row.status ?? 'unrecorded', count: Number(row.count) })),
+    }
   }
   if (ctx.toolName === 'query_search_console') {
     const { accessToken, target } = await googleReportAccess(ctx, 'google_search_console')

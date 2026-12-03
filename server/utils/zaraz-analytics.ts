@@ -31,6 +31,7 @@ interface ZarazAction {
   firingTriggers: string[]
   blockingTriggers?: string[]
   enabled: boolean
+  data?: Record<string, unknown>
 }
 
 interface ZarazTool {
@@ -228,6 +229,17 @@ function makeTenantTracksTrigger(name: string, hostnames: string[], baseAllTrack
   }
 }
 
+function makeTenantOtherHostsTrigger(name: string, hostnames: string[]): ZarazTrigger {
+  return {
+    name,
+    description: 'Blocks this tenant GA4 tool (including ecommerce) on other hostnames',
+    loadRules: [
+      { id: 'kc-exclude-other-hosts', match: '{{ system.page.url.hostname }}', op: 'NOT_MATCH_REGEX', value: tenantPageLocationRegex(hostnames) },
+    ],
+    excludeRules: [],
+  }
+}
+
 function firingTriggersForAction(action: ZarazAction, pageviewKey: string, tracksKey: string): string[] {
   // A page view is sent to GA only when the collector reports that the native pageview was accepted;
   // Zaraz's own automatic pageview trigger (page load and history changes) never fires it.
@@ -236,19 +248,30 @@ function firingTriggersForAction(action: ZarazAction, pageviewKey: string, track
   return action.firingTriggers?.length ? action.firingTriggers : [pageviewKey]
 }
 
+function cleanActionData(key: string, data: Record<string, unknown> | undefined) {
+  if (!data || key !== 'AllTracks' || !('conversion' in data)) return data
+  const cleaned = Object.fromEntries(Object.entries(data).filter(([field]) => field !== 'conversion'))
+  return Object.keys(cleaned).length ? cleaned : undefined
+}
+
 function scopeActionsToTrigger(actions: Record<string, ZarazAction> | undefined, pageviewKey: string, tracksKey: string) {
   const source = actions && Object.keys(actions).length
     ? actions
     : { AllPageviews: { actionType: 'pageview', firingTriggers: [], enabled: true } }
-  return Object.fromEntries(Object.entries(source).map(([key, action]) => [
-    key,
-    {
-      ...action,
-      firingTriggers: firingTriggersForAction(action, pageviewKey, tracksKey),
-      blockingTriggers: [],
-      enabled: action.enabled !== false,
-    },
-  ]))
+  return Object.fromEntries(Object.entries(source).map(([key, action]) => {
+    const data = cleanActionData(key, action.data as Record<string, unknown> | undefined)
+    const { data: _rawData, ...rest } = action
+    return [
+      key,
+      {
+        ...rest,
+        ...(data !== undefined ? { data } : {}),
+        firingTriggers: firingTriggersForAction(action, pageviewKey, tracksKey),
+        blockingTriggers: [],
+        enabled: action.enabled !== false,
+      },
+    ]
+  }))
 }
 
 function isGa4Tool(tool: ZarazTool | undefined): tool is ZarazTool {
@@ -278,6 +301,7 @@ function upsertGa4Tool(
     measurementId: string
     pageviewTriggerKey: string
     tracksTriggerKey: string
+    blockingTriggers: string[]
     existing?: ZarazTool
     template?: ZarazTool
   },
@@ -299,7 +323,7 @@ function upsertGa4Tool(
     defaultPurpose: ZARAZ_ANALYTICS_PURPOSE_ID,
     vendorName: GOOGLE_VENDOR_NAME,
     vendorPolicyUrl: GOOGLE_VENDOR_POLICY_URL,
-    blockingTriggers: [],
+    blockingTriggers: input.blockingTriggers,
     actions: scopeActionsToTrigger(existing?.actions ?? template?.actions, input.pageviewTriggerKey, input.tracksTriggerKey),
   }
 }
@@ -330,13 +354,16 @@ function upsertTenantZarazAnalytics(
   }
   const key = tenantKey(input.organizationId)
   const tracksKey = `${key}-tracks`
+  const otherHostsKey = `${key}-other-hosts`
   config.triggers[key] = makeTenantPageviewTrigger(`Tenant native pageview accepted (${input.organizationId})`, input.hostnames)
   config.triggers[tracksKey] = makeTenantTracksTrigger(`Tenant tracks (${input.organizationId})`, input.hostnames, allTracks)
+  config.triggers[otherHostsKey] = makeTenantOtherHostsTrigger(`Tenant host guard (${input.organizationId})`, input.hostnames)
   upsertGa4Tool(config, key, {
     name: `Tenant GA4 (${input.organizationId})`,
     measurementId: input.measurementId,
     pageviewTriggerKey: key,
     tracksTriggerKey: tracksKey,
+    blockingTriggers: [otherHostsKey],
     existing: config.tools[key],
     template,
   })
@@ -419,7 +446,7 @@ export function reconcileZarazAnalyticsConfig(
   const desiredToolKeys = new Set(input.tenants.map(tenant => tenantKey(tenant.organizationId)))
   const desiredTriggerKeys = new Set(input.tenants.flatMap(tenant => {
     const k = tenantKey(tenant.organizationId)
-    return [k, `${k}-tracks`]
+    return [k, `${k}-tracks`, `${k}-other-hosts`]
   }))
 
   // The product page's ecommerce events (Product Viewed, Checkout Started)

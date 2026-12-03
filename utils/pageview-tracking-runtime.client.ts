@@ -78,13 +78,14 @@ export function registerPageviewTracking() {
   // The referrer is the browser's for the first page only; later pages are internal navigations.
   const observe = (target: Pick<RouteLocationNormalized, 'path' | 'fullPath'>, initial: boolean): TrackedPage => {
     const eventId = crypto.randomUUID()
+    const referrerHost = initial ? normalizeReferrerHost(document.referrer) : null
     const page: TrackedPage = {
       eventId, path: target.path, fullPath: target.fullPath, enteredAt: Date.now(),
-      durationSent: false, pageview: null, pageviewReady: Promise.resolve(false),
+      durationSent: false, referrer: initial && document.referrer ? document.referrer : null,
+      pageview: null, pageviewReady: Promise.resolve(false),
     }
     if (!isTracked(target.path) || nuxtApp.payload.error) return page
     const attribution = readAttributionParams(new URL(target.fullPath, window.location.origin).searchParams)
-    const referrerHost = initial ? normalizeReferrerHost(document.referrer) : null
     page.pageview = {
       event_id: eventId,
       event_type: 'pageview',

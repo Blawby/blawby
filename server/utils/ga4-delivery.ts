@@ -67,10 +67,11 @@ export async function zarazPageviewDelivery(db: DbClient, input: { eventId: stri
   return { dispatch: false, status }
 }
 
-/** The browser's receipt for a handed-over pageview: dispatched means Zaraz accepted it, not Google acknowledgement. One receipt per pageview. */
+/** The browser's receipt for a handed-over pageview: dispatched means Zaraz accepted it, not Google acknowledgement. Transitions forward from missing or awaiting-consent (`no_consent_context`). */
 export async function recordZarazPageviewReceipt(db: DbClient, input: { eventId: string; organizationId: string; sessionId: string; status: 'dispatched' | 'failed' }): Promise<boolean> {
   const result = await execute(db, `UPDATE analytics_events SET payload_json = json_set(payload_json, '$.ga4_delivery', json(?))
-    WHERE id = ? AND organization_id = ? AND session_id = ? AND kind = 'pageview' AND json_extract(payload_json, '$.ga4_delivery') IS NULL`,
+    WHERE id = ? AND organization_id = ? AND session_id = ? AND kind = 'pageview'
+      AND (json_extract(payload_json, '$.ga4_delivery') IS NULL OR json_extract(payload_json, '$.ga4_delivery.status') = 'no_consent_context')`,
   [JSON.stringify({ transport: 'zaraz', status: input.status } satisfies Ga4Delivery), input.eventId, input.organizationId, input.sessionId])
   return result.meta.changes === 1
 }

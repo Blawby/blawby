@@ -14,6 +14,6 @@ export function renderToday(document: TodayScreenResponse, origin: string) {
       ink={ink} origin={origin} offer={document.notification_offer} busy={false} action={interactive} deviceAction={interactive} />)}
   </View>)
   // React Native Web exposes the compiled rules alongside its server-rendered markup.
-  const css = (StyleSheet as typeof StyleSheet & { getSheet(): { textContent: string } }).getSheet().textContent
-  return { html, css }
+  const sheet = (StyleSheet as typeof StyleSheet & { getSheet(): { id: string; textContent: string } }).getSheet()
+  return { html, sheet }
 }

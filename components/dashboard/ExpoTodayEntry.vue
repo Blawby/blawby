@@ -32,8 +32,8 @@ const firstRead = computed(() => props.documentPath === requestedPath && route.f
 let markup = ''
 if (import.meta.server && initial.value) {
   const { renderToday } = await import('@blawby/dashboard/ssr')
-  const { html, css } = renderToday(initial.value as TodayScreenResponse, origin)
+  const { html, sheet } = renderToday(initial.value as TodayScreenResponse, origin)
   markup = html
-  useHead({ style: [{ key: 'expo-today-first-paint', textContent: css }] })
+  useHead({ style: [sheet] })
 }
 </script>

@@ -1,0 +1,88 @@
+import { z } from 'zod'
+import { isValidCalendarDate } from './calendar-date.ts'
+import { calendarPresentationSchema } from './dashboard-presentation.ts'
+
+const calendarDate = z.string().refine(isValidCalendarDate)
+const path = z.string().regex(/^\/(?!\/)/)
+const positive = z.int().positive()
+const amount = z.int().nonnegative()
+const calendarWindow = z.object({ from: calendarDate, to: calendarDate })
+
+const calendarOperation = z.object({
+  endpoint: path, anchor: calendarDate, max_days: positive,
+})
+
+export const homeCalendarViewportSchema = z.object({
+  organization_id: z.string().min(1),
+  timezone: z.string().min(1),
+  today: calendarDate,
+  search: z.string().optional(),
+  airbnb_setup: z.object({ to: path, label: z.string() }).optional(),
+  viewport: calendarOperation,
+  presentation: calendarPresentationSchema,
+  settings_to: path.optional(),
+  add_stay_to: path.optional(),
+  labels: z.object({
+    previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
+    blocked: z.string(), held: z.string(), edit_selection: z.string(), cancel: z.string(), loading: z.string(),
+    load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
+    search_homes: z.string(), add_stay: z.string(), close: z.string(),
+  }),
+})
+
+const calendarHome = z.object({
+  product_id: z.string().min(1), name: z.string(), internal_name: z.string(), timezone: z.string().min(1),
+  currency: z.string().regex(/^[A-Z]{3}$/), base_price_minor: amount.nullable(), min_nights: positive,
+  address: z.object({ address: z.string(), city: z.string().nullable() }).nullable(),
+  photos: z.array(z.object({ url: z.string(), alt_text: z.string().nullable() })),
+})
+
+const calendarNight = z.object({
+  date: calendarDate, available: z.boolean(), booking_id: z.string().nullable(), closed: z.boolean(),
+  price_minor: amount.nullable(), min_stay_arrival: positive, max_stay: positive.nullable(),
+  closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.enum(['host', 'import']).nullable(),
+  channel: z.object({ state: z.enum(['pending', 'pushed', 'needs_review']), detail: z.string().nullable() }).nullable(),
+})
+
+const nightEditor = z.object({
+  to: path, path, method: z.literal('PUT'), readback: path, can_edit_price: z.boolean(),
+})
+
+const calendarStay = z.object({
+  unit: z.literal('nights'), booking_id: z.string().min(1), product_id: z.string().min(1),
+  status: z.string(), guest_name: z.string().nullable(), adults: amount, children: amount,
+  check_in_date: calendarDate, check_out_date: calendarDate,
+  channel: z.string().optional(), owed_minor: amount.optional(), to: path.optional(),
+})
+
+const calendarHomeRow = z.object({
+  home: calendarHome, currency_fraction_digits: z.int().min(0).max(3), nights: z.array(calendarNight), to: path, night_editor: nightEditor.optional(),
+})
+
+export const homeCalendarWindowSchema = calendarWindow.extend({
+  homes: z.array(calendarHomeRow), bookings: z.array(calendarStay), manage: z.boolean(),
+  calendar: z.object({ can_create_stay: z.boolean() }), presentation: calendarPresentationSchema,
+})
+
+/** The upper bound is exclusive. */
+export type CalendarWindow = z.infer<typeof calendarWindow>
+export type HomeCalendarOperation = z.infer<typeof calendarOperation>
+export type HomeCalendarViewport = z.infer<typeof homeCalendarViewportSchema>
+export type HomeCalendarWindow = z.infer<typeof homeCalendarWindowSchema>
+export type CalendarHome = z.infer<typeof calendarHome>
+export type CalendarNight = z.infer<typeof calendarNight>
+export type CalendarStay = z.infer<typeof calendarStay>
+export type CalendarPresentation = z.infer<typeof calendarPresentationSchema>
+export type NightEditor = z.infer<typeof nightEditor>
+
+const editorHomeIds = z.array(z.string().min(1).refine(id => id.trim() === id)).min(1).max(500)
+  .refine(ids => new Set(ids).size === ids.length)
+
+/** The editor route transports the exact selected home IDs as a single query value. */
+export function parseCalendarEditorHomeIds(value: unknown): string[] | null {
+  if (typeof value !== 'string') return null
+  let raw: unknown
+  try { raw = JSON.parse(value) } catch { return null }
+  const result = editorHomeIds.safeParse(raw)
+  return result.success ? result.data : null
+}

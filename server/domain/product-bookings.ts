@@ -826,6 +826,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   pending?: boolean; cancelled?: boolean; guest?: boolean;
   includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includePayments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
+  calendarHomes?: BatchQuery & { includeTimed?: boolean };
 }): BatchQuery {
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
@@ -849,6 +850,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const whose = range.guest
     ? `r.user_id = ${viewer.user} AND ${CURRENT_GUEST_SQL('r')} AND (b.product_session_id IS NOT NULL OR (b.owner = 'app' AND b.user_id = r.user_id))`
     : `b.organization_id = ${viewer.organization} AND (${known} OR ${calendar})`
+  const homes = range.calendarHomes
   return {
     query: `SELECT b.id, b.organization_id, org.name AS organization_name, org.vertical, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
@@ -870,11 +872,12 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
      WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
        AND ${range.search ? 'b.rowid = found.id' : when.sql}
+       ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND b.product_id IN (${homes.query})))` : ''}
        ${range.organizationId ? 'AND b.organization_id = ?' : ''}
        ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
        ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...when.params, ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
+    params: [...when.params, ...homes?.params ?? [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
       ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
 }

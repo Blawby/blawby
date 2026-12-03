@@ -5,6 +5,7 @@ import type { DashboardLayoutAction, DashboardLayoutNode, ExpectedFields } from 
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { Layout } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
+import { AllHomesScreen } from './calendar'
 import { DocumentForm } from './DocumentForm'
 
 function matches(value: unknown, fields: ExpectedFields): boolean {
@@ -29,7 +30,11 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
     if (result) return result
   }
 }
-export function Dashboard({ host, documentPath, route, initialDocument, colorScheme }: DashboardProps) {
+export function Dashboard(props: DashboardProps) {
+  return props.screen === 'all_homes' ? <AllHomesScreen {...props} /> : <Today {...props} />
+}
+
+function Today({ host, documentPath, route, initialDocument, colorScheme }: DashboardProps) {
   const [path, setPath] = useState(documentPath)
   const [document, setDocument] = useState<TodayScreenResponse>()
   const [device, setDevice] = useState<DeviceSnapshot>()

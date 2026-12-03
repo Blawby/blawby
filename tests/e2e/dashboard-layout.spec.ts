@@ -8,6 +8,8 @@ import type { DashboardLocation } from '../../composables/useDashboardOrganizati
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
+import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
+import { homeCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
@@ -28,6 +30,134 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
   await waitForNuxtHydration(page)
 }
+
+test('All Homes reads visible dates and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const cabin = tenant.products['cabin-64']
+  if (!cabin) throw new Error('The lodging fixture is missing Cabin 64')
+  const path = `/dashboard/${tenant.slug}/calendar`
+  const reads: Array<{ from: string; to: string; days: number; bytes: number; timing: string | null }> = []
+  const errors: string[] = []
+  const frameTimings: Array<{ axis: 'vertical' | 'horizontal'; frames: number; p95_ms: number | null; max_ms: number | null; intervals_ms: number[] }> = []
+  const viewport: { width?: number; visibleDays?: number; top?: number; before?: { x: number; y: number }; after?: { x: number; y: number } } = {}
+  page.on('pageerror', error => errors.push(error.message))
+  async function measureFrames<T>(axis: 'vertical' | 'horizontal', gesture: () => Promise<T>): Promise<T> {
+    await page.evaluate(async () => {
+      const state = { id: 0, timestamps: [] as number[] }
+      Object.defineProperty(window, '__calendarAcceptanceFrames', { value: state, configurable: true })
+      await new Promise<void>(resolve => {
+        const frame = (timestamp: number) => {
+          state.timestamps.push(timestamp)
+          state.id = requestAnimationFrame(frame)
+          resolve()
+        }
+        state.id = requestAnimationFrame(frame)
+      })
+    })
+    try {
+      return await gesture()
+    } finally {
+      const timestamps = await page.evaluate(async () => {
+        const state = (window as unknown as { __calendarAcceptanceFrames: { id: number; timestamps: number[] } }).__calendarAcceptanceFrames
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        cancelAnimationFrame(state.id)
+        Reflect.deleteProperty(window, '__calendarAcceptanceFrames')
+        return state.timestamps
+      })
+      const intervals = timestamps.slice(1).map((timestamp, index) => Number((timestamp - timestamps[index]!).toFixed(2)))
+      const ordered = [...intervals].sort((left, right) => left - right)
+      frameTimings.push({ axis, frames: intervals.length, p95_ms: ordered[Math.ceil(ordered.length * 0.95) - 1] ?? null,
+        max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
+    }
+  }
+  const isInventory = (response: import('@playwright/test').Response) => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights'
+  }
+  async function read(response: import('@playwright/test').Response) {
+    const url = new URL(response.url())
+    const from = url.searchParams.get('from')
+    const to = url.searchParams.get('to')
+    expect(response.status(), await response.text()).toBe(200)
+    expect(url.searchParams.get('org')).toBe(tenant.slug)
+    expect(url.searchParams.has('include_homes')).toBe(false)
+    expect(url.searchParams.has('product_id')).toBe(false)
+    if (!from || !to) throw new Error('The viewport request did not specify both dates')
+    const body = await response.body()
+    const payload = homeCalendarWindowSchema.parse(JSON.parse(body.toString()))
+    expect([payload.from, payload.to]).toEqual([from, to])
+    const days = calendarDayOffset(from, to)
+    expect(days).toBeGreaterThan(0)
+    expect(payload.homes).toHaveLength(64)
+    const exactDates = Array.from({ length: days }, (_, index) => addLocalDays(from, index))
+    for (const { nights } of payload.homes) expect(nights.map(night => night.date)).toEqual(exactDates)
+    reads.push({ from, to, days, bytes: body.length, timing: await response.headerValue('server-timing') })
+    return { from, to, days, payload }
+  }
+
+  await page.setViewportSize(WIDE)
+  const horizontal = page.getByTestId('all-homes-date-scroll')
+  const vertical = page.getByTestId('all-homes-grid')
+  try {
+    const [openingResponse] = await Promise.all([page.waitForResponse(isInventory), open(page, path)])
+    const opening = await read(openingResponse)
+    await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    const width = await horizontal.evaluate(element => element.clientWidth)
+    const { day_column_width: dayWidth, home_column_width: homeWidth, row_height: rowHeight } = opening.payload.presentation
+    const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
+    viewport.width = width
+    viewport.visibleDays = visibleDays
+    expect(opening.days).toBe(visibleDays)
+    expect(opening.days).toBeLessThan(31)
+
+    const gridBox = await horizontal.boundingBox()
+    if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
+    await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
+    await measureFrames('vertical', async () => {
+      await page.mouse.wheel(0, 6_000)
+      await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
+    })
+    const original = await vertical.evaluate(element => element.scrollTop)
+    viewport.top = original
+    expect(original).toBeGreaterThan(0)
+    const startX = await horizontal.evaluate(element => element.scrollLeft)
+    await measureFrames('horizontal', async () => {
+      const [nextResponse] = await Promise.all([page.waitForResponse(isInventory), page.mouse.wheel(dayWidth * 2 + 1, 0)])
+      const next = await read(nextResponse)
+      expect(next.from).toBe(opening.to)
+      expect(next.days).toBeLessThanOrEqual(3)
+      await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
+    })
+
+    const june = opening.payload.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
+    if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')
+    const stay = vertical.getByRole('button', { name: /^Cabin 64,.*June Park/ })
+    await expect(stay).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('calendar-cabin64.png') })
+    const before = await stay.boundingBox()
+    if (!before) throw new Error('The Cabin 64 reservation had no visible position')
+    viewport.before = { x: before.x, y: before.y }
+    await stay.click()
+    await expect(page).toHaveURL(june.to)
+    await expect(page.getByTestId('reservation-panel').getByRole('heading', { name: cabin.name, exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(path)
+    await expect(stay).toBeInViewport()
+    const after = await stay.boundingBox()
+    if (!after) throw new Error('The Cabin 64 reservation did not return to its visible position')
+    viewport.after = { x: after.x, y: after.y }
+    expect(Math.abs(after.x - before.x)).toBeLessThan(dayWidth)
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(rowHeight)
+    expect(errors).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('calendar-cabin64-after-back.png') })
+  } finally {
+    await testInfo.attach('calendar-viewport-reads.json', {
+      body: JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2), contentType: 'application/json',
+    })
+  }
+})
 
 test.describe('dashboard pane hierarchy', () => {
   test.beforeEach(async ({ page, baseURL }) => {

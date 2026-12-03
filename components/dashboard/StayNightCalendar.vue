@@ -1,10 +1,10 @@
 <template>
-  <DashboardIndexPanel id="stay-night-calendar" :title="homeOption?.internal_name ?? $t('cms.calendar')" fill>
+  <DashboardIndexPanel id="stay-night-calendar" :title="bulk ? $t('cms.edit_selected_nights') : homeOption?.internal_name ?? $t('cms.calendar')" fill>
     <template #right>
       <div class="flex w-[calc(100vw-2rem)] flex-wrap items-center gap-2 sm:w-auto">
         <!-- One home's nights go back to every home's calendar. -->
         <UButton :label="$t('cms.calendar')" icon="i-lucide-arrow-left" color="neutral" variant="outline" :to="`/dashboard/${route.params.org_slug}/calendar`" :disabled="busy" />
-        <UButton v-if="manage" :label="$t('cms.add_stay')" icon="i-lucide-plus" :to="addStayTo" :disabled="busy || Boolean(level.child.value)" />
+        <UButton v-if="manage && !bulk" :label="$t('cms.add_stay')" icon="i-lucide-plus" :to="addStayTo" :disabled="busy || Boolean(level.child.value)" />
         <UButton v-if="data && level.mode.value === 'index'" :label="$t('cms.select_nights')" color="neutral" variant="outline" class="hidden sm:inline-flex" :disabled="busy" @click="openDates" />
         <UDropdownMenu :items="viewItems" :content="{ align: 'end' }">
           <UButton :icon="views[view].icon" color="neutral" variant="soft" square :aria-label="$t('cms.view_value_1', { value_1: views[view].label })" :disabled="busy" />
@@ -94,7 +94,7 @@
           </div>
           <div v-else-if="data" class="divide-y divide-default border-y border-default">
             <DashboardEmptyState v-if="!listedStays.length && !error && status === 'success'" illustration="/images/empty-states/calendar.webp" :title="$t('cms.no_stays_in_value_1', { value_1: placeholder?.year })" />
-            <NuxtLink v-for="stay in listedStays" :key="stay.booking_id" :to="stayTo(stay.booking_id)" class="flex items-center justify-between gap-4 py-5">
+            <component :is="stay.to ? NuxtLink : 'div'" v-for="stay in listedStays" :key="stay.booking_id" :to="stayTo(stay.booking_id)" class="flex items-center justify-between gap-4 py-5">
               <div>
                 <p class="font-medium text-highlighted">{{ stay.guest_name || $t('cms.guest_name_not_provided') }}</p>
                 <p class="mt-1 text-sm text-muted">{{ formatCalendarDate(stay.check_in_date, registryLocale, { month: 'short', day: 'numeric' }) }} – {{ formatCalendarDate(stay.check_out_date, registryLocale, { month: 'short', day: 'numeric', year: 'numeric' }) }}</p>
@@ -103,7 +103,7 @@
                 <span v-if="(stay.owed_minor ?? 0) > 0" class="flex items-center gap-1.5 text-sm font-medium text-error" :data-owed="stay.booking_id"><i18n-t keypath="cms.content_1_payment_overdue" scope="global"><template #content_1><span class="size-2 rounded-full bg-error" aria-hidden="true" /></template></i18n-t></span>
                 <span v-if="stay.channel" class="text-sm text-muted">{{ STAY_CHANNEL_LABELS[stay.channel] }}</span>
               </span>
-            </NuxtLink>
+            </component>
           </div>
         </template>
         <p v-if="view === 'month' && selectedCount" class="mt-4 text-sm text-muted">{{ $t('cms.value_1_value_2_select_more_dates_individually_or_use_select_nights', { value_1: selectedCount, value_2: selectedCount === 1 ? $t('cms.night_selected') : $t('cms.nights_selected') }) }}</p>
@@ -133,9 +133,9 @@
     </template>
   </UDrawer>
   <StayNightRangeDialog
-    v-if="currentDay"
+    v-if="firstEditableDay"
     v-model:open="datesOpen"
-    :first-night="currentDay.toString()"
+    :first-night="firstEditableDay"
     :selection="selectedRange"
     :past-message="$t('cms.choose_today_or_a_future_night_in_the_home_s_timezone')"
     :select="chooseDates"
@@ -145,29 +145,36 @@
 <script setup lang="ts">
 import { parseDate, today, type CalendarDate, type DateValue } from '@internationalized/date'
 import type { Directive } from 'vue'
-import type { StayCalendarStay, StayHome, StayNight } from '~/server/domain/stays'
+import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
-import { MAX_STAY_NIGHTS, STAY_CHANNEL_LABELS, parseStayCalendarRules } from '~/shared/bookings'
+import type { StayCalendarStay, StayHome, StayNight } from '~/server/domain/stays'
+import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, STAY_CHANNEL_LABELS, parseStayCalendarRules } from '~/shared/bookings'
 import StayNightInspector from './StayNightInspector.vue'
 import StayNightMinimum from './StayNightMinimum.vue'
 import StayNightRangeDialog from './StayNightRangeDialog.vue'
 import EditorNavigationList from './EditorNavigationList.vue'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
-import { isSuccessfulChannelPush, type SuccessfulChannelPush } from '~/shared/channel-push'
 import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
 import { addLocalDays, formatCalendarDate, isValidCalendarDate, isValidTimezone } from '~/utils/timezone'
 import { CHANNEL_MARKS, channelNote, isStayNight, nightMinimumLabel, stayNightSource, useStayNightEditor } from '~/composables/useStayNightEditor'
 import { getErrorMessage } from '~/utils/errors'
 const { t } = useI18n()
+const NuxtLink = resolveComponent('NuxtLink')
 
 const { locale: registryLocale } = useI18n()
 
 
 type Home = Pick<StayHome, 'product_id' | 'name' | 'internal_name' | 'timezone' | 'currency' | 'base_price_minor' | 'min_nights' | 'calendar_rules' | 'cancellation_policy' | 'long_term_cancellation_policy'>
 // A manager reads each stay's channel; a member's turnover has none.
-type CalendarStay = StayCalendarStay
-interface CalendarPayload { home: Home; nights: StayNight[]; bookings: CalendarStay[]; channel_push?: SuccessfulChannelPush | null }
+type HomeWindowRow = { home: Home; nights: StayNight[]; night_editor?: { can_edit_price: boolean } }
+type CalendarStay = StayCalendarStay & { to?: string }
+interface CalendarPayload {
+  home: Home
+  nights: StayNight[]
+  bookings: CalendarStay[]
+  entries: HomeWindowRow[]
+}
 const props = defineProps<{ productId: string; homes: Pick<StayHome, 'product_id' | 'name' | 'internal_name' | 'timezone'>[]; manage: boolean; homeError: string; offeringsError?: string }>()
 const route = useRoute()
 const level = useRouteLevel()
@@ -182,8 +189,21 @@ const requestedMonth = typeof route.query.month === 'string' ? `${route.query.mo
 if (route.query.month !== undefined && (!requestedMonth || !isValidCalendarDate(requestedMonth))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_month') } })
 // The multi-calendar opens a home on the night that was tapped, selected.
 if (route.query.date !== undefined && (typeof route.query.date !== 'string' || !isValidCalendarDate(route.query.date))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_date') } })
-const requestedDate = typeof route.query.date === 'string' ? parseDate(route.query.date) : null
-const placeholder = shallowRef<DateValue | undefined>(requestedMonth ? parseDate(requestedMonth) : requestedDate ?? currentDay.value ?? undefined)
+const requestedDate = isValidCalendarDate(route.query.date) ? parseDate(route.query.date) : null
+const first = route.query.from
+const last = route.query.to
+const selectionError = () => createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_date') } })
+const productIds = route.query.product_ids === undefined ? [props.productId] : parseCalendarEditorHomeIds(route.query.product_ids)
+if (!productIds || !productIds.includes(props.productId)) throw selectionError()
+const bulk = productIds.length > 1
+const span = isValidCalendarDate(first) && isValidCalendarDate(last) ? parseDate(last).compare(parseDate(first)) : 0
+if ((first !== undefined || last !== undefined) && (requestedDate && requestedDate.toString() !== first || span < 1 || span > STAY_CALENDAR_DAYS)) {
+  throw selectionError()
+}
+if (bulk && span < 1) throw selectionError()
+const selectedFirst = isValidCalendarDate(first) ? parseDate(first) : requestedDate
+const locationId = computed(() => typeof route.query.location_id === 'string' ? route.query.location_id : undefined)
+const placeholder = shallowRef<DateValue | undefined>(requestedMonth ? parseDate(requestedMonth) : selectedFirst ?? currentDay.value ?? undefined)
 const views = { month: { get label() { return t('cms.month') }, icon: 'i-lucide-layout-grid' }, year: { get label() { return t('cms.year') }, icon: 'i-lucide-grid-3x3' }, list: { get label() { return t('cms.list') }, icon: 'i-lucide-list' } } as const
 type CalendarView = keyof typeof views
 const view = computed<CalendarView>(() => {
@@ -192,7 +212,7 @@ const view = computed<CalendarView>(() => {
   return route.query.view as CalendarView
 })
 const viewItems = computed(() => [Object.entries(views).map(([key, value]) => ({ ...value, type: 'checkbox' as const, checked: view.value === key, onSelect: () => changeView(key as CalendarView) }))])
-const selectedDates = shallowRef<DateValue[]>(requestedDate ? [requestedDate] : [])
+const selectedDates = shallowRef<DateValue[]>(selectedFirst ? Array.from({ length: span || 1 }, (_, index) => selectedFirst.add({ days: index })) : [])
 const selectedRanges = computed(() => {
   const ranges: { from: string; to: string }[] = []
   for (const date of [...new Set(selectedDates.value.map(day => day.toString()))].sort()) {
@@ -216,58 +236,76 @@ const readRanges = computed(() => {
   const merged: { from: string; to: string }[] = []
   for (const range of [monthRange.value, ...selectedRanges.value].sort((a, b) => a.from.localeCompare(b.from))) {
     const last = merged.at(-1)
-    if (last && range.from <= last.to) last.to = range.to > last.to ? range.to : last.to
-    else merged.push({ ...range })
+    if (last && range.from <= last.to) {
+      if (range.to <= last.to) continue
+      if (range.to <= addLocalDays(last.from, STAY_CALENDAR_DAYS)) last.to = range.to
+      else merged.push({ from: last.to, to: range.to })
+    } else merged.push({ ...range })
   }
   return merged
 })
 const nullableAmount = (value: unknown) => value === null || typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const nullableRule = (value: unknown, maximum: number) => value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= maximum)
 const nullableText = (value: unknown) => value === null || typeof value === 'string'
-function isCalendar(value: unknown): value is CalendarPayload {
-  if (!isRecord(value) || !isRecord(value.home) || !Array.isArray(value.nights) || !Array.isArray(value.bookings)) return false
+function isHomeWindow(value: unknown): value is HomeWindowRow {
+  if (!isRecord(value) || !isRecord(value.home) || !Array.isArray(value.nights)) return false
   const home = value.home
-  if (home.product_id !== props.productId || typeof home.name !== 'string' || typeof home.internal_name !== 'string' || typeof home.timezone !== 'string' || !isCurrencyCode(home.currency)
+  if (typeof home.product_id !== 'string' || !productIds.includes(home.product_id) || typeof home.name !== 'string' || typeof home.internal_name !== 'string' || typeof home.timezone !== 'string' || !isCurrencyCode(home.currency)
     || !nullableAmount(home.base_price_minor) || typeof home.min_nights !== 'number' || !nullableRule(home.min_nights, MAX_STAY_NIGHTS)
     || !(home.cancellation_policy === null || typeof home.cancellation_policy === 'string' && Object.hasOwn(stayCancellationPolicies(registryLocale.value), home.cancellation_policy))
     || !(home.long_term_cancellation_policy === null || typeof home.long_term_cancellation_policy === 'string' && Object.hasOwn(stayLongTermCancellationPolicies(registryLocale.value), home.long_term_cancellation_policy))) return false
   if (!isValidTimezone(home.timezone)) return false
   parseStayCalendarRules(home.calendar_rules)
-  if (!value.bookings.every(stay => isRecord(stay) && stay.unit === 'nights' && typeof stay.booking_id === 'string' && nullableText(stay.conversation_id) && stay.product_id === props.productId
-    && isValidCalendarDate(stay.check_in_date) && isValidCalendarDate(stay.check_out_date) && stay.check_out_date > stay.check_in_date
-    && nullableText(stay.guest_name) && (props.manage ? Object.hasOwn(STAY_CHANNEL_LABELS, String(stay.channel)) : !('channel' in stay)) && typeof stay.status === 'string')) return false
-  return (value.channel_push === undefined || isSuccessfulChannelPush(value.channel_push)) && value.nights.every(isStayNight)
+  return (value.night_editor === undefined || isRecord(value.night_editor) && typeof value.night_editor.can_edit_price === 'boolean')
+    && value.nights.every(isStayNight)
 }
+function isCalendar(value: unknown): value is { homes: HomeWindowRow[]; bookings: CalendarStay[] } {
+  return isRecord(value) && Array.isArray(value.homes) && value.homes.length === productIds.length
+    && value.homes.every(isHomeWindow) && new Set(value.homes.map(row => row.home.product_id)).size === productIds.length
+    && Array.isArray(value.bookings) && value.bookings.every(stay => isRecord(stay) && stay.unit === 'nights'
+      && typeof stay.booking_id === 'string' && nullableText(stay.conversation_id) && typeof stay.product_id === 'string' && productIds.includes(stay.product_id)
+      && isValidCalendarDate(stay.check_in_date) && isValidCalendarDate(stay.check_out_date) && stay.check_out_date > stay.check_in_date
+      && (stay.to === undefined || typeof stay.to === 'string') && nullableText(stay.guest_name)
+      && (props.manage ? Object.hasOwn(STAY_CHANNEL_LABELS, String(stay.channel)) : !('channel' in stay)) && typeof stay.status === 'string')
+}
+const cacheKey = () => `stay-night-calendar:${orgSlug}:${props.productId}:${JSON.stringify(productIds)}:${locationId.value ?? ''}:${readRanges.value.map(range => `${range.from}:${range.to}`).join('|')}`
 const { data, error, status, refresh } = await useAsyncData(
-  () => `stay-night-calendar:${String(route.params.org_slug)}:${props.productId}:${readRanges.value.map(range => `${range.from}:${range.to}`).join('|')}`,
+  cacheKey,
   async (_nuxtApp, { signal }) => {
     const ranges = readRanges.value
     if (initialError.value || !ranges.length) return null
-    const chunks: CalendarPayload[] = []
-    for (const range of ranges) {
-      const { from, to } = range
-      const result = await api('/api/dashboard/bookings/calendar', { query: { unit: 'nights', product_id: props.productId, from, to }, signal,
-        validate: (value): value is { homes: [{ home: Home; nights: StayNight[] }]; bookings: CalendarStay[] } =>
-          isRecord(value) && Array.isArray(value.homes) && value.homes.length === 1 && isRecord(value.homes[0])
-            && isCalendar({ ...value.homes[0], bookings: value.bookings }),
+    const entries = new Map<string, HomeWindowRow>()
+    const bookings = new Map<string, CalendarStay>()
+    for (const { from, to } of ranges) {
+      const result = await api('/api/dashboard/bookings/calendar', {
+        query: { unit: 'nights', ...(bulk ? { product_ids: JSON.stringify(productIds) } : { product_id: props.productId }),
+          location_id: locationId.value, from, to }, signal, validate: isCalendar,
       })
-      const payload = { ...result.homes[0], bookings: result.bookings }
-      if (payload.nights.length !== parseDate(to).compare(parseDate(from)) || payload.nights.some((night, index) => night.date !== addLocalDays(from, index))) throw new Error(t('cms.the_calendar_did_not_return_every_requested_night_in_order'))
-      chunks.push(payload)
+      for (const row of result.homes) {
+        if (row.nights.length !== parseDate(to).compare(parseDate(from)) || row.nights.some((night, index) => night.date !== addLocalDays(from, index))) {
+          throw new Error(t('cms.the_calendar_did_not_return_every_requested_night_in_order'))
+        }
+        const before = entries.get(row.home.product_id)
+        if (before && !before.night_editor) delete row.night_editor
+        entries.set(row.home.product_id, { ...row, nights: [...before?.nights ?? [], ...row.nights] })
+      }
+      for (const booking of result.bookings) bookings.set(booking.booking_id, booking)
     }
-    return { home: chunks[0]!.home, nights: chunks.flatMap(chunk => chunk.nights), bookings: [...new Map(chunks.flatMap(chunk => chunk.bookings).map(stay => [stay.booking_id, stay])).values()] }
+    if (bulk && [...entries.values()].some(row => !row.night_editor)) throw createError({ statusCode: 403, statusMessage: t('cms.that_place_to_stay_is_not_available_in_this_organization') })
+    const main = entries.get(props.productId)!
+    return { home: main.home, nights: main.nights, entries: [...entries.values()], bookings: [...bookings.values()] } satisfies CalendarPayload
   },
   {
     getCachedData(cacheKey, nuxtApp, ctx) {
       if (ctx?.cause === 'refresh:manual' || ctx?.cause === 'refresh:hook') return undefined
-      return nuxtApp.payload.data[cacheKey] as { home: CalendarPayload['home']; nights: CalendarPayload['nights']; bookings: CalendarPayload['bookings'] } | null | undefined
+      return nuxtApp.payload.data[cacheKey] as CalendarPayload | null | undefined
     },
   },
 )
 
 if (import.meta.client) {
   onMounted(() => {
-    const key = `stay-night-calendar:${String(route.params.org_slug)}:${props.productId}:${readRanges.value.map(range => `${range.from}:${range.to}`).join('|')}`
+    const key = cacheKey()
     if (useNuxtApp().payload.data[key]) {
       void refresh()
     }
@@ -275,7 +313,10 @@ if (import.meta.client) {
 }
 const nightsByDate = computed(() => new Map((data.value?.nights ?? []).map(night => [night.date, night])))
 const staysById = computed(() => new Map((data.value?.bookings ?? []).map(stay => [stay.booking_id, stay])))
-const stayTo = (id: string) => bookingConversationOrRecordPath(orgSlug, id, staysById.value.get(id)?.conversation_id ?? null)
+const stayTo = (id: string) => {
+  const stay = staysById.value.get(id)
+  return stay?.to ? bookingConversationOrRecordPath(orgSlug, id, stay.conversation_id) : undefined
+}
 const night = (day: DateValue) => nightsByDate.value.get(day.toString())
 // The Calendar day slot supplies content inside its date trigger.
 const vNightMinimumDescription: Directive<HTMLElement, number | undefined> = (content, { value }) => {
@@ -289,8 +330,19 @@ function stayLabel(day: DateValue) {
   return stay ? [stay.guest_name || 'Guest name not provided', ...(stay.channel ? [STAY_CHANNEL_LABELS[stay.channel]] : [])].join(' · ') : t('cms.reserved')
 }
 const selectedNights = computed(() => selectedDates.value.flatMap(day => nightsByDate.value.get(day.toString()) ?? []))
+const selectedKeys = computed(() => new Set(selectedDates.value.map(day => day.toString())))
+const firstEditableDay = computed(() => bulk
+  ? data.value?.entries.map(row => today(row.home.timezone).toString()).sort().at(-1)
+  : currentDay.value?.toString())
+const targets = computed(() => {
+  const entries = data.value?.entries ?? []
+  const rows = entries.map(row => ({ home: row.home, nights: row.nights.filter(day => selectedKeys.value.has(day.date)) }))
+  return rows.length === productIds.length && rows.every(row => row.nights.length === selectedCount.value) ? rows : []
+})
+const mayEdit = computed(() => Boolean(data.value?.entries.length) && data.value!.entries.every(row => row.night_editor))
+const mayEditPrice = computed(() => mayEdit.value && data.value!.entries.every(row => row.night_editor?.can_edit_price))
 const selected = (day: DateValue) => selectedDates.value.some(date => date.toString() === day.toString())
-const listedStays = computed(() => (data.value?.bookings ?? []).filter(stay => stay.status !== 'cancelled' && monthRange.value && stay.check_in_date < monthRange.value.to && stay.check_out_date > monthRange.value.from).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id)))
+const listedStays = computed(() => (data.value?.bookings ?? []).filter(stay => stay.product_id === props.productId && stay.status !== 'cancelled' && monthRange.value && stay.check_in_date < monthRange.value.to && stay.check_out_date > monthRange.value.from).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id)))
 const money = (value: number) => data.value ? formatMinorAmount(value, data.value.home.currency) : ''
 const compactMoney = (value: number) => data.value ? minorAmountToMajor(value, data.value.home.currency).replace(/\.0+$/, '') : ''
 /** A night the channel has not confirmed: still queued for it, or refused and needing review. */
@@ -311,15 +363,21 @@ const dateLabel = computed(() => {
   if (range.from.slice(0, 4) !== String(placeholder.value?.year) || end.slice(0, 4) !== range.from.slice(0, 4)) options.year = 'numeric'
   return `${formatCalendarDate(range.from, registryLocale.value, options)}${selectedCount.value > 1 ? ` – ${formatCalendarDate(end, registryLocale.value, options)}` : ''}`
 })
-const drawerOpen = ref(Boolean(requestedDate))
+const drawerOpen = ref(Boolean(selectedFirst))
 const datesOpen = ref(false)
-const weekdays = ref<number[] | null>(null)
+const queryWeekdays = route.query.weekdays
+const requestedWeekdays = typeof queryWeekdays === 'string' ? queryWeekdays.split(',').map(part => part ? Number(part) : NaN) : []
+if (queryWeekdays !== undefined && (!requestedWeekdays.length || requestedWeekdays.some(day => !Number.isInteger(day) || day < 0 || day > 6)
+  || new Set(requestedWeekdays).size !== requestedWeekdays.length)) {
+  throw createError({ statusCode: 400, statusMessage: t('cms.choose_valid_weekdays') })
+}
+const weekdays = ref<number[] | null>(queryWeekdays === undefined ? null : requestedWeekdays)
 const editor = useStayNightEditor({
-  source: stayNightSource,
+  source: (api, signal, locale) => stayNightSource(api, signal, locale, locationId.value),
   orgSlug,
-  targets: computed(() => data.value && selectedNights.value.length === selectedCount.value ? [{ home: data.value.home, nights: selectedNights.value }] : []),
+  targets,
   weekdays,
-  manage: () => props.manage,
+  manage: () => mayEdit.value,
   loading: () => status.value === 'pending',
   refresh: async () => {
     await refresh()
@@ -332,9 +390,10 @@ const inspectorProps = computed(() => ({
   ...editor.inspector.value,
   stayTo,
   dateLabel: dateLabel.value,
-  scope: data.value ? `${data.value.home.timezone} · ${data.value.home.currency}` : '',
+  scope: bulk ? productIds.length + ' ' + t('cms.homes_cd6688') : data.value ? `${data.value.home.timezone} · ${data.value.home.currency}` : '',
   selectDates: true,
-  homeEditorTo: props.manage ? productPath.value : undefined,
+  canEditPrice: mayEditPrice.value,
+  homeEditorTo: !bulk && mayEditPrice.value ? productPath.value : undefined,
 }))
 const overviewGroups = computed(() => [{ id: 'home', items: [
   { id: 'price', get label() { return t('cms.pricing') }, get summary() { return data.value?.home.base_price_minor == null ? t('cms.no_base_nightly_price_set') : t('cms.value_1_per_night', { value_1: money(data.value.home.base_price_minor) }) }, to: `${productPath.value}/price` },
@@ -352,7 +411,7 @@ function closeDrawer(open: boolean) {
   if (!open) editor.edit('summary')
 }
 function openDates() {
-  if (currentDay.value) datesOpen.value = true
+  if (firstEditableDay.value) datesOpen.value = true
 }
 async function chooseDates(start: CalendarDate, end: CalendarDate) {
   if (!await changeMonth(start)) return writeError.value
@@ -397,7 +456,7 @@ watch(() => route.query.month, value => {
 })
 const realtime = useDashboardInvalidations()
 watch(realtime.event, event => {
-  if ((event?.type === 'stay.changed' || event?.type === 'nights.changed') && event.product_id === props.productId && !busy.value) void refresh()
+  if ((event?.type === 'stay.changed' || event?.type === 'nights.changed') && typeof event.product_id === 'string' && productIds.includes(event.product_id) && !busy.value) void refresh()
 })
 watch(realtime.reconnectEpoch, epoch => { if (epoch > 0 && !busy.value) void refresh() })
 const calendarUi = {

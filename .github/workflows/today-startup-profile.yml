@@ -19,8 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: lazy-locales
-            ref: 91a973c8ffc5d6be507c30239de1d60168b0c6f3
+          - name: client-with-startup-fix
+            ref: 3a8ed06cf29d8c1443af6804c6dbda2c3c73e5b7
     env:
       YARN_ENABLE_GLOBAL_CACHE: "false"
       YARN_CACHE_FOLDER: .yarn/cache

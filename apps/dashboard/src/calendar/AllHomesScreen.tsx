@@ -377,7 +377,6 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     select({ ids: group.map(item => item.home.product_id), start: day < start.day ? day : start.day, end: day < start.day ? start.day : day })
   }, [rows])
   const press = useCallback((row: CalendarRow, day?: string, stay?: CalendarStay) => {
-    if (day && dragged.current) { dragged.current = false; return }
     const id = row.home.product_id
     if (!day) {
       if (!selected || !row.night_editor) { void open(row.to); return }
@@ -390,6 +389,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
       else void open(row.to, { date: day })
       return
     }
+    if (dragged.current) { dragged.current = false; return }
     const night = row.nights.get(day)
     if (!night) return
     if (!row.night_editor || night.booking_id || !night.available && !night.closed) { void open(row.to, { date: day }); return }

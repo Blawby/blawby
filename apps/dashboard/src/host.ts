@@ -17,6 +17,7 @@ export interface DashboardHost {
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
+  rendered?(): Promise<void>
   subscribeRefresh(listener: () => void): () => void
   subscribeDevice(listener: () => void): () => void
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View, useColorScheme } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, TextInput, View, useColorScheme } from 'react-native'
+import { Picker } from '@react-native-picker/picker'
 import { taskFormSchema, type TaskForm, type TaskFormField } from '../../../shared/task-form'
 import type { DashboardHost } from './host'
 import { newRequestId } from './requestId'
@@ -79,18 +80,18 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const color = ink?.text
   function cancel() { if (!locked.current) void close(doc?.form.return_to) }
-  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
+  return <Modal visible accessibilityLabel={doc?.title} animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
     <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: ink?.background }} contentContainerStyle={{ padding: 24, gap: 16 }}>
       {doc ? <><Text accessibilityRole="header" style={{ color, fontSize: 24, fontWeight: '600' }}>{doc.title}</Text>
         {doc.fields.filter(f => visible(f, values)).map(field => <View key={field.key} style={{ gap: 6 }}>
           <Text style={{ color }}>{field.label}</Text>
-          {field.choices ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{field.choices.map(choice => {
-            const selected = values[field.key] === choice.value
-            return <Pressable key={choice.value} accessibilityRole="radio" accessibilityState={{ checked: selected }} disabled={busy}
-              onPress={() => setValues(v => ({ ...v, [field.key]: choice.value }))}
-              style={{ padding: 10, borderRadius: 8, borderColor: ink?.border, borderWidth: 1, backgroundColor: selected ? color : ink?.card }}>
-              <Text style={{ color: selected ? ink?.background : color }}>{choice.label}</Text></Pressable>
-          })}</View> : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder ?? (field.kind === 'date' ? 'YYYY-MM-DD' : undefined)}
+          {field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy}
+            value={values[field.key] === 'true'} onValueChange={on => setValues(v => ({ ...v, [field.key]: String(on) }))} />
+            : field.choices ? <Picker accessibilityLabel={field.label} selectedValue={values[field.key]} enabled={!busy}
+              style={{ color }} onValueChange={value => setValues(v => ({ ...v, [field.key]: String(value) }))}>
+              {field.placeholder && !field.choices.some(c => c.value === '') && <Picker.Item label={field.placeholder} value="" />}
+              {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}
+            </Picker> : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder ?? (field.kind === 'date' ? 'YYYY-MM-DD' : undefined)}
             placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}
             style={{ color, borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />}

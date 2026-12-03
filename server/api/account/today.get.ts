@@ -3,7 +3,6 @@ import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
-import { personalTodayScreen } from '~/server/utils/agenda-layout'
 import { listAgenda, listTodayAgenda } from '~/server/utils/dashboard-agenda'
 import { finalizeRequestMetrics } from '~/server/utils/request-metrics'
 import { agendaToTodayCard, todayFeedSchema } from '~/shared/dashboard-today'
@@ -28,9 +27,11 @@ export default defineHandler(async event => {
     : (await listAgenda(env.DB, scope, { from, to: addLocalDays(from, 364), kinds: ['booking', 'stay'] }))
         .items.filter(item => item.day_key > localDateAt(now, item.timezone))
   const feed = todayFeedSchema.parse({ cards: items.map(item => agendaToTodayCard(item, { resolved_at, locale })), resolved_at })
-  const screen = personalTodayScreen(range, locale, feed.cards, items)
-  const today = { screen, notification_offer: null }
-  return jsonResponse(finalizeRequestMetrics(event, 'account-today', document === 'true' ? today : { ...feed, ...today }), {
+  const today = document === 'true' ? {
+    screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items),
+    notification_offer: null,
+  } : feed
+  return jsonResponse(finalizeRequestMetrics(event, 'account-today', today), {
     headers: { 'cache-control': 'private, no-store' },
   })
 })

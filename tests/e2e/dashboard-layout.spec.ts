@@ -346,22 +346,32 @@ test.describe('dashboard pane hierarchy', () => {
 
   test('task creation uses one form and team messaging names its recipients', async ({ page }, testInfo) => {
     const tenant = seededTenant('restaurant')
+    const permissionSheet = page.getByTestId('notification-offer')
+    await page.addLocatorHandler(permissionSheet, () => permissionSheet.getByTestId('notification-dismiss').click())
     await page.setViewportSize(PHONE)
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.setViewportSize(WIDE)
-      await open(page, `/dashboard/${tenant.slug}`)
-      await expect(page.getByTestId('today-item').first()).toBeVisible()
-      await page.screenshot({ path: testInfo.outputPath(`today-cards-${colorScheme}.png`), fullPage: true })
-    }
-    await page.setViewportSize(PHONE)
+    await open(page, `/dashboard/${tenant.slug}`)
     await page.getByRole('button', { name: 'Add task', exact: true }).click()
     const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
     await expect(task.getByLabel(/^What needs doing/)).toBeVisible()
-    await task.getByRole('checkbox', { name: 'This task is a repair', exact: true }).check()
+    const repair = task.getByRole('switch', { name: 'This task is a repair', exact: true })
+    await repair.click()
     await expect(task.getByRole('combobox', { name: /^Where/ })).toBeVisible()
     await expect(task.getByRole('combobox', { name: /^Assigned/ })).toHaveCount(1)
-    await task.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await repair.click()
+    const title = 'Review the guest arrival message ' + testInfo.retry
+    await task.getByLabel(/^What needs doing/).fill(title)
+    await task.getByTestId('task-create-submit').click()
+    const item = page.getByTestId('today-list').getByRole('listitem').filter({ hasText: title })
+    await page.setViewportSize(WIDE)
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await expect(item).toBeVisible()
+      await expect(page.getByTestId('today-website')).toHaveCount(0)
+      await page.screenshot({ path: testInfo.outputPath(`today-cards-${colorScheme}.png`), fullPage: true })
+    }
+    await item.getByRole('button').click()
+    await expect(item).toHaveCount(0)
+    await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${tenant.slug}/messages/new`)
     const conversation = page.locator('#dashboard-panel-new-team-conversation')
     await expect(conversation.getByRole('heading', { name: 'Message your team', exact: true })).toBeVisible()

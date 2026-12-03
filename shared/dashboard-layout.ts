@@ -15,6 +15,7 @@ export const dashboardLayoutStyleSchema = z.object({
   shadow: z.object({ blur: length, offset_y: z.number(), opacity: z.number().min(0).max(1) }).optional(),
   font_family: z.enum(['Poppins', 'Jost']).optional(), font_size: length.optional(), font_weight: z.number().int().min(100).max(900).optional(),
   line_height: length.optional(), text_align: z.enum(['start', 'center', 'end']).optional(),
+  preview_scale: z.number().gt(0).lte(1).optional(),
   image_ratio: z.number().positive().optional(), image_fit: z.enum(['cover', 'contain']).optional(),
   min_column_width: length.optional(), max_column_width: length.optional(), single_column_below: length.optional(),
 }).strict()

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react'
-import { ActivityIndicator, Text } from 'react-native'
+import { ActivityIndicator, Platform, Text } from 'react-native'
 import { useFonts } from 'expo-font'
 import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
 import { Jost_700Bold } from '@expo-google-fonts/jost/700Bold'
@@ -44,6 +44,7 @@ function connect({ hostId, apiBaseUrl, language }: NativeProps) {
   }
   const host: DashboardHost = {
     apiBaseUrl, language,
+    ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
     async openRoute(action) { await rpc('openRoute', { action }) },
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },

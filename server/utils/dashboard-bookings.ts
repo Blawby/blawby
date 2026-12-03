@@ -411,7 +411,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
         ...(setup?.queries ?? []),
       ])
   const { env, organization } = source
-  await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const calendar = 'rows' in source ? capabilities.read(source.rows[0]!) : preloaded!.calendar
   if (ids && 'rows' in source && !source.rows[1]!.results.length && (!location || !source.rows[2]!.results.length)) {
     throw new HTTPError({ statusCode: 404, message: productId ? 'That place to stay is not in this organization' : 'This location is not available in the workspace calendar' })
@@ -452,7 +452,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
       empty: text('nothing_scheduled'), no_price: text('no_price'), select_nights: text('select_nights'),
       search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),
     },
-    settings_to: route + '/settings' + (settings.size ? '?' + settings : ''),
+    ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
     ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
   } satisfies HomeCalendarViewport
   return { ...base, all_homes }

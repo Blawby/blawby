@@ -20,7 +20,7 @@ export const homeCalendarViewportSchema = z.object({
   airbnb_setup: z.object({ to: path, label: z.string() }).optional(),
   viewport: calendarOperation,
   presentation: calendarPresentationSchema,
-  settings_to: path,
+  settings_to: path.optional(),
   add_stay_to: path.optional(),
   labels: z.object({
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),

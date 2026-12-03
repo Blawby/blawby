@@ -327,7 +327,7 @@ function Calendar({ host, document, scope, revision, colorScheme }: { host: Dash
         placeholder={labels.search_homes} accessibilityLabel={labels.search_homes} placeholderTextColor={colors.secondary}
         style={[styles.search, { color: colors.text, borderColor: colors.border }]} />
       {document.add_stay_to && <Control label={labels.add_stay} text="＋" colors={colors} action={() => { void open(document.add_stay_to!) }} />}
-      <Control label={p.settings_label} text="⚙" colors={colors} action={() => { void open(document.settings_to) }} />
+      {document.settings_to && <Control label={p.settings_label} text="⚙" colors={colors} action={() => { void open(document.settings_to!) }} />}
     </View>
     {(actionError || data.error) && <View style={styles.notice}>
       <Text accessibilityRole="alert" style={{ color: colors.text }}>{actionError || data.error?.message}</Text>

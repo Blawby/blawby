@@ -7,7 +7,7 @@ import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot }
 import { authClient } from '~/lib/auth-client'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 
-const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement }>()
+const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement; selectCalendarMode?: DashboardHost['selectCalendarMode'] }>()
 const surface = useTemplateRef('surface')
 const app = useNuxtApp()
 const route = useRoute()
@@ -26,6 +26,7 @@ const host: DashboardHost = {
   apiBaseUrl: window.location.origin,
   embeddingOrigin: window.location.origin,
   get language() { return locale.value },
+  get selectCalendarMode() { return props.selectCalendarMode },
   request(path, method = 'GET', body, signal) {
     return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), {
       method, body, signal, headers: { 'Accept-Language': locale.value },

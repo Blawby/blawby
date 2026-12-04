@@ -9,8 +9,9 @@
     :id="personalScope ? 'account-calendar' : 'org-calendar'"
     :title="sessionProduct?.name ?? $t('cms.calendar')"
     :fill="gridView"
+    :owns-header="view === 'homes'"
   >
-    <template #right>
+    <template v-if="view !== 'homes'" #right>
       <div class="flex items-center gap-1">
         <UButton v-if="!personalScope && !sessionProduct && view !== 'homes' && canCreateStay" :label="$t('cms.add_stay')" icon="i-lucide-plus" :to="`/dashboard/${route.params.org_slug}/bookings/stay/new`" :disabled="Boolean(level.child.value)" />
         <UButton v-if="sessionProduct && !providerHours && canCreate" :label="$t('cms.add_availability')" icon="i-lucide-plus" :to="addAvailabilityTo" :disabled="Boolean(level.child.value)" />
@@ -42,7 +43,7 @@
     </template>
 
     <!-- A grid scrolls inside itself, so its day header and home column stay in view; the level fills the panel and pads its own rows. -->
-    <div :class="gridView ? ['flex min-h-0 flex-1 flex-col py-4 sm:py-6', dashboardGutterClass] : undefined">
+    <div :class="gridView ? ['flex min-h-0 flex-1 flex-col', view === 'places' && ['py-4 sm:py-6', dashboardGutterClass]] : undefined">
       <UAlert v-if="offeringsError" class="mb-6" color="error" variant="soft" :title="$t('cms.offerings_could_not_be_loaded')" :description="offeringsError" />
       <!-- Calendar chooses bookings or one offering's availability; Location narrows that scope. -->
       <div v-if="!personalScope && view !== 'homes'" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
@@ -106,6 +107,7 @@
           screen="all_homes"
           :document-path="allHomesPath"
           :initial-document="allHomesInitial"
+          :select-calendar-mode="selectCalendarMode"
           class="min-h-0 flex-1"
         />
         <template #fallback>
@@ -313,6 +315,7 @@ export const calendarSessionsKey = Symbol('calendar-sessions') as InjectionKey<{
 
 <script setup lang="ts">
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
+import type { DashboardHost } from '@blawby/dashboard/host'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { NuxtLink } from '#components'
 import { CalendarDate, getDayOfWeek, getLocalTimeZone, parseDate, today } from '@internationalized/date'
@@ -391,6 +394,15 @@ function requestedView(): CalendarView {
 }
 const view = ref(requestedView())
 watch(() => route.query.view, () => { view.value = requestedView() })
+const selectCalendarMode: NonNullable<DashboardHost['selectCalendarMode']> = async (mode) => {
+  if (mode === 'all_homes') return
+  if (mode === 'homes') {
+    await router.push({ path: `/dashboard/${route.params.org_slug}/products`, query: { kind: 'stay', location_id: route.query.location_id } })
+    return
+  }
+  if (mode === 'places' && !placesView.value) throw new Error(t('cms.calendar_request_failed'))
+  view.value = mode === 'bookings' ? 'list' : mode === 'availability' ? 'month' : 'places'
+}
 const gridView = computed(() => view.value === 'homes' || view.value === 'places')
 const allHomesParams = computed(() => {
   const query = new URLSearchParams({ view: 'scope', org: String(route.params.org_slug) })

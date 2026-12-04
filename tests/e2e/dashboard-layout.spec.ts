@@ -291,6 +291,11 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     await page.goBack()
     await expect(search).toHaveValue('')
     await expect(page).toHaveURL(url => url.pathname === path && !url.searchParams.has('q') && url.searchParams.get('date') === june.check_in_date)
+    await expect(page.getByRole('button', { name: 'View: Homes', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'All homes', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Bookings', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'list')
     expect(errors).toEqual([])
   } finally {
     await testInfo.attach('calendar-viewport-reads.json', {

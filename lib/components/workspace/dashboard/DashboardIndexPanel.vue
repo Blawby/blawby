@@ -9,7 +9,7 @@
     :default-size="pair ? (level.third.value === 2 ? 24.3 : level.third.value === 1 ? 51.4 : pairedSize ?? 50) : undefined"
     :ui="panelUi"
   >
-    <template #header>
+    <template v-if="!ownsHeader" #header>
       <!--
         Airbnb parity: A pushed sub-page centers its compact title (16px font-semibold)
         in between the left Back button and right action icons on a single row,
@@ -70,6 +70,7 @@
     <template #body>
       <!-- Alone it uses the frame, as Airbnb's listing grid does; beside a child it is a column. -->
       <div class="w-full" :class="[width, fill ? 'flex min-h-0 flex-1 flex-col' : undefined]">
+        <h1 v-if="ownsHeader" class="sr-only">{{ title }}</h1>
         <slot />
       </div>
     </template>
@@ -113,6 +114,8 @@ import { dashboardColumnWidths, dashboardPanelActionsKey, dashboardLeafParentKey
 const props = defineProps<{
   id: string
   title: string
+  /** An embedded screen provides its own visible header and actions. */
+  ownsHeader?: boolean
   autoOpen?: RouteLocationRaw | null
   /**
    * A record being made: its first step, opened on arrival at every width, as

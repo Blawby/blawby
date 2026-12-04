@@ -98,7 +98,9 @@
             <p v-if="feature.value" class="whitespace-pre-line text-sm text-muted first-line:font-semibold first-line:text-highlighted">{{ feature.value }}</p>
           </div>
           <div class="lg:col-span-3">
-            <p v-if="feature.description" class="text-sm text-muted">{{ feature.description }}</p>
+            <p v-if="feature.description" class="text-sm text-muted">
+              <template v-for="(part, partIndex) in feature.description.split(/(★+)/)" :key="partIndex"><span v-if="part.startsWith('★')" class="rating-star">{{ part }}</span><template v-else>{{ part }}</template></template>
+            </p>
             <NuxtLink v-if="feature.url && feature.linkLabel" :to="feature.url" class="mt-2 inline-block text-sm font-medium text-primary hover:underline">{{ feature.linkLabel }}</NuxtLink>
           </div>
           <div class="lg:col-span-6">

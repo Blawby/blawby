@@ -1,8 +1,8 @@
 <template>
-  <svg v-if="solid" viewBox="0 0 24 24" fill="currentColor">
+  <svg v-if="solid" viewBox="0 0 24 24" fill="currentColor" :class="{ 'rating-star': name === 'star' }">
     <path v-for="(d, i) in paths" :key="i" :d="d" />
   </svg>
-  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" :class="{ 'rating-star': name === 'star' }">
     <path v-for="(d, i) in paths" :key="i" stroke-linecap="round" stroke-linejoin="round" :d="d" />
   </svg>
 </template>
@@ -44,6 +44,11 @@ const ICONS = {
   ],
   'chat-bubble-left-ellipsis': [
     'M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 0 1-2.555-.337A5.972 5.972 0 0 1 5.41 20.97a5.969 5.969 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z',
+  ],
+  // Drawn filled: a contact button's mark.
+  envelope: [
+    'M1.5 8.67v8.58a3 3 0 0 0 3 3h15a3 3 0 0 0 3-3V8.67l-8.928 5.493a3 3 0 0 1-3.144 0L1.5 8.67Z',
+    'M22.5 6.908V6.75a3 3 0 0 0-3-3h-15a3 3 0 0 0-3 3v.158l9.714 5.978a1.5 1.5 0 0 0 1.572 0L22.5 6.908Z',
   ],
   link: [
     'M13.19 8.688a4.5 4.5 0 0 1 1.242 7.244l-4.5 4.5a4.5 4.5 0 0 1-6.364-6.364l1.757-1.757m13.35-.622 1.757-1.757a4.5 4.5 0 0 0-6.364-6.364l-4.5 4.5a4.5 4.5 0 0 0 1.242 7.244',

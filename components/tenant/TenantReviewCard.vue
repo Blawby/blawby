@@ -16,10 +16,9 @@
           v-for="s in 5"
           :key="s"
           name="star"
-          solid
+          :solid="s <= review.rating"
           aria-hidden="true"
           class="size-3.5"
-          :class="s <= review.rating ? 'text-primary' : 'text-muted'"
         />
       </div>
       <span v-if="dateLabel" class="text-xs text-muted">{{ dateLabel }}</span>

@@ -53,7 +53,7 @@ import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/serv
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { publishAccessInvalidation, publishBusinessInvalidation, publishConversationEvent, publishStayInvalidation, scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-guest-messages'
-import { listingCalendar } from '~/server/integrations/channex/airbnb-listing'
+import { listingCalendar, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
 import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
@@ -681,28 +681,67 @@ function airbnbEditorUrl(listingId: string, page: string): string {
   return `https://www.airbnb.com/hosting/listings/editor/${encodeURIComponent(listingId)}/${page}`
 }
 
-/** The Airbnb listing fields Channex cannot write, each with the page of Airbnb's editor that holds it (read 2026-10-23). */
+/**
+ * The Airbnb listing fields Channex cannot write, each with the page of Airbnb's editor that holds it (read 2026-10-23)
+ * and the `locked_attributes` names Airbnb gives it (`listing.` plus the listing_details key, read on STRUT's listings 2026-12-04).
+ * Bedrooms and bathrooms are rooms of the photo tour and beds are its sleeping arrangements (read 2026-12-04).
+ */
 const AIRBNB_ONLY_FIELDS = {
-  name: 'details/title', description: 'details/description', photos: 'details/photo-tour', amenities: 'details/amenities', max_guests: 'details/number-of-guests',
-  check_in_method: 'arrival/check-in-method', wifi: 'arrival/wifi-details', directions: 'arrival/directions', house_manual: 'arrival/house-manual',
-} as const
+  name: { page: 'details/title', locks: ['listing.name'] },
+  description: { page: 'details/description', locks: ['listing.descriptions'] },
+  photos: { page: 'details/photo-tour', locks: ['listing.images'] },
+  amenities: { page: 'details/amenities', locks: ['listing.amenities'] },
+  max_guests: { page: 'details/number-of-guests', locks: ['listing.person_capacity'] },
+  bedrooms: { page: 'details/photo-tour', locks: ['listing.bedrooms', 'listing.rooms'] },
+  bathrooms: { page: 'details/photo-tour', locks: ['listing.bathrooms', 'listing.rooms'] },
+  beds: { page: 'details/sleeping-arrangements', locks: ['listing.beds', 'listing.rooms'] },
+  check_in_method: { page: 'arrival/check-in-method', locks: ['listing.check_in_option'] },
+  wifi: { page: 'arrival/wifi-details', locks: ['listing.wifi_network', 'listing.wifi_password', 'listing.amenities.wireless_internet'] },
+  directions: { page: 'arrival/directions', locks: ['listing.directions'] },
+  house_manual: { page: 'arrival/house-manual', locks: ['listing.house_manual'] },
+} as const satisfies Record<string, { page: string; locks: readonly string[] }>
 type AirbnbOnlyField = keyof typeof AIRBNB_ONLY_FIELDS
 /** The Airbnb field each home field is part of. */
 const AIRBNB_FIELD_OF: Record<string, AirbnbOnlyField> = {
   name: 'name', description: 'description', photos: 'photos', amenities: 'amenities', amenity_answers: 'amenities', max_guests: 'max_guests',
+  bedrooms: 'bedrooms', bathrooms: 'bathrooms', beds: 'beds',
   check_in_method: 'check_in_method', check_in_instructions: 'check_in_method', wifi_network: 'wifi', wifi_password: 'wifi', directions: 'directions', house_manual: 'house_manual',
 }
 
+export type AirbnbUnsynced = Array<{ field: AirbnbOnlyField; airbnb_url: string; locked: boolean }>
 /**
  * The Airbnb fields a save changed on a home syncing with Airbnb that Airbnb
  * will not receive, each with its page in the listing's Airbnb editor, so the
- * host can make the same change there. Empty for a home not syncing, or a save
- * of fields Airbnb receives or has none of.
+ * host can make the same change there. A field Airbnb has locked to connected
+ * software links to the listing's Preferences, where the host unlocks it first.
+ * Empty for a home not syncing, or a save of fields Airbnb receives or has none of.
  */
-export function airbnbUnsynced(home: StayHome, fields: readonly string[]): Array<{ field: AirbnbOnlyField; airbnb_url: string }> {
+export async function airbnbUnsynced(env: ChannexEnv, home: StayHome, fields: readonly string[]): Promise<AirbnbUnsynced> {
   if (home.channel?.status !== 'connected') return []
   const changed = [...new Set(fields.flatMap(field => AIRBNB_FIELD_OF[field] ? [AIRBNB_FIELD_OF[field]] : []))]
-  return home.airbnb_listings.filter(listing => listing.enabled).flatMap(listing => changed.map(field => ({ field, airbnb_url: airbnbEditorUrl(listing.listing_id, AIRBNB_ONLY_FIELDS[field]) })))
+  if (!changed.length) return []
+  const listings = home.airbnb_listings.filter(listing => listing.enabled)
+  const locks = await Promise.all(listings.map(listing => lockedListingAttributes(env, listing.channel_id, listing.listing_id)))
+  return listings.flatMap((listing, index) => changed.map((field) => {
+    const locked = locks[index]!.some(attribute => AIRBNB_ONLY_FIELDS[field].locks.some(lock => attribute === lock || attribute.startsWith(`${lock}.`)))
+    return { field, airbnb_url: airbnbEditorUrl(listing.listing_id, locked ? 'preferences' : AIRBNB_ONLY_FIELDS[field].page), locked }
+  }))
+}
+
+/**
+ * The Airbnb-only fields a product save changed on a home syncing with Airbnb, each with its Airbnb editor page.
+ * Without the product as it was (a replayed save), every supplied field counts as changed.
+ */
+export async function airbnbUnsyncedProductSave(db: DbClient, env: ChannexEnv | undefined, access: StayAccess, saved: Product, before: Product | null, patch: UpdateProductInput): Promise<AirbnbUnsynced> {
+  if (saved.kind !== 'stay') return []
+  const supplied = [...(['name', 'description'] as const).filter(field => patch[field] !== undefined), ...Object.keys(patch.stay ?? {})].filter(field => AIRBNB_FIELD_OF[field])
+  const changed = before === null ? supplied : supplied.filter(field => {
+    const value = (product: Product) => field === 'name' || field === 'description' ? product[field] : product.stay?.[field as keyof ProductStayConfig]
+    return JSON.stringify(value(saved)) !== JSON.stringify(value(before))
+  })
+  if (!changed.length) return []
+  if (!env) throw new Error('The saved home requires its organization environment to read its Airbnb listing')
+  return await airbnbUnsynced(env, await readStayHome(db, access, saved.id), changed)
 }
 
 function nullableText(value: unknown): string | null {
@@ -935,7 +974,7 @@ function locationPatch(body: Record<string, unknown>): UpdateLocationInput {
  * connected home, a new base price or minimum stay is pushed for the nights
  * ahead, because nights without their own value use them.
  */
-export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, stayImport?: StayImportWrite): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: ReturnType<typeof airbnbUnsynced> }> {
+export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: StayAccess, productId: string, body: Record<string, unknown>, stayImport?: StayImportWrite): Promise<{ home: StayHome; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced }> {
   requireManager(access)
   const home = await readStayHome(db, access, productId)
   const unknown = Object.keys(body).find(key => !(EDITABLE_HOME_FIELDS as readonly string[]).includes(key))
@@ -1033,7 +1072,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     if (instructionsAt !== null || 'published' in body) {
       await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, product_id: productId, location_id: updated.location_id, booking_id: null }, { updated_at: instructionsAt ?? new Date().toISOString() })
     }
-    return { home: updated, airbnb_unsynced: airbnbUnsynced(updated, Object.keys(body)) }
+    return { home: updated, airbnb_unsynced: await airbnbUnsynced(env, updated, Object.keys(body)) }
   })
 }
 

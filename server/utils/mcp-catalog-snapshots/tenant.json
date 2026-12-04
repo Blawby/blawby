@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:10b0e5e9a78d787e90dff380f2f8d48320b473cf83c24cbdc3f6c112c89e09ac",
-  "documentationFingerprint": "sha256:87af2a687c41d0b6a5994060821942bec558bad5d6a954153fd727db2ff54072",
+  "fingerprint": "sha256:2afc6ccb920972d4da7b4d44d6e482d033307a59c7b1a716704edf05b8b081e1",
+  "documentationFingerprint": "sha256:857416239fc7407f99fbec9076a9e460659f4008ead871a0768e49abf199a843",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -130567,7 +130567,7 @@
     {
       "name": "update_product",
       "title": "Update product",
-      "description": "Edit a product and return its updated record. For a price change, supply the variant ID, price ID and unit_amount. Variants and prices merge by ID; omitted entries stay. Supplied details replace their current values by default. Use details_mode merge for focused fact edits, preserving unmentioned facts and clearing named facts with null. Booking setup also creates sessions and publishes the offering. For a connected Airbnb home, changed arrival/departure windows, cancellation, pet/smoking/event rules and minimum stays update supported listing settings through Channex. Unsupported connected-listing settings are refused before saving. A failed channel completion reports the committed edit with CHANNEL_PUSH_FAILED; reload before retrying. Increasing the number of live homes requires the dashboard.",
+      "description": "Edit a product and return its updated record. For a price change, supply the variant ID, price ID and unit_amount. Variants and prices merge by ID; omitted entries stay. Supplied details replace their current values by default. Use details_mode merge for focused fact edits, preserving unmentioned facts and clearing named facts with null. Booking setup also creates sessions and publishes the offering. For a connected Airbnb home, changed arrival/departure windows, cancellation, pet/smoking/event rules and minimum stays update supported listing settings through Channex. Unsupported connected-listing settings are refused before saving. Name, description, guest count, amenities, bedrooms, beds and bathrooms are saved only in Blawby: Airbnb does not let a connected app change them, so airbnb_unsynced returns the Airbnb editor page for each one changed, for the host to make the same change in Airbnb. A failed channel completion reports the committed edit with CHANNEL_PUSH_FAILED; reload before retrying. Increasing the number of live homes requires the dashboard.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -132720,6 +132720,34 @@
                   "string",
                   "null"
                 ]
+              },
+              "airbnb_unsynced": {
+                "description": "Fields saved in Blawby that Airbnb does not receive, each with its page in the listing’s Airbnb editor, for the host to make the same change in Airbnb. Empty when none were saved or the home is not syncing with Airbnb.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "airbnb_url": {
+                      "description": "The field’s page in the Airbnb listing editor; the listing’s Preferences when locked.",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "field": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "locked": {
+                      "description": "Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "airbnb_url",
+                    "locked"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
               },
               "booking": {
                 "properties": {
@@ -135319,7 +135347,8 @@
               "source",
               "created_at",
               "updated_at",
-              "channel_push"
+              "channel_push",
+              "airbnb_unsynced"
             ],
             "type": "object"
           }
@@ -144363,22 +144392,28 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "airbnb_unsynced": {
-            "description": "Airbnb editor links for supplied fields that have a mapped editor page. Each entry identifies a field saved in Blawby for the host to check and edit in Airbnb. Empty when no mapped fields were supplied or the home is not connected.",
+            "description": "Fields saved in Blawby that Airbnb does not receive, each with its page in the listing’s Airbnb editor, for the host to make the same change in Airbnb. Empty when none were saved or the home is not syncing with Airbnb.",
             "items": {
               "additionalProperties": false,
               "properties": {
                 "airbnb_url": {
+                  "description": "The field’s page in the Airbnb listing editor; the listing’s Preferences when locked.",
                   "format": "uri",
                   "type": "string"
                 },
                 "field": {
                   "minLength": 1,
                   "type": "string"
+                },
+                "locked": {
+                  "description": "Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.",
+                  "type": "boolean"
                 }
               },
               "required": [
                 "field",
-                "airbnb_url"
+                "airbnb_url",
+                "locked"
               ],
               "type": "object"
             },
@@ -145228,7 +145263,7 @@
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe"
       }
     },
     {
@@ -145389,7 +145424,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:4e62e20e1df99062c81b1fee74b2d0c9c8fa6aa9451a48702bf19e059374b5b3",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe"
       }
     },
     {
@@ -145408,7 +145443,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93",
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -145431,7 +145466,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe"
       }
     }
   ]

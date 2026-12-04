@@ -21,7 +21,7 @@ import { assertTenantPagePathAvailable, isProductPageConflict, prepareTenantPage
 import { loadOrganizationSite } from '~/server/utils/content/publishing'
 import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush, type ChannelPushCompletion } from '~/server/integrations/channex/ari'
-import type { AirbnbSettingSections, pushStayHomeChannel } from '~/server/domain/stays'
+import type { AirbnbSettingSections, AirbnbUnsynced, pushStayHomeChannel } from '~/server/domain/stays'
 import { executeWithinCapacity, liveHomeSql, reportBillingUsage } from '~/server/utils/billing'
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -880,6 +880,8 @@ interface Actor { actorId: string }
 
 /** A write receipt, never a field on a stored or read Product. */
 export type ProductMutation = Product & { channel_push: SuccessfulChannelPush | null }
+/** A saved edit, with the Airbnb-only fields it changed that Airbnb does not receive. */
+export type ProductUpdate = ProductMutation & { airbnb_unsynced: AirbnbUnsynced }
 
 /** Internal source ownership; public Product patches cannot supply import provenance. */
 export interface StayImportWrite { channelId: string; listingId: string; written: Record<string, string> }
@@ -2297,7 +2299,7 @@ export async function updateProduct(db: DbClient, input: {
   stayRoomUpdate?: { roomId: string; expectedDetailsVersion: number; accessibility?: StayRoomAccessibility } & Partial<Pick<StayPhotoRoom, 'sleeping_arrangements' | 'private_attached_bathroom' | 'amenities'>>
   /** Listing accessibility uses the Product version and the same photo transaction as room evidence. */
   stayAccessibilityUpdate?: { expectedUpdatedAt: string; accessibility: StayHomeAccessibility }
-}): Promise<ProductMutation> {
+}): Promise<ProductUpdate> {
   const env = input.env
   const roomUpdate = input.stayRoomUpdate
   const homeUpdate = input.stayAccessibilityUpdate
@@ -2305,10 +2307,11 @@ export async function updateProduct(db: DbClient, input: {
   if (roomUpdate && (Object.keys(input.patch).length || input.booking)) invalid('Room details cannot be combined with unrelated product edits')
   if (homeUpdate && (roomUpdate || Object.keys(input.patch).length || input.booking)) invalid('Home accessibility cannot be combined with unrelated product edits')
   if (homeUpdate && (!isStayHomeAccessibility(homeUpdate.accessibility) || typeof homeUpdate.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(homeUpdate.expectedUpdatedAt)))) invalid('Home accessibility needs a valid answer and the Product updated_at value')
-  const { pushStayHomeChannel } = await import('~/server/domain/stays')
+  const { pushStayHomeChannel, airbnbUnsyncedProductSave } = await import('~/server/domain/stays')
   let reprice = false
   let settings: AirbnbSettingSections | null = null
-  const complete = async (product: Product, alreadyQueued = false): Promise<ProductMutation> => {
+  let before: Product | null = null
+  const complete = async (product: Product, alreadyQueued = false): Promise<ProductUpdate> => {
     if ((product.kind === 'stay' && input.patch.stay?.assigned_member_id !== undefined)
       || input.booking?.data.assigned_member_id !== undefined) {
       await publishAccessInvalidation(env, { organizationId: input.organizationId })
@@ -2323,7 +2326,7 @@ export async function updateProduct(db: DbClient, input: {
       if (photoPlan) await photoPlan.complete()
       if (product.kind === 'stay') await publishBusinessInvalidation(env, input.organizationId)
       await publishStayProducts(env, [product])
-      return product
+      return { ...product, airbnb_unsynced: await airbnbUnsyncedProductSave(db, env, { organizationId: input.organizationId, actorId: input.actor.actorId, manage: true }, product, before, input.patch) }
     })
   }
   const dedupeKey = input.idempotencyKey ? `product-update:${input.organizationId}:${input.productId}:${input.idempotencyKey}` : null
@@ -2350,6 +2353,7 @@ export async function updateProduct(db: DbClient, input: {
     query: 'SELECT default_currency FROM organization WHERE id = ?', params: [input.organizationId],
   }], { operation: 'Read product update facts' })
   const current = currentPlan.read(currentRows.slice(0, currentPlan.queries.length))[0] ?? notFound('Product not found')
+  before = current
   const defaultCurrency = checkedOrganizationCurrency(input.organizationId, (currentRows.at(-1)!.results[0] as { default_currency: string } | undefined)?.default_currency ?? null)
   const roomChanged = (): never => {
     throw new HTTPError({ statusCode: 409, statusMessage: 'The room or listing changed while you were editing. Nothing was changed; reload the room and try again.', data: { code: 'ROOM_DETAILS_CHANGED', field: 'expected_details_version', product_id: input.productId } })

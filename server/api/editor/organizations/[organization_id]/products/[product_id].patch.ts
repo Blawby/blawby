@@ -26,7 +26,7 @@ export default defineHandler(async (event) => {
     })
     if (query.editor === '1') {
       const saved = await presentDashboardProduct({ env, db, organization }, product, query.location_id as string | undefined ?? null, true)
-      return jsonResponse({ ...saved, product: { ...saved.product, channel_push: product.channel_push } })
+      return jsonResponse({ ...saved, product: { ...saved.product, channel_push: product.channel_push, airbnb_unsynced: product.airbnb_unsynced } })
     }
     return jsonResponse({ success: true, product })
   } catch (error) {

@@ -23,5 +23,5 @@ export default defineHandler(async (event) => {
   }
   const home = await addStayHomePhoto(db, env, access, principal, getRouterParam(event, 'product_id') ?? '', photo)
   // Photos are Airbnb's to hold: a home syncing with Airbnb names where to change them there too.
-  return jsonResponse({ home, airbnb_unsynced: airbnbUnsynced(home, ['photos']) }, { status: 201 })
+  return jsonResponse({ home, airbnb_unsynced: await airbnbUnsynced(env, home, ['photos']) }, { status: 201 })
 })

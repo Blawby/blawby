@@ -463,7 +463,7 @@ import { ApiClientError } from '~/utils/api-clients'
 import StayArrivalGuideView from '~/components/booking/StayArrivalGuide.vue'
 import { STAY_ARRIVAL_SECTIONS, isStayArrivalGuide, stayCheckInWindow } from '~/shared/stay-arrival'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
-import type { ProductMutation } from '~/server/utils/product-management'
+import type { ProductUpdate } from '~/server/utils/product-management'
 import { presentationForProduct } from '~/utils/product-presentation'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
@@ -488,6 +488,7 @@ import {
   isStayPropertyType,
 } from '~/shared/stay-listing'
 const { t } = useI18n()
+const toast = useToast()
 
 const { locale: registryLocale } = useI18n()
 
@@ -618,8 +619,10 @@ const isProductRead = (value: unknown): value is { success: true; product: Produ
   && 'preview_url' in value && (value.preview_url === null || typeof value.preview_url === 'string')
   && 'host_profile_published' in value && (value.host_profile_published === null || typeof value.host_profile_published === 'boolean')
   && 'public_urls' in value && isRecord(value.public_urls) && Object.values(value.public_urls).every(url => typeof url === 'string')
-const isMutation = (value: unknown): value is { success: true; product: ProductMutation } =>
+const isMutation = (value: unknown): value is { success: true; product: ProductUpdate } =>
   isOne(value) && value.success === true && 'channel_push' in value.product && isSuccessfulChannelPush(value.product.channel_push)
+  && 'airbnb_unsynced' in value.product && Array.isArray(value.product.airbnb_unsynced)
+  && value.product.airbnb_unsynced.every(entry => isRecord(entry) && typeof entry.airbnb_url === 'string' && typeof entry.locked === 'boolean')
 
 
 // The product in this scope, read before the level renders. Keyed by location
@@ -824,7 +827,7 @@ async function patchProduct(body: Record<string, unknown>, idempotencyKey?: stri
   return dashboardApi(`/api/editor/organizations/${organizationId}/products/${productId.value}`, {
     method: 'PATCH', body, query: { editor: '1', location_id: locationId.value ?? undefined },
     ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
-    validate: (value): value is { success: true; product: ProductMutation;
+    validate: (value): value is { success: true; product: ProductUpdate;
       collections: Collection[]; preview_token: string | null; preview_url: string | null; public_url: string | null;
       public_urls: Record<string, string>; host_profile_published: boolean | null; offering: CatalogScreen | null; locations: DashboardLocation[]; assigned_member_name: string | null } => isProductRead(value) && isMutation(value),
   })
@@ -1848,6 +1851,14 @@ async function commit(concern?: ProductConcern) {
     }
     if (savedEditor) {
       const saved = savedEditor.product
+      // Airbnb does not let Blawby change these: the host makes the same change on Airbnb.
+      const unsynced = saved.airbnb_unsynced[0]
+      if (unsynced) {
+        const locked = saved.airbnb_unsynced.some(entry => entry.locked)
+        toast.add({ title: t('cms.airbnb_didn_t_get_this_change'), color: 'warning', duration: 0,
+          description: t(locked ? 'cms.airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change' : 'cms.airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'),
+          actions: [{ label: t('cms.open_on_airbnb'), to: (saved.airbnb_unsynced.find(entry => entry.locked) ?? unsynced).airbnb_url, target: '_blank' }] })
+      }
       loaded.value = { product: saved, collections: savedEditor.collections, previewToken: savedEditor.preview_token,
         previewUrl: savedEditor.preview_url, publicUrl: savedEditor.public_url,
         publicUrls: savedEditor.public_urls, hostProfilePublished: savedEditor.host_profile_published, offering: savedEditor.offering, locations: savedEditor.locations, assignedMemberName: savedEditor.assigned_member_name, agreementTemplate: isAgreementTemplateRead(savedEditor) ? savedEditor : null }

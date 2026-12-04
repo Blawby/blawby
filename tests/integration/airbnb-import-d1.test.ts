@@ -13,7 +13,7 @@ import { applyChannelBooking, cancelStay, createStay, createStayHome, createStay
 import { requestAirbnbSync, readAirbnbSync } from '../../server/integrations/channex/airbnb-sync.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
 import { getMediaAsset } from '../../server/utils/media-asset-manager.ts'
-import { createProduct, getProduct, setProductPublication } from '../../server/utils/product-management.ts'
+import { createProduct, getProduct, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { countActiveHomes } from '../../server/utils/billing.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
@@ -95,6 +95,8 @@ class FakeChannex {
   failPhoto: string | null = null
   /** Extra uncaptioned photos after PHOTOS, for a listing with more photos than a home holds. */
   extraPhotos = 0
+  /** Airbnb's `locked_attributes`: listing fields it keeps for connected software. */
+  lockedAttributes: string[] = []
   photoFetches = 0
   /** Every photo URL asked of Airbnb's image server. */
   photoUrls: string[] = []
@@ -194,7 +196,7 @@ class FakeChannex {
         check_in_option: { category: 'smartlock', instruction: 'Door code 0126' },
         quiet_hours: [{ start_time: '23', end_time: '7' }],
       }
-      return json({ data: { listing: { id: listingId, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, ...content } } })
+      return json({ data: { listing: { id: listingId, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, ...content } } })
     }
     if (method === 'GET' && path === '/channels/chan-1/action/get_listing_calendar') {
       const from = url.searchParams.get('date_from')!
@@ -523,13 +525,21 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     // Airbnb offers no Strict: a home syncing with it is refused one before anything is written.
     await assert.rejects(updateStayHome(env, db, manager, productId, { cancellation_policy: 'strict' }), { status: 422, data: { code: 'AIRBNB_UNSUPPORTED_VALUE', field: 'cancellation_policy' } })
     assert.equal((await readStayHome(db, manager, productId)).cancellation_policy, 'limited')
-    // What Airbnb does not take is kept here and named, with where to change it on Airbnb.
+    // What Airbnb does not take is kept here and named, with where to change it on Airbnb; a field Airbnb has locked
+    // to connected software names the listing's Preferences, where the host unlocks it first.
     channex.settings = []
-    const described = await updateStayHome(env, db, manager, productId, { description: 'Our own words.', wifi_network: 'Cliff 5G', wifi_password: 'cliffside' })
+    channex.lockedAttributes = ['listing.wifi_network', 'listing.amenities.wireless_internet']
+    const described = await updateStayHome(env, db, manager, productId, { description: 'Our own words.', wifi_network: 'Cliff 5G', wifi_password: 'cliffside', bathrooms: 2 })
     assert.deepEqual(described.airbnb_unsynced, [
-      { field: 'description', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/description` },
-      { field: 'wifi', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/arrival/wifi-details` },
+      { field: 'description', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/description`, locked: false },
+      { field: 'wifi', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/preferences`, locked: true },
+      { field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false },
     ])
+    channex.lockedAttributes = []
+    // A product edit names the same: only what it changed, so restating the saved bathrooms names nothing.
+    const bathed = await updateProduct(db, { organizationId: ORG, productId, patch: { stay: { bathrooms: 1.5, bedrooms: 2 } }, actor: { actorId: OWNER }, env })
+    assert.deepEqual(bathed.airbnb_unsynced, [{ field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false }])
+    assert.deepEqual((await updateProduct(db, { organizationId: ORG, productId, patch: { stay: { bathrooms: 1.5 } }, actor: { actorId: OWNER }, env })).airbnb_unsynced, [])
     assert.deepEqual(channex.settings, [])
 
     // Stop syncing: the listing's mapping is removed from the channel and its Messages app uninstalled, the channel stays

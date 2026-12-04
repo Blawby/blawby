@@ -13,5 +13,5 @@ export default defineHandler(async (event) => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const home = await reorderStayHomePhotos(db, env, access, principal, getRouterParam(event, 'product_id') ?? '', body)
   // Photos are Airbnb's to hold: a home syncing with Airbnb names where to change them there too.
-  return jsonResponse({ home, airbnb_unsynced: airbnbUnsynced(home, ['photos']) })
+  return jsonResponse({ home, airbnb_unsynced: await airbnbUnsynced(env, home, ['photos']) })
 })

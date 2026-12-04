@@ -25,14 +25,16 @@ type Selected = { ids: string[]; start: string; end: string }
 type Column = { date: string; weekday: string; day: string; label: string; today: boolean }
 type NightPrice = { visible: string; spoken: string }
 const todayTintColor = '#38BDF8'
-// Only the originating workspace and route can restore the pending Back destination.
+// Only the originating session, workspace, and route can restore the pending Back destination.
 let returnTo: { scope: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
 
 function descriptor(value: unknown) {
-  const response = value as { all_homes?: unknown; calendar?: unknown } | null | undefined
+  const response = value as { all_homes?: unknown; calendar?: unknown; session_id?: unknown } | null | undefined
+  if (typeof response?.session_id !== 'string' || !response.session_id) throw new Error('Calendar scope is missing its session.')
   return {
-    value: homeCalendarViewportSchema.parse(response?.all_homes),
-    capabilities: calendarCapabilitiesSchema.parse(response?.calendar),
+    value: homeCalendarViewportSchema.parse(response.all_homes),
+    capabilities: calendarCapabilitiesSchema.parse(response.calendar),
+    session_id: response.session_id,
   }
 }
 
@@ -65,7 +67,7 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
   if (document?.host !== host || document.path !== documentPath) {
     return error ? <View style={styles.notice}><Text accessibilityRole="alert">{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={retry}><Text>↻</Text></Pressable></View> : <ActivityIndicator />
   }
-  const scope = JSON.stringify([host.apiBaseUrl, document.value.organization_id, document.value.viewport.endpoint, documentPath])
+  const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint, documentPath])
   const webRoute = Platform.OS === 'web' ? route : undefined
   return <Calendar key={scope} scope={scope} host={host} document={document.value} capabilities={document.capabilities} revision={attempt}
     refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
@@ -207,12 +209,14 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   const [pickerYear, setPickerYear] = useState(() => Number(document.today.slice(0, 4)))
   const [selected, select] = useState<Selected | null>(restored?.selected ?? null)
   const [actionError, setActionError] = useState('')
+  const [searchWriteError, setSearchWriteError] = useState<{ to: string; message: string }>()
   useEffect(() => {
     if (routeSearch === undefined || webRoute === observedSearch.current.route) return
     const previous = observedSearch.current.query
     observedSearch.current = { route: webRoute, query: routeSearch }
     const wasLocal = committedSearch.current?.to === webRoute
     committedSearch.current = undefined
+    setSearchWriteError(undefined)
     if (!wasLocal && routeSearch !== previous) setSearch(routeSearch)
   }, [routeSearch, webRoute])
   useEffect(() => {
@@ -229,7 +233,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
       url.searchParams.set('month', reveal.slice(0, 7))
     }
     const to = url.pathname + url.search + url.hash
-    if (to === webRoute) return
+    if (to === webRoute || to === searchWriteError?.to) return
     const timer = setTimeout(async () => {
       if (openingResult.current || committedSearch.current) return
       const write = { to }
@@ -239,12 +243,14 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
       } catch (cause) {
         if (committedSearch.current === write) {
           committedSearch.current = undefined
-          if (mounted.current && !openingResult.current) setActionError(cause instanceof Error ? cause.message : String(cause))
+          if (mounted.current && !openingResult.current) {
+            setSearchWriteError({ to, message: cause instanceof Error ? cause.message : String(cause) })
+          }
         }
       }
     }, reveal ? 0 : 250)
     return () => clearTimeout(timer)
-  }, [host, restored?.reveal, routeSearch, searchQuery, webRoute])
+  }, [host, restored?.reveal, routeSearch, searchQuery, searchWriteError?.to, webRoute])
   const [layout, setLayout] = useState({ width: 0, height: 0 })
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
@@ -559,6 +565,11 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   const addStay = !refreshing && document.add_stay_to
   const searchingBookings = Boolean(searchQuery && !refreshing)
   const bookingOnly = searchingBookings && !rows.length
+  const updateSearch = (text: string) => {
+    if (text.trim() !== searchQuery) setSearchWriteError(undefined)
+    setSearch(text)
+  }
+  const finishDrag = () => { dragStart.current = null }
   const previousSearch = useRef(search)
   useEffect(() => {
     if (previousSearch.current === search) return
@@ -572,12 +583,12 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     minHeight: controlSize, borderColor: colors.border, backgroundColor: colors.card,
   }]}>
     <Search size={16} color={colors.secondary} />
-    <TextInput value={search} onChangeText={setSearch} autoFocus={!wide && showSearch}
+    <TextInput value={search} onChangeText={updateSearch} autoFocus={!wide && showSearch}
       autoCapitalize="none" returnKeyType="search" maxLength={200}
       placeholder={bookingSearch.label} accessibilityLabel={bookingSearch.label} placeholderTextColor={colors.secondary}
       style={[styles.searchInput, { color: colors.text }]} />
     {(!wide || search.length > 0) && <Control label={labels.close} icon={X} colors={colors} size={controlSize}
-      action={() => { setSearch(''); setShowSearch(false) }} />}
+      action={() => { updateSearch(''); setShowSearch(false) }} />}
   </View>
   const dismissPicker = () => setPicker(undefined)
   function pickDate(day: string) {
@@ -602,7 +613,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   </View>
   return <View style={[styles.screen, { backgroundColor: colors.background }]}
     onPointerDown={() => { focused.current = undefined; selectionAnchor.current = undefined }}
-    onPointerUp={() => { dragStart.current = null }} onPointerCancel={() => { dragStart.current = null }}>
+    onPointerUp={finishDrag} onPointerCancel={finishDrag} onPointerLeave={finishDrag}>
     <View style={styles.header}>
       {!wide && (showSearch || search.length > 0) ? searchField :
         <View style={styles.headerLine}>
@@ -664,8 +675,8 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
         </View>
       </View>
     </Modal>}
-    {(scopeError || data.error || actionError) && <View style={styles.notice}>
-      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError}</Text>
+    {(scopeError || data.error || actionError || searchWriteError) && <View style={styles.notice}>
+      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError || searchWriteError?.message}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError ? retryScope : data.reload} />}
     </View>}
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, host.language, revision, searchQuery])}

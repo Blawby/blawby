@@ -210,7 +210,10 @@ function configureZarazConsentManagement(config: ZarazConfig, platformOrigin: st
     name: 'Analytics Consent Purpose',
     enabled: true,
     settings: {},
+    defaultFields: {},
     defaultPurpose: ZARAZ_ANALYTICS_PURPOSE_ID,
+    vendorName: 'Blawby',
+    vendorPolicyUrl: new URL('/policies/privacy', platformOrigin).href,
     blockingTriggers: [],
     actions: {
       Noop: {

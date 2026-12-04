@@ -61,6 +61,7 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.deepEqual(installed.actions.AllPageviews!.blockingTriggers, [])
   assert.equal(installed.defaultPurpose, undefined)
   assert.equal(config.tools['kc-consent-anchor']?.defaultPurpose, 'kc_analytics')
+  assert.deepEqual(config.tools['kc-consent-anchor']?.defaultFields, {})
   assert.deepEqual(config.tools['kc-consent-anchor']?.actions.Noop?.firingTriggers, ['kc-consent-never'])
   assert.equal(config.settings?.ecommerce, true)
   assert.deepEqual(config.triggers.AllTracks!.loadRules, [

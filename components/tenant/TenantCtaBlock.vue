@@ -22,11 +22,21 @@
         </div>
       </div>
       <img v-if="featuredMedia?.public_url" :src="featuredMedia.public_url" :alt="featuredMedia.alt_text ?? ''" width="300" height="370" loading="lazy" class="max-h-[160px] object-contain lg:max-h-[370px]">
-      <!-- A collage: the first picture large beside the words, the rest in a row beneath it. -->
-      <div v-else-if="collage.length" class="grid w-full max-w-xl grid-cols-3 gap-4 lg:max-w-none lg:basis-1/2">
-        <img :src="collage[0]!.public_url!" :alt="collage[0]!.alt_text ?? ''" width="800" height="600" loading="lazy" class="col-span-3 aspect-[4/3] w-full rounded-2xl object-cover">
-        <img v-for="picture in collage.slice(1, 4)" :key="picture.asset_id" :src="picture.public_url!" :alt="picture.alt_text ?? ''" width="400" height="300" loading="lazy" class="aspect-[4/3] w-full rounded-2xl object-cover">
-      </div>
+      <!-- A collage: the first picture large beside the words, the rest in a staggered row across the section beneath. -->
+      <img v-else-if="collage.length" :src="collage[0]!.public_url!" :alt="collage[0]!.alt_text ?? ''" width="800" height="600" loading="lazy" class="aspect-[4/3] w-full max-w-xl rounded-2xl object-cover lg:max-w-none lg:basis-1/2">
+    </div>
+    <div v-if="!featuredMedia?.public_url && collage.length > 1" class="tenant-container relative mt-10 grid grid-cols-12 items-start gap-4 lg:gap-6">
+      <img
+        v-for="(picture, index) in collage.slice(1, 4)"
+        :key="picture.asset_id"
+        :src="picture.public_url!"
+        :alt="picture.alt_text ?? ''"
+        width="600"
+        height="450"
+        loading="lazy"
+        class="w-full rounded-2xl object-cover"
+        :class="['col-span-3 mt-16 aspect-[4/5] -ml-6 sm:-ml-12 lg:-ml-24', 'col-span-5 aspect-[4/3]', 'col-span-4 aspect-[4/3]'][index]"
+      >
     </div>
   </section>
 </template>

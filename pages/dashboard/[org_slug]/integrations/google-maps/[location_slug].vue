@@ -30,7 +30,7 @@
           <p v-if="location.address" class="text-muted">{{ location.address }}</p>
           <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
             <span v-if="location.rating !== null" class="flex items-center gap-1 font-medium text-highlighted">
-              <UIcon name="i-lucide-star" class="size-4 text-warning" />{{ location.rating }}
+              <UIcon name="i-lucide-star" class="rating-star size-4" />{{ location.rating }}
             </span>
             <span>{{ $t('cms.value_1_reviews', { value_1: location.review_count ?? 0 }) }}</span>
             <span aria-hidden="true" class="text-dimmed">|</span>

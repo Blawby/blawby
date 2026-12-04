@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Miniflare } from 'miniflare'
+import { HTTPError } from 'nitro'
+import {
+  createCareerJob,
+  getCareerJob,
+  getPublishedCareerJob,
+  listCareerJobs,
+  setCareerJobStatus,
+  updateCareerJob,
+} from '../../server/domain/career-jobs.ts'
+import { applySchema } from './support/schema.ts'
+
+const jobInput = {
+  slug: 'staff-attorney',
+  title: 'Staff Attorney',
+  summary: 'Join our legal team.',
+  location: 'Durham, NC',
+  employment_type: 'full_time',
+  workplace_type: 'hybrid',
+  description: 'Represent clients and support the legal team.',
+}
+
+test('career jobs are tenant-scoped and move through draft, published and closed states', async () => {
+  const miniflare = new Miniflare({ workers: [{ config: {
+    name: 'career-jobs-test', compatibilityDate: '2024-11-01',
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': {
+      type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }',
+    } } }, env: { DB: { type: 'd1' } },
+  } }] })
+  try {
+    const db = await miniflare.getD1Database('DB')
+    await applySchema(db)
+    for (const id of ['one', 'two']) {
+      await db.prepare('INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES (?, ?, ?, ?, \'USD\', \'UTC\')')
+        .bind(id, id, id, id).run()
+    }
+
+    const draft = await createCareerJob(db, { organizationId: 'one', job: jobInput })
+    assert.equal(draft.status, 'draft')
+    assert.equal(draft.published_at, null)
+    assert.deepEqual(await listCareerJobs(db, 'one', { publicOnly: true }), [])
+    assert.equal(await getPublishedCareerJob(db, { organizationId: 'one', slug: jobInput.slug }), null)
+
+    const otherTenant = await createCareerJob(db, { organizationId: 'two', job: jobInput })
+    assert.equal(otherTenant.slug, draft.slug)
+    assert.equal(await getCareerJob(db, { organizationId: 'two', jobId: draft.id }), null)
+    await assert.rejects(createCareerJob(db, { organizationId: 'one', job: jobInput }), (error: unknown) =>
+      error instanceof HTTPError && error.statusCode === 409)
+
+    const edited = await updateCareerJob(db, {
+      organizationId: 'one',
+      jobId: draft.id,
+      updatedAt: draft.updated_at,
+      job: { ...jobInput, title: 'Senior Staff Attorney' },
+    })
+    assert.equal(edited.title, 'Senior Staff Attorney')
+    await assert.rejects(updateCareerJob(db, {
+      organizationId: 'one',
+      jobId: draft.id,
+      updatedAt: draft.updated_at,
+      job: jobInput,
+    }), (error: unknown) => error instanceof HTTPError && error.statusCode === 409)
+    await assert.rejects(setCareerJobStatus(db, {
+      organizationId: 'one', jobId: draft.id, updatedAt: edited.updated_at, status: 'closed',
+    }), (error: unknown) => error instanceof HTTPError && error.statusCode === 409)
+
+    const published = await setCareerJobStatus(db, {
+      organizationId: 'one', jobId: draft.id, updatedAt: edited.updated_at, status: 'published',
+    })
+    assert.ok(published.published_at)
+    assert.equal((await getPublishedCareerJob(db, { organizationId: 'one', slug: jobInput.slug }))?.id, draft.id)
+    assert.deepEqual((await listCareerJobs(db, 'one', { publicOnly: true })).map(job => job.id), [draft.id])
+
+    const closed = await setCareerJobStatus(db, {
+      organizationId: 'one', jobId: draft.id, updatedAt: published.updated_at, status: 'closed',
+    })
+    assert.ok(closed.closed_at)
+    assert.equal(await getPublishedCareerJob(db, { organizationId: 'one', slug: jobInput.slug }), null)
+    assert.deepEqual(await listCareerJobs(db, 'one', { publicOnly: true }), [])
+
+    const reopened = await setCareerJobStatus(db, {
+      organizationId: 'one', jobId: draft.id, updatedAt: closed.updated_at, status: 'published',
+    })
+    assert.equal(reopened.closed_at, null)
+    assert.equal(reopened.published_at, published.published_at)
+  } finally {
+    await miniflare.dispose()
+  }
+})

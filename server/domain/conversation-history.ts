@@ -321,7 +321,10 @@ export async function loadConversationPage(
     return (sessionGuests.find(guest => guest.booking_id === booking) ?? sessionGuests.find(guest => guest.user_id !== null && guest.user_id === message.author_user_id))?.name ?? null
   }
   const contactAnswers = thread?.kind === 'contact' && history.entries.some(entry => entry.event_name === SUBMISSION_EVENT)
-    ? thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: 'Yes', no: 'No' })}`) : []
+    ? [
+      ...(thread.payload.career_application ? [`Position: ${thread.payload.career_application.title}`] : []),
+      ...thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: 'Yes', no: 'No' })}`),
+    ] : []
   // A submitted checklist's reference photos are linked for this reader as the page is read.
   const references = await submittedReferencePhotos(db, env, conversation.organization_id, history.entries.map(entry => parseMessagePayload(entry).checklist))
   const result = {

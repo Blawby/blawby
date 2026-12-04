@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test'
+import { openTenantPage } from './helpers'
+import { seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
+import { loginAs } from './helpers/auth'
+import { seededTenant } from './seed/manifest'
+import type { ConversationPage } from '../../shared/messages-contract'
+
+test('a published Careers role accepts a role-linked application in the existing inbox', async ({ page, browser }) => {
+  const tenant = seededTenant('legal')
+  const baseURL = testBaseUrl()
+  const slug = `careers-${Date.now()}`
+  const title = 'E2E Staff Attorney'
+  const owner = await browser.newContext()
+  try {
+    await loginAs(owner.request, baseURL, 'user-e2e-ncls-owner')
+    const dashboard = await owner.newPage()
+    await dashboard.goto(`${baseURL}/dashboard/${encodeURIComponent(tenant.slug)}/website/careers`)
+    await dashboard.getByLabel('Add a job').click()
+    await dashboard.getByLabel('Job title').fill(title)
+    await dashboard.getByLabel('URL slug').fill(slug)
+    await dashboard.getByLabel('Summary').fill('Join the legal team.')
+    await dashboard.getByLabel('Location').fill('Raleigh, NC')
+    await dashboard.getByLabel('Job description').fill('Represent clients and work with the legal team.')
+    await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
+    await dashboard.getByRole('button', { name: 'Publish listing', exact: true }).click()
+    await expect(dashboard.getByRole('button', { name: 'Close listing', exact: true })).toBeVisible()
+
+    await openTenantPage(page, `${seededSiteURL('legal')}/careers/${slug}`, seededSiteHeaders('legal'))
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    await page.getByLabel(/your name/i).fill('Careers Applicant')
+    await page.getByLabel(/email/i).fill(`careers-${Date.now()}@playwright.example`)
+    await page.locator('[data-testid="inquiry-form"] textarea').fill('I am interested in applying for this position.')
+    await page.getByRole('checkbox').check()
+    const submission = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/public/contact'))
+    await page.getByRole('button', { name: 'Send message', exact: true }).click()
+    const response = await submission
+    expect(response.status(), await response.text()).toBe(201)
+    const { conversation_id } = await response.json() as { conversation_id: string }
+
+    const transcriptResponse = await owner.request.get(`${baseURL}/api/messages/${encodeURIComponent(conversation_id)}`)
+    expect(transcriptResponse.status(), await transcriptResponse.text()).toBe(200)
+    const transcript = await transcriptResponse.json() as ConversationPage
+    const application = transcript.entries.find(entry => entry.type === 'message' && entry.body?.includes('I am interested in applying for this position.'))
+    expect(application?.body).toContain(`Position: ${title}`)
+  } finally {
+    await owner.close()
+  }
+})

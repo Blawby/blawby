@@ -60,9 +60,10 @@ one model in `useOrganizationSettingsNavigation`.
 
 | Destination | URL |
 | --- | --- |
-| Website | `O/website`: Pages, Blog, Posts, Reviews, Q&A, Brand, Preferences, Inquiry form, Website booking |
+| Website | `O/website`: Pages, Careers, Blog, Posts, Reviews, Q&A, Brand, Preferences, Inquiry form, Website booking |
 | Preferences | `O/website/preferences`: Status, Languages, Domains, Currency |
 | Pages | `O/website/pages`, a page `O/website/pages/:pageId` |
+| Careers | `O/website/careers`: tenant-scoped job listings with draft, published and closed states; applicants submit through the existing inbox |
 | Blog, Posts, Reviews, Q&A, Brand | `O/website/blog`, `/posts`, `/reviews`, `/qa`, `/brand` |
 | Newsletter | `O/website/newsletter`: retained contacts, sender email and sending-domain DNS verification; the native Website index opens the same editor |
 | Locations | `O/locations`, a location `O/locations/:locationSlug` |

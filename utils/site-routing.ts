@@ -55,8 +55,8 @@ export const CUSTOMER_SITE: PublicSiteDefinition = {
   layout: 'tenant',
   sitemap: {
     // Authored pages are listed from published documents, never assumed from a business type.
-    exactPaths: ['/', '/services', '/menu', '/products', '/experiences', '/stays', '/contact', '/blog', '/docs', '/locations', '/reservations', '/posts', '/photos', '/qa', '/reviews'],
-    dynamicPrefixes: ['/blog/', '/docs/', '/services/', '/experiences/', '/stays/', '/products/', '/locations/', '/posts/'],
+    exactPaths: ['/', '/services', '/menu', '/products', '/experiences', '/stays', '/contact', '/blog', '/docs', '/locations', '/reservations', '/posts', '/photos', '/qa', '/reviews', '/careers'],
+    dynamicPrefixes: ['/blog/', '/docs/', '/services/', '/experiences/', '/stays/', '/products/', '/locations/', '/posts/', '/careers/'],
   },
   nonIndexableExactPaths: ['/cart', '/orders/confirmed', '/contact/confirmed', '/bookings/cancel', '/bookings/confirmed', '/login', '/signup', '/forgot-password', '/reset-password', '/accept-invitation'],
   pageDocuments: {

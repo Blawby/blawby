@@ -122,6 +122,9 @@ export async function loadPublicShellSource(
     const title = platformLocale(locale ?? sourceLocale)?.messages['site.footer.experiences'] || 'Experiences'
     page_links.push({ id: 'experiences', path: '/experiences', title })
   }
+  if (shellResults[shellIndexes.careerJobs]?.results?.length && !page_links.some(page => page.path === '/careers')) {
+    page_links.push({ id: 'careers', path: '/careers', title: platformLocale(locale ?? sourceLocale)?.messages['site.contact_page.careers'] || 'Careers' })
+  }
 
   const localizations = locale && locale !== sourceLocale ? indexStoredPublicLocalizations(localizedRows) : undefined
   const payload = {

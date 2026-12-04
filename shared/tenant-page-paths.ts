@@ -9,6 +9,7 @@ import { ARTICLE_COLLECTIONS } from '../utils/article-collections'
 
 import type { ClaimedRoute } from '../build/claimed-public-routes'
 import type { PublicSiteDefinition } from '../utils/site-routing'
+import { isCareerJobPath } from './career-jobs'
 
 /**
  * Does a route pattern cover this concrete path?
@@ -66,6 +67,7 @@ export function siteAllowsPageDocumentAt(
   claims: readonly ClaimedRoute[],
   path: string,
 ): boolean {
+  if (site.slug !== 'platform' && isCareerJobPath(path)) return false
   if (siteRendersPageDocumentAt(site, path)) return true
   return !isClaimedPublicPath(claims, path)
 }

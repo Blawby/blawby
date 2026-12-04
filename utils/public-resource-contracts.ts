@@ -22,7 +22,7 @@ export const PUBLIC_LOCATION_SECTIONS = ['menu', 'products', 'experiences', 'pos
 export type PublicLocationSection = typeof PUBLIC_LOCATION_SECTIONS[number]
 
 /** The site's sections. The navigation offers, the sitemap lists and the page renders exactly the ones that are true. */
-export const PUBLIC_SITE_SECTIONS = ['menu', 'products', 'experiences', 'stays', 'reservations', 'blog', 'posts', 'reviews', 'qa', 'photos'] as const
+export const PUBLIC_SITE_SECTIONS = ['menu', 'products', 'experiences', 'stays', 'reservations', 'blog', 'posts', 'reviews', 'qa', 'photos', 'careers'] as const
 export type PublicSiteSection = typeof PUBLIC_SITE_SECTIONS[number]
 
 export interface PublicShellLocation {

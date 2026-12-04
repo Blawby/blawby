@@ -39,6 +39,7 @@ export function useSiteNavigation() {
       if (page && !header.some(item => item.href === path)) header.push(link(path, page.title))
     }
     if (sections?.blog) header.push(link('/blog', t('site.footer.blog')))
+    if (sections?.careers) header.push(link('/careers', byPath.get('/careers')?.title || 'Careers'))
     if (sections?.reservations) header.push(link('/reservations', t('site.header.reservations')))
     if (manyLocations) header.push(link('/locations', t('site.header.locations')))
     header.push(link('/contact', byPath.get('/contact')?.title || t('site.header.contact')))
@@ -55,7 +56,7 @@ export function useSiteNavigation() {
     }
 
     const ownPages = pageLinks
-      .filter(item => !NAMED_ELSEWHERE.has(item.path) && !item.path.startsWith('/policies/') && !item.path.startsWith('/services/') && !catalog.some(entry => entry.path === item.path))
+      .filter(item => !(item.path === '/careers' && sections?.careers === true) && !NAMED_ELSEWHERE.has(item.path) && !item.path.startsWith('/policies/') && !item.path.startsWith('/services/') && !catalog.some(entry => entry.path === item.path))
       .map(item => link(item.path, item.title))
     const footer_columns: FooterColumn[] = [
       {
@@ -73,6 +74,7 @@ export function useSiteNavigation() {
           // The pages the owner wrote themselves, which no other column names.
           ...ownPages,
           ...inSection([['blog', '/blog', 'site.footer.blog'], ['reviews', '/reviews', 'site.footer.reviews'], ['posts', '/posts', 'site.footer.latest_updates'], ['qa', '/qa', 'site.footer.qa']]),
+          ...(sections?.careers ? [link('/careers', byPath.get('/careers')?.title || 'Careers')] : []),
         ].filter((item, index, all) => all.findIndex(other => other.href === item.href) === index),
       },
       {

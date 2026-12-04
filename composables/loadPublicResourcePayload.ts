@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 
 interface PublicResourceLoadOptions<T> {
   organizationId: string | null
-  resourceKind: 'shell' | 'page' | 'config' | 'document' | 'inquiry'
+  resourceKind: 'shell' | 'page' | 'config' | 'document' | 'inquiry' | 'careers'
   url: string
   key: string
   query: Record<string, string | undefined>

@@ -22,7 +22,7 @@ import { hydrateProductMedia, listOrganizationProducts } from '~/server/utils/pr
 // A collection path that is a section is listed only when the section has something on it.
 const SECTION_PATHS: Record<string, PublicSiteSection> = {
   '/menu': 'menu', '/products': 'products', '/experiences': 'experiences', '/stays': 'stays', '/reservations': 'reservations',
-  '/blog': 'blog', '/posts': 'posts', '/reviews': 'reviews', '/qa': 'qa', '/photos': 'photos',
+  '/blog': 'blog', '/posts': 'posts', '/reviews': 'reviews', '/qa': 'qa', '/photos': 'photos', '/careers': 'careers',
 }
 
 interface SitemapImageEntry {
@@ -282,7 +282,7 @@ export default definePlugin((nitroApp) => {
       }
     }
 
-    const [locations, products, posts, tenantPages, contentRows] = await Promise.all([
+    const [locations, products, posts, tenantPages, contentRows, careerJobs] = await Promise.all([
       queryAll<ApiRecord>(
         db,
         `SELECT bl.id, bl.slug, bl.updated_at,
@@ -311,10 +311,12 @@ export default definePlugin((nitroApp) => {
       listPublishedTenantSitemapPages(db, organizationId),
       Promise.all(PUBLIC_CONTENT_SECTIONS.map(async section => [section, await queryAll<PublicContentSectionRow>(db, PUBLIC_CONTENT_SECTION_QUERIES[section], [organizationId])] as const))
         .then(entries => new Map(entries)).then(rows => publicContentSectionRows(section => rows.get(section)!)),
+      queryAll<{ slug: string; updated_at: string }>(db, `SELECT slug, updated_at FROM career_jobs
+        WHERE organization_id = ? AND status = 'published' ORDER BY slug`, [organizationId]),
     ])
     // The sections the site's navigation offers, from the same flags.
     const sections = publicSections(organization.vertical, productCatalogRows(publicProducts), contentRows,
-      locations.some(location => Number(location.has_reservations) === 1))
+      locations.some(location => Number(location.has_reservations) === 1), careerJobs.length > 0)
 
     const dynamicSitemapRoots = new Set([
       '/menu', '/products', '/services', '/experiences', '/stays',
@@ -322,6 +324,7 @@ export default definePlugin((nitroApp) => {
       '/posts',
       '/locations',
       '/reservations',
+      '/careers',
     ])
 
     entries.push(...site.sitemap.exactPaths
@@ -333,6 +336,7 @@ export default definePlugin((nitroApp) => {
       .map(loc => ({ loc })))
     for (const item of catalogNavigation(organization.vertical, sections.site)) entries.push({ loc: item.path })
     if (sections.site.reservations) entries.push({ loc: '/reservations' })
+    if (sections.site.careers) entries.push({ loc: '/careers' }, ...careerJobs.map(job => ({ loc: `/careers/${job.slug}`, lastmod: job.updated_at })))
 
     const locationPages = locations.filter(location => location.slug)
     if (locationPages.length > 0) entries.push({ loc: '/locations' })

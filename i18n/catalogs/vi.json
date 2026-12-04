@@ -3159,6 +3159,7 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "Không tìm thấy địa điểm đã lưu của chỗ ở.",
   "cms.the_listing_version_could_not_be_read": "Không thể đọc phiên bản tin cho thuê",
   "cms.the_location_could_not_be_loaded": "Không thể tải địa điểm",
+  "cms.maintenance_job_created": "Đã tạo việc bảo trì",
   "cms.the_maintenance_job_could_not_be_created": "Không thể tạo việc bảo trì",
   "cms.the_map_could_not_load": "Không thể tải bản đồ.",
   "cms.the_member": "Thành viên",

@@ -3,7 +3,7 @@ import { agendaStaff, listAgenda, parseAgendaQuery, prepareAgenda, type AgendaPa
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { finalizeRequestMetrics } from '~/server/utils/request-metrics'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
-import type { BatchQuery, DbClient } from '~/server/db'
+import type { BatchQuery } from '~/server/db'
 
 function stringQuery(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
@@ -27,9 +27,9 @@ function agendaQuery(query: Record<string, unknown>, slug: string) {
     organizationId: stringQuery(query.organization_id), locationId: stringQuery(query.location_id), organizationSlug: slug }
 }
 
-export function prepareDashboardAgendaDocument(db: DbClient, membership: BatchQuery, slug: string, request: Record<string, unknown>) {
+export function prepareDashboardAgendaDocument(membership: BatchQuery, slug: string, request: Record<string, unknown>) {
   const query = agendaQuery(request, slug)
-  const plan = prepareAgenda(db, { organizationId: { sql: BATCH_VIEWER.organization } }, query, null, { membership })
+  const plan = prepareAgenda({ organizationId: { sql: BATCH_VIEWER.organization } }, query, null, { membership })
   return {
     queries: plan.queries,
     async apply(event: H3Event, results: D1Result[], context: Pick<Awaited<ReturnType<typeof getDashboardMemberContext>>, 'env' | 'organization'>) {

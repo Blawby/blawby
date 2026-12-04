@@ -141,9 +141,8 @@
         <UAlert v-if="requestingChange" class="mb-3" color="info" variant="soft" :description="t(changeRequestSent ? 'booking.change_request_sent' : 'booking.change_request_help')" />
         <MessageComposer v-model="draft" v-model:photos="chosen" v-model:send-at="sendAt" :sending="sending" :channel="thread.composer.channel" :send-later="!personalScope && thread.kind !== 'team'" :suggest-reply="suggestionsOn && !!latestGuestMessage && !personalScope" :generating-suggestions="generatingSuggestions" :placeholder="thread.kind === 'team' ? $t('cms.message_your_team') : undefined" :send-label="requestingChange && !changeRequestSent ? t('booking.request_change') : guestThread ? t('cms.send_reply') : t('cms.default_send_message')" @send="sendReply" @suggest-reply="generateSuggestions" />
         <MessagePhotoViewer v-model="viewer" />
-        <TaskCreate v-if="data?.maintenance && conversationOrganization" :open="repairing !== null" :organization-id="conversationOrganization"
-          :report="repairing ? { message_id: repairing.id, product_id: data.maintenance.product_id, location_id: data.maintenance.location_id, guest: data.maintenance.guest, photos: repairing.photos.length } : undefined"
-          @update:open="value => { if (!value) repairing = null }" @created="repairing = null; toast.add({ title: 'Maintenance job created', color: 'success' })" />
+        <DashboardCreateForm v-if="repairing" :document="repairing" form-id="task-create-form" data-testid="task-create"
+          @dismiss="dismissRepair" @saved="taskCreated" />
         <!-- The booking's agreement, opened from its record in the thread: how a guest invited to the conversation reads and signs it. -->
         <DashboardListItemDialog v-if="agreementOpen" v-model:open="agreementOpen" :title="$t('cms.agreement')" :show-actions="false">
           <BookingAgreement
@@ -190,7 +189,8 @@ import MessagePhotoViewer, { type MessagePhotoViewerState } from './MessagePhoto
 import InboxAvatar from './InboxAvatar.vue'
 import TurnoverChecklistCard from './TurnoverChecklistCard.vue'
 import ReportDialog from './ReportDialog.vue'
-import TaskCreate from '~/components/dashboard/TaskCreate.vue'
+import DashboardCreateForm from '~/components/dashboard/DashboardCreateForm.vue'
+import type { DashboardDocumentReference } from '~/shared/dashboard-presentation'
 import AgreementSignSheet from '~/components/booking/AgreementSignSheet.vue'
 import type { BookingAgreement as BookingAgreementRecord } from '~/shared/agreements'
 import { isScheduledMessageResponse, isSuggestedReplies, useSuggestedReplies } from './guest-messaging-client'
@@ -464,8 +464,10 @@ const imageOf = (userId: string | null) => userId === null ? null : thread.value
 const titleOf = (userId: string | null) => userId === null ? null : thread.value?.participants.find(person => person.id === userId && person.role === 'member')?.title ?? null
 function messageActions(message: MessageItem, mine: boolean) {
   return [
-    ...data.value?.maintenance && message.author_kind === 'guest' && conversationOrganization.value
-      ? [{ get label() { return t('cms.create_maintenance_job') }, icon: 'i-lucide-wrench', onSelect: () => { repairing.value = message } }] : [],
+    ...(props.personalScope ? [] : message.actions ?? []).flatMap(({ label, icon, action }) => {
+      const document = action.kind === 'route' && action.presentation === 'dialog' ? action.document : undefined
+      return document ? [{ label, icon, onSelect: () => { repairing.value = document } }] : []
+    }),
     ...thread.value?.kind === 'team' && !message.automatic && !mine
       ? [{ get label() { return t('cms.report') }, icon: 'i-lucide-flag', onSelect: () => { reportError.value = null; reporting.value = message } }] : [],
   ]
@@ -587,7 +589,14 @@ const chosen = useMessagePhotoDraft()
 
 const reporting = ref<MessageItem | null>(null)
 /** The guest's message a maintenance job is being made from. */
-const repairing = ref<MessageItem | null>(null)
+const repairing = ref<DashboardDocumentReference | null>(null)
+function dismissRepair(destination?: string) {
+  repairing.value = null
+  if (destination && router.resolve(destination).path !== route.path) void router.replace(destination)
+}
+function taskCreated(message?: string) {
+  if (message) toast.add({ title: message, color: 'success' })
+}
 watch(() => props.threadId, () => { repairing.value = null })
 const reportSaving = ref(false)
 const reportError = ref<string | null>(null)

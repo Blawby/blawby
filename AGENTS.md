@@ -344,6 +344,22 @@ its rule for admitting a new concern. Read the generated route tree and the
 existing editor and domain operation before adding a file, and remove what the
 change replaces in the same change.
 
+Blawby owns the screen definition for web, iOS and Android. Compose each
+screen in its existing server document, including its title, ordered content,
+empty state, available actions, destinations, artwork and presentation.
+Web and the native apps render that document with reusable controls. A new
+route using existing controls must work without a route-specific SwiftUI
+view, Compose function or client table of destinations. When a screen needs a
+new control, implement its semantics in the shared contract and its renderers.
+Platform adapters handle device capabilities such as requesting notification
+permission, opening OS settings and selecting a photo.
+
+Remove the screen composition, routing tables and assets the document
+replaces in the same change. Verify the same account, workspace and route
+on web, iOS and Android, follow a server-supplied action, and check the
+destination and return state. Name the routes actually exercised in review.
+An API decoding check establishes compatibility with installed builds.
+
 ## Customer documentation
 
 When creating or editing customer help articles, read

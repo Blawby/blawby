@@ -41,3 +41,26 @@ export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|
  }
  return platformText(locale, 'cms_metadata.registry.not_paid_1e6a78')
 }
+
+export const paymentReceiptLabel = (locale = 'en') => platformText(locale, 'cms.get_receipt')
+
+export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRefundDisplay[], locale = 'en') {
+  const money = (amount: number) => paymentMoney(amount, payment.currency, locale)
+  const lines: { id: string; label: string; amount: string; detail?: string }[] = [{
+    id: 'amount-paid',
+    label: payment.captured_amount > 0 ? platformText(locale, 'cms.amount_paid') : paymentStateLabel(payment, locale),
+    amount: money(payment.captured_amount),
+    ...(payment.surcharge_amount ? { detail: platformText(locale, 'cms.includes_a_value_1_card_surcharge', { value_1: money(payment.surcharge_amount) }) } : {}),
+  }]
+  if (payment.refunded_amount) lines.push({ id: 'amount-refunded', label: platformText(locale, 'cms.refunded'), amount: money(payment.refunded_amount) })
+  for (const refund of refunds) {
+    if (refund.status === 'succeeded' && !refund.note) continue
+    const label = platformText(locale, refund.status === 'succeeded' ? 'cms.refund_sent' : refund.status === 'failed' ? 'cms.refund_failed'
+      : refund.status === 'canceled' ? 'cms.refund_cancelled' : 'cms.refund_on_its_way')
+    lines.push({
+      id: refund.id, label, amount: refund.amount === null ? platformText(locale, 'cms.everything_still_held_for_this_payment') : money(refund.amount),
+      ...(refund.note ? { detail: `“${refund.note}”` } : {}),
+    })
+  }
+  return lines
+}

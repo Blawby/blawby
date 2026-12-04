@@ -1,5 +1,5 @@
-<template><MemberCalendarLeaf /></template>
+<template><DashboardDocumentLeaf id="member-google-calendar" /></template>
 <script setup lang="ts">
-import MemberCalendarLeaf from '~/components/dashboard/MemberCalendarLeaf.vue'
-definePageMeta({layout:'dashboard'})
+import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
+definePageMeta({ layout: 'dashboard' })
 </script>

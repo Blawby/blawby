@@ -1,6 +1,6 @@
 import type { DashboardInvalidationConnection } from '~/composables/useDashboardInvalidations'
 import { useInboxUnread, usePersonalInboxUnread } from '~/lib/components/workspace/messages/inbox-unread'
-import { isThreadListResponse } from '~/lib/components/workspace/messages/guest-thread-client'
+import { unreadMailboxesSchema, type UnreadMailboxes } from '~/shared/inbox-screen'
 import { authClient } from '~/lib/auth-client'
 
 export function refreshConversationUnread() {
@@ -40,13 +40,17 @@ export function useConversationUnread(connection?: DashboardInvalidationConnecti
         if (!reader.value || inboxRoute.value) break
         readConnectionEpoch = realtime.reconnectEpoch.value
         try {
-          const response = await applicationFetch('/api/messages', {
-            query: { ...(workspace && { organization_id: workspace }), mailbox: 'current', limit: 1 },
-            validate: isThreadListResponse,
+          const response = await applicationFetch<UnreadMailboxes>('/api/messages', {
+            query: { view: 'unread' },
+            validate: (value): value is UnreadMailboxes => unreadMailboxesSchema.safeParse(value).success,
           })
           if (started === revision && workspace === orgId.value && !inboxRoute.value) {
-            if (workspace) inbox.value = response.has_unread
-            else personal.value = response.has_unread
+            personal.value = response.account_has_unread
+            if (workspace) {
+              const mailbox = response.organizations.find(row => row.organization_id === workspace)
+              if (!mailbox) throw new Error('The current workspace is missing from the unread mailboxes')
+              inbox.value = mailbox.has_unread
+            }
           }
           if (started === revision) error.value = null
         } catch (cause) {

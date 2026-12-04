@@ -3119,6 +3119,7 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "L'établissement enregistré de l'annonce est introuvable.",
   "cms.the_listing_version_could_not_be_read": "La version de l’annonce n’a pas pu être consultée",
   "cms.the_location_could_not_be_loaded": "Le lieu n’a pas pu être chargé",
+  "cms.maintenance_job_created": "Intervention de maintenance créée",
   "cms.the_maintenance_job_could_not_be_created": "Le travail d’entretien n’a pas pu être créé",
   "cms.the_map_could_not_load": "La carte n’a pas pu être chargée.",
   "cms.the_member": "Le membre",

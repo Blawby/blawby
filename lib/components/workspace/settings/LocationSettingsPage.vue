@@ -122,7 +122,8 @@ export function useNewLocation(organizationId: string, openKey: NewLocationSecti
  * as the route moves between locations, so a path read once at setup froze
  * every row to the location that happened to be open first.
  */
-export async function useLocationEditor(organizationId: string, locationId: Ref<string | null>, key: LocationEditorKey | null, settingsPath: MaybeRefOrGetter<string> = '') {
+export async function useLocationEditor(organizationId: string, locationId: Ref<string | null>, key: LocationEditorKey | null, settingsPath: MaybeRefOrGetter<string> = '',
+  signed?: Pick<ReturnType<typeof useDashboardLocation>, 'key' | 'resource' | 'refresh' | 'error'> & { ready: PromiseLike<unknown> }) {
   // Captured before the first await: an await in setup leaves the active effect
   // scope, so a watcher created after one is bound to nothing and never stops.
   // Thirteen leaves call this, each leaving its watcher behind on unmount.
@@ -294,6 +295,12 @@ export async function useLocationEditor(organizationId: string, locationId: Ref<
         { method: 'PATCH', query: { editor: '1' }, body, validate: isDashboardLocationEditorResource },
       )
       if (locationId.value !== requestedLocationId) return false
+      if (saved.location.location.id !== requestedLocationId) throw new Error('The saved location does not match its requested scope.')
+      if (key === 'hours' && (saved.location.location.timezone !== body.timezone
+        || JSON.stringify(parseOpeningHours(saved.location.location.opening_hours)) !== JSON.stringify(body.opening_hours)
+        || JSON.stringify(parseSpecialHours(saved.location.location.special_hours)) !== JSON.stringify(body.special_hours))) {
+        throw new Error('The saved location hours could not be verified.')
+      }
       locationSettingsResource.value = saved
       const cached = realtime.held.begin(`website:${locationSettingsKey.value}`, businessChanged)
       realtime.held.hold(cached, locationSettingsResource.value, Date.now() + 30_000, 16)
@@ -307,6 +314,7 @@ export async function useLocationEditor(organizationId: string, locationId: Ref<
           realtime.held.hold(held, cached.data.value, Date.now() + 30_000, 16)
         }
       }
+      if (signed) await locationSettings.refresh()
       if (previousStatus !== record.status) await nuxt.runWithContext(() => Promise.all([dashboard.refresh(), refreshNuxtData([`dashboard-org-locations:${orgSlug}`, `dashboard-org-locations:${orgSlug}:all`])]))
       return true
     } catch (error) {
@@ -350,7 +358,7 @@ export async function useLocationEditor(organizationId: string, locationId: Ref<
       return
     }
     if (key === 'hours') {
-      await patchLocation({ opening_hours: parseOpeningHours(hoursForm.value.hours), special_hours: parseSpecialHours(hoursForm.value.specialHours), timezone: hoursForm.value.timezone })
+      await patchLocation({ opening_hours: parseOpeningHours(hoursForm.value.hours), special_hours: parseSpecialHours(hoursForm.value.specialHours), timezone: hoursForm.value.timezone, updated_at: location.value?.updated_at })
       return
     }
     if (key === 'description') {
@@ -364,7 +372,7 @@ export async function useLocationEditor(organizationId: string, locationId: Ref<
     throw new Error(`The ${key ?? 'location'} setting has nothing to save.`)
   }
 
-  const locationSettings = useDashboardLocation()
+  const locationSettings = signed ?? useDashboardLocation()
   const locationSettingsKey = locationSettings.key
   const { resource: locationSettingsResource, error: locationSettingsError } = locationSettings
   await locationSettings.ready

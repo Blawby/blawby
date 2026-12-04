@@ -1,3 +1,4 @@
+import type { DashboardLayoutNode } from './dashboard-layout'
 import type { ChecklistSubmissionView } from '~/shared/turnover-checklist'
 import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind } from '~/server/domain/guest-threads/types'
 
@@ -66,6 +67,7 @@ export interface ConversationMessage {
   receipt: string | null
   retryable: boolean
   deliveries: ConversationDelivery[]
+  actions?: DashboardLayoutNode['options']
 }
 
 export type ConversationEntry =

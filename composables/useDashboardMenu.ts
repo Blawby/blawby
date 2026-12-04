@@ -1,7 +1,8 @@
-import { dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
+import { dashboardPersonalWorkspaceKey, dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
 import type { DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
 import { authClient } from '~/lib/auth-client'
 import { buildLoginUrl } from '~/shared/auth/return-target'
+import type { WorkspaceDescription } from '~/utils/workspace-description'
 import { useMediaQuery } from '@vueuse/core'
 
 /**
@@ -35,7 +36,7 @@ export function useDashboardPane() {
   return useDashboardBreakpoint('lg')
 }
 
-export function useDashboardMenu(workspaceLinks?: ComputedRef<readonly DashboardWorkspaceLink[]>) {
+export function useDashboardMenu(workspaceLinks?: ComputedRef<readonly DashboardWorkspaceLink[]>, personalDocument?: ComputedRef<WorkspaceDescription | undefined>) {
   const scopeHeaderModel = inject(dashboardScopeHeaderModelKey, null)
   const session = authClient.useSession()
   const organizations = workspaceLinks ?? inject(dashboardWorkspaceLinksKey, null)
@@ -53,15 +54,14 @@ export function useDashboardMenu(workspaceLinks?: ComputedRef<readonly Dashboard
   const activeOrganizationId = computed(() => (session.value.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId ?? null)
   const organization = computed(() => {
     const routed = dashboard.organization.value
-    if (routed) return { id: routed.id, slug: routed.slug, name: routed.name }
+    if (routed) return { id: routed.id, slug: routed.slug, name: routed.name, workspace: routed.workspace }
     return organizations?.value.find(candidate => candidate.id === activeOrganizationId.value) ?? null
   })
+  const personalWorkspace = personalDocument ?? inject(dashboardPersonalWorkspaceKey, null)
   const personal = computed(() => !organization.value)
 
-  const orgBase = computed(() => organization.value ? `/dashboard/${encodeURIComponent(organization.value.slug)}` : null)
-
   /** The Menu tab: the organization's launcher, or the account's. */
-  const menuPageTo = computed(() => orgBase.value ? `${orgBase.value}/menu` : '/dashboard/account/menu')
+  const menuPageTo = computed(() => (organization.value?.workspace ?? personalWorkspace?.value)?.sections.find(section => section.id === 'menu')?.to ?? null)
 
   async function endSession(destination: string) {
     await authClient.signOut({}, { throw: true })

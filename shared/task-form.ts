@@ -14,19 +14,21 @@ export type TaskFormField = z.infer<typeof taskFormFieldSchema>
 
 export const taskFormSchema = z.object({
   title: z.string(), fields: z.array(taskFormFieldSchema), presentation: dashboardPresentationSchema,
-  rows: z.tuple([]), save_label: z.string(), cancel_label: z.string(),
+  rows: z.array(z.object({ id: z.string(), label: z.string() })).max(1), save_label: z.string(), cancel_label: z.string(),
   form: z.object({
     path: z.string().startsWith('/api/'), method: z.literal('POST'), return_to: z.string().startsWith('/dashboard/'),
     record_key: z.literal('task'), readback_path_template: z.string().startsWith('/api/').refine(path => path.includes('{record_id}')),
-    body: formBodySchema, idempotency_key: z.literal('idempotency_key'), error: z.string(),
+    body: formBodySchema, idempotency_key: z.literal('idempotency_key'), error: z.string(), success: z.string().optional(),
   }),
 })
 export type TaskForm = z.infer<typeof taskFormSchema>
 
 export const taskCollectionPath = (organizationId: string) => `/api/organizations/${encodeURIComponent(organizationId)}/tasks`
 
-export function taskFormReference(organizationId: string, range: 'today' | 'upcoming', locale: string): DashboardDocumentReference {
-  return { kind: 'catalog_screen', endpoint: taskCollectionPath(organizationId) + '/form?' + new URLSearchParams({ range, locale }) }
+export function taskFormReference(organizationId: string, range: 'today' | 'upcoming', sourceMessageId?: string): DashboardDocumentReference {
+  const query = new URLSearchParams({ range })
+  if (sourceMessageId) query.set('source_message_id', sourceMessageId)
+  return { kind: 'catalog_screen', endpoint: taskCollectionPath(organizationId) + '/form?' + query }
 }
 
 export function taskFormReturnPath(slug: string, range: 'today' | 'upcoming') {

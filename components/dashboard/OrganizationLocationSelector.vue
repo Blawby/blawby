@@ -9,6 +9,7 @@
        row instead of in a card the size of every other card. -->
   <div
     class="grid"
+    :style="imageRatio ? { '--selector-ratio': imageRatio } : undefined"
     :class="rowsOnMobile ? 'grid-cols-1 lg:grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] lg:gap-6' : 'grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-6'"
   >
     <!-- The status pill and the overflow menu are siblings of the link, not
@@ -38,7 +39,7 @@
           <div
             v-if="item.imageUrl"
             class="overflow-hidden bg-elevated transition duration-300"
-            :class="rowsOnMobile ? 'size-15 shrink-0 rounded-xl lg:aspect-[20/19] lg:h-auto lg:w-full lg:rounded-2xl lg:shadow-sm lg:group-hover:-translate-y-0.5 lg:group-hover:shadow-lg' : 'aspect-[20/19] w-full rounded-2xl shadow-sm group-hover:-translate-y-0.5 group-hover:shadow-lg'"
+            :class="rowsOnMobile ? 'size-15 shrink-0 rounded-xl lg:aspect-[var(--selector-ratio,20/19)] lg:h-auto lg:w-full lg:rounded-2xl lg:shadow-sm lg:group-hover:-translate-y-0.5 lg:group-hover:shadow-lg' : 'aspect-[var(--selector-ratio,20/19)] w-full rounded-2xl shadow-sm group-hover:-translate-y-0.5 group-hover:shadow-lg'"
             :data-testid="`selector-image-${item.id}`"
             :data-selector-image="item.id"
           >
@@ -58,7 +59,7 @@
           <div
             v-else
             class="flex flex-col items-center justify-center gap-1 bg-elevated text-center"
-            :class="rowsOnMobile ? ['size-15 shrink-0 overflow-hidden rounded-xl px-1 lg:aspect-[20/19] lg:h-auto lg:w-full lg:rounded-2xl lg:px-4 lg:shadow-sm', item.fallbackIcon ? '' : 'border border-dashed border-default lg:border-0'] : 'aspect-[20/19] w-full rounded-2xl px-4 shadow-sm'"
+            :class="rowsOnMobile ? ['size-15 shrink-0 overflow-hidden rounded-xl px-1 lg:aspect-[var(--selector-ratio,20/19)] lg:h-auto lg:w-full lg:rounded-2xl lg:px-4 lg:shadow-sm', item.fallbackIcon ? '' : 'border border-dashed border-default lg:border-0'] : 'aspect-[var(--selector-ratio,20/19)] w-full rounded-2xl px-4 shadow-sm'"
             data-testid="selector-missing-social-image"
             :data-selector-image="item.id"
           >
@@ -153,6 +154,7 @@ export interface OrganizationLocationSelectorItem {
 
 withDefaults(defineProps<{
   items: OrganizationLocationSelectorItem[]
+  imageRatio?: number
   /** Catalog uses horizontal thumbnail rows below the desktop breakpoint. */
   rowsOnMobile?: boolean
   /** Keeps the record heading beneath the caller's section heading. */

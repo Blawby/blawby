@@ -4793,6 +4793,7 @@ export default {
     "create": "Create",
     "any_value_1_claimable": "Any {value_1} (claimable)",
     "places_and_people_for_maintenance_could_not_be_loaded": "Places and people for maintenance could not be loaded",
+    "maintenance_job_created": "Maintenance job created",
     "the_maintenance_job_could_not_be_created": "The maintenance job could not be created",
     "the_task_could_not_be_added": "The task could not be added",
     "section_type": "Section type",

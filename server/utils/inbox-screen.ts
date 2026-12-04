@@ -1,0 +1,263 @@
+import { HTTPError, type H3Event } from 'nitro'
+import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
+import type { InboxListPage } from '~/server/domain/guest-threads/types'
+import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
+import { parseMessageListQuery } from '~/server/domain/guest-message-schedule'
+import { messageScheduleLabel } from '~/utils/message-schedule-presentation'
+import { stayAccessFor } from '~/server/domain/stays'
+import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
+import { type BatchQuery, executeBatch } from '~/server/db'
+import { BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
+import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
+import { getVerticalCopy } from '~/utils/vertical-copy'
+
+const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
+type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
+type Link = Extract<Action, { kind: 'route' }>
+const link = (to: string, native: string, presentation: Link['presentation'] = 'page'): Link => ({ kind: 'route', to, native, presentation })
+const label = (id: string, text: string, style = 'text'): Node => ({ id, kind: 'text', text, style })
+const group = (kind: 'row' | 'column', id: string, style: string, children: Node[]): Node => ({ kind, id, style, children })
+
+export async function readInboxScreen(event: H3Event, filters: Record<string, unknown>) {
+  if ('path' in filters) {
+    if (typeof filters.path !== 'string' || Object.keys(filters).some(key => key !== 'view' && key !== 'path')) throw bad('Invalid inbox link')
+    const url = new URL(filters.path, 'https://blawby.invalid')
+    const match = /^\/dashboard\/([^/]+)\/messages$/.exec(url.pathname)
+    if (url.origin !== 'https://blawby.invalid' || !match || url.hash) throw bad('Invalid inbox path')
+    const slug = match[1] === 'account' ? null : decodeURIComponent(match[1]!)
+    try {
+      filters = { ...(slug === null ? {} : { org: slug }), ...inboxScreenFilters(url.searchParams) }
+    } catch (error) {
+      throw bad(error instanceof Error ? error.message : 'Invalid inbox link')
+    }
+  }
+  const { view: _view, org, search, settings, ...params } = filters
+  if (org !== undefined && (typeof org !== 'string' || !org.trim())) throw bad('Choose a workspace')
+  if (search !== undefined && search !== '1') throw bad('Invalid search mode')
+  const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
+  if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
+  const parsed = parseGuestThreadListQuery(params)
+  if (settings !== undefined) {
+    if (settings !== '1' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
+    const { organization } = await readDashboardMemberResources(event, { slug: org })
+    const manage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { operations: ['update'] } })
+    return { screen: messagingSettings(organization.slug, organization.vertical, manage) }
+  }
+  if (org === undefined && (parsed.locationId || parsed.kind || parsed.mailbox === 'blocked')) throw bad('That filter requires a workspace')
+  const values = Object.fromEntries(Object.entries({ ...params, search }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
+  if (parsed.unreadOnly) values.unread = '1'
+  else delete values.unread
+  if (!parsed.kind) delete values.kind
+  if (parsed.q) values.q = parsed.q
+  const options = { ...parsed, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
+  let scope: Scope | null = null
+  let inbox: ReturnType<ReturnType<typeof prepareInboxRead>['read']>
+  if (typeof org === 'string') {
+    const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user })
+    const { rows, userId, organization } = await readDashboardMemberResources(event, { slug: org }, [
+      ...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }),
+    ])
+    const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
+    scope = { slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }
+    inbox = plan.read(rows, userId)
+  } else {
+    const env = cloudflareEnv(event)
+    const plan = prepareInboxRead(null, options, { sql: BATCH_VIEWER.user })
+    const queries = (user: BatchQuery) => plan.queries.map(statement => withViewer({query: `SELECT (${user.query}) AS user_id`, params: user.params}, statement))
+    const auth: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
+    const session = await getAuthSession(event, env, { document: auth, forwardCookies: true })
+    if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
+    inbox = plan.read(auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' }), session.user.id)
+  }
+  const page = guestThreadListPage(inbox, parsed)
+  const screen = inboxScreen(scope, values, page)
+  return { screen, has_unread: page.has_unread }
+}
+
+const p = dashboardPresentation
+const styles: DashboardLayout['styles'] = {
+    headerLine: { fill_width: true, gap: p.gap, align: 'center', padding_x: p.card_padding, padding_y: p.gap },
+    header: { fill_width: true, gap: p.gap, align: 'start', padding_x: p.card_padding, padding_y: p.gap }, line: { fill_width: true, gap: p.gap, align: 'center' },
+    grow: { grow: true, gap: 2 }, controls: { fill_width: true, align: 'center', wrap: true, gap: p.gap / 2 },
+    heading: { grow: true, foreground: 'text', font_family: 'Jost', font_weight: 700, font_size: 26, line_height: 32 },
+    text: { foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: p.body_size, line_height: 21 },
+    bold: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
+    detail: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
+    action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
+    selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
+    search: { fill_width: true, min_height: 44, padding_x: 12, border_color: 'border', border_width: 1, radius: 22, foreground: 'text', font_family: 'Poppins', font_size: 15, font_weight: 400, line_height: 22 },
+    body: { fill_width: true, align: 'stretch', padding_x: p.card_padding, padding_y: p.gap, gap: p.gap },
+    list: { fill_width: true, align: 'stretch' }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
+    photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
+    avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border', text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
+    empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
+  }
+function messagingSettings(slug: string, vertical: string | null, manage: boolean): LayoutScreen {
+  const title = 'Messaging settings'
+  const base = inboxScreenLink(slug).to
+  const links: Node[] = []
+  if (manage) links.push({ ...label('messaging-automatic', 'Automatic messages', 'action'), action: { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug) } })
+  links.push(
+    { ...label('messaging-scheduled', 'Sent and upcoming', 'action'), action: link(base + '/scheduled', 'scheduled_messages') },
+    { ...label('messaging-blocked', 'Blocked ' + getVerticalCopy(vertical).guestsLabelPlural, 'action'),
+      action: { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked' }) } },
+  )
+  return {
+    title, dismiss_label: 'Done', presentation: p,
+    layout: {
+      styles,
+      header: group('column', 'messaging-settings-header', 'header', [{ ...label('messaging-settings-title', title, 'heading'), role: 'heading' }]),
+      body: group('column', 'messaging-settings-body', 'body', [
+        { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: 'Suggested replies', accessibility_label: 'Suggested replies', style: 'bold' },
+        label('messaging-suggestions-detail', 'Draft a reply to a guest message and edit it before sending.', 'detail'),
+        ...links,
+      ]),
+    },
+  }
+}
+
+function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage): LayoutScreen {
+  const slug = scope?.slug ?? null
+  const base = inboxScreenLink(slug).to
+  const current = (values.mailbox ?? 'current') === 'current'
+  const copy = scope && getVerticalCopy(scope.vertical)
+  const title = values.q || current ? 'Messages' : values.mailbox === 'blocked' ? 'Blocked ' + copy!.guestsLabelPlural : 'Past conversations'
+  const target = (patch: Partial<Record<keyof InboxScreenQuery, string | undefined>>): Link => {
+    const next = Object.fromEntries(Object.entries({ ...values, offset: undefined, ...patch }).filter(([,value]) => value !== undefined))
+    return { kind: 'route', presentation: 'page', replace: true, ...inboxScreenLink(slug, next) }
+  }
+  const searchOpen = Boolean(values.q || values.search)
+  const headerLine: Node[] = [{ ...label('inbox-title', title, 'heading'), role: 'heading' },
+    { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? 'Close search' : 'Search messages', action: target({ search: searchOpen ? undefined : '1', q: undefined }) }]
+  if (scope) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
+    accessibility_label: 'Messaging settings', action: { ...target({ settings: '1' }), presentation: 'dialog' } })
+  if (scope) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: 'Message your team', action: link(base + '/new', 'message_team') })
+  const header = [group('row', 'inbox-heading', 'line', headerLine)]
+  if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: 'Search messages', text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
+  if (scope) {
+    const kinds = [{ label: 'All', value: undefined }, { label: scope.vertical === 'service' ? 'Clients' : 'Guests', value: 'guests' },
+      ...(scope.hosts_stays ? [{ label: 'Airbnb Support', value: 'support' }] : []), { label: 'Team', value: 'team' }]
+    header.push(group('row', 'inbox-filters', 'controls', [
+      ...kinds.map(({value, label: name}) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), selected: value === values.kind, action: target({kind:value}) })),
+      { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
+    ]))
+  }
+  const threads: Node[] = page.threads.map(thread => {
+    const id = thread.id
+    const path = base + '/' + encodeURIComponent(id)
+    const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
+    const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
+    const actionBase = '/api/messages/' + encodeURIComponent(id)
+    const summary: Node[] = [group('row', 'inbox-dates:' + id, 'line', [
+      label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'detail'), label('inbox-time:' + id, thread.time, 'detail'),
+    ]), label('inbox-name:' + id, thread.home ?? thread.title, thread.unread ? 'bold' : 'text')]
+    if (thread.preview) summary.push(label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'text' : 'detail'))
+    const portrait: Node = thread.image_url
+      ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
+      : label('inbox-initial:' + id, thread.kind === 'support' ? 'Airbnb' : thread.avatar_initial, 'avatar')
+    if (thread.kind !== 'team' && !thread.image_url) {
+      const channel = thread.channel === 'airbnb' ? 'Airbnb' : 'Direct'
+      summary.push(label('inbox-channel:' + id, channel, 'detail'))
+    }
+    const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
+      portrait,
+      group('column', 'inbox-summary:' + id, 'grow', summary),
+    ]), accessibility_label: thread.unread ? thread.title + ', unread' : thread.title, action: open }
+    const row = group('row', 'inbox-thread:' + id, 'line', [content])
+    row.role = 'listitem'
+    if (scope) row.children!.push({
+      kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
+      accessibility_label: 'Actions for ' + thread.title, style: 'action', options: [
+      { label: thread.unread ? 'Mark as read' : 'Mark as unread', icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
+        action: { kind: 'submit', method: 'POST', endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread} } },
+      ...(current && !values.q ? [{label:'Archive', icon:'i-lucide-archive', symbol:'archivebox', action:{kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived:true}, expect:{archived:true}}}] : []),
+      ],
+    })
+    return row
+  })
+  const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
+  if (!threads.length) {
+    const filtered = Boolean(values.q || values.kind || values.unread === '1')
+    const empty = values.q ? 'No results for “' + values.q + '”' : filtered ? 'No conversations match' : 'No conversations yet.'
+    const detail = values.q ? null : values.mailbox === 'past' ? 'Conversations move here when you archive them, or once they have been quiet for 30 days after the last message and any stay or booking has ended.'
+      : values.mailbox === 'blocked' ? 'Guests you block appear here until you unblock them.' : copy ? `When a ${copy.guestLabel} writes, the conversation appears here.` : 'Your conversations with businesses will appear here.'
+    body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
+  }
+  if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more','Load more conversations','action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
+  if (!values.q) body.push({...label('inbox-mailbox',current ? 'Past conversations' : 'Current conversations','action'),action:target({mailbox:current ? 'past' : 'current'})})
+  const first = threads[0]?.children?.[0]?.action
+  return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
+}
+
+export async function readAutomaticMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen }> {
+  if (typeof path !== 'string' || !path.startsWith('/dashboard/')) throw bad('Invalid automatic messages link')
+  const url = new URL(path, 'https://blawby.invalid')
+  const match = /^\/dashboard\/([^/]+)\/messages\/automatic$/.exec(url.pathname)
+  if (!match || url.hash || [...url.searchParams.keys()].some(key => !['product_id', 'offset'].includes(key) || url.searchParams.getAll(key).length !== 1)) throw bad('Invalid automatic messages link')
+  const productId = url.searchParams.get('product_id') ?? undefined
+  if (productId !== undefined && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
+  const page = parseMessageListQuery({ limit: '50', offset: url.searchParams.get('offset') ?? '0' })
+  const slug = decodeURIComponent(match[1]!)
+  const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, page, productId)
+  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [plan.statement])
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const { templates, pagination } = plan.read(rows[0]!.results as Parameters<typeof plan.read>[0])
+  const base = automaticMessagesLink(slug).to
+  const outbox = inboxScreenLink(slug).to + '/scheduled' + (productId ? '?' + new URLSearchParams({ product_id: productId }) : '')
+  const detail = (id: string): Link => ({
+    ...link(base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''), 'automatic_message_editor'),
+    query: { ...(id !== 'new' && { template_id: id }), ...(productId && { product_id: productId }) },
+  })
+  const title = 'Automatic messages'
+  const heading: Node[] = [{ ...label('automatic-title', title, 'heading'), role: 'heading' }]
+  if (access.manage) heading.push({ kind: 'icon', id: 'automatic-new', icon: 'i-lucide-plus', symbol: 'plus', style: 'icon', accessibility_label: 'New automatic message', action: detail('new') })
+  const items = templates.map(template => {
+    const row = group('column', 'automatic-message:' + template.id, 'body', [
+      label('automatic-name:' + template.id, template.title, 'bold'),
+      label('automatic-body:' + template.id, template.body),
+      label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
+    ])
+    row.role = 'listitem'
+    const editor = detail(template.id)
+    row.action = access.manage ? editor : {
+      kind: 'route', presentation: 'page', ...automaticMessageReader(slug, template.id, productId),
+    }
+    return row
+  })
+  const body: Node[] = [{ ...group('column', 'automatic-list', 'list', items), role: 'list' }]
+  if (!items.length) body.push(group('column', 'automatic-empty', 'center', [
+    { kind: 'image', id: 'automatic-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
+    label('automatic-empty-title', 'No automatic messages yet.', 'bold'),
+  ]))
+  if (pagination.next_offset !== null) body.push({ ...label('automatic-more', 'More automatic messages', 'action'), action: {
+    kind: 'append', list_id: 'automatic-list', control_id: 'automatic-more', document: automaticMessagesLink(slug, productId, pagination.next_offset).document,
+  } })
+  body.push({ ...label('automatic-outbox', 'Sent and upcoming', 'action'),
+    action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
+  return { screen: { title, presentation: p, layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
+}
+
+export async function readMessageTemplateScreen(event: H3Event, slug: string, templateId: string): Promise<{ screen: LayoutScreen }> {
+  const statement = messageTemplateQuery({ sql: BATCH_VIEWER.organization }, templateId)
+  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [statement, messageOfferingsQuery({ sql: BATCH_VIEWER.organization })])
+  await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const template = messageTemplate(requireMessageTemplate(rows[0]!.results[0] as MessageTemplateRow | undefined))
+  const { offerings } = readMessageOfferings(rows[1]!.results as MessageOfferingRow[])
+  const names = new Map(offerings.map(offering => [offering.id, offering.name]))
+  return { screen: {
+    title: template.title, presentation: p, layout: { styles,
+      header: { ...label('automatic-name', template.title, 'heading'), role: 'heading' },
+      body: group('column', 'automatic-detail', 'body', [
+        label('automatic-content', template.body),
+        label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
+        ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? 'Unavailable offering (' + id + ')')),
+      ]),
+    },
+  } }
+}

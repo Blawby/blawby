@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type Stripe from 'stripe'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
-import type { CloudflareEnv } from '../../server/utils/auth.ts'
+import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { countActiveHomes, getOrganizationBillingStatus, getOrganizationSubscriptionPrice, homesQuote, parseHomesAdding } from '../../server/utils/billing.ts'
 import { createLocation, deleteLocation, updateLocation } from '../../server/utils/location-management.ts'
 import { createProduct, deleteProduct, getProduct, reconcileProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
@@ -10,6 +10,11 @@ import { createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
 import { returnExtrasToDraftsForPlanEnd } from '../../server/utils/billing-plan-end.ts'
 import { HTTPError } from 'nitro'
+import { H3 } from 'nitro/h3'
+import { hashPassword } from 'better-auth/crypto'
+import activationRoute from '../../server/api/dashboard/stay-homes/activate.post.ts'
+import quoteRoute from '../../server/api/organizations/[organization_id]/billing/homes.get.ts'
+import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
 // Billing by count: Growth and Business bill every live home. A home is a stay
@@ -77,7 +82,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     const counts = (organizationId: string) => countActiveHomes(db, organizationId)
     await applySchema(db)
     const env = {
-      ...await runtime.getBindings<CloudflareEnv>(), DB: db, BETTER_AUTH_SECRET: 'business-capacity-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
+      ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'business-capacity-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
       NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_business_capacity', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
     } as CloudflareEnv
     await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)").bind(OWNER).run()
@@ -256,7 +261,34 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
       adding: { count: 4, additional_homes: 4, amount_minor: 2800, allowed: true },
       billing: { period_end: new Date(growerPeriodEnd * 1000).toISOString(), trial_end: null, prorated: false },
     })
-    for (const key of ['g-2', 'g-3', 'g-4']) await publish('grower', (await home('grower', key)).product_id)
+    const drafts: string[] = []
+    for (const key of ['g-2', 'g-3', 'g-4']) drafts.push((await home('grower', key)).product_id)
+    const app = new H3()
+    app.get('/api/organizations/:organization_id/billing/homes', quoteRoute)
+    app.post('/api/dashboard/stay-homes/activate', activationRoute)
+    const password = 'LocalCapacityFixture17!'
+    await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('credential-owner', ?, 'credential', ?, ?, 0, 0)")
+      .bind(OWNER, OWNER, await hashPassword(password)).run()
+    const login = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password }, asResponse: true })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    const request = (path: string, body?: unknown) => app.request(Object.assign(new Request('https://proof.example' + path, {
+      method: body ? 'POST' : 'GET', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const reviewed = await request('/api/organizations/grower/billing/homes?adding=3&view=activation')
+    assert.equal(reviewed.status, 200)
+    const { review } = await reviewed.json() as { review: { terms: Record<string, unknown> } }
+    const activate = (terms: Record<string, unknown>) => request('/api/dashboard/stay-homes/activate?org=grower', { product_ids: drafts, terms })
+    assert.equal((await activate({ ...review.terms, amount_minor: 0 })).status, 409)
+    // A failure on the final home must leave all three commercially inactive.
+    await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: null })
+    assert.equal((await activate(review.terms)).status, 409)
+    assert.deepEqual(await Promise.all(drafts.map(async id => (await getProduct(db, 'grower', id)).stay!.live)), [false, false, false])
+    await updateStayHome(env, db, manager('grower'), drafts[2]!, { base_price_minor: 150_00 })
+    const accepted = await activate(review.terms)
+    assert.equal(accepted.status, 200)
+    assert.deepEqual(await accepted.json(), { product_ids: drafts, sync_requested: false })
+    assert.deepEqual(await Promise.all(drafts.map(async id => (await getProduct(db, 'grower', id)).stay!.live)), [true, true, true])
     // With four live, all four are billed and the next would be too.
     assert.deepEqual((await homesQuote(env, db, 'grower', 1)).homes, { used: 4, drafts: 0, included: 0, limit: null, additional_price_minor: 700, amount_minor: 2800 })
     assert.deepEqual((await homesQuote(env, db, 'grower', 1)).adding, { count: 1, additional_homes: 1, amount_minor: 700, allowed: true })

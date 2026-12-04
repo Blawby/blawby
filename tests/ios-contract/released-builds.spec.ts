@@ -125,7 +125,7 @@ for (const build of supportedBuilds()) {
       '-derivedDataPath', '.derived', `BLAWBY_IDENTITY_URL=${testBaseUrl()}`,
     ], {
       cwd: directory, maxBuffer: 512 * 1024 * 1024,
-      env: { ...process.env, TEST_RUNNER_CONTRACT_EMAIL: admin.email, TEST_RUNNER_CONTRACT_PASSWORD: E2E_PASSWORD },
+      env: { ...process.env, TEST_RUNNER_CONTRACT_BASE_URL: testBaseUrl(), TEST_RUNNER_CONTRACT_EMAIL: admin.email, TEST_RUNNER_CONTRACT_PASSWORD: E2E_PASSWORD },
     }).catch((error: { stdout: string; stderr: string }) => error)
     const output = `${result.stdout}\n${result.stderr}`
     const failures = [...new Set(output.split('\n').filter(line => line.startsWith('CONTRACT-FAILURE\t')))]

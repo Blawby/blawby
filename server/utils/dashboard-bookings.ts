@@ -266,35 +266,40 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
  * newest first (#2103): the web calendar's and the app's booking search. The
  * reader sees what the booked records already let them read in full.
  */
-export async function dashboardBookingSearch(event: H3Event, query: { q?: unknown; limit?: unknown; offset?: unknown }) {
+export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unknown; offset?: unknown }) {
   const q = typeof query.q === 'string' ? query.q.trim() : ''
   if (!q || q.length > 200) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters', data: { code: 'INVALID_SEARCH', field: 'q' } })
   const limit = query.limit === undefined ? 20 : Number(query.limit)
   const offset = query.offset === undefined ? 0 : Number(query.offset)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
+  const statement = bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true })
+  return { query: statement, read(result: D1Result, input: { manage: boolean; slug: string; locale: string }) {
+    const { items, pagination } = messageListPage(result.results as BookedRecordInRange[], { limit, offset })
+    return {
+      bookings: items.map(record => ({
+        booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
+        status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
+        to: bookingEditorPath(input.slug, record.id),
+        location_title: record.location_title,
+        // A member who looks after a home reads its guest by first name, as its turnover does.
+        guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
+        channel: record.channel, starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone,
+        day: bookingDay(record.starts_at, record.timezone),
+        conversation_id: record.viewer_seated ? record.conversation_id : null,
+      })),
+      pagination,
+    }
+  } }
+}
+
+export async function dashboardBookingSearch(event: H3Event, query: { q?: unknown; limit?: unknown; offset?: unknown }) {
+  const plan = prepareDashboardBookingSearch(query)
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw dashboardOrganizationRequired()
-  const { env, organization, rows: [records] } = await readDashboardMemberResources(event, { slug }, [
-    bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true }),
-  ])
+  const { env, organization, rows: [records] } = await readDashboardMemberResources(event, { slug }, [plan.query])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const { items, pagination } = messageListPage(records!.results as BookedRecordInRange[], { limit, offset })
-  const locale = applicationLocale(event)
-  return {
-    bookings: items.map(record => ({
-      booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
-      status_label: record.status === 'confirmed' ? null : platformText(locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
-      to: bookingEditorPath(organization.slug, record.id),
-      location_title: record.location_title,
-      // A member who looks after a home reads its guest by first name, as its turnover does.
-      guest_name: record.unit === 'nights' && !access.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
-      channel: record.channel, starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone,
-      day: bookingDay(record.starts_at, record.timezone),
-      conversation_id: record.viewer_seated ? record.conversation_id : null,
-    })),
-    pagination,
-  }
+  return plan.read(records!, { manage: access.manage, slug: organization.slug, locale: applicationLocale(event) })
 }
 
 /**

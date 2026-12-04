@@ -1,3 +1,4 @@
+import { CATALOG_NON_PRODUCT_SEGMENTS } from '~/shared/catalog-screen'
 import { STAY_ARRIVAL_SECTIONS } from '~/shared/stay-arrival'
 
 export function rendersDashboardCalendar(path: string, query: Record<string, unknown>) {
@@ -34,15 +35,15 @@ export function rendersWebsiteDocument(panel: string, _query: Record<string, unk
 
 export function dashboardProductId(panel: string) {
   const segment = /^\/products\/([^/]+)(?:\/|$)/.exec(panel)?.[1]
-  return segment && !['new', 'menu', 'first-menu', 'first-experience'].includes(segment) ? decodeURIComponent(segment) : null
+  return segment && !CATALOG_NON_PRODUCT_SEGMENTS.some(reserved => reserved === segment) ? decodeURIComponent(segment) : null
 }
 
 export function rendersProductCreation(panel: string, _query: Record<string, unknown>) {
   return /^\/products\/new(?:\/|$)/.test(panel)
 }
 
-export function rendersCatalogEditor(panel: string) {
-  return /^\/products\/(?:menu(?:\/|$)|[^/]+\/collections(?:\/|$))/.test(panel)
+export function rendersCatalogMenu(panel: string) {
+  return /^\/products\/menu(?:\/|$)/.test(panel)
 }
 
 export function dashboardLocationSlug(panel: string) {

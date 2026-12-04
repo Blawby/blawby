@@ -2,20 +2,22 @@
   <!-- One concern of the hours index: the timezone, or one weekday. -->
   <DashboardLeafPanel
     :id="`hours-${concern}`"
-    :title="day ? day.label : $t('cms.timezone')"
+    :title="document?.title ?? (day ? day.label : $t('cms.timezone'))"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
-    :save-label="editor.saveLabel.value"
+    :back-to="document?.back_to"
+    :save-label="document?.save_label ?? editor.saveLabel.value" :cancel-label="document?.cancel_label"
     :error="editor.editorError.value ?? editor.validationMessage.value ?? ''"
     @cancel="editor.revert"
     @save="editor.save"
   >
-    <LocationTimezoneField v-if="!day" v-model="form.timezone" />
-    <LocationHoursDay v-else :key="day.value" v-model:form="form" :day="day.value" />
+    <LocationTimezoneField v-if="!day" v-model="form.timezone" :items="document?.location_hours?.options" :labels="document?.location_hours?.labels" />
+    <LocationHoursDay v-else :key="day.value" v-model:form="form" :day="day.value" :control="document?.location_hours" />
   </DashboardLeafPanel>
 </template>
 
 <script setup lang="ts">
+import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import type { useLocationEditor } from '~/lib/components/workspace/settings/LocationSettingsPage.vue'
 import LocationHoursDay from './LocationHoursDay.vue'
 import LocationTimezoneField from './LocationTimezoneField.vue'
@@ -27,6 +29,7 @@ const props = defineProps<{
   editor: Awaited<ReturnType<typeof useLocationEditor>>
   /** `timezone`, or a weekday's name. */
   concern: string
+  document?: CatalogScreenDocument
 }>()
 
 // The editor's own draft of the hours, the one its Save sends.

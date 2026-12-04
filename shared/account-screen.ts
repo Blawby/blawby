@@ -1,21 +1,105 @@
-import type { BuyerPaymentEntry } from './account-activity'
-import type { NotificationCategorySetting } from './notification-categories'
+import { ACCOUNT_CALENDAR_PATH, ACCOUNT_CALENDAR_ENDPOINT } from './account-calendar'
+import type { CatalogRow } from './catalog-screen'
+import { ACCOUNT_ACTIVITY_FILTERS, ACCOUNT_ACTIVITY_PATH, type AccountActivityFilter, type BuyerPaymentEntry } from './account-activity'
+import { NOTIFICATION_CATEGORIES, type NotificationCategory, type NotificationCategorySetting } from './notification-categories'
 import { paymentMoney } from './payment-display'
 import { formatTimestamp } from '~/utils/timezone'
 import { platformText } from './platform-locales'
+import { WEEKDAYS } from './reservation-hours'
 
-/**
- * Account settings: one list of rows for the web dashboard and the iPhone app.
- * Each surface decides where a row goes; the rows, their order and what each
- * row says come from here.
- */
-export type AccountRowId = 'personal' | 'login' | 'notifications' | 'calendar' | 'appearance' | 'payments' | 'organizations' | 'log-out'
+export const ACCOUNT_SETTINGS_DESTINATION = {
+  label: 'Account settings', icon: 'i-lucide-user-round-cog', symbol: 'person.crop.circle', to: '/dashboard/account/profile',
+} as const
 
-export interface AccountRow {
-  id: AccountRowId
-  label: string
-  summary?: string
+export const ACCOUNT_WORKSPACE_PICKER = {
+  label: 'Organizations', icon: 'i-lucide-building-2', symbol: 'building.2', to: `${ACCOUNT_SETTINGS_DESTINATION.to}/organizations`,
+} as const
+
+export function accountWorkspaceDeletionPath(organizationId: string) {
+  return `${ACCOUNT_WORKSPACE_PICKER.to}/${encodeURIComponent(organizationId)}/delete`
 }
+
+const ACCOUNT_SCREEN_ENDPOINT = '/api/account/screen'
+export const ACCOUNT_WORKSPACES_SCREEN_KEY = 'account-workspaces-screen'
+export const ACCOUNT_AVATAR_MAX_BYTES = 5 * 1024 * 1024
+export const ACCOUNT_PHONE_OTP_LENGTH = 6
+export const ACCOUNT_MENU_PATH = '/dashboard/account/menu'
+export const ACCOUNT_AVAILABILITY_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/calendar`
+export const AVAILABILITY_HOURS_CONCERNS = ['timezone', ...WEEKDAYS] as const
+export const AVAILABILITY_PROFILE_CONCERNS = ['name', 'photo', 'bio', 'published'] as const
+const availabilitySections = [
+  '', '/hours', '/profile', '/time-off', '/google-calendar',
+  ...AVAILABILITY_HOURS_CONCERNS.map(concern => `/hours/${concern}`),
+  ...AVAILABILITY_PROFILE_CONCERNS.map(concern => `/profile/${concern}`),
+] as const
+const ownedAccountPatterns = [
+  `${ACCOUNT_ACTIVITY_PATH}/payment/{payment_id}`,
+  ...availabilitySections.map(section => `${ACCOUNT_AVAILABILITY_PATH}/{organization_id}${section}`),
+].map(path_template => ({
+  path_template, path_parameter: 'path',
+  document: { kind: 'catalog_screen', endpoint: ACCOUNT_SCREEN_ENDPOINT },
+} as const))
+export const ACCOUNT_SCREEN_PATTERNS = [...ownedAccountPatterns, ...[ACCOUNT_CALENDAR_PATH, `${ACCOUNT_CALENDAR_PATH}/{day}`].map(path_template => ({
+  path_template, path_parameter: 'path', query_parameters: ['view', 'month', 'date'],
+  document: { kind: 'catalog_screen', endpoint: ACCOUNT_CALENDAR_ENDPOINT },
+} as const))]
+const PURCHASE_PATH = new RegExp(`^${ACCOUNT_ACTIVITY_PATH}/payment/([a-zA-Z0-9_-]+)$`)
+const WORKSPACE_DELETION_PATH = new RegExp(`^${ACCOUNT_WORKSPACE_PICKER.to}/([a-zA-Z0-9_-]+)/delete$`)
+const ACCOUNT_AVAILABILITY_WORKSPACE_PATH = new RegExp(`^${ACCOUNT_AVAILABILITY_PATH}/([a-zA-Z0-9_-]+)(/.*)?$`)
+export function accountAvailabilityPath(organizationId: string) {
+  return `${ACCOUNT_AVAILABILITY_PATH}/${encodeURIComponent(organizationId)}`
+}
+export const ACCOUNT_LOGIN_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/login`
+export const ACCOUNT_NOTIFICATIONS_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/notifications`
+export type AccountScreenView =
+  | 'account'
+  | 'account-menu'
+  | 'account-personal'
+  | 'account-availability-workspaces'
+  | 'account-organizations'
+  | 'account-login'
+  | 'account-payments'
+  | 'account-appearance'
+  | 'account-notifications'
+  | `notification:${NotificationCategory}`
+  | `workspace-delete:${string}`
+  | `availability:${string}`
+  | `activity:${AccountActivityFilter}`
+  | `purchase:${string}`
+const ACCOUNT_SCREEN_ROUTES: Readonly<Record<string, AccountScreenView>> = {
+  [ACCOUNT_SETTINGS_DESTINATION.to]: 'account',
+  [ACCOUNT_MENU_PATH]: 'account-menu',
+  [`${ACCOUNT_SETTINGS_DESTINATION.to}/personal`]: 'account-personal',
+  [`${ACCOUNT_SETTINGS_DESTINATION.to}/payments`]: 'account-payments',
+  [`${ACCOUNT_SETTINGS_DESTINATION.to}/appearance`]: 'account-appearance',
+  [ACCOUNT_AVAILABILITY_PATH]: 'account-availability-workspaces',
+  [ACCOUNT_WORKSPACE_PICKER.to]: 'account-organizations',
+  [ACCOUNT_LOGIN_PATH]: 'account-login',
+  [ACCOUNT_NOTIFICATIONS_PATH]: 'account-notifications',
+  ...Object.fromEntries(ACCOUNT_ACTIVITY_FILTERS.map(({ value, to }) => [to, `activity:${value}` as const])),
+  ...Object.fromEntries(NOTIFICATION_CATEGORIES.map(category => [`${ACCOUNT_NOTIFICATIONS_PATH}/${category}`, `notification:${category}` as const])),
+}
+export const ACCOUNT_SCREEN_PATHS = Object.keys(ACCOUNT_SCREEN_ROUTES)
+export const ACCOUNT_SETTINGS_SCREEN_KEY = 'account-settings-screen'
+export const ACCOUNT_NOTIFICATIONS_SCREEN_KEY = 'account-notifications-screen'
+export function accountScreenView(path: string): AccountScreenView | undefined {
+  if (Object.hasOwn(ACCOUNT_SCREEN_ROUTES, path)) return ACCOUNT_SCREEN_ROUTES[path]
+  const availability = ACCOUNT_AVAILABILITY_WORKSPACE_PATH.exec(path)
+  if (availability && availabilitySections.some(section => section === (availability[2] ?? ''))) return `availability:${availability[1]}${availability[2] ?? ''}`
+  const payment = PURCHASE_PATH.exec(path)?.[1]
+  if (payment) return `purchase:${payment}`
+  const id = WORKSPACE_DELETION_PATH.exec(path)?.[1]
+  return id ? `workspace-delete:${id}` : undefined
+}
+
+/** The API document behind a canonical account destination. */
+export function accountScreenReference(path: string, calendarReturn?: string) {
+  if (!accountScreenView(path)) return undefined
+  return { kind: 'catalog_screen', endpoint: `${ACCOUNT_SCREEN_ENDPOINT}?${new URLSearchParams({ path, ...(calendarReturn ? { calendar_return: calendarReturn } : {}) })}` } as const
+}
+
+export type AccountRowId = 'personal' | 'login' | 'notifications' | 'calendar' | 'appearance' | 'payments' | 'organizations' | 'log-out'
+export type AccountRow = CatalogRow & { id: AccountRowId; native: string }
 
 export interface AccountRowsInput {
   name: string | null
@@ -24,8 +108,7 @@ export interface AccountRowsInput {
   /** Every notification category's channels; null while they are still being read. */
   notifications: NotificationCategorySetting[] | null
   organizations: number
-  /** The appearance kept on this device. The server cannot know it, so the app fills it in. */
-  theme?: 'system' | 'light' | 'dark'
+  selectedOrganizationId: string | null
 }
 
 export function getThemeOptions(locale: string) {
@@ -35,20 +118,32 @@ export function getThemeOptions(locale: string) {
   }))
 }
 
+export function accountSignOutRow(locale = 'en'): AccountRow {
+  const label = platformText(locale, 'cms_metadata.account.log_out')
+  return { id: 'log-out', label, icon: 'i-lucide-log-out', symbol: 'rectangle.portrait.and.arrow.right', native: 'sign-out',
+    action: { kind: 'sign_out', label, confirmation: 'Are you sure you want to log out?', cancel_label: platformText(locale, 'cms.cancel') } }
+}
+
 export function accountRows(input: AccountRowsInput, locale = 'en'): AccountRow[] {
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms_metadata.account.${key}`, values)
   const on = input.notifications?.filter(setting => setting.email || setting.whatsapp || setting.push).length
   const notifications = input.notifications === null ? '' : on === input.notifications.length ? text('all_on') : text('notifications_on', { on: on!, count: input.notifications.length })
+  const row = (id: AccountRowId, label: string, icon: string, symbol: string, native: string, summary?: string, suffix: string = id): AccountRow => {
+    const to = `${ACCOUNT_SETTINGS_DESTINATION.to}/${suffix}`
+    return { id, label, icon, symbol, native, summary, to, ...(accountScreenView(to) ? { screen: true } : {}) }
+  }
   return [
-    { id: 'personal', label: text('personal_information'), summary: [input.name, input.phoneNumber].filter(Boolean).join(' · ') || text('personal_summary') },
-    { id: 'login', label: text('login_security'), summary: input.email },
-    { id: 'notifications', label: text('notifications'), summary: notifications },
-    // Availability belongs to an organization, so it is offered once there is one.
-    ...(input.organizations ? [{ id: 'calendar' as const, label: text('profile_availability'), summary: text('profile_availability_summary') }] : []),
-    { id: 'appearance', label: text('appearance'), summary: input.theme ? text(`appearance_${input.theme}`) : undefined },
-    { id: 'payments', label: text('payments'), summary: text('payments_summary') },
-    { id: 'organizations', label: text('organizations'), summary: input.organizations === 0 ? undefined : text('organization_count', { count: input.organizations }) },
-    { id: 'log-out', label: text('log_out') },
+    row('personal', text('personal_information'), 'i-lucide-user-round', 'person.crop.circle', 'account-personal', [input.name, input.phoneNumber].filter(Boolean).join(' · ') || text('personal_summary')),
+    row('login', text('login_security'), 'i-lucide-shield-check', 'lock.shield', 'account-login', input.email),
+    row('notifications', text('notifications'), 'i-lucide-bell', 'bell', 'account-notifications', notifications),
+    ...(input.organizations ? [row('calendar', text('profile_availability'), 'i-lucide-calendar-clock', 'calendar.badge.clock', 'account-profile',
+      text('profile_availability_summary'), input.selectedOrganizationId ? `calendar/${encodeURIComponent(input.selectedOrganizationId)}` : 'calendar')] : []),
+    { ...row('appearance', text('appearance'), 'i-lucide-palette', 'circle.lefthalf.filled', 'account-appearance'), device_value: 'appearance',
+      device_value_labels: { system: text('appearance_system'), light: text('appearance_light'), dark: text('appearance_dark') } },
+    row('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'account-payments', text('payments_summary')),
+    row('organizations', text('organizations'), 'i-lucide-building-2', 'building.2', 'account-organizations',
+      input.organizations === 0 ? undefined : text('organization_count', { count: input.organizations })),
+    accountSignOutRow(locale),
   ]
 }
 

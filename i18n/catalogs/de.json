@@ -3119,6 +3119,7 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "Der gespeicherte Standort des Inserats wurde nicht gefunden.",
   "cms.the_listing_version_could_not_be_read": "Die Inseratsversion konnte nicht gelesen werden",
   "cms.the_location_could_not_be_loaded": "Der Standort konnte nicht geladen werden",
+  "cms.maintenance_job_created": "Instandhaltungsauftrag erstellt",
   "cms.the_maintenance_job_could_not_be_created": "Der Instandhaltungsauftrag konnte nicht erstellt werden",
   "cms.the_map_could_not_load": "Die Karte konnte nicht geladen werden.",
   "cms.the_member": "Das Mitglied",

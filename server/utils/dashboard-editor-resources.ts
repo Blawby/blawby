@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { agreementTemplatePresentation } from '~/shared/agreement-templates'
 import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
 import { listMediaAssetsQuery, groupMediaPlacements, mediaPlacementsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
@@ -212,17 +213,19 @@ export async function loadDashboardBlogPosts(
 }
 
 export type ProductEditorContext = {
+  locale?: string
   env: CloudflareEnv
   db: DbClient
   organization: Omit<OrganizationAccessRow, 'membership' | 'user_id' | 'member_role'> & ResolvedMembership
 }
 
 export async function loadDashboardProduct(
-  event: H3Event, organizationId: string, locationId: string | null, productId: string, editor = false, calendar?: SlotWindow, template = false,
+  event: H3Event, organization: string | { slug: string }, locationId: string | null, productId: string,
+  { editor = false, calendar, template, collectionMembership }: { editor?: boolean; calendar?: SlotWindow; template?: boolean; collectionMembership?: boolean } = {},
 ) {
-  const plan = prepareDashboardProductRead(productId, editor || calendar !== undefined, undefined, { calendar, template })
-  const context = await readDashboardMemberResources(event, organizationId, plan.queries)
-  return plan.read(context.rows, context, locationId)
+  const plan = prepareDashboardProductRead(productId, editor || calendar !== undefined, undefined, { calendar, template, collectionMembership })
+  const context = await readDashboardMemberResources(event, organization, plan.queries)
+  return plan.read(context.rows, { ...context, locale: applicationLocale(event) }, locationId)
 }
 
 export async function presentDashboardProduct(
@@ -238,7 +241,7 @@ export async function presentDashboardProduct(
 }
 
 /** The same authorized product read joins either the document batch or its direct API batch. */
-export function prepareDashboardProductRead(productId: string, editor = true, saved?: Product, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; calendar?: SlotWindow } = {}) {
+export function prepareDashboardProductRead(productId: string, editor = true, saved?: Product, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; calendar?: SlotWindow; collectionMembership?: boolean } = {}) {
   const assignment = assignedOfferingCondition({ user: BATCH_VIEWER.user, unrestricted: '0' })
   const update = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['update'] }))
   const assigned = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['assigned'] }))
@@ -273,14 +276,14 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
   } }
 }
 
-function prepareDashboardProductMetadata(organizationId: { sql: string }, productId: string, editor: boolean, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean }) {
+function prepareDashboardProductMetadata(organizationId: { sql: string }, productId: string, editor: boolean, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; collectionMembership?: boolean }) {
   const template = concerns.template ? prepareAgreementTemplate(organizationId, productId) : null
   const members = concerns.members ? prepareMemberSchedulingList(organizationId, BATCH_VIEWER) : null
   const schedule = concerns.scheduleLocation ? availabilityRulesQuery(organizationId, productId, concerns.scheduleLocation) : null
   const access = concerns.access ? listingAccessGrantsQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, ['owner'])} THEN ${organizationId.sql} END` }, productId) : null
   const media = preparePublicSocialMedia(organizationId, 'product', [productId])
   const links = prepareProductPublicPresentation(organizationId, productId)
-  const navigation = editor ? prepareDashboardOffering(organizationId, productId) : null
+  const navigation = editor ? prepareDashboardOffering(organizationId, productId, concerns.collectionMembership) : null
   const mediaEnd = media.queries.length
   const linksEnd = mediaEnd + links.queries.length
   const navigationEnd = linksEnd + (navigation?.queries.length ?? 0)
@@ -293,12 +296,12 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
       const { env, db, organization } = context
       const organizationId = organization.id
       const canPreview = await roleAllows({ organizationId, role: organization.role, permissions: { content: ['read'] } })
-      if (locationId !== null && !product.locations.some(entry => entry.location_id === locationId)) {
+      if (locationId !== null && !(locationId === 'online' ? product.booking?.held_online : product.locations.some(entry => entry.location_id === locationId))) {
         throw new HTTPError({ statusCode: 404, message: 'Product not found at this location', data: { code: 'PRODUCT_LOCATION_NOT_FOUND', field: 'location_id' } })
       }
       const [hydrated] = await hydrateProductMedia(db, organizationId, [product], media.read(rows.slice(0, mediaEnd), organizationId))
       const { publicUrl, publicUrls } = await links.read(rows.slice(mediaEnd, linksEnd), db, env, product, organization.default_currency)
-      const details = await navigation?.read(rows.slice(linksEnd, navigationEnd), hydrated!, locationId, context)
+      const details = await navigation?.read(rows.slice(linksEnd, navigationEnd), hydrated!, locationId, context, { publicUrl, publicUrls })
       const hostProfilePublished = product.stay ? rows[navigationEnd]!.results.length > 0 : null
       const previewToken = editor && canPreview && isOrganizationWideRole(organization.role) && ['dish', 'experience', 'service', 'item'].includes(product.kind)
         ? await editorPreviewToken(env.PREVIEW_SECRET, organizationId) : null
@@ -318,7 +321,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         ...(access && organization.role.split(',').includes('owner') ? { listing_access: { staff_access_writes: staffAccessWritesEnabled(env), grants: listingAccessGrantsFromRows(rows[navigationEnd + 1 + (members?.queries.length ?? 0) + (schedule ? 1 : 0)]!.results) } } : {}),
         ...(members ? { member_options: members.read(rows.slice(navigationEnd + 1)) } : {}),
         ...(schedule ? { schedule: { location_id: concerns.scheduleLocation!, rules: rows[navigationEnd + 1 + (members?.queries.length ?? 0)]!.results as ProductAvailabilityRule[] } } : {}),
-        ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options } : {}),
+        ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options, field_documents: details!.field_documents } : {}),
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
         offering: details?.offering ?? null }
     },

@@ -11,52 +11,25 @@
       class="[&_.group]:border-0 [&_.group]:py-6 [&_.font-semibold]:font-normal [&_.font-semibold]:text-base [&_.line-clamp-2]:whitespace-pre-line [&_.line-clamp-2]:break-words"
     />
   </DashboardIndexPanel>
-  <DashboardLeafPanel
-    v-else
-    id="product-description"
-    :title="p.sectionLabels.description"
-    :desktop-cancel="!p.isNew.value"
-    :saving="p.saving.value"
-    :disabled="p.saveDisabled.value"
-    :save-label="p.saveLabel.value"
-    :error="p.loadError.value || p.saveError.value || p.photoError.value || ''"
-    @cancel="p.revert"
-    @save="p.save"
-  >
-    <template v-if="p.isNew.value || p.product.value">
-      <UButton v-if="p.saveError.value" :label="$t('cms.use_saved_details')" color="neutral" variant="outline" :disabled="p.saving.value" class="mb-5" @click="p.revert()" />
-      <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_value_2_available', { value_1: charactersRemaining, value_2: PRODUCT_LIMITS.description }) }}</p>
-      <UTextarea ref="descriptionTextarea" v-model="p.form.description" :aria-label="p.sectionLabels.description" variant="none" :rows="1" :maxlength="PRODUCT_LIMITS.description" :ui="{ base: 'resize-none' }" autofocus class="w-full" />
-      <UFormField v-if="introduction" :label="$t('cms.short_introduction')" :hint="$t('cms.optional')" class="mt-8">
-        <UInput :model-value="p.textValue(introduction)" class="w-full" @update:model-value="p.setDetail(introduction, $event)" />
-      </UFormField>
-    </template>
-  </DashboardLeafPanel>
+  <DashboardDocumentLeaf v-else id="product-description" :document="p.fieldDocuments.value.description ?? null"
+    :failure="p.loadError.value" :reload-document="p.reload" />
 </template>
 
 <script setup lang="ts">
-import { useTextareaAutosize } from '@vueuse/core'
+import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS } from '~/shared/product-details'
-import { PRODUCT_LIMITS } from '~/shared/product-limits'
-const { t } = useI18n()
-
-const { locale: registryLocale } = useI18n()
-
 
 definePageMeta({ layout: 'dashboard' })
 
+const { t, locale } = useI18n()
 const p = inject(productEditorKey)!
 const level = useRouteLevel()
 const route = useRoute()
 const router = useRouter()
 const isStay = computed(() => p.product.value?.kind === 'stay')
-const charactersRemaining = computed(() => PRODUCT_LIMITS.description - p.form.description.length)
-const descriptionTextarea = useTemplateRef('descriptionTextarea')
-useTextareaAutosize({ element: computed(() => descriptionTextarea.value?.textareaRef), input: computed(() => p.form.description) })
-const introduction = computed(() => p.definitions.value.find(field => field.key === 'tagline'))
-const descriptionFields = computed(() => (productDetailFields('stay', registryLocale.value).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key))))
+const descriptionFields = computed(() => productDetailFields('stay', locale.value).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key)))
 const groups = computed<EditorNavigationGroup[]>(() => [{
   id: 'description',
   items: [

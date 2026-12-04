@@ -1,53 +1,312 @@
-import type { ProductKind } from './product-details'
+import { z } from 'zod'
+import { dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
+import { notificationControlSchema } from './device-notifications'
+import { insightsIndexSchema } from './insights'
+import { memberSchedulingSettingsSchema } from './member-scheduling'
+import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
+import { PRODUCT_KINDS } from './product-details'
 
-export interface CatalogRow {
-  id: string
-  label: string
-  summary?: string
-  eyebrow?: string
-  icon?: string
-  optional_detail?: boolean
-  image?: string | null
-  external_url?: string | null
-  copy_value?: string
-  to?: string
-  authorization?: string
-  group?: string
-  plan?: string | null
-  native?: string
-  /** The product kinds this Add offering action creates. */
-  kind_options?: Array<{ value: ProductKind; label: string }>
-  replace?: boolean
-  query?: Record<string, string>
-  status?: 'success' | 'neutral' | 'error'
-  placeholder?: boolean
+export const activationTermsSchema = z.object({
+  plan: z.string(), currency: z.string(), amount_minor: z.number().int().nonnegative(), unit_amount_minor: z.number().int().nonnegative(),
+  trial_end: z.string().nullable(), period_end: z.string().nullable(),
+})
+export const activationReviewSchema = z.object({
+  title: z.string(), detail: z.string(), submit_label: z.string().nullable(), billing_label: z.string().nullable(), cancel_label: z.string(),
+  terms: activationTermsSchema,
+})
+export type ActivationReview = z.infer<typeof activationReviewSchema>
+
+const catalogBadgeSchema = z.object({ label: z.string(), tone: z.enum(['success', 'neutral', 'warning', 'error']) })
+
+const catalogChoiceSchema = z.object({ id: z.string(), label: z.string(), summary: z.string().optional(), image: z.string().nullable().optional() })
+const catalogListEditSchema = z.object({
+  kind: z.literal('catalog_list_edit'), mode: z.enum(['order', 'add', 'remove', 'move']), resource: z.enum(['sections', 'items']),
+  label: z.string(), title: z.string(), save_label: z.string(), cancel_label: z.string(), path: z.string().startsWith('/api/editor/organizations/').optional(),
+  selected_ids: z.array(z.string()).min(1).optional(), expected_ids: z.array(z.string()), choices: z.array(catalogChoiceSchema), collection_id: z.string().optional(), location_id: z.string().nullable().optional(),
+  targets: z.array(catalogChoiceSchema.extend({ expected_ids: z.array(z.string()), path: z.string().startsWith('/api/editor/organizations/').optional() })).optional(),
+  labels: z.object({
+    select: z.string().optional(), select_target: z.string().optional(), search: z.string().optional(), empty: z.string().optional(),
+    up: z.string().optional(), down: z.string().optional(), use_current: z.string().optional(),
+  }),
+  create: z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema.optional(),
+    native: z.string().optional(), query: z.record(z.string(), z.string()).optional(),
+    kind_options: z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() })).optional(),
+  }).optional(),
+})
+export type CatalogListEdit = z.infer<typeof catalogListEditSchema>
+
+const deleteCatalogSectionSchema = z.object({
+  kind: z.literal('delete_catalog_section'), label: z.string(), title: z.string(), detail: z.string(), cancel_label: z.string(),
+  path: z.string().startsWith('/api/editor/organizations/'), collection_id: z.string(), return_to: z.string().optional(),
+  return_document: dashboardDocumentReferenceSchema.optional(),
+})
+export type DeleteCatalogSection = z.infer<typeof deleteCatalogSectionSchema>
+
+const catalogScreenActionSchema = z.discriminatedUnion('kind', [
+  catalogListEditSchema, deleteCatalogSectionSchema,
+  z.object({ kind: z.literal('remove_product_location'), label: z.string(), title: z.string(), detail: z.string(), cancel_label: z.string(),
+    path: z.string().startsWith('/api/editor/organizations/'), product_id: z.string(), location_id: z.string(), return_to: z.string(),
+    return_document: dashboardDocumentReferenceSchema }),
+  z.object({ kind: z.literal('review_home_activation'), label: z.string(), quote_path: z.string(), submit_path: z.string(), billing_to: z.string(), airbnb_to: z.string(),
+    targets: z.array(z.object({ product_id: z.string(), label: z.string(), airbnb_listing_ids: z.array(z.string()) })).min(1) }),
+  z.object({ kind: z.literal('set_device_appearance'), label: z.string(), value: z.enum(['system', 'light', 'dark']) }),
+  z.object({ kind: z.literal('switch_workspace'), label: z.string(), organization_id: z.string().nullable(), to: z.string() }),
+  z.object({ kind: z.literal('sign_out'), label: z.string(), confirmation: z.string(), cancel_label: z.string().optional() }),
+  z.object({ kind: z.literal('join_invitation'), label: z.string(), input_label: z.string(), submit_label: z.string(), cancel_label: z.string(), error: z.string() }),
+  z.object({ kind: z.literal('delete_workspace'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
+    confirmation_value: z.literal('DELETE'), cancel_label: z.string(), organization_id: z.string(), return_path: z.string() }),
+  z.object({ kind: z.literal('link_login_provider'), label: z.string(), provider: z.enum(['apple', 'google']), return_path: z.string() }),
+  z.object({ kind: z.literal('revoke_login_session'), label: z.string(), token: z.string() }),
+  z.object({ kind: z.literal('request_password_reset'), label: z.string(), to: z.literal('/forgot-password'), email: z.string(), notice: z.string() }),
+  z.object({ kind: z.literal('reauthenticate'), label: z.string(), return_path: z.string() }),
+  z.object({ kind: z.literal('delete_account'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
+    confirmation_value: z.literal('DELETE'), cancel_label: z.string(), requires_password: z.boolean(), password_label: z.string(),
+    linked_apple: z.boolean(), apple_help: z.object({ label: z.string(), to: z.string().url() }).optional() }),
+  z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
+])
+export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
+
+const chartColor = z.string().regex(/^#[0-9a-f]{6}$/i)
+const chartPercent = z.number().min(0).max(100)
+const catalogChartSchema = z.object({
+  height: z.number().positive(), gap: z.number().nonnegative(),
+  bars: z.array(z.object({
+    height: chartPercent, segments: z.array(z.object({ height: chartPercent, light: chartColor, dark: chartColor })),
+  })),
+})
+const catalogDialogSchema = z.object({
+  title: z.string(), steps: z.array(z.object({ label: z.string(), detail: z.string(), icon: z.string(), symbol: z.string() })),
+  action: z.object({ label: z.string(), to: z.string(), native: z.string().optional() }), price_line: z.string(),
+})
+
+const catalogRowSchema = z.object({
+  id: z.string(), label: z.string(), summary: z.string().optional(),
+  search_text: z.string().optional(), lines: z.array(z.string()).optional(), value: z.string().optional(), value_detail: z.string().optional(),
+  eyebrow: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
+  optional_detail: z.boolean().optional(), image: z.string().nullable().optional(), image_fit: z.enum(['contain', 'cover']).optional(),
+  external_url: z.string().nullable().optional(), copy_value: z.string().optional(), to: z.string().optional(),
+  card_style: z.enum(['report', 'banner', 'offer']).optional(), image_size: z.number().positive().optional(),
+  chart: catalogChartSchema.optional(), dialog: catalogDialogSchema.optional(),
+  avatar: z.literal(true).optional(), photos: z.array(z.string()).optional(),
+  remove: z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema }).optional(), badge: catalogBadgeSchema.optional(), authorization: z.string().optional(), group: z.string().optional(), plan: z.string().nullable().optional(),
+  native: z.string().optional(), display_url: z.string().nullable().optional(),
+  kind_options: z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() })).optional(),
+  replace: z.boolean().optional(), append: z.literal(true).optional(), append_group: z.string().optional(), query: z.record(z.string(), z.string()).optional(),
+  status: z.enum(['success', 'neutral', 'error']).optional(), placeholder: z.boolean().optional(),
+  screen: z.literal(true).optional(), document: dashboardDocumentReferenceSchema.optional(), action: catalogScreenActionSchema.optional(),
+  remove_action: deleteCatalogSectionSchema.optional(),
+  device_value: z.literal('appearance').optional(),
+  device_value_labels: z.object({ system: z.string(), light: z.string(), dark: z.string() }).optional(),
+})
+export type CatalogRow = z.infer<typeof catalogRowSchema>
+
+const editLabels = { label: z.string(), cancel_label: z.string(), method: z.literal('POST') }
+const catalogFieldEditSchema = z.discriminatedUnion('kind', [
+  z.object({ ...editLabels, kind: z.literal('upload_avatar'), path: z.literal('/api/user/avatar'),
+    field: z.literal('file'), max_bytes: z.number().int().positive(),
+    remove: z.object({ label: z.string(), path: z.literal('/api/auth/update-user'), field: z.literal('image') }).optional() }),
+  z.object({ ...editLabels, kind: z.literal('update_profile_name'), path: z.literal('/api/auth/update-user'), save_label: z.string() }),
+  z.object({ ...editLabels, kind: z.literal('verify_phone_number'), path: z.literal('/api/auth/phone-number/send-otp'), save_label: z.string(),
+    verify: z.object({ path: z.literal('/api/auth/phone-number/verify'), title: z.string(), detail: z.string(), label: z.string(),
+      code_label: z.string(), code_length: z.number().int().positive() }) }),
+])
+
+const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))
+const catalogFieldSchema = z.object({
+  key: z.string(), label: z.string(), value: z.string(),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order']),
+  choices: z.array(z.object({ value: z.string(), label: z.string(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
+  visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
+  submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
+  values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
+  optional: z.boolean().optional(), disabled: z.boolean().optional(), max_length: z.number().int().positive().optional(), trim: z.literal(true).optional(),
+  empty_as_null: z.literal(true).optional(), section: z.literal('details').optional(), placeholder: z.string().optional(), remaining_label: z.string().optional(), display_url: z.string().nullable().optional(),
+  playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
+  display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
+  edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
+}).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
+export type CatalogField = z.infer<typeof catalogFieldSchema>
+
+const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
+const dateGridSchema = z.object({
+  title: z.string(), weekdays: z.array(z.string()).length(7),
+  months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
+    days: z.array(z.object({ ...calendarLink, date: z.string(), label: z.string(), accessibility_label: z.string(),
+      in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()),
+      unavailable: z.boolean().optional(), entry_rows: z.array(catalogRowSchema).optional(), overflow_label: z.string().optional() })),
+  })),
+})
+const calendarFilterSchema = z.object({
+  label: z.string(), value: z.string(),
+  choices: z.array(z.object({ ...calendarLink, value: z.string(), label: z.string(), image: z.string().nullable().optional() })),
+})
+const calendarDateChange = { path: z.string().startsWith('/api/dashboard/places/'), method: z.literal('PUT'), readback: z.string().startsWith('/api/'), location_id: z.string(), label: z.string() }
+const businessCalendarSchema = z.object({
+  view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.string().optional(),
+  organization_id: z.string(), location_hint: z.string().optional(), location_filter: calendarFilterSchema.optional(), kind_filter: calendarFilterSchema.optional(),
+  assignee_filter: calendarFilterSchema.optional(), clear_filters: z.object({ ...calendarLink, label: z.string() }).optional(),
+  date_picker: z.object({ ...calendarLink, label: z.string(), value: z.string(), input_key: z.literal('month'), path_parameter: z.literal('path') }).optional(),
+  search: z.object({ ...calendarLink, label: z.string(), empty_label: z.string(), value: z.string(), input_key: z.literal('q'), path_parameter: z.literal('path') }).optional(),
+  operation: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('inventory'), mode: z.enum(['homes', 'places']), endpoint: z.string(), location_id: z.string().optional(),
+      product_id: z.string().optional(), list_only: z.literal(true).optional(),
+      labels: z.object({ blocked: z.string(), available: z.string() }).optional() }),
+    z.object({ kind: z.literal('sessions'), endpoint: z.string(), product_id: z.string(), location_id: z.string().optional(),
+      schedule: z.string().optional(), weekday: z.string().optional() }),
+  ]).optional(),
+  availability: z.object({ title: z.string(), detail: z.string(), status: z.enum(['available', 'blocked']),
+    action: z.discriminatedUnion('kind', [
+      z.object({ ...calendarLink, kind: z.literal('route'), label: z.string() }),
+      z.object({ ...calendarDateChange, kind: z.literal('submit'), body: z.object({ from: z.string(), to: z.string(), closed: z.boolean(), updated_at: z.string() }) }),
+    ]).optional(),
+  }).optional(),
+  selection: z.object({ ...calendarDateChange, updated_at: z.string(),
+    labels: z.object({ cancel: z.string(), block: z.string(), open: z.string(), first_date: z.string(), last_date: z.string(), selected: z.string() }),
+  }).optional(),
+})
+export type BusinessCalendarScreen = z.infer<typeof businessCalendarSchema>
+
+const catalogScreenSchema = z.object({
+  date_grid: dateGridSchema.optional(), business_calendar: businessCalendarSchema.optional(),
+  title: z.string(), availability_context: z.object({
+    organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
+    scheduling: memberSchedulingSettingsSchema.nullable(),
+  }).optional(), schedule_control: z.object({
+    kind: z.enum(['timezone', 'weekly', 'time_off', 'name', 'photo', 'bio', 'published', 'google_calendar']),
+    lead: z.string().optional(), labels: z.record(z.string(), z.string()),
+    save_label: z.string(), cancel_label: z.string(), scheduling_path: z.string(),
+    calendar_path: z.string().optional(), authorization_path: z.string().optional(), billing_to: z.string().optional(),
+    default_start: z.string().optional(), default_end: z.string().optional(),
+    weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
+    options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  }).optional(), preview_url: z.string().nullable().optional(),
+  destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
+  form: z.object({
+    method: z.literal('POST'), path: z.string().startsWith('/api/'), return_to: z.string().startsWith('/dashboard/'),
+    body: formBodySchema, error: z.string(), success: z.string().optional(),
+    record_key: z.string(), readback_path_template: z.string().startsWith('/api/').refine(path => path.includes('{record_id}')),
+  }).optional(),
+  toolbar: z.array(catalogRowSchema).optional(),
+  intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),
+  card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string(), missing_image_hint: z.string() }).optional(),
+  search: z.object({ label: z.string(), empty_label: z.string() }).optional(),
+  rows: z.array(catalogRowSchema), cards: z.array(catalogRowSchema).optional(), fields: z.array(catalogFieldSchema),
+  header_action: catalogRowSchema.optional(), insights: insightsIndexSchema.nullable().optional(),
+  permissions: z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() }).optional(),
+  footer_links: z.array(z.object({ label: z.string(), to: z.string() })).optional(),
+  link_cards: z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), open_label: z.string(),
+    copy_label: z.string(), copied_label: z.string(), copy_error: z.string() })).optional(),
+  install_prompt: z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().positive() }).optional(),
+  edit_label: z.string().optional(), done_label: z.string().optional(), primary_action: catalogRowSchema.optional(),
+  groups: z.array(z.object({
+    id: z.string(), label: z.string(), pinned: z.boolean().optional(),
+    list: z.object({ empty_title: z.string(), empty_illustration: z.string(), edit_label: z.string(), done_label: z.string(),
+      add_id: z.string().optional(), order_id: z.string().optional(), remove_id: z.string().optional(), move_id: z.string().optional(),
+    }).optional(),
+  })).optional(),
+  filters: z.array(z.object({ value: z.string(), label: z.string(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
+  filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(),
+  revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
+  lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(), desktop_cancel: z.literal(true).optional(),
+  selection: z.literal('single').optional(), selection_label: z.string().optional(), device_control: z.enum(['notifications', 'member_schedule']).optional(),
+  location_hours: z.object({
+    kind: z.enum(['timezone', 'weekly']), location_id: z.string(), updated_at: z.string(), path: z.string().startsWith('/api/dashboard/locations/'),
+    timezone: z.string(), opening_hours: z.custom<OpeningHours>(value => {
+      try { parseOpeningHours(value); return true } catch { return false }
+    }), special_hours: z.custom<SpecialHours>(value => {
+      try { parseSpecialHours(value); return true } catch { return false }
+    }),
+    weekday: z.number().int().min(0).max(6).optional(), options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+    labels: z.record(z.string(), z.string()), default_start: z.string().optional(), default_end: z.string().optional(),
+    second_start: z.string().optional(), second_end: z.string().optional(),
+  }).optional(),
+  organization_calendar: z.object({
+    api_path: z.string(), authorization_path: z.string(), scopes: z.array(z.string()), entitled: z.boolean(),
+    labels: z.object({ retry: z.string(), connect: z.string(), disconnect: z.string(), disconnect_confirmation: z.string(), cancel: z.string(),
+      billing: z.string(), locked: z.string().optional(), checking: z.string(), bookings: z.string(), disconnecting: z.string(), coverage: z.string(),
+      conflict_detail: z.string(), bookings_detail: z.string() }), billing_to: z.string().optional(), calendar_link: z.string().optional(),
+    calendar: z.object({ account_id: z.string(), calendar_id: z.string(), calendar_name: z.string(),
+      created_at: z.string(), revision: z.string(), updated_at: z.string(),
+      status: z.enum(['active', 'disabled', 'error']), last_error: z.string().nullable() }).passthrough().nullable(),
+    connected_through: z.object({ name: z.string(), email: z.string() }).nullable(), cleanup_pending: z.boolean(), coverage: z.object({ members: z.number(), checking: z.number() }).nullable(),
+  }).optional(),
+  notification_control: notificationControlSchema.optional(),
+  commit: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
+    z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
+      path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
+      body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
+      readback_row: z.object({ collection: z.enum(['locations', 'publications']), key: z.enum(['location_id', 'organization_id']), id: z.string() }).optional(),
+      return_path_template: z.string().startsWith('/dashboard/').optional(), return_document_template: dashboardDocumentReferenceSchema.optional(),
+    }),
+  ]).optional(),
+  media_edit: z.object({
+    organization_id: z.string(), path: z.string().startsWith('/api/editor/organizations/'),
+    placement: z.object({ owner_type: z.enum(['collection', 'product']), owner_id: z.string(), slot: z.literal('image') }),
+    asset_id: z.string().nullable(), preview_url: z.string().nullable(), preview_alt: z.string(), title: z.string(), upload_label: z.string().optional(), remove_label: z.string().optional(),
+  }).optional(),
+  localization: z.object({
+    organization_id: z.string(), resource_type: z.enum(['collection', 'product']), resource_id: z.string(), resource_label: z.string(),
+    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.string().nullable() })), settings_path: z.string(),
+  }).optional(),
+  allow_unchanged: z.boolean().optional(),
+  empty_group: z.string().optional(), empty_title: z.string().optional(), empty_illustration: z.string().optional(),
+  presentation: dashboardPresentationSchema.optional(), auto_open: z.string().optional(), create_open: z.string().optional(),
+  card_image_size: z.number().positive().optional(), image_size: z.number().positive().optional(), empty_image_size: z.number().positive().optional(),
+  page_size: z.number().int().positive().optional(), more_label: z.string().optional(),
+  issues: z.array(z.object({ group: z.string(), title: z.string(), detail: z.string() })).optional(),
+})
+export type CatalogScreen = z.infer<typeof catalogScreenSchema>
+
+export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true })
+export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>
+export function isCatalogScreenDocument(value: unknown): value is CatalogScreenDocument {
+  return catalogScreenDocumentSchema.safeParse(value).success
 }
 
-export interface CatalogField {
-  key: string
-  label: string
-  kind: 'text' | 'textarea' | 'number' | 'money' | 'toggle' | 'select' | 'photo' | 'datetime' | 'order'
-  value: string
-  choices?: Array<{ value: string; label: string; image?: string | null }>
-  optional?: boolean
-  display_url?: string | null
-  playback_url?: string | null
-  hint?: string
-  timezone?: string
-  /** What the picker offers: pictures, videos, either, or a PDF document. */
-  media_kind?: 'image' | 'video' | 'any' | 'document'
+/** A catalog filter selected from the workspace tab, guided setup, or the filter control. */
+export function catalogFilterLink(slug: string, kind = 'all'): DashboardDocumentLink {
+  const base = `/dashboard/${encodeURIComponent(slug)}/products`
+  const filter = kind === 'all' ? '' : '?' + new URLSearchParams({ kind })
+  const query = new URLSearchParams({ org: slug, document: 'true' })
+  if (kind !== 'all') query.set('kind', kind)
+  return { to: base + filter, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + query } }
 }
 
-export interface CatalogScreen {
-  title: string
-  preview_url?: string | null
-  destination?: { view: string; query: Record<string, string> }
-  rows: CatalogRow[]
-  groups?: Array<{ id: string; label: string }>
-  filters?: Array<{ value: string; label: string }>
-  fields: CatalogField[]
-  revision?: string
-  save_label?: string
-  allow_unchanged?: boolean
-  empty_title?: string
+export function catalogMenuLink(slug: string, locationId?: string | null, sectionId?: string, field?: string, noun: 'section' | 'collection' = 'section'): DashboardDocumentLink {
+  const base = `/dashboard/${encodeURIComponent(slug)}/products/menu`
+  const web = new URLSearchParams()
+  if (sectionId && noun === 'section') web.set('kind', 'dish')
+  if (locationId) web.set('location_id', locationId)
+  const query = new URLSearchParams({ org: slug, document: 'true', view: sectionId ? 'section' : 'menu' })
+  if (locationId) query.set('location_id', locationId)
+  if (sectionId) query.set('section_id', sectionId)
+  if (sectionId && noun === 'collection') query.set('section_kind', 'collection')
+  if (field) query.set('field', field)
+  const path = sectionId ? `/${encodeURIComponent(sectionId)}` : ''
+  return { to: base + path + (field ? '/' + field : '') + (web.size ? '?' + web : ''),
+    document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + query },
+  }
+}
+
+/** Existing Product editor reads expose one signed document for the index or its selected field. */
+export function catalogProductDocument(organizationId: string, productId: string, locationId?: string | null, field?: string): DashboardDocumentLink['document'] {
+  const query = new URLSearchParams({ editor: '1', document: 'true', ...(locationId ? { location_id: locationId } : {}), ...(field ? { field } : {}) })
+  return { kind: 'catalog_screen', endpoint: `/api/editor/organizations/${encodeURIComponent(organizationId)}/products/${encodeURIComponent(productId)}?${query}` }
+}
+
+export const CATALOG_NON_PRODUCT_SEGMENTS = ['new', 'menu', 'first-menu', 'first-experience'] as const
+
+export function catalogScreenPatterns(slug: string, includesProductEditor: boolean) {
+  const root = `/dashboard/${encodeURIComponent(slug)}/products`
+  const menu = root + '/menu'
+  const section = menu + '/{collection_id}'
+  const product = root + '/{product_id}'
+  const pattern = (path_template: string) => ({ path_template, path_parameter: 'path', query_parameters: ['kind', 'location_id'],
+    document: { kind: 'catalog_screen' as const, endpoint: '/api/dashboard/catalog' } })
+  const sections = [menu, section, ...['name', 'description', 'photo'].map(field => `${section}/${field}`)]
+  const products = [product, ...['name', 'description', 'kind', 'order-url', 'attributes/{definition_id}', 'collections', 'locations', 'locations/{location_id}', 'publication', 'publication/visibility', 'publication/availability'].map(field => `${product}/${field}`)]
+  return [...sections.map(pattern), ...(includesProductEditor ? products.map(path => ({
+    ...pattern(path), excluded_values: { product_id: CATALOG_NON_PRODUCT_SEGMENTS }, excluded_query_values: { kind: ['stay'] },
+  })) : [])]
 }

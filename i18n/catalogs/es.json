@@ -3119,6 +3119,7 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "No se pudo encontrar la ubicación guardada del anuncio.",
   "cms.the_listing_version_could_not_be_read": "No se pudo consultar la versión del anuncio",
   "cms.the_location_could_not_be_loaded": "No se pudo cargar la ubicación",
+  "cms.maintenance_job_created": "Trabajo de mantenimiento creado",
   "cms.the_maintenance_job_could_not_be_created": "No se pudo crear el trabajo de mantenimiento",
   "cms.the_map_could_not_load": "No se pudo cargar el mapa.",
   "cms.the_member": "El miembro",

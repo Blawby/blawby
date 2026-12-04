@@ -52,6 +52,7 @@ import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
 import orderReadyRoute from '../../server/api/dashboard/orders/[order_id]/ready.post.ts'
 import publicOrderReceiptRoute from '../../server/api/public/orders/[activity_id].get.ts'
+import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import buyerPurchaseRoute from '../../server/api/account/bookings/[booking_type]/[record_id].get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import { executeMcpToolCall } from '../../server/utils/mcp-tools/index.ts'
@@ -2269,7 +2270,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const password = 'OrderPermissionProof123!'
   const passwordHash = await hashPassword(password)
   await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('foreign-admin','platform','other','admin')").run()
-  for (const user of ['host', 'other', 'guest']) {
+  for (const user of ['host', 'other', 'guest', 'verified']) {
    await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES(?,?,'credential',?,?)").bind(`credential-${user}`, user, user, passwordHash).run()
   }
   const cookie = async (user: string) => {
@@ -2280,6 +2281,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const hostCookie = await cookie('host')
   const foreignCookie = await cookie('other')
   const buyerCookie = await cookie('guest')
+  const accountCookie = await cookie('verified')
   const app = new H3()
   app.use(event => { event.context.organizationId = ORG })
   app.get('/api/dashboard/orders', listOrdersRoute)
@@ -2288,6 +2290,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   app.get('/api/public/orders/:activity_id', publicOrderReceiptRoute)
   app.post('/api/public/payments/:payment_id/return', paymentReturnRoute)
   app.get('/api/account/bookings/:booking_type/:record_id', buyerPurchaseRoute)
+  app.get('/api/account/screen', accountScreenRoute)
   app.get('/api/messages/:conversation_id', readConversationRoute)
   const workerRequest = (path: string, cookie: string, body?: Record<string, unknown>) => Object.assign(
    new Request(origin + path, { method: body ? 'POST' : 'GET', headers: { cookie, origin, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }),
@@ -2384,10 +2387,13 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     FROM orders o JOIN payments p ON p.subject_id = o.id JOIN tasks t ON t.subject_id = o.id AND t.kind = 'order_fulfillment' WHERE o.id = ?`).bind(pickupId).first()
   assert.deepEqual(await pickupState(), { status: 'paid', ready_at: null, fulfilled_at: null, captured_amount: 3000, refunded_amount: 0, task_status: 'open' })
   const pickupDetail = `${ordersPath}?org=payments&conversation_id=${pickup.conversation_id}`
+  const claimedPickup = await request(`/api/public/payments/${pickupCheckout.payment_id}/return`, accountCookie, { claim: pickupCheckout.purchase_claim })
+  assert.equal(claimedPickup.status, 200, await claimedPickup.text())
   const readyPath = `${ordersPath}/${pickupId}/ready?org=payments`
   const toolArgs = { organization_id: ORG, order_id: pickupId }
   const confirmation = `/api/public/orders/${pickup.conversation_id}`
   const buyerPurchase = `/api/account/bookings/payment/${pickupCheckout.payment_id}`
+  const purchaseDocument = '/api/account/screen?' + new URLSearchParams({ path: `/dashboard/account/activity/payment/${pickupCheckout.payment_id}` })
   const { token: receiptToken } = await createReplayableReservationCancelToken(CHECKOUT_REPLY_SECRET, pickup.conversation_id)
   const signedReceipt = async (path: string, token: string) => {
     const read = workerRequest(path, '')
@@ -2395,20 +2401,30 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     return app.request(read)
   }
   const readPickup = async (ready_at: string | null, fulfilled_at: string | null, canMarkReady: boolean) => {
-    const receipts = await Promise.all([request(pickupDetail, hostCookie), signedReceipt(confirmation, receiptToken), request(buyerPurchase, buyerCookie)])
+    const receipts = await Promise.all([request(pickupDetail, hostCookie), signedReceipt(confirmation, receiptToken), request(buyerPurchase, accountCookie)])
     for (const receipt of receipts) assert.equal(receipt.status, 200, await receipt.clone().text())
     const [merchant, guest, buyer] = await Promise.all(receipts.map(async response => response.json())) as [
-      { order: OrderRecord; capabilities: { can_mark_order_ready: boolean; can_fulfill_order: boolean } }, OrderRecord, { booking: { order: OrderRecord } },
+      { order: OrderRecord; capabilities: { can_mark_order_ready: boolean; can_fulfill_order: boolean } }, OrderRecord, { booking: { order: OrderRecord; location_title: string } },
     ]
     assert.equal(merchant.capabilities.can_mark_order_ready, canMarkReady)
     assert.equal(merchant.capabilities.can_fulfill_order, !canMarkReady && fulfilled_at === null)
     for (const order of [merchant.order, guest, buyer.booking.order]) {
       assert.deepEqual({ status: order.status, ready_at: order.ready_at, fulfilled_at: order.fulfilled_at }, { status: 'paid', ready_at, fulfilled_at })
     }
+    const documentResponse = await request(purchaseDocument, accountCookie)
+    assert.equal(documentResponse.status, 200, await documentResponse.clone().text())
+    const document = await documentResponse.json() as { title: string; rows: Array<{ id: string; label: string; value?: string; summary?: string }> }
+    assert.equal(document.title, 'Paid')
+    const pickupStatus = fulfilled_at ? 'Collected' : ready_at ? 'Ready for pickup' : 'Paid'
+    assert.equal(document.rows.find(row => row.id === 'pickup')?.summary, `${buyer.booking.location_title} · ${pickupStatus}`)
+    assert.equal(document.rows.find(row => row.id === 'amount-paid')?.value, '$30.00')
   }
   assert.equal((await request(confirmation, '')).status, 401)
   assert.equal((await signedReceipt(`/api/public/orders/${pickup.number}`, receiptToken)).status, 404)
   assert.equal((await request(buyerPurchase, foreignCookie)).status, 404)
+  assert.equal((await request(purchaseDocument, buyerCookie)).status, 401)
+  assert.equal((await request(purchaseDocument, foreignCookie)).status, 404)
+  assert.equal((await request(purchaseDocument, hostCookie)).status, 404)
   assert.equal((await request(`${ordersPath}/${pickupId}/ready?org=platform`, foreignCookie, {})).status, 404)
   await assert.rejects(() => orderTool('mark_order_ready', { ...toolArgs, organization_id: 'platform' }, foreignCookie), { statusCode: 404 })
   await db.prepare("UPDATE member SET role='kitchen' WHERE id='host-member'").run()
@@ -2427,7 +2443,8 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal((await readyAction(pickupId)).ready_at, firstReady.ready_at)
   assert.deepEqual(await pickupState(), { status: 'paid', ready_at: firstReady.ready_at, fulfilled_at: null, captured_amount: 3000, refunded_amount: 0, task_status: 'open' })
   await readPickup(firstReady.ready_at, null, false)
-  const pickupMessages = () => conversationPageFor(db, env, 'guest', pickup.conversation_id!)
+  await assert.rejects(() => conversationPageFor(db, env, 'guest', pickup.conversation_id!), orderError(404, 'THREAD_NOT_FOUND'))
+  const pickupMessages = () => conversationPageFor(db, env, 'verified', pickup.conversation_id!)
   const readyMessage = `Order #${firstReady.number} is ready for pickup at Studio.`
   assert.equal((await pickupMessages()).entries.filter(entry => entry.type === 'message' && entry.body === readyMessage).length, 1)
   const collectionPath = `${ordersPath}/${pickupId}/fulfill?org=payments`

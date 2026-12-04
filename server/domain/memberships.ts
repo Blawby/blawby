@@ -11,7 +11,7 @@
  */
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
-import { queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsStripe, requireStripeCheckoutAcceptance } from '~/server/utils/stripe-connect'
 import { connectedBuyerCustomer, type ConnectedBuyer } from '~/server/utils/billing-customer'
@@ -167,10 +167,20 @@ async function readMemberships(env: CloudflareEnv, rows: MembershipPaymentRow[])
 
 /** The signed-in member's memberships at every business, as Stripe has them now. */
 export async function buyerMemberships(db: DbClient, env: CloudflareEnv, userId: string): Promise<Array<Membership & { organization_name: string }>> {
-  const rows = await queryAll<MembershipPaymentRow & { organization_name: string }>(db, `SELECT ${PAYMENT_COLUMNS.split(', ').map(column => `p.${column}`).join(', ')}, o.name AS organization_name
-    FROM payments p JOIN organization o ON o.id = p.organization_id WHERE p.buyer_user_id = ? AND p.subject_type = 'membership' ORDER BY p.created_at DESC, p.id DESC LIMIT 500`, [userId])
-  const names = new Map(rows.map(row => [row.subject_id, row.organization_name]))
-  return (await readMemberships(env, rows)).map(membership => ({ ...membership, organization_name: names.get(membership.id)! }))
+  const plan = prepareBuyerMemberships(userId)
+  return plan.read(env, (await executeBatch(db, [plan.query]))[0]!)
+}
+
+export function prepareBuyerMemberships(userId: string | BatchQuery) {
+  const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
+  const query = { query: `SELECT ${PAYMENT_COLUMNS.split(', ').map(column => `p.${column}`).join(', ')}, o.name AS organization_name
+    FROM payments p JOIN organization o ON o.id = p.organization_id WHERE p.buyer_user_id = ${user.query} AND p.subject_type = 'membership'
+    ORDER BY p.created_at DESC, p.id DESC LIMIT 500`, params: user.params }
+  return { query, async read(env: CloudflareEnv, result: D1Result) {
+    const rows = result.results as Array<MembershipPaymentRow & { organization_name: string }>
+    const names = new Map(rows.map(row => [row.subject_id, row.organization_name]))
+    return (await readMemberships(env, rows)).map(membership => ({ ...membership, organization_name: names.get(membership.id)! }))
+  } }
 }
 
 /** A business's members, optionally of one offering, as Stripe has them now. */

@@ -1,6 +1,18 @@
 import { isValidTimezone, isValidInstant, isValidCalendarDate } from '../utils/timezone'
 import { isCurrencyCode } from './currencies'
 
+export const ACCOUNT_ACTIVITY_PATH = '/dashboard/account/activity'
+export const ACCOUNT_ACTIVITY_FILTERS = [
+  { value: 'upcoming', label: 'Upcoming', to: `${ACCOUNT_ACTIVITY_PATH}/upcoming` },
+  { value: 'past', label: 'Past', to: ACCOUNT_ACTIVITY_PATH },
+  { value: 'cancelled', label: 'Cancelled', to: `${ACCOUNT_ACTIVITY_PATH}/cancelled` },
+] as const
+export const ACCOUNT_ACTIVITY_DESTINATION = {
+  label: 'Your bookings', icon: 'i-lucide-calendar-days', symbol: 'calendar', to: ACCOUNT_ACTIVITY_FILTERS[0].to,
+} as const
+
+export type AccountActivityFilter = typeof ACCOUNT_ACTIVITY_FILTERS[number]['value']
+
 export type AccountActivityKind = 'booking' | 'stay' | 'payment'
 export interface AccountActivityItem {
   kind: AccountActivityKind
@@ -32,7 +44,7 @@ export function isAccountActivityKind(value: unknown): value is AccountActivityK
 /** One account detail route for every owned visit and purchase. */
 export function accountActivityPath(kind: AccountActivityKind, id: string): string {
   if (!isAccountActivityKind(kind) || !id) throw new Error('A valid account activity kind and ID are required')
-  return `/dashboard/account/activity/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
+  return `${ACCOUNT_ACTIVITY_PATH}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
 }
 
 export function isAccountActivityItem(value: unknown): value is AccountActivityItem {

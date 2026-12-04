@@ -30,6 +30,4 @@ const variables = computed(() => {
 :is(a, button).dashboard-surface:hover { box-shadow: var(--surface-shadow), 0 2px 6px rgb(0 0 0 / .08); transform: translateY(-1px); }
 :is(a, button).dashboard-surface:disabled { transform: none; }
 .dark .dashboard-surface { --surface-accent: var(--surface-accent-dark); --surface-rating: var(--surface-rating-dark); --ui-text-muted: var(--surface-secondary-dark); background: var(--surface-dark); color: var(--surface-text-dark); border-color: var(--surface-border-dark); }
-.dashboard-themed { --ui-bg: var(--dashboard-background-light); --ui-bg-elevated: var(--dashboard-card-light); --ui-bg-muted: var(--dashboard-card-light); --ui-text: var(--dashboard-text-light); --ui-text-highlighted: var(--dashboard-text-light); --ui-text-muted: var(--dashboard-secondary-light); --ui-border: var(--dashboard-border-light); background: var(--ui-bg); color: var(--ui-text); }
-.dark .dashboard-themed { --ui-bg: var(--dashboard-background-dark); --ui-bg-elevated: var(--dashboard-card-dark); --ui-bg-muted: var(--dashboard-card-dark); --ui-text: var(--dashboard-text-dark); --ui-text-highlighted: var(--dashboard-text-dark); --ui-text-muted: var(--dashboard-secondary-dark); --ui-border: var(--dashboard-border-dark); }
 </style>

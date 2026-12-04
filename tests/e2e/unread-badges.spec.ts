@@ -76,7 +76,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       expect(revoked.status(), await revoked.text()).toBe(200)
       await closed
 
-      const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('organization_id') === organizationId
+      const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen' && url.searchParams.get('org') === slug
       const releaseDenied = Promise.withResolvers<undefined>()
       await page.route(listUrl, async route => {
         await releaseDenied.promise

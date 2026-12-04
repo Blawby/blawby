@@ -1,5 +1,5 @@
-<template><GoogleCalendarLeaf /></template>
+<template><BusinessGoogleCalendarSettings /></template>
 <script setup lang="ts">
-import GoogleCalendarLeaf from '~/components/dashboard/GoogleCalendarLeaf.vue'
+import BusinessGoogleCalendarSettings from '~/components/dashboard/BusinessGoogleCalendarSettings.vue'
 definePageMeta({ layout: 'dashboard' })
 </script>

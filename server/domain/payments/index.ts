@@ -138,7 +138,7 @@ function mergeRefunds(rows: RecordedRefund[], provider: Stripe.Refund[] | undefi
 }
 
 /** The receipt fields shown for an authorized booking or standalone purchase. */
-export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string }, buyerUserId?: string) {
+export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string | { sql: string } }, buyerUserId?: string) {
   const booking = 'bookingId' in scope
   const id = booking ? scope.bookingId : scope.paymentId
   return { query: `
@@ -166,11 +166,6 @@ export function paymentReceiptsFromRows(env: CloudflareEnv, results: unknown[]) 
       refunds: paymentRefundsDisplay(mergeRefunds(JSON.parse(row.refunds_json) as RecordedRefund[], facts?.refunds)),
     }
   }))
-}
-
-export async function readPaymentReceipts(db: DbClient, env: CloudflareEnv, organizationId: string, scope: { bookingId: string } | { paymentId: string }, buyerUserId?: string) {
-  const { query, params } = paymentReceiptsQuery(organizationId, scope, buyerUserId)
-  return paymentReceiptsFromRows(env, await queryAll(db, query, params))
 }
 
 /** Full merchant detail; callers must authorize before reading or projecting it. */

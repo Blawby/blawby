@@ -3159,6 +3159,7 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "リスティングに保存された拠点が見つかりませんでした。",
   "cms.the_listing_version_could_not_be_read": "リスティングのバージョンを読み取れませんでした",
   "cms.the_location_could_not_be_loaded": "拠点を読み込めませんでした",
+  "cms.maintenance_job_created": "メンテナンス作業を作成しました",
   "cms.the_maintenance_job_could_not_be_created": "メンテナンス作業を作成できませんでした",
   "cms.the_map_could_not_load": "地図を読み込めませんでした。",
   "cms.the_member": "会員",

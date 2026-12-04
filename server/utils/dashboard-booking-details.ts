@@ -12,7 +12,7 @@ import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
-import { loadOwnerPictures, ownerPicturesFromRows } from '~/server/notifications/hero'
+import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, resolveOwnerPicture, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { addLocalDays, isValidCalendarDate, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
@@ -21,7 +21,7 @@ import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeView } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
-import { paymentReceiptsFromRows, paymentReceiptsQuery, readPaymentReceipts } from '~/server/domain/payments'
+import { paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
@@ -528,10 +528,26 @@ export function isDashboardRecordType(value: string | undefined): value is Dashb
  * conversation the business sends and answers it in.
  */
 async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: BookingScope, paymentId: string): Promise<DashboardBookingDetails> {
-  // An order's buyer is the guest its conversation was opened for, named as they typed at checkout; the business reaches them in that conversation.
-  const payment = await queryFirst<{ organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string; organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null; conversation_id: string | null; subject_type: string; subject_id: string | null;
-    order_status: string | null; delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null }>(db, `
-    SELECT p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
+  const plan = preparePurchaseDetails(env, scope, paymentId)
+  return await plan.read(await executeBatch(db, plan.queries, { operation: 'Read purchase, receipts and media' }))
+}
+
+type PurchaseScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
+type PurchaseRow = {
+  organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string;
+  organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null;
+  buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null;
+  conversation_id: string | null; subject_type: string; subject_id: string | null; order_status: string | null;
+  delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null
+}
+
+export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope, paymentId: string) {
+  const buyer = scope.buyerUserId
+  const reader = buyer === undefined || typeof buyer === 'string'
+    ? { query: '?', params: [buyer ?? scope.organizationId] } : buyer
+  // Only a purchase held by this buyer or explicitly scoped merchant can supply media and receipts.
+  const selected: BatchQuery = { query: `
+    SELECT p.id AS payment_id, p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
            o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
            COALESCE(json_extract(c.payload_json, '$.guest.name'), json_extract(p.price_snapshot_json, '$.membership.member_name'), u.name) AS buyer_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS buyer_email,
@@ -544,70 +560,86 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
     LEFT JOIN conversations c ON c.organization_id = p.organization_id AND c.id = COALESCE(o.conversation_id, CASE WHEN p.subject_type = 'membership' THEN (
       SELECT json_extract(f.price_snapshot_json, '$.membership.conversation_id') FROM payments f WHERE f.organization_id = p.organization_id AND f.subject_type = 'membership' AND f.subject_id = p.subject_id
         AND json_type(f.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END)
-    WHERE p.id = ? AND ${scope.buyerUserId ? 'p.buyer_user_id = ?' : 'p.organization_id = ?'}`, [paymentId, scope.buyerUserId ?? scope.organizationId])
-  if (!payment) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
-  const [receipt] = await readPaymentReceipts(db, env, payment.organization_id, { paymentId }, scope.buyerUserId)
-  if (!receipt) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
-  const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
-  // A purchase keeps the photo of the place it was sold.
-  const resourceImageUrl = (payment.location_id ? (await loadOwnerPictures(db, payment.organization_id, 'business_location', [payment.location_id], { organizationFallback: false })).get(payment.location_id)?.imageUrl : null)
-    ?? null
-  if (!snapshot || typeof snapshot !== 'object' || !('title' in snapshot) || typeof snapshot.title !== 'string' || !snapshot.title.trim()) throw new Error('Purchase has no immutable title')
+    WHERE p.id = ? AND ${buyer === undefined ? 'p.organization_id' : 'p.buyer_user_id'} = ${reader.query}`,
+    params: [paymentId, ...reader.params ?? []],
+  }
+  const organizationId = { sql: '(SELECT organization_id FROM selected_purchase)' }
+  const related = [
+    paymentReceiptsQuery(organizationId, { paymentId: { sql: '(SELECT payment_id FROM selected_purchase)' } }),
+    mediaPlacementsQuery({ organizationId, ownerType: 'business_location',
+      owners: { sql: 'SELECT location_id FROM selected_purchase WHERE location_id IS NOT NULL' }, includeOrganizationFallback: false }),
+  ]
   return {
-    assigned_member_id: null, assigned_member_name: null, host: null,
-    // A purchase asks no questions.
-    answers: [],
-    payment_id: paymentId,
-    booking_id: null,
-    version: null,
-    unit: null,
-    available_actions: [],
-    type: 'payment',
-    organization_id: payment.organization_id,
-    organization_name: payment.organization_name,
-    vertical: payment.vertical,
-    location_id: payment.location_id,
-    location_slug: payment.location_slug,
-    location_title: payment.location_id === null ? 'Online' : payment.location_title ?? 'Online',
-    location_address: null,
-    location_pin: null,
-    location_maps_url: null,
-    product_kind: null,
-    resource_photo_urls: resourceImageUrl ? [resourceImageUrl] : [],
-    name: snapshot.title,
-    guest_name: payment.buyer_name,
-    guest_email: payment.buyer_email,
-    guest_phone: null,
-    guest_image_url: payment.buyer_image,
-    party_size: null,
-    booking_date: localDateOf({ starts_at: payment.created_at, timezone: 'UTC' }),
-    booking_time: null,
-    booking_end_time: null,
-    booking_end_date: null,
-    starts_at: null,
-    ends_at: null,
-    timezone: 'UTC',
-    status: paymentStateLabel(receipt.payment),
-    complete: true,
-    notes: null,
-    product_id: null,
-    product_session_id: null,
-    conversation_id: scope.buyerUserId ? null : payment.conversation_id,
-    created_at: payment.created_at,
-    updated_at: payment.updated_at,
-    policy: null,
-    private_notes: null,
-    no_show_at: null,
-    pending_change: null,
-    locations: [],
-    payments: [receipt],
-    guest_can_cancel: false,
-    guest_can_retry_cancellation: false,
-    guest_cancel_refunds: false,
-    balance: null,
-    review_invitation: null,
-    contact_phone: payment.contact_phone,
-    ...(payment.order_status && payment.delivery_method ? { order: { status: payment.order_status, delivery_method: payment.delivery_method, ready_at: payment.ready_at, fulfilled_at: payment.fulfilled_at } } : {}),
-    ...(payment.subject_type === 'membership' && payment.subject_id ? { membership_id: payment.subject_id } : {}),
+    queries: [selected, ...related.map(({ query, params = [] }) => ({
+      query: `WITH selected_purchase AS (${selected.query}) ${query}`, params: [...selected.params ?? [], ...params],
+    }))],
+    async read([record, receipts, media]: D1Result[]): Promise<DashboardBookingDetails> {
+      const payment = record!.results[0] as PurchaseRow | undefined
+      if (!payment) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
+      const [receipt] = await paymentReceiptsFromRows(env, receipts!.results)
+      if (!receipt) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
+      const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
+      const resourceImageUrl = payment.location_id
+        ? ownerPicturesFromRows(payment.organization_id, 'business_location', [payment.location_id], media!.results, false).get(payment.location_id)?.imageUrl
+        : null
+      if (!snapshot || typeof snapshot !== 'object' || !('title' in snapshot) || typeof snapshot.title !== 'string' || !snapshot.title.trim()) throw new Error('Purchase has no immutable title')
+      return {
+        assigned_member_id: null, assigned_member_name: null, host: null,
+        // A purchase asks no questions.
+        answers: [],
+        payment_id: paymentId,
+        booking_id: null,
+        version: null,
+        unit: null,
+        available_actions: [],
+        type: 'payment',
+        organization_id: payment.organization_id,
+        organization_name: payment.organization_name,
+        vertical: payment.vertical,
+        location_id: payment.location_id,
+        location_slug: payment.location_slug,
+        location_title: payment.location_id === null ? 'Online' : payment.location_title ?? 'Online',
+        location_address: null,
+        location_pin: null,
+        location_maps_url: null,
+        product_kind: null,
+        resource_photo_urls: resourceImageUrl ? [resourceImageUrl] : [],
+        name: snapshot.title,
+        guest_name: payment.buyer_name,
+        guest_email: payment.buyer_email,
+        guest_phone: null,
+        guest_image_url: payment.buyer_image,
+        party_size: null,
+        booking_date: localDateOf({ starts_at: payment.created_at, timezone: 'UTC' }),
+        booking_time: null,
+        booking_end_time: null,
+        booking_end_date: null,
+        starts_at: null,
+        ends_at: null,
+        timezone: 'UTC',
+        status: paymentStateLabel(receipt.payment),
+        complete: true,
+        notes: null,
+        product_id: null,
+        product_session_id: null,
+        conversation_id: buyer === undefined ? payment.conversation_id : null,
+        created_at: payment.created_at,
+        updated_at: payment.updated_at,
+        policy: null,
+        private_notes: null,
+        no_show_at: null,
+        pending_change: null,
+        locations: [],
+        payments: [receipt],
+        guest_can_cancel: false,
+        guest_can_retry_cancellation: false,
+        guest_cancel_refunds: false,
+        balance: null,
+        review_invitation: null,
+        contact_phone: payment.contact_phone,
+        ...(payment.order_status && payment.delivery_method ? { order: { status: payment.order_status, delivery_method: payment.delivery_method, ready_at: payment.ready_at, fulfilled_at: payment.fulfilled_at } } : {}),
+        ...(payment.subject_type === 'membership' && payment.subject_id ? { membership_id: payment.subject_id } : {}),
+      }
+    },
   }
 }

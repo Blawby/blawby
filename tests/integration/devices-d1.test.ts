@@ -148,11 +148,32 @@ test('device registration requires the current session and cascades with that se
       const refusal = await call('POST', { cookie: browser.cookie }, body)
       assert.deepEqual({ status: refusal.status, ...refusal.body.data }, { status: 422, code, field })
     }
-    assert.deepEqual(await call('POST', { cookie: browser.cookie }, subscription), { status: 200, body: { status: 'registered' } })
+    const resume = { ...subscription, resume: true }
+    assert.deepEqual(await call('POST', { cookie: browser.cookie }, { ...resume, session_id: browser.sessionId }), { status: 200, body: { status: 'unregistered' } })
+    assert.deepEqual(await listUserDevices(db, 'first-user'), [])
+    assert.deepEqual(await call('POST', { cookie: browser.cookie }, { ...subscription, session_id: browser.sessionId }), { status: 200, body: { status: 'registered' } })
+    const differentBrowserUser = { cookie: second.cookie }
+    const staleSession = await call('POST', differentBrowserUser, { ...subscription, session_id: browser.sessionId })
+    assert.deepEqual({ status: staleSession.status, ...staleSession.body.data }, { status: 401, code: 'UNAUTHORIZED', field: 'session_id' })
+    assert.deepEqual(await call('POST', differentBrowserUser, { ...resume, session_id: second.sessionId }), { status: 200, body: { status: 'unregistered' } })
+    assert.deepEqual(await listUserDevices(db, 'second-user'), [])
+    assert.equal((await listUserDevices(db, 'first-user'))[0]?.sessionId, browser.sessionId)
+    const renewedBrowser = await signIn('first-user')
+    const renewedCookie = { cookie: renewedBrowser.cookie }
+    assert.deepEqual(await call('POST', renewedCookie, { ...resume, session_id: renewedBrowser.sessionId }), { status: 200, body: { status: 'registered' } })
     assert.deepEqual(await db.prepare("SELECT token, kind, user_id, session_id, environment, p256dh, auth FROM device_tokens WHERE kind = 'web'").first(), {
-      token: subscription.endpoint, kind: 'web', user_id: 'first-user', session_id: browser.sessionId, environment: null, p256dh: subscription.p256dh, auth: subscription.auth,
+      token: subscription.endpoint, kind: 'web', user_id: 'first-user', session_id: renewedBrowser.sessionId, environment: null, p256dh: subscription.p256dh, auth: subscription.auth,
     })
-    assert.equal((await call('DELETE', { cookie: browser.cookie }, { endpoint: subscription.endpoint })).status, 200)
+    const rejectedDisable = await call('DELETE', differentBrowserUser, { endpoint: subscription.endpoint, session_id: renewedBrowser.sessionId })
+    assert.deepEqual({ status: rejectedDisable.status, ...rejectedDisable.body.data }, { status: 401, code: 'UNAUTHORIZED', field: 'session_id' })
+    assert.equal((await listUserDevices(db, 'first-user'))[0]?.sessionId, renewedBrowser.sessionId)
+    assert.deepEqual(await call('DELETE', renewedCookie, { endpoint: subscription.endpoint, session_id: renewedBrowser.sessionId }), {
+      status: 200, body: { status: 'unregistered' },
+    })
+    assert.deepEqual(await listUserDevices(db, 'first-user'), [])
+    assert.deepEqual(await call('POST', renewedCookie, { ...resume, session_id: renewedBrowser.sessionId }), {
+      status: 200, body: { status: 'unregistered' },
+    })
     assert.equal(await db.prepare("SELECT count(*) AS n FROM device_tokens WHERE kind = 'web'").first('n'), 0)
 
     // These two providers may use the same token text.

@@ -7,6 +7,9 @@ import { testBaseUrl } from './test-env'
 
 const writableEnvironment = ['localhost', '127.0.0.1'].includes(new URL(testBaseUrl()).hostname)
 test.skip(!writableEnvironment, 'Invitations write only local disposable data')
+// Chromium Headless Shell reports Notification.permission as denied even after CDP grants it.
+// The full Chromium channel exposes the same permission state used by the app.
+test.use({ channel: 'chromium' })
 
 test('the email link returns through normal sign-in and only the invited account can join', async ({ page, request, baseURL, browser }) => {
   test.setTimeout(60_000)
@@ -98,9 +101,10 @@ test('the email link returns through normal sign-in and only the invited account
   await expect(page).toHaveURL(path)
   await expect(page.getByRole('heading', { name: 'Join ' + restaurant.name })).toBeVisible()
 
-  await page.context().grantPermissions(['notifications'])
+  await page.context().grantPermissions(['notifications'], { origin: new URL(baseURL!).origin })
   await page.getByRole('button', { name: 'Accept invitation' }).click()
   await expect(page.getByRole('heading', { name: "You've joined " + restaurant.name })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Turn on notifications' })).toHaveCount(0)
   const organizations = await page.request.get('/api/account/organizations')
   expect(organizations.status()).toBe(200)
   expect(await organizations.json()).toMatchObject({ organizations: expect.arrayContaining([
@@ -133,4 +137,15 @@ test('the email link returns through normal sign-in and only the invited account
   const reopened = await page.request.get('/api/auth/organization/get-invitation', { params: { id: invitationId } })
   expect(reopened.status()).toBe(400)
   await expect(reopened.json()).resolves.toMatchObject({ message: 'Invitation not found!' })
+
+  await page.getByRole('link', { name: 'Continue' }).click()
+  await expect(page).toHaveURL('/dashboard/' + restaurant.slug)
+  await expect.poll(() => page.evaluate(() => Notification.permission)).toBe('granted')
+  const offer = page.getByTestId('notification-offer')
+  await expect(offer.getByText('Get alerts about assigned work and team messages.')).toBeVisible()
+  await offer.screenshot({ path: test.info().outputPath('notification-offer.png') })
+  await offer.getByRole('button', { name: 'Not now' }).click()
+  await page.reload()
+  await expect(page.getByTestId('today-title')).toBeVisible()
+  await expect(offer).toHaveCount(0)
 })

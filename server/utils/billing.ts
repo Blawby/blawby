@@ -324,6 +324,11 @@ export interface HomesQuote {
   billing: { period_end: string | null; trial_end: string | null; prorated: false }
 }
 
+export function homeActivationTerms(quote: HomesQuote) {
+  return { plan: quote.plan, currency: quote.currency, amount_minor: quote.adding.amount_minor, unit_amount_minor: quote.homes.additional_price_minor,
+    trial_end: quote.billing.trial_end, period_end: quote.billing.period_end }
+}
+
 /** The `adding` query of a homes quote, homes about to go live: absent is one home; otherwise an integer from 0 to the most one quote covers. */
 export function parseHomesAdding(value: unknown): number {
   if (value === undefined) return 1

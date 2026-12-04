@@ -3119,6 +3119,7 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "未找到房源已儲存的地點。",
   "cms.the_listing_version_could_not_be_read": "無法讀取房源版本",
   "cms.the_location_could_not_be_loaded": "無法載入地點",
+  "cms.maintenance_job_created": "已建立維護工作",
   "cms.the_maintenance_job_could_not_be_created": "無法建立維護工作",
   "cms.the_map_could_not_load": "無法載入地圖。",
   "cms.the_member": "該成員",

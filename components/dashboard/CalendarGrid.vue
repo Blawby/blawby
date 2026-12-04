@@ -17,7 +17,12 @@
         <DashboardContentLoading v-else-if="status === 'pending' && !windowData" :label="$t('cms.loading_calendar')" />
         <DashboardEmptyState v-else-if="windowData && !rows.length && status === 'success' && hasRequestedWindow" :illustration="search ? '/images/empty-states/search-empty.webp' : '/images/empty-states/locations.webp'" :title="search ? $t('cms.no_results_for_value_1', { value_1: search }) : words.none" />
         <!-- The grid is its own scroller on both axes, edge to edge like Airbnb's multi-calendar: the day header pins to its top and the place column to its left, the corner over both. -->
-        <div v-else-if="windowData" class="-mx-4 min-h-0 overflow-auto overscroll-contain border-y border-default sm:-mx-6" :aria-busy="status === 'pending'" :inert="!hasRequestedWindow" :data-testid="`${words.testId}-grid`">
+        <ul v-else-if="windowData && listOnly && rows.length" class="divide-y divide-default">
+          <li v-for="row in rows" :key="row.id">
+            <NuxtLink :to="row.to" class="block py-3 font-medium">{{ row.name }}</NuxtLink>
+          </li>
+        </ul>
+        <div v-else-if="windowData && !listOnly" class="-mx-4 min-h-0 overflow-auto overscroll-contain border-y border-default sm:-mx-6" :aria-busy="status === 'pending'" :inert="!hasRequestedWindow" :data-testid="`${words.testId}-grid`">
           <div
             ref="gridElement"
             class="grid w-max select-none [--place-column:10rem] sm:[--place-column:14rem]"
@@ -143,6 +148,8 @@ interface GridBar { key: string; date: string; column: number; label: string; ti
 interface GridCell { date: string; open: boolean; held: boolean; label: string; strike: boolean; title: string }
 interface GridRow { id: string; name: string; to: RouteLocationRaw; cells: GridCell[]; bars: GridBar[]; place: Place; days: PlaceDay[] }
 
+// The server's Calendar document names the places window to read and the date it opens on.
+const props = defineProps<{ endpoint: string; date: string; listOnly?: true }>()
 const words = { unit: 'date', units: 'dates', rows: 'places', span: 'dates', none: 'No places yet.', gridLabel: 'Days at every place', loadError: 'The places calendar could not be loaded', testId: 'places' }
 // Today and thirty days after it, paged by a week or a month; the URL keeps where you were and what is selected.
 const WINDOW_DAYS = 31
@@ -153,7 +160,7 @@ const api = useDashboardApi()
 const pane = useDashboardPane()
 const todayKey = today(useDashboardOrganization().organization.value?.timezone ?? getLocalTimeZone()).toString()
 if (Object.hasOwn(route.query, 'from') && (typeof route.query.from !== 'string' || !isValidCalendarDate(route.query.from))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_first_value_1', { value_1: words.unit }) } })
-const from = computed(() => typeof route.query.from === 'string' ? route.query.from : todayKey)
+const from = computed(() => typeof route.query.from === 'string' ? route.query.from : props.date)
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
 // Hold the rows in place while verifying a save.
 const appliedSearch = ref(search.value)
@@ -187,14 +194,17 @@ const isPlacesPayload = (value: unknown): value is PlacesPayload => isWindow(val
   && value.places.every(entry => isRecord(entry) && isPlace(entry.place) && Array.isArray(entry.days) && entry.days.length === WINDOW_DAYS && entry.days.every((day, index) => isPlaceDay(day) && day.date === requestedDates.value[index]))
 
 const realtime = useDashboardInvalidations()
-const cacheKey = () => `calendar:${words.testId}:${orgSlug}:${from.value}:${to.value}`
+const cacheKey = () => {
+  const requested = new URL(props.endpoint, 'https://calendar.local')
+  return `calendar:${words.testId}:${orgSlug}:${requested.searchParams.get('location_id') ?? ''}:${requested.searchParams.get('product_id') ?? ''}:${from.value}:${to.value}`
+}
 const { data, error, status, refresh, clear } = await useAsyncData<PlacesPayload>(
   cacheKey,
   async (_nuxtApp, { signal }) => {
     const reading = realtime.held.begin(cacheKey(), event => event.type === 'access.changed'
       || event.type === 'stay.changed' || event.type === 'nights.changed' || event.type === 'business.changed')
-    const query = { from: from.value, to: to.value }
-    const payload = await api('/api/dashboard/bookings/calendar', { query: { ...query, unit: 'slot' }, validate: isPlacesPayload, signal })
+    const endpoint = new URL(props.endpoint, 'https://calendar.local')
+    const payload = await api(endpoint.pathname, { query: { ...Object.fromEntries(endpoint.searchParams), from: from.value, to: to.value }, validate: isPlacesPayload, signal })
     realtime.held.hold(reading, payload, Date.now() + 30_000, 3)
     return payload
   },

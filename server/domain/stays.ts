@@ -3675,7 +3675,7 @@ export function publicStayHomeQueries(organizationId: string | BatchQuery, produ
 export function publicStayHomeFrom(rows: D1Result, prices: D1Result) {
   const [home] = stayHomesFrom(rows, prices, stayHomeDetailsFrom)
   if (!home) fail(404, 'STAY_NOT_FOUND', 'That place to stay is not open for booking', 'slug')
-  const row = rows.results[0]!
+  const row = rows.results[0] as Record<string, unknown>
   const guestTerms = bookingPolicy({
     advance_notice_minutes: nullableNumber(row.advance_notice_minutes),
     party_size_min: nullableNumber(row.party_size_min),

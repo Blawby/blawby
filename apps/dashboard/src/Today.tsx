@@ -61,6 +61,9 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
       }
     }
   }, [host, path])
+  // A late action completion refreshes whatever document is on screen now.
+  const current = useRef({ refresh, readDevice: async () => {}, available: false })
+  current.current.refresh = refresh
   useEffect(() => {
     if (seededScope.current?.host !== host || seededScope.current.path !== path) {
       seededScope.current = undefined
@@ -91,6 +94,8 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
       }
     }
   }, [host])
+  current.current.readDevice = readDevice
+  current.current.available = available
   useEffect(() => {
     if (!available) { setDevice(undefined); setDeviceError(''); return }
     const unsubscribe = host.subscribeDevice(() => void readDevice())
@@ -127,7 +132,7 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
         if (!matches(response, action.expect)) throw new Error('The server did not confirm the requested change')
-        await refresh()
+        await current.current.refresh()
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
@@ -137,7 +142,7 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
     const revision = ++deviceRevision.current
     const snapshot = await host.device(command, command === 'notificationState')
     if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError('') }
-    else await readDevice()
+    else if (current.current.available) await current.current.readDevice()
   }
   function deviceAction(command: DeviceCommand) {
     return act(() => updateDevice(command))

@@ -1,4 +1,4 @@
-<template><div ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" /></template>
+<template><div v-if="!mountTarget" ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" /></template>
 
 <script setup lang="ts">
 import { createDashboardRoot } from '@blawby/dashboard/web'
@@ -7,7 +7,7 @@ import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot }
 import { authClient } from '~/lib/auth-client'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 
-const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown }>()
+const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement }>()
 const surface = useTemplateRef('surface')
 const app = useNuxtApp()
 const route = useRoute()
@@ -24,6 +24,7 @@ function snapshot(): DeviceSnapshot {
 }
 const host: DashboardHost = {
   apiBaseUrl: window.location.origin,
+  embeddingOrigin: window.location.origin,
   get language() { return locale.value },
   request(path, method = 'GET', body, signal) {
     return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), {
@@ -46,7 +47,7 @@ const host: DashboardHost = {
     if (command === 'enableNotifications') await push.enable()
     else if (command === 'dismissNotifications') push.dismiss()
     else if (command === 'disableNotifications') await push.disable()
-    else if (command === 'notificationState' && retry) await push.resume()
+    else if (command === 'notificationState' && (retry || !push.state.value.ready)) await push.resume()
     else if (command === 'openSettings') throw new Error('Open notification permissions in browser settings.')
     return snapshot()
   },
@@ -68,21 +69,34 @@ onMounted(() => {
   const accessRevision = ref(0)
   function revoke() {
     initialDocument = undefined
+    if (props.mountTarget?.inert) props.mountTarget.replaceChildren()
     accessRevision.value++
   }
   watch(invalidations.event, event => { if (event?.type === 'access.changed') revoke() }, { flush: 'sync' })
   watch(invalidations.accessEnded, revoke, { flush: 'sync' })
-  const activeSession = computed(() => session.value.isPending ? undefined : session.value.data?.session.id)
+  const activeSession = computed(() => session.value.isPending ? undefined : session.value.data?.session.id ?? null)
   const stop = watch([() => props.screen, () => props.documentPath, locale, activeSession, accessRevision], ([screen, documentPath, language, sessionId], _, cleanup) => {
-    if (!surface.value || !sessionId) return
-    const root = createDashboardRoot(surface.value)
-    const first = initialScreen === screen && initialPath === documentPath && initialLocale === language && isRecord(initialDocument)
+    const element = props.mountTarget ?? surface.value
+    if (!element) return
+    if (sessionId === undefined) return
+    if (sessionId === null) {
+      initialDocument = undefined
+      element.replaceChildren()
+      return
+    }
+    const first = initialScreen === screen && initialPath === documentPath && initialLocale === language
+      && props.initialDocument === initialDocument && isRecord(initialDocument)
       && initialDocument.session_id === sessionId ? initialDocument : undefined
     initialDocument = undefined
-    const stopRender = watchEffect(() => root.render({
+    const readProps = (): DashboardProps => ({
       screen, documentPath, initialDocument: first, host,
       route: route.fullPath, colorScheme: colorMode.value === 'dark' ? 'dark' : 'light',
-    }))
+    })
+    const hydrate = Boolean(first && props.mountTarget?.hasChildNodes())
+    if (!hydrate) element.replaceChildren()
+    const root = createDashboardRoot(element, hydrate ? { ...readProps(), colorScheme: 'light' } : undefined)
+    element.inert = false
+    const stopRender = watchEffect(() => root.render(readProps()))
     cleanup(() => { stopRender(); root.unmount() })
   }, { immediate: true })
   onBeforeUnmount(stop)

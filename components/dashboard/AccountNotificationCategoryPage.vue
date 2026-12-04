@@ -2,6 +2,12 @@
   <!-- A new revision is a fresh form: Cancel puts the draft back and clears what the form saw as changed. -->
   <UForm v-if="setting" ref="form" :key="revision" :state="draft" class="space-y-6" @submit="save">
     <UAlert v-if="failure" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="failure" />
+    <UAlert v-if="browserPush.error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="browserPush.error">
+      <template v-if="browserPush.failure === 'check_failed' || browserPush.failure === 'disable_failed'" #actions>
+        <UButton :label="$t('cms.retry')" color="error" variant="soft" :disabled="pushPending"
+          @click="browserPush.failure === 'disable_failed' ? pushSubscription.disable() : pushSubscription.resume()" />
+      </template>
+    </UAlert>
 
     <div>
       <UFormField name="email" class="border-b border-default">
@@ -12,8 +18,8 @@
       </UFormField>
       <!-- Reaches every device the person registered: the Blawby app and subscribed browsers. -->
       <UFormField name="push">
-        <SettingRow :model-value="draft.push" :label="$t('cms.push')" :description="pushLine" :disabled="saving || enablingPush" @update:model-value="setPush">
-          <UButton v-if="offHere" :label="$t('cms.turn_on')" color="neutral" variant="link" class="p-0" :loading="enablingPush" @click="turnOnHere" />
+        <SettingRow :model-value="draft.push" :label="$t('cms.push')" :description="pushLine" :disabled="saving || pushPending" @update:model-value="setPush">
+          <UButton v-if="offHere" :label="$t('cms.turn_on')" color="neutral" variant="link" class="p-0" :disabled="pushPending || browserPush.failure === 'check_failed'" :loading="browserPush.working === 'enabling'" @click="turnOnHere" />
         </SettingRow>
       </UFormField>
     </div>
@@ -60,38 +66,29 @@ watchEffect(() => {
 // Push is the person's choice for every device; whether this browser is one of
 // them is said under the switch, and turning it on here asks this browser.
 const pushSubscription = usePushSubscription(() => sessionData.value?.session)
-const enablingPush = ref(false)
-onMounted(() => {
-  void pushSubscription.refresh().catch((cause) => { failure.value = cause instanceof Error ? cause.message : 'Could not read this browser\'s notification permission.' })
-})
-const offHere = computed(() => draft.push && pushSubscription.state.value.availability === 'available' && !pushSubscription.state.value.subscribed)
+const browserPush = pushSubscription.state
+const pushPending = computed(() => Boolean(pushSubscription.accountId.value)
+  && (!browserPush.value.ready || browserPush.value.preparing || browserPush.value.working !== null))
+onMounted(() => pushSubscription.resume())
+const offHere = computed(() => draft.push && browserPush.value.availability === 'available' && !browserPush.value.subscribed)
 const pushLine = computed(() => {
-  const { availability } = pushSubscription.state.value
+  if (pushPending.value) return
+  const { availability } = browserPush.value
   if (availability === 'blocked') return 'Blocked in this browser. Allow it in site settings.'
-  if (availability === 'home-screen') return 'On iPhone, add Blawby to your Home Screen first.'
+  if (availability === 'home-screen') return 'Add Blawby to your Home Screen first.'
   if (availability === 'unsupported') return 'This browser cannot show notifications.'
   return offHere.value ? 'Not on in this browser.' : undefined
 })
 
-async function turnOnHere() {
-  enablingPush.value = true
-  failure.value = ''
-  try {
-    await pushSubscription.enable()
-    if (pushSubscription.state.value.error) throw new Error(pushSubscription.state.value.error)
-    return pushSubscription.state.value.subscribed
-  } catch (cause) {
-    failure.value = cause instanceof Error ? cause.message : 'Could not turn on notifications in this browser.'
-    return false
-  } finally {
-    enablingPush.value = false
-  }
+function turnOnHere() {
+  return pushSubscription.enable()
 }
 
 // Switching Push on is the click the browser's permission prompt needs.
 async function setPush(on: boolean) {
   draft.push = on
-  if (on && pushSubscription.state.value.availability === 'available' && !pushSubscription.state.value.subscribed) await turnOnHere()
+  if (on && !pushPending.value && browserPush.value.failure !== 'check_failed'
+    && browserPush.value.availability === 'available' && !browserPush.value.subscribed) await turnOnHere()
 }
 
 const form = useTemplateRef('form')

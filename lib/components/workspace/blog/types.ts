@@ -62,6 +62,7 @@ export interface BlogPostCreateInput {
 
 export interface BlogPostUpdateInput {
   title?: string
+  slug?: string
   excerpt?: string | null
   collection?: ArticleCollection | null
   category_id?: string

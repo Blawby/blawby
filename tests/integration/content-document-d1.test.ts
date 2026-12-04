@@ -168,7 +168,6 @@ test('document scopes, translations, block ownership and concurrent edits persis
         await db.prepare("INSERT INTO content_blocks (id,document_id,parent_block_id,type,data_json) VALUES (?,?,?,'image','{}')").bind(owner + '-child', owner, owner + '-parent').run()
         for (const [type, ownerId] of [['content_document', owner], ['content_block', owner + '-child']]) {
           await db.prepare("INSERT INTO media_placements (id,organization_id,owner_type,owner_id,slot,asset_id) VALUES (?,'one',?,?,'image','retained-asset')").bind(ownerId + '-media', type, ownerId).run()
-          await db.prepare("INSERT INTO organization_redirects (id,organization_id,from_path,to_path,owner_type,owner_id,locale) VALUES (?,'one',?,'/target',?,?,'en')").bind(ownerId + '-redirect', '/' + ownerId, type, ownerId).run()
         }
       }
     }
@@ -178,7 +177,6 @@ test('document scopes, translations, block ownership and concurrent edits persis
     assert.equal(await db.prepare("SELECT count(*) AS count FROM content_documents WHERE id LIKE 'late-%'").first('count'), 0)
     assert.equal(await db.prepare("SELECT count(*) AS count FROM content_blocks WHERE id LIKE 'late-%'").first('count'), 0)
     assert.equal(await db.prepare("SELECT count(*) AS count FROM media_placements WHERE asset_id='retained-asset'").first('count'), 4)
-    assert.equal(await db.prepare("SELECT count(*) AS count FROM organization_redirects WHERE id LIKE 'late-%'").first('count'), 0)
     assert.equal(await db.prepare("SELECT count(*) AS count FROM media_assets WHERE id='retained-asset'").first('count'), 1)
     assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length, 0)
   } finally {

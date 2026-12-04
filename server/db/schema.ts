@@ -2144,7 +2144,6 @@ export const organization = sqliteTable("organization", {
 	updated_by: text(),
 	seo_title: text(),
 	seo_description: text(),
-	canonical_url: text(),
 	// JSON { enabled?: ProductFeature[]; disabled?: ProductFeature[] } delta (config/cms-registry.ts)
 	// layered additively/subtractively on top of the vertical's own module defaults — NULL means
 	// "use vertical defaults as-is." Only real business modules (products/ordering/reservations/
@@ -2401,8 +2400,6 @@ export const organization_redirects = sqliteTable("organization_redirects", {
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" } ),
 	locale: text().notNull(),
-	owner_type: text(),
-	owner_id: text(),
 	from_path: text().notNull(),
 	to_path: text(),
 	status_code: integer().default(301).notNull(),
@@ -2416,9 +2413,7 @@ export const organization_redirects = sqliteTable("organization_redirects", {
 	unique("organization_redirects_org_locale_from_path_unique").on(table.organization_id, table.locale, table.from_path),
 	check("organization_redirects_from_path_check", sql`from_path LIKE '/%'`),
 	check("organization_redirects_redirect_to_path_check", sql`behavior != 'redirect' OR to_path IS NOT NULL`),
-	check("organization_redirects_owner_check", sql`(owner_type IS NULL AND owner_id IS NULL) OR (owner_type IS NOT NULL AND owner_id IS NOT NULL)`),
 	index("organization_redirects_organization_id_idx").on(table.organization_id),
-	index("organization_redirects_owner_idx").on(table.owner_type, table.owner_id),
 ]);
 
 export const organization_domains = sqliteTable("organization_domains", {

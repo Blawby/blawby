@@ -3,7 +3,8 @@ import { integrationsFromRows, integrationsQuery } from '~/server/utils/organiza
 import { HTTPError } from 'nitro'
 import { createContentDocumentWithBlocks, documentOfRootSql, prepareContentDocumentDeletion, updateContentDocument, type ContentDocumentChanges, type ContentDocumentRow } from '~/server/utils/content/documents'
 import { parsePostInput, PostValidationError, type PostCallToAction, type PostMediaRef, type PostMutation } from '~/shared/posts'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { normalizePostSlug, postPublicPath } from '~/utils/post-slugs'
 import { buildMediaPlacementReplacementQueries, insertInitialMediaPlacements, groupMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
@@ -506,13 +507,12 @@ export async function updatePost(
   if (existing.updated_at !== input.expectedUpdatedAt) throw new HTTPError({ statusCode: 409, statusMessage: 'The post changed since it was read; read it again' })
   const data: PostMutation = parsePostInput(input.changes, 'update')
   const requested = input.media === undefined ? undefined : parsePostInput({ media: input.media }, 'create').media!
-  if (data.slug !== undefined && data.slug !== existing.slug) throw new PostValidationError('A post keeps its saved slug')
-  delete data.slug
+  if (data.slug !== undefined && data.slug === existing.slug) delete data.slug
   if (!Object.keys(data).length && requested === undefined) throw new PostValidationError('Name at least one field to change')
   const changedSlots = (['cover', 'gallery'] as const).filter(slot => requested
     && JSON.stringify(requested.filter(item => item.slot === slot).map(item => item.asset_id))
       !== JSON.stringify(media.filter(item => item.slot === slot).map(item => item.asset_id)))
-  const refreshCard = data.title !== undefined || data.body !== undefined || data.location_id !== undefined || changedSlots.includes('cover')
+  const refreshCard = data.title !== undefined || data.body !== undefined || data.location_id !== undefined || data.slug !== undefined || changedSlots.includes('cover')
   // A field sent with its existing value does not wait on a publication.
   if (data.title !== undefined && data.title === existing.title) delete data.title
   if (data.body !== undefined && data.body === existing.body) delete data.body
@@ -529,10 +529,33 @@ export async function updatePost(
   })
   const changes: ContentDocumentChanges = { updated_by: updatedBy }
   if (data.title !== undefined) changes.title = data.title
+  if (data.slug !== undefined) changes.slug = data.slug
   if (data.body !== undefined) changes.summary = data.body
   if (data.visibility !== undefined) changes.visibility = data.visibility
   if (data.location_id !== undefined) changes.location_id = data.location_id
   if (data.call_to_action) changes.metadata = { call_to_action: data.call_to_action }
+  const slugRenameQueries: BatchQuery[] = []
+  if (data.slug !== undefined && data.slug !== existing.slug) {
+    const now = new Date().toISOString()
+    const oldPostPath = `/posts/${existing.slug}`
+    const newPostPath = `/posts/${data.slug}`
+    const representations = await queryAll<{ id: string; locale: string }>(db,
+      "SELECT id, locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
+      [organizationId, postId])
+    for (const rep of representations) {
+      slugRenameQueries.push({
+        query: 'UPDATE content_documents SET slug = ?, path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
+        params: [data.slug, newPostPath, now, updatedBy, rep.id, organizationId],
+      })
+    }
+    if (existing.status === 'published') {
+      const pairs: SlugRenamePair[] = [
+        { locale: existing.locale, oldPath: oldPostPath, newPath: newPostPath },
+        ...representations.map(rep => ({ locale: rep.locale, oldPath: `/${rep.locale}${oldPostPath}`, newPath: `/${rep.locale}${newPostPath}` })),
+      ]
+      slugRenameQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
+    }
+  }
   await updateContentDocument(db, existing, {
     updated_at: input.expectedUpdatedAt, changes,
     additionalQueriesAfter: [
@@ -543,6 +566,7 @@ export async function updatePost(
         organizationId, placement: { owner_type: 'content_document', owner_id: postId, slot },
         media: changedMedia.filter(item => item.slot === slot),
       })),
+      ...slugRenameQueries,
     ],
   })
   // The card draws the title, the words and the location's name.

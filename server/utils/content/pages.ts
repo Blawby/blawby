@@ -27,6 +27,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { refreshSocialCard } from '~/server/utils/social-card'
 import { assertExactCanonicalLocale, getPersistedSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { buildSingleMediaPlacementQueries, groupMediaPlacements, insertInitialMediaPlacements, hydrateMediaAssetRefs, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { isSingleMediaPlacement } from '~/shared/media-placement-contract'
 import { getMediaPlacements } from '~/server/utils/media-placement'
@@ -328,9 +329,8 @@ export async function assertTenantPagePathAvailable(
   const redirect = await queryFirst<{ id: string } | null>(db, `
     SELECT id FROM organization_redirects
      WHERE organization_id = ? AND locale = ? AND from_path = ?
-       AND (? IS NULL OR owner_id IS NULL OR owner_id <> ?)
      LIMIT 1
-  `, [input.organizationId, input.locale, formatTenantLocalePath(path, input.locale, sourceLocale), input.allowOwnedRedirectVariantId ?? null, input.allowOwnedRedirectVariantId ?? null])
+  `, [input.organizationId, input.locale, formatTenantLocalePath(path, input.locale, sourceLocale)])
   if (redirect) conflict('A tenant redirect already owns this path')
   return path
 }
@@ -999,11 +999,9 @@ export async function prepareTenantPageDelete(db: DbClient, variantId: string, i
   const incoming = {
     sql: `FROM organization_redirects
          WHERE organization_id = ? AND behavior = 'redirect'
-           AND NOT (owner_type = 'content_document' AND owner_id IN (
-             SELECT id FROM content_documents WHERE (id = ? OR root_id = ?) AND organization_id = ?))
            AND (${removed.map(() => '(locale = ? AND to_path = ?)').join(' OR ')})`,
     params: [
-      row.organization_id, row.id, row.id, row.organization_id,
+      row.organization_id,
       ...removed.flatMap(variant => [variant.locale, formatTenantLocalePath(variant.path, variant.locale, sourceLocale)]),
     ],
   }
@@ -1056,7 +1054,13 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   if (input.data.recipe === undefined) badRequest('recipe is required, and may be null')
   const { row, blocks: currentBlocks } = input.snapshot ?? await readTenantPageSnapshot(db, variantId, input.scope)
   if (row.id !== variantId || row.organization_id !== input.scope.organizationId) notFound('Tenant page variant not found')
-  if (input.data.path !== row.path) badRequest('A page keeps its saved path')
+  const path = normalizeTenantPagePath(input.data.path)
+  if (path !== row.path) {
+    if (row.id !== row.page_id) badRequest('Change the path on the source page, not a translation')
+    if (row.page_type === 'system' || row.path === '/') badRequest('System pages and the home page keep their saved path')
+    const { site } = await loadOrganizationSite(db, row.organization_id)
+    await assertTenantPagePathAvailable(db, { organizationId: row.organization_id, locale: row.locale, path, site, excludeVariantId: variantId })
+  }
   if (!input.data.updated_at || row.updated_at !== input.data.updated_at) conflict('Tenant page content was updated by another writer')
   const identity = await canonicalTenantPageIdentity(db, row, {
     pageType: input.data.page_type,
@@ -1069,8 +1073,7 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   // one block" into a silent full-document rewrite, and made the update reject
   // a path the caller never named. pageType and recipe are the page's identity,
   // resolved above against the source-locale rule, not content the caller omits.
-  const effectiveInput = { ...input.data, summary: input.data.summary === undefined ? row.summary : input.data.summary, page_type: pageType, recipe: identity.recipe }
-  const path = row.path
+  const effectiveInput = { ...input.data, path, summary: input.data.summary === undefined ? row.summary : input.data.summary, page_type: pageType, recipe: identity.recipe }
   const metadata = metadataForInput(effectiveInput, row.locale, path)
   const blocks = normalizeTenantPageBlocks(preserveOmittedBlockMedia(input.data.blocks, currentBlocks))
   await assertTenantPageSupport(input.env, db, row.organization_id, effectiveInput, blocks, { checkCustomPageEntitlement: row.page_type !== 'custom' && pageType === 'custom' })
@@ -1095,7 +1098,25 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
     level: block.level ?? null, type: block.type, data: block.data,
   }))
   const blocksChanged = placementQueries.length > 0 || await creationRequestHash(blockValues(blocks)) !== await creationRequestHash(blockValues(currentBlocks))
+  const pathRenameQueries: BatchQuery[] = []
+  if (path !== row.path) {
+    const translations = await queryAll<{ id: string; locale: string; path: string }>(db,
+      "SELECT id, locale, path FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
+      [row.organization_id, row.page_id])
+    for (const tr of translations) {
+      pathRenameQueries.push({
+        query: 'UPDATE content_documents SET path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
+        params: [path, now, input.userId, tr.id, row.organization_id],
+      })
+    }
+    const pairs: SlugRenamePair[] = [
+      { locale: row.locale, oldPath: row.path, newPath: path },
+      ...translations.map(tr => ({ locale: tr.locale, oldPath: `/${tr.locale}${tr.path}`, newPath: `/${tr.locale}${path}` })),
+    ]
+    pathRenameQueries.push(...prepareSlugRenameRedirects({ organizationId: row.organization_id, pairs, now }))
+  }
   const changedFields = [
+    ...(path !== row.path ? ['path'] : []),
     ...(metadata.title !== row.title ? ['title'] : []),
     ...(metadata.summary !== row.summary ? ['summary'] : []),
     ...(pageType !== row.page_type ? ['page_type'] : []),
@@ -1122,7 +1143,7 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   const updateResult = await updateContentDocument(db, row, {
     blocks: blocksChanged ? blocksAsInputs(blocks) : undefined, updated_at: input.data.updated_at,
     actorId: input.userId, changedFields,
-    additionalQueriesAfter: [...placementQueries, updateVariant, updatePage, ...bindingQueries],
+    additionalQueriesAfter: [...placementQueries, updateVariant, updatePage, ...bindingQueries, ...pathRenameQueries],
   })
   // The home page has no card of its own, and the organization's card draws
   // the share image rather than anything on the page.
@@ -1132,6 +1153,7 @@ export async function updateTenantPage(db: DbClient, variantId: string, input: {
   const isRoot = variantId === row.page_id
   const updatedRow: PageRepresentationRow = {
     ...row,
+    path,
     title: metadata.title,
     summary: metadata.summary,
     page_type: isRoot ? pageType : row.page_type,

@@ -1,5 +1,7 @@
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { slugifyTitle } from '~/utils/post-slugs'
+import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
+import { getSourceLocale } from '~/server/utils/organization-locales'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { coordinatesFailure, parseMapUrl } from '~/utils/location-map'
 import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
@@ -422,8 +424,18 @@ export async function updateLocation(
   }
   const preceding = writeGuard === undefined ? [] : Array.isArray(writeGuard) ? writeGuard : [writeGuard];
   const locationId = existing.id;
-  if (input.slug !== undefined && input.slug !== existing.slug) {
-    return { status: 400, data: { error: 'A location keeps its saved slug', code: 'INVALID_LOCATION_FIELD', field: 'slug' } };
+  let nextSlug = existing.slug;
+  if (input.slug !== undefined) {
+    if (typeof input.slug !== 'string' || !slugifyTitle(input.slug.trim())) {
+      return { status: 400, data: { error: 'slug must contain at least one letter or digit', code: 'INVALID_LOCATION_FIELD', field: 'slug' } };
+    }
+    nextSlug = toSlug(input.slug.trim());
+    if (nextSlug !== existing.slug) {
+      const collision = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND slug = ? AND id <> ? LIMIT 1', [organizationId, nextSlug, locationId]);
+      if (collision) {
+        return { status: 409, data: { error: `Location slug "${nextSlug}" is already in use`, code: 'LOCATION_SLUG_CONFLICT', field: 'slug' } };
+      }
+    }
   }
   const publishHomes = async (updatedAt: unknown) => {
     const homes = await queryAll<{ product_id: string }>(db, 'SELECT product_id FROM product_stay_configs WHERE organization_id = ? AND location_id = ?', [organizationId, locationId]);
@@ -498,6 +510,10 @@ export async function updateLocation(
   if (input.title !== undefined) {
     sets.push("title = ?");
     params.push(input.title.trim());
+  }
+  if (nextSlug !== existing.slug) {
+    sets.push("slug = ?");
+    params.push(nextSlug);
   }
 
   const simpleFields = [
@@ -629,6 +645,24 @@ export async function updateLocation(
       },
       onlyIfPreviousChangedOneRow: true,
     }));
+    if (nextSlug !== existing.slug) {
+      const sourceLocale = await getSourceLocale(db, organizationId);
+      const oldOverviewPath = `/locations/${existing.slug}`;
+      const newOverviewPath = `/locations/${nextSlug}`;
+      // Move any authored location overview page (and its translations) so /locations/<new> keeps its content.
+      statements.push({
+        query: `UPDATE content_documents SET path = ?, updated_at = ?, updated_by = ?
+          WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation') AND path = ?`,
+        params: [newOverviewPath, now, userId, organizationId, oldOverviewPath],
+      });
+      const suffixes = ['', '/contact', '/reviews', '/photos', '/qa', '/menu', '/products', '/experiences'];
+      const pairs: SlugRenamePair[] = suffixes.map(suffix => ({
+        locale: sourceLocale,
+        oldPath: `${oldOverviewPath}${suffix}`,
+        newPath: `${newOverviewPath}${suffix}`,
+      }));
+      statements.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }));
+    }
     // An inactive location takes its homes off the live count. Making it
     // active again is guarded by the same home-activation boundary.
     const results = await (input.status === undefined

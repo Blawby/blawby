@@ -173,7 +173,6 @@ const ORGANIZATION_SETTINGS_READ_PROPERTIES = {
   google_analytics_measurement_id: { type: ['string', 'null'] },
   seo_title: { type: ['string', 'null'] },
   seo_description: { type: ['string', 'null'] },
-  canonical_url: { type: ['string', 'null'] },
   created_at: { type: 'string' },
   updated_at: { type: 'string' },
   integrations: {

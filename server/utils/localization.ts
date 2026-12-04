@@ -794,7 +794,6 @@ export function resourceLocalizationDeletionQueries(resourceType: LocalizedResou
   const owners = `SELECT id FROM ${RESOURCE_LOCALIZATIONS_SQL} WHERE resource_type = ? AND resource_id IN (${resourceIds.query})${locale === undefined ? '' : ' AND locale = ?'}`
   const params = [resourceType, ...(resourceIds.params ?? []), ...(locale === undefined ? [] : [locale])]
   return [
-    { query: `DELETE FROM organization_redirects WHERE owner_type = 'resource_localization' AND owner_id IN (${owners})`, params },
     { query: `DELETE FROM content_documents WHERE id IN (${owners})`, params },
   ]
 }

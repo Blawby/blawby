@@ -1,10 +1,9 @@
 import { readPublicSourceLocale } from '~/server/utils/localization'
 import { publicTenantRedirectQuery, type PublicTenantRedirect } from '~/server/utils/public-redirects'
 import { defineHandler, HTTPError, type H3Event } from 'nitro';
-import {    redirect, setResponseHeader } from 'nitro/h3';
+import {    redirect } from 'nitro/h3';
 import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
 import { markTranscriptMiddlewareComplete } from '~/server/utils/request-metrics'
 import { TENANT_TYPES } from '~/utils/tenant-routing'
 import { presentationForProduct } from '~/utils/product-presentation'
@@ -178,35 +177,15 @@ export default defineHandler(async (event) => {
     if (tenantRedirect.behavior === 'gone') {
       throw new HTTPError({ statusCode: 410, statusMessage: 'Gone' })
     }
-    if (tenantRedirect.behavior === 'noindex') {
-      setResponseHeader(event, 'x-robots-tag', 'noindex, nofollow')
-    }
     if (tenantRedirect.behavior === 'redirect') {
       const isLocalTarget = Boolean(tenantRedirect.toPath && /^\/(?![/\\])/.test(tenantRedirect.toPath))
-      const isApprovedMediaTarget = (() => {
-        try {
-          const targetUrl = new URL(tenantRedirect.toPath || '')
-          if (targetUrl.protocol !== 'https:') return false
-          return getR2KeyFromPublicUrl(cloudflareEnv(event), targetUrl.href) !== null
-        } catch {
-          return false
-        }
-      })()
-      if (!isLocalTarget && !isApprovedMediaTarget) {
+      if (!isLocalTarget) {
         throw new HTTPError({ statusCode: 500, statusMessage: 'Invalid tenant redirect target' })
       }
       const statusCode = [301, 302, 307, 308].includes(tenantRedirect.statusCode ?? 0)
         ? tenantRedirect.statusCode!
         : 301
-      const target = isLocalTarget
-        ? `${tenantRedirect.toPath}${url.search}${url.hash}`
-        : (() => {
-            const external = new URL(tenantRedirect.toPath!)
-            external.search = url.search
-            external.hash = url.hash
-            return external.toString()
-          })()
-      return redirect(target, statusCode)
+      return redirect(`${tenantRedirect.toPath}${url.search}${url.hash}`, statusCode)
     }
   }
 

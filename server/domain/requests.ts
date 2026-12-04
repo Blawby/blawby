@@ -67,6 +67,7 @@ export const guestRequestSchema = z.discriminatedUnion('kind', [
     // Where the message came from, when a form or ChatGPT escalation says so.
     source: z.string().nullable().optional(), route_context: z.string().nullable().optional(),
     suggested_summary: z.string().nullable().optional(), agent_metadata: z.unknown().optional(),
+    career_application: z.object({ job_id: z.string(), slug: z.string(), title: z.string() }).strict().optional(),
     // Answers to the organization's inquiry questions; a message may be empty when they say it all.
     answers: formAnswerSnapshotsSchema.default([]),
     // A keyed submission's replay record: the same key and details return this thread.

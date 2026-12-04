@@ -14,6 +14,8 @@ import { ensureInteractionUser, type CloudflareEnv } from '~/server/utils/auth'
 import { assertExactCanonicalLocale, assertPublicOrganizationLanguage, getPersistedSourceLocale } from '~/server/utils/localization'
 import { formAnswersFingerprint } from '~/shared/form-questions'
 import { toE164 } from '~/utils/phone'
+import { getPublishedCareerJob } from '~/server/domain/career-jobs'
+import { CAREER_JOB_SLUG_MAX_LENGTH } from '~/shared/career-jobs'
 
 const VALID_SUBJECTS = ['general', 'press', 'partnerships', 'catering', 'careers']
 
@@ -43,7 +45,8 @@ async function notifyInquiry(env: CloudflareEnv, db: DbClient, organization: { i
   await notifyContactSubmitted(env, db, {
     organizationId: organization.id, locale: thread.payload.guest.locale, locationId: thread.location_id, organizationName: organization.name, vertical: organization.vertical,
     contactId: threadId, guestName: thread.payload.guest.name, email: thread.payload.guest.email, phone: thread.payload.guest.phone,
-    subject: thread.payload.subject, message: words.body ?? '', answers: thread.payload.answers, consentAcknowledged: thread.payload.consent_at !== null,
+    subject: thread.payload.subject, message: words.body ?? '', careerJobTitle: thread.payload.career_application?.title ?? null,
+    answers: thread.payload.answers, consentAcknowledged: thread.payload.consent_at !== null,
   })
   await execute(db, `UPDATE conversations SET payload_json = json_set(payload_json, '$.submission.followups_completed', json('true')) WHERE id = ? AND organization_id = ? AND json_type(payload_json, '$.submission') = 'object'`, [threadId, organization.id])
 }
@@ -70,6 +73,14 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   const phone = enteredPhone ? toE164(enteredPhone) : null
   const message = cleanString(body.message, 2000)
   const subject = cleanString(body.subject, 30)
+  const careerJobSlugInput = body.career_job_slug
+  if (careerJobSlugInput !== undefined && careerJobSlugInput !== null && typeof careerJobSlugInput !== 'string') {
+    return result({ error: 'career_job_slug must be a string.', code: 'CAREER_JOB_SLUG_INVALID', field: 'career_job_slug' }, 400)
+  }
+  if (typeof careerJobSlugInput === 'string' && careerJobSlugInput.trim().length > CAREER_JOB_SLUG_MAX_LENGTH) {
+    return result({ error: `career_job_slug must be ${CAREER_JOB_SLUG_MAX_LENGTH} characters or fewer.`, code: 'CAREER_JOB_SLUG_INVALID', field: 'career_job_slug' }, 400)
+  }
+  const careerJobSlug = cleanString(careerJobSlugInput, CAREER_JOB_SLUG_MAX_LENGTH)
   // Free-text context the Blawby contact form and support escalations attach.
   const topic = cleanString(body.topic, 200)
   const source = operator?.source ?? cleanString(body.source, 100)
@@ -111,7 +122,11 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   // A keyed submission is one inquiry however often it is sent: the website's
   // retry and an MCP caller's repeat each find the thread the first one made.
   const idempotencyKey = operator?.idempotencyKey ?? cleanString(body.idempotency_key, 200)
-  const fingerprint = idempotencyKey ? await hashIdentifier(JSON.stringify({ name, email, phone, message, subject: subject || topic || null, answers: formAnswersFingerprint(body.answers), location: assignedLocationId, consent: consentAcknowledged, source: source || null })) : null
+  const fingerprint = idempotencyKey ? await hashIdentifier(JSON.stringify({
+    name, email, phone, message, subject: subject || topic || null,
+    ...(careerJobSlug ? { career_job_slug: careerJobSlug } : {}),
+    answers: formAnswersFingerprint(body.answers), location: assignedLocationId, consent: consentAcknowledged, source: source || null,
+  })) : null
   const id = idempotencyKey ? await hashIdentifier(JSON.stringify([operator ? 'inquiry' : 'website-inquiry', organizationId, idempotencyKey])) : crypto.randomUUID()
   const replay = async (): Promise<InquiryResult | null> => {
     if (!idempotencyKey) return null
@@ -127,6 +142,14 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   }
   const replayed = await replay()
   if (replayed) return replayed
+
+  let careerApplication: { job_id: string; slug: string; title: string } | undefined
+  if (careerJobSlug) {
+    if (subject !== 'careers') return result({ error: 'A career job can only be attached to a careers inquiry.', code: 'CAREER_SUBJECT_REQUIRED', field: 'subject' }, 400)
+    const job = await getPublishedCareerJob(db, { organizationId, slug: careerJobSlug })
+    if (!job) return result({ error: 'This job is no longer accepting applications.', code: 'CAREER_JOB_UNAVAILABLE', field: 'career_job_slug' }, 409)
+    careerApplication = { job_id: job.id, slug: job.slug, title: job.title }
+  }
 
   const questions = await readFormQuestions(db, { kind: 'inquiry', organizationId })
   if (!questions.length && message.length < 10) return result({ error: 'Message must be at least 10 characters.', code: 'MESSAGE_REQUIRED', field: 'message' }, 400)
@@ -149,6 +172,7 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
     await executeBatch(db, requestInsertQueries({ id, kind: 'contact', organization_id: organization.id, location_id: assignedLocationId,
       booking_id: null, user_id: userId, payload: { guest: { name, email, phone, locale: language.locale }, subject: subject || topic || null, consent_at: consentAcknowledged ? now : null, ip_hash: ipHash,
         source: source || null, route_context: routeContext || null, suggested_summary: suggestedSummary || null, agent_metadata: agentMetadata, answers,
+        ...(careerApplication ? { career_application: careerApplication } : {}),
         ...(idempotencyKey && fingerprint ? { submission: { idempotency_key: idempotencyKey, fingerprint, actor_user_id: operator?.userId ?? null, source: source || 'website', followups_completed: false } } : {}) },
       created_at: now }, undefined, { words: message }))
   } catch (error) {

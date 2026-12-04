@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:14cfd2fe3afd5517fbed4435b69524d359890dbd013eaf299bf1861bd03cd306",
-  "documentationFingerprint": "sha256:3d92b6e8050f13cd195afecb4bb7b77d6ffd23a3dfe9d225af4d53876dfe393e",
+  "fingerprint": "sha256:2c74cce178ee32eb64d3a59e8c7f32a6ed91fe28969c018f2ea6b18921af2287",
+  "documentationFingerprint": "sha256:9fd6b2d8c59cfefaddc9f199440e87758a80657e39358d1012ef6a4ad775cb22",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -21455,6 +21455,189 @@
         }
       ],
       "domain": "blog",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "create_career_job",
+      "title": "Create career job",
+      "description": "Create a draft career listing for this organization.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "maxLength": 30000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "employment_type": {
+                "enum": [
+                  "full_time",
+                  "part_time",
+                  "contract",
+                  "temporary",
+                  "internship"
+                ],
+                "type": "string"
+              },
+              "location": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "slug": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              "workplace_type": {
+                "enum": [
+                  "on_site",
+                  "hybrid",
+                  "remote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "slug",
+              "title",
+              "employment_type",
+              "workplace_type",
+              "description"
+            ],
+            "type": "object"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Create career job"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -52677,6 +52860,147 @@
       "uiResourceUri": null
     },
     {
+      "name": "get_career_job",
+      "title": "Get career job",
+      "description": "Read one career listing by its organization-scoped job ID.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "public_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job",
+          "public_path"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get career job"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "get_channel_post",
       "title": "Get channel post",
       "description": "Read one post from the selected connected Facebook Page, Instagram professional account or Discord channel when the user wants its current caption, media or link. Use provider_post_id from list_channel_posts with the exact target from get_social_connections. Website content is unchanged.",
@@ -74557,6 +74881,137 @@
         }
       ],
       "domain": "blog",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_career_jobs",
+      "title": "List career jobs",
+      "description": "List this organization’s career listings, including drafts and closed jobs.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "jobs": {
+            "items": {
+              "properties": {
+                "closed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "employment_type": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "draft",
+                    "published",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                "summary": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "workplace_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "slug",
+                "title",
+                "summary",
+                "location",
+                "employment_type",
+                "workplace_type",
+                "description",
+                "status",
+                "published_at",
+                "closed_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List career jobs"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -112214,6 +112669,152 @@
       "uiResourceUri": null
     },
     {
+      "name": "set_career_job_status",
+      "title": "Set career job status",
+      "description": "Publish, close, or reopen a career listing using its last-read updated_at value.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "published",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "updated_at",
+          "status"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Set career job status"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "set_collection_products",
       "title": "Set collection products",
       "description": "Set a collection’s complete product membership and order. Supply every product ID to retain. When supplied, expected_product_ids is the full ordered snapshot being edited; a stale snapshot refuses every change. To move removed products into another explicitly named same-organization collection, supply move_to and both collections’ complete expected_product_ids. A move keeps the destination’s current order and appends source removals in source order without duplicates. Returns the source products; read the catalog to verify both sections.",
@@ -122946,6 +123547,199 @@
         }
       ],
       "domain": "blog",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "update_career_job",
+      "title": "Update career job",
+      "description": "Update a listing using its last-read updated_at value. Reload after a conflict.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "maxLength": 30000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "employment_type": {
+                "enum": [
+                  "full_time",
+                  "part_time",
+                  "contract",
+                  "temporary",
+                  "internship"
+                ],
+                "type": "string"
+              },
+              "location": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "slug": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              "workplace_type": {
+                "enum": [
+                  "on_site",
+                  "hybrid",
+                  "remote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "slug",
+              "title",
+              "employment_type",
+              "workplace_type",
+              "description"
+            ],
+            "type": "object"
+          },
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "updated_at": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "updated_at",
+          "job"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Update career job"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],

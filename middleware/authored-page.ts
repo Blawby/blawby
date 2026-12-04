@@ -1,4 +1,5 @@
 import { platformLocale } from '~/shared/platform-locales'
+import { isCareerJobPath } from '~/shared/career-jobs'
 import { resolveTenantLocalePath, splitLocalePrefix } from '~/utils/tenant-locale-path'
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 
@@ -10,6 +11,7 @@ export default defineNuxtRouteMiddleware(to => {
   if (to.meta.authoredPagePlatformOnly && organization.site.slug !== 'platform') return
   const candidate = splitLocalePrefix(to.path).localeSegment
   const routing = resolveTenantLocalePath(to.path, candidate && platformLocale(candidate) ? [candidate] : [])
+  if (isCareerJobPath(routing.sourcePath)) return
   const path = normalizeTenantPagePath(routing.sourcePath === '/' ? organization.site.pageDocuments.recipes.home : routing.sourcePath)
   const preloaded = event.context.publicAuthoredPage as {
     organizationId: string; locale: string; path: string; exists: boolean

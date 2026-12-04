@@ -94,6 +94,14 @@ test('an unclaimed path is writable through the catch-all', () => {
   assert.equal(allows('legal', '/services/family'), true)
 })
 
+test('Careers owns tenant listing routes rather than authored page documents', () => {
+  for (const site of ['venue', 'legal'] as const) {
+    assert.equal(allows(site, '/careers'), false)
+    assert.equal(allows(site, '/careers/staff-attorney'), false)
+  }
+  assert.equal(allows('platform', '/careers'), true)
+})
+
 test('a [param] route claims one segment, not the subtree below it', () => {
   assert.equal(allows('venue', '/blog/hello'), false)
   assert.equal(allows('venue', '/blog/2026/hello'), true)

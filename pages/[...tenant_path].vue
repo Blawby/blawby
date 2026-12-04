@@ -1,6 +1,7 @@
 <template>
   <NuxtLayout :name="site.layout">
-    <TenantPublicPage :path="routing.sourcePath" :locale="routing.localeSegment" />
+    <TenantCareersPage v-if="site.slug !== 'platform' && (routing.sourcePath === '/careers' || routing.sourcePath.startsWith('/careers/'))" :path="routing.sourcePath" :locale="routing.localeSegment" />
+    <TenantPublicPage v-else :path="routing.sourcePath" :locale="routing.localeSegment" />
   </NuxtLayout>
 </template>
 

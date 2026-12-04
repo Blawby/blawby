@@ -91,7 +91,7 @@ const encodeKeyField = (value: string | null | undefined): string =>
   encodeURIComponent(value ?? '').replace(/~/g, '%7E')
 
 export function buildPublicShellCacheKey(organizationId: string, locale: string | undefined, revision: string | null): string {
-  return ['public', encodeKeyField(organizationId), 'v27', encodeKeyField(revision), 'shell', encodeKeyField(locale)].join('~')
+  return ['public', encodeKeyField(organizationId), 'v28', encodeKeyField(revision), 'shell', encodeKeyField(locale)].join('~')
 }
 
 export async function getPublicResourceCache(kv: KVNamespace, key: string): Promise<string | null> {

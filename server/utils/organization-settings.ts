@@ -130,20 +130,27 @@ export async function loadSettingsPayload(
 export function prepareWebsiteSettings(organizationId: string | { sql: string }, env: CloudflareEnv) {
   const settings = prepareSettingsPayload(organizationId, env)
   const pages = prepareTenantPages(organizationId)
+  const careersQuery = typeof organizationId === 'string'
+    ? { query: 'SELECT status, COUNT(*) AS count FROM career_jobs WHERE organization_id = ? GROUP BY status', params: [organizationId] }
+    : { query: `SELECT status, COUNT(*) AS count FROM career_jobs WHERE organization_id = ${organizationId.sql} GROUP BY status` }
   return {
-    queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId)],
+    queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId), careersQuery],
     async read(rows: D1Result[], slug: string, newsletterSummary?: { contacts: number | null }) {
       const saved = settings.read(rows.slice(0, settings.queries.length))
-      const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -3), saved.id)
-      const articles = recentArticleCards(rows.at(-3)!.results)
-      const posts = rows.at(-2)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
-      const newsletter = newsletterSummary ?? { contacts: await newsletterIndexCount(env, rows.at(-1)!.results[0] as NewsletterOrganization) }
+      const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -4), saved.id)
+      const articles = recentArticleCards(rows.at(-4)!.results)
+      const posts = rows.at(-3)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
+      const newsletter = newsletterSummary ?? { contacts: await newsletterIndexCount(env, rows.at(-2)!.results[0] as NewsletterOrganization) }
+      const careerCounts = rows.at(-1)!.results as Array<{ status: string; count: number }>
+      const openCount = careerCounts.find(row => row.status === 'published')?.count ?? 0
+      const totalCount = careerCounts.reduce((total, row) => total + row.count, 0)
       const titles = (items: Record<string, unknown>[]) =>
         items.map(item => item.title).filter(title => typeof title === 'string' && title.length > 0).slice(0, 3).join(' · ')
       const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
       const summaries = {
         pages: titles(pageRows) || 'No pages yet',
         blog: titles(articles) || 'No articles published yet',
+        careers: totalCount ? `${openCount} open position${openCount === 1 ? '' : 's'} · ${totalCount} listing${totalCount === 1 ? '' : 's'}` : 'No job listings yet',
         newsletter: newsletter.contacts === null ? 'Not set up' : countLabel(newsletter.contacts, 'newsletter contact'),
         posts: titles(posts) || (posts[0] ? countLabel(posts[0].total, 'social post') : 'No social posts published yet'),
         qa: 'Questions and answers on your website',

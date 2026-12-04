@@ -1,6 +1,6 @@
 export interface PublicResourceProviderOptions {
   organizationId: string | null
-  resourceKind: 'shell' | 'page' | 'config' | 'document' | 'inquiry'
+  resourceKind: 'shell' | 'page' | 'config' | 'document' | 'inquiry' | 'careers'
   url: string
   query: Record<string, string | undefined>
   signal?: AbortSignal

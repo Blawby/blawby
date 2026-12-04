@@ -15,10 +15,11 @@ export function expoDashboard(): Plugin {
     },
     async load(source) {
       if (!source.startsWith(prefix)) return
-      const entry = resolve(root, source.slice(prefix.length))
+      const entryName = source.slice(prefix.length)
+      const entry = resolve(root, entryName)
       const result = await build({
         entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'esm',
-        loader: { '.png': 'dataurl' },
+        ...(entryName === 'mount.web.tsx' ? { loader: { '.png': 'dataurl' } } : {}),
         platform: 'browser', target: 'es2022', jsx: 'automatic',
         conditions: ['browser'], alias: { 'react-native': 'react-native-web' },
         resolveExtensions: ['.web.tsx', '.web.ts', '.web.js', '.tsx', '.ts', '.jsx', '.js', '.json'],

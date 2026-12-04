@@ -28,10 +28,19 @@
           :site="site.slug"
         >
           <template #before-content>
+            <p v-if="earlierUpdate && latestUpdate" class="mb-8 rounded-lg border border-default bg-elevated/50 px-4 py-3 text-sm text-muted" data-parity-section="earlier-update">
+              {{ t('site.posts.earlier_update', { organization: organizationName }) }}
+              <NuxtLink :to="latestUpdate.path" class="font-medium text-primary underline underline-offset-4">{{ t('site.posts.earlier_update_link', { organization: organizationName }) }}</NuxtLink>.
+            </p>
             <ArticleToc v-if="hasToc" :headings="tocHeadings" collapsible class="mb-8 xl:hidden" />
           </template>
         </BlogArticleRenderer>
       </div>
+
+      <p v-if="latestUpdate && !isUpdate" class="mt-10 text-sm text-muted" data-parity-section="latest-update">
+        {{ t('site.posts.latest_update', { organization: organizationName }) }}
+        <NuxtLink :to="latestUpdate.path" class="font-medium text-primary underline underline-offset-4">{{ t('site.posts.latest_update_link') }}</NuxtLink>.
+      </p>
 
       <nav v-if="previousArticle || nextArticle" :aria-label="indexLabel" class="mt-12 grid gap-6 border-t border-default pt-6 sm:grid-cols-2">
         <NuxtLink v-if="previousArticle" :to="previousArticle.path" class="group flex min-w-0 flex-initial flex-col gap-1 no-underline">
@@ -111,6 +120,15 @@ const breadcrumbs = computed(() => [
 const currentIndex = computed(() => articles.value.findIndex(item => item.id === post.value.id || item.slug === post.value.slug))
 const previousArticle = computed(() => currentIndex.value > 0 ? articles.value[currentIndex.value - 1] : null)
 const nextArticle = computed(() => currentIndex.value >= 0 && currentIndex.value < articles.value.length - 1 ? articles.value[currentIndex.value + 1] : null)
+
+// Product updates are the collection's Announcements category: the newest one is linked from every other
+// article, and an older one says it has been superseded. Resolved from the articles already read, so a new
+// announcement moves every link without editing a post.
+const UPDATES_CATEGORY_SLUG = 'announcements'
+const isUpdate = computed(() => post.value.category?.slug === UPDATES_CATEGORY_SLUG)
+const latestUpdate = computed(() => articles.value.filter(item => item.category?.slug === UPDATES_CATEGORY_SLUG)
+  .reduce<typeof articles.value[number] | null>((newest, item) => !newest || (item.published_at ?? '') > (newest.published_at ?? '') ? item : newest, null))
+const earlierUpdate = computed(() => isUpdate.value && latestUpdate.value !== null && latestUpdate.value.id !== post.value.id)
 
 // Related: the article's own category first, then the rest of the collection, newest first, never the article itself.
 const relatedHeadingId = 'related-articles-heading'

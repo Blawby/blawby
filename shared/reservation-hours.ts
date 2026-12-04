@@ -1,6 +1,5 @@
 import { isValidTimezone, localDateAt, localPartsAt, assertCalendarDate, addLocalDays, localNow, formatTime, MINUTE_TIME_PATTERN, calendarDateSchema as dateSchema, minuteTimeSchema as timeSchema } from '../utils/timezone.ts'
 export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-export type Weekday = (typeof WEEKDAYS)[number]
 export type WeekPoint = { day: number; hour: number; minute: number }
 export type WeeklyPeriod = { open: WeekPoint; close: WeekPoint } | { open: { day: 0; hour: 0; minute: 0 }; close?: never }
 export type OpeningHours = { periods: WeeklyPeriod[] } | null

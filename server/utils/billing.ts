@@ -446,15 +446,10 @@ export async function requireHomeCapacity(env: CloudflareEnv, db: DbClient, orga
 
 /**
  * Run a write that may make a home live: creating one, turning its location
- * back on, publishing it or enabling its Airbnb sync. It runs first guarded at
- * the live count now, which reads nothing from billing, so a write that adds
- * none never depends on the plan. Only a write that adds one reads the plan: a
- * paid plan bills it, so it runs again unguarded; Basic runs it again guarded
- * at the count it includes and refuses past it with the 402. The first attempt
- * was rolled back whole, so the second is the only write. The count is then
- * reported to Stripe. A caller that cannot activate homes stops after that
- * rollback, before reading the plan or retrying the write. Its starting count
- * is checked inside the same batch; a stale observation refuses the write.
+ * back on, publishing it or enabling its Airbnb sync. A paid plan meters homes
+ * and runs it as is. Basic refuses a count past the homes it includes with the
+ * 402, and a caller that cannot activate homes refuses any count above the one
+ * it observed, inside the same batch.
  */
 export async function executeWithinCapacity(
   env: CloudflareEnv,
@@ -463,11 +458,13 @@ export async function executeWithinCapacity(
   writes: BatchQuery[],
   options: { operation?: string; action: string; allowHomeActivation?: boolean },
 ): Promise<D1Result[]> {
-  const homes = await countActiveHomes(db, organizationId)
-  const startingGuard = options.allowHomeActivation === false ? [homeGuard(organizationId, homes, 'unchanged')] : []
-  let results: D1Result[] | null = null
+  const { used: homes, plan } = await homeAllowance(env, db, organizationId, 0)
+  const restricted = options.allowHomeActivation === false
+  const startingGuard = restricted ? [homeGuard(organizationId, homes, 'unchanged')] : []
+  const guard = restricted ? [homeGuard(organizationId, homes)] : isKnownRecurringPlan(plan) ? [] : [homeGuard(organizationId, Math.max(homes, BASIC_HOMES))]
+  let results: D1Result[]
   try {
-    results = (await executeBatch(db, [...startingGuard, ...writes, homeGuard(organizationId, homes)], { operation: options.operation })).slice(startingGuard.length)
+    results = (await executeBatch(db, [...startingGuard, ...writes, ...guard], { operation: options.operation })).slice(startingGuard.length)
   } catch (error) {
     if (/NOT NULL constraint failed: organization\.status/.test(error instanceof Error ? error.message : String(error))) {
       throw new HTTPError({ statusCode: 409, message: 'The live homes changed before this edit. Reload the current state and try again.', data: {
@@ -475,24 +472,12 @@ export async function executeWithinCapacity(
       }, cause: error })
     }
     if (!guardFailure(error)) throw error
-  }
-  if (!results) {
-    if (options.allowHomeActivation === false) {
+    if (restricted) {
       throw new HTTPError({ statusCode: 409, message: 'Make homes live in the dashboard.', data: {
         code: 'HOME_ACTIVATION_REQUIRES_DASHBOARD', action_required: true, operation_completed: false,
-      } })
+      }, cause: error })
     }
-    const subscriptions = await readOrganizationSubscriptions(env, [organizationId])
-    if (isKnownRecurringPlan(planFromSubscriptions(organizationId, subscriptions.get(organizationId) ?? []))) {
-      results = await executeBatch(db, writes, { operation: options.operation })
-    } else {
-      try {
-        results = await executeBatch(db, [...writes, homeGuard(organizationId, Math.max(homes, BASIC_HOMES))], { operation: options.operation })
-      } catch (error) {
-        if (!guardFailure(error)) throw error
-        throw capacityRefusalError(homeLimit(homes))
-      }
-    }
+    throw capacityRefusalError(homeLimit(homes))
   }
   await reportBillingUsage(env, db, organizationId, { committed: true })
   return results

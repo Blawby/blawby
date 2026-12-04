@@ -149,7 +149,7 @@ const businessCalendarSchema = z.object({
   search: z.object({ ...calendarLink, label: z.string(), empty_label: z.string(), value: z.string(), input_key: z.literal('q'), path_parameter: z.literal('path') }).optional(),
   operation: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('inventory'), mode: z.enum(['homes', 'places']), endpoint: z.string(), location_id: z.string().optional(),
-      product_id: z.string().optional(), list_only: z.literal(true).optional(),
+      product_id: z.string().optional(),
       labels: z.object({ blocked: z.string(), available: z.string() }).optional() }),
     z.object({ kind: z.literal('sessions'), endpoint: z.string(), product_id: z.string(), location_id: z.string().optional(),
       schedule: z.string().optional(), weekday: z.string().optional() }),

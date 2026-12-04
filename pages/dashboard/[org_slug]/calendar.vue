@@ -12,14 +12,13 @@
     :product="matchingOperation.product" :locations="matchingOperation.locations" :calendar="screen.business_calendar" />
   <DashboardIndexPanel v-else-if="operation?.kind === 'inventory' && operation.mode === 'homes'" id="org-calendar" :title="screen.title" fill owns-header>
     <ClientOnly>
-      <ExpoDashboardHost screen="all_homes" :document-path="allHomesPath" :select-calendar-mode="selectCalendarMode" class="min-h-0 flex-1" />
+      <ExpoDashboardHost screen="all_homes" :document-path="operation.endpoint" :select-calendar-mode="selectCalendarMode" class="min-h-0 flex-1" />
       <template #fallback><DashboardContentLoading :label="$t('cms.loading_calendar')" /></template>
     </ClientOnly>
   </DashboardIndexPanel>
   <BusinessCalendarDocument v-else panel-id="org-calendar" :screen="screen" :pending="pendingScreen" :read="readScreen" :refresh="refreshScreen">
     <template v-if="operation?.kind === 'inventory'" #operation>
-      <CalendarGrid :endpoint="operation.endpoint" :date="screen.business_calendar.date"
-        :list-only="operation.list_only" />
+      <CalendarGrid :endpoint="operation.endpoint" :date="screen.business_calendar.date" />
     </template>
   </BusinessCalendarDocument>
 </template>
@@ -97,14 +96,6 @@ const matchingOperation = computed(() => {
   return null
 })
 
-// All Homes reads its own window; its mode switcher opens the matching Calendar document view.
-const allHomesPath = computed(() => {
-  const query = new URLSearchParams({ view: 'scope', org: String(route.params.org_slug) })
-  if (typeof route.query.location_id === 'string') query.set('location_id', route.query.location_id)
-  const from = typeof route.query.from === 'string' ? route.query.from : typeof route.query.date === 'string' ? route.query.date : undefined
-  if (from) query.set('from', from)
-  return '/api/dashboard/bookings/calendar?' + query
-})
 const router = useRouter()
 const selectCalendarMode: NonNullable<DashboardHost['selectCalendarMode']> = async (mode, date) => {
   if (mode === 'all_homes') return

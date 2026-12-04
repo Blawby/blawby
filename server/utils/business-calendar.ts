@@ -174,18 +174,20 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     ...(!product && capabilities.has_places ? ['places' as const] : []),
     ...(!product && capabilities.modes.some(mode => mode.id === 'availability') ? ['availability' as const] : []),
   ]
+  // All Homes is the shared Expo screen and reads its own window from the scope document.
   const bookingOperation = (mode: 'homes' | 'places') => {
-    const query = new URLSearchParams({ org: slug, from: mode === 'homes' ? addLocalDays(anchor, -14) : anchor,
-      to: addLocalDays(anchor, mode === 'homes' ? 31 : 14), unit: mode === 'homes' ? 'nights' : 'slot', ...(mode === 'homes' ? { include_homes: 'true' } : {}) })
+    const query = mode === 'homes' ? new URLSearchParams({ view: 'scope', org: slug })
+      : new URLSearchParams({ org: slug, from: anchor, to: addLocalDays(anchor, 14), unit: 'slot' })
+    if (mode === 'homes' && (params.from ?? params.date)) query.set('from', (params.from ?? params.date)!)
     if (params.location_id) query.set('location_id', params.location_id)
     if (mode === 'places' && params.location_id) query.set('place_kind', 'location')
-    if (params.product_id) query.set('product_id', params.product_id)
+    if (mode === 'places' && params.product_id) query.set('product_id', params.product_id)
     return BUSINESS_CALENDAR_ENDPOINT + '?' + query
   }
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
         location_id: params.location_id, product_id: product?.id,
-        ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') } } : {}), ...(params.view === 'homes' && params.kind === 'list' ? { list_only: true as const } : {}) }
+        ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') } } : {}) }
     : product ? { kind: 'sessions', endpoint: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product.id)}?`
         + new URLSearchParams({ editor: '1', org: slug, ...(params.location_id ? { location_id: params.location_id } : {}) }),
       product_id: product.id, location_id: params.location_id, schedule: params.schedule, weekday: params.weekday } : undefined
@@ -246,11 +248,6 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new`, native: 'create_stay' })
   if (!product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
-  if (operation?.kind === 'inventory' && operation.mode === 'homes' && !product) {
-    const listOnly = operation.list_only === true
-    toolbar.push({ id: 'homes-layout', replace: true, label: text(listOnly ? 'calendar' : 'list'), icon: 'i-lucide-list', symbol: 'list.bullet',
-      ...root({ view: 'homes', kind: listOnly ? undefined : 'list' }) })
-  }
   if (operation?.kind === 'inventory') screen.empty_title = text('nothing_scheduled')
   if (location && !product) {
     if (!location.updated_at) throw new Error('The calendar location revision could not be read')

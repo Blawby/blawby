@@ -56,14 +56,11 @@ export function isAccountActivityItem(value: unknown): value is AccountActivityI
     && ((value.starts_at === null && value.ends_at === null && value.timezone === null) || ((isValidInstant(value.starts_at) || (value.kind === 'stay' && isValidCalendarDate(value.starts_at))) && (isValidInstant(value.ends_at) || (value.kind === 'stay' && isValidCalendarDate(value.ends_at))) && typeof value.starts_at === 'string' && typeof value.ends_at === 'string' && (isValidInstant(value.starts_at) && isValidInstant(value.ends_at) ? Date.parse(value.ends_at) > Date.parse(value.starts_at) : value.ends_at.slice(0, 10) > value.starts_at.slice(0, 10)) && typeof value.timezone === 'string' && isValidTimezone(value.timezone)))
     && (value.kind === 'payment' ? value.booking_id === null && value.payment_id === value.id : value.id === (value.conversation_id ?? value.booking_id) && typeof value.booking_id === 'string' && typeof value.starts_at === 'string' && typeof value.ends_at === 'string' && typeof value.timezone === 'string')
 }
-export function isAccountActivityResponse(value: unknown): value is AccountActivityResponse {
-  return record(value) && Array.isArray(value.activities) && value.activities.every(isAccountActivityItem)
-}
-/** One line of Airbnb's "Your payments": money the account paid, or money that came back. */
 
 export function isAccountActivityPath(value: unknown): value is string {
   return typeof value === 'string' && /^\/dashboard\/account\/activity\/(booking|stay|payment)\/[^/?#]+$/u.test(value)
 }
+/** One line of Airbnb's "Your payments": money the account paid, or money that came back. */
 export interface BuyerPaymentEntry {
   id: string
   kind: 'paid' | 'refunded'

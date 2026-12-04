@@ -17,12 +17,7 @@
         <DashboardContentLoading v-else-if="status === 'pending' && !windowData" :label="$t('cms.loading_calendar')" />
         <DashboardEmptyState v-else-if="windowData && !rows.length && status === 'success' && hasRequestedWindow" :illustration="search ? '/images/empty-states/search-empty.webp' : '/images/empty-states/locations.webp'" :title="search ? $t('cms.no_results_for_value_1', { value_1: search }) : words.none" />
         <!-- The grid is its own scroller on both axes, edge to edge like Airbnb's multi-calendar: the day header pins to its top and the place column to its left, the corner over both. -->
-        <ul v-else-if="windowData && listOnly && rows.length" class="divide-y divide-default">
-          <li v-for="row in rows" :key="row.id">
-            <NuxtLink :to="row.to" class="block py-3 font-medium">{{ row.name }}</NuxtLink>
-          </li>
-        </ul>
-        <div v-else-if="windowData && !listOnly" class="-mx-4 min-h-0 overflow-auto overscroll-contain border-y border-default sm:-mx-6" :aria-busy="status === 'pending'" :inert="!hasRequestedWindow" :data-testid="`${words.testId}-grid`">
+        <div v-else-if="windowData" class="-mx-4 min-h-0 overflow-auto overscroll-contain border-y border-default sm:-mx-6" :aria-busy="status === 'pending'" :inert="!hasRequestedWindow" :data-testid="`${words.testId}-grid`">
           <div
             ref="gridElement"
             class="grid w-max select-none [--place-column:10rem] sm:[--place-column:14rem]"
@@ -149,7 +144,7 @@ interface GridCell { date: string; open: boolean; held: boolean; label: string; 
 interface GridRow { id: string; name: string; to: RouteLocationRaw; cells: GridCell[]; bars: GridBar[]; place: Place; days: PlaceDay[] }
 
 // The server's Calendar document names the places window to read and the date it opens on.
-const props = defineProps<{ endpoint: string; date: string; listOnly?: true }>()
+const props = defineProps<{ endpoint: string; date: string }>()
 const words = { unit: 'date', units: 'dates', rows: 'places', span: 'dates', none: 'No places yet.', gridLabel: 'Days at every place', loadError: 'The places calendar could not be loaded', testId: 'places' }
 // Today and thirty days after it, paged by a week or a month; the URL keeps where you were and what is selected.
 const WINDOW_DAYS = 31

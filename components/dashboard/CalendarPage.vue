@@ -45,12 +45,12 @@
     <div :class="gridView ? ['flex min-h-0 flex-1 flex-col py-4 sm:py-6', dashboardGutterClass] : undefined">
       <UAlert v-if="offeringsError" class="mb-6" color="error" variant="soft" :title="$t('cms.offerings_could_not_be_loaded')" :description="offeringsError" />
       <!-- Calendar chooses bookings or one offering's availability; Location narrows that scope. -->
-      <div v-if="!personalScope" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
+      <div v-if="!personalScope && view !== 'homes'" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
         <!-- One offering's availability goes back to the whole calendar. -->
         <UButton v-if="sessionProduct" :label="$t('cms.calendar')" icon="i-lucide-arrow-left" color="neutral" variant="outline" class="h-10 rounded-full" :to="`/dashboard/${route.params.org_slug}/calendar`" />
         <!-- Every home is its own location, so the Homes view narrows by city instead. -->
         <DashboardLocationFilter v-if="!gridView" v-model="filters.locationId" :items="locationItems" :disabled="Boolean(level.child.value)" />
-        <!-- One search for every calendar: homes by name or address, places by name and where, bookings by who, what and where. -->
+        <!-- Places and agenda views share the cross-date booking search. -->
         <UInput :model-value="search" icon="i-lucide-search" :placeholder="searchLabel" :aria-label="searchLabel" :class="gridView ? 'min-w-0 flex-1 sm:w-72 sm:flex-none' : 'w-full sm:w-72'" :ui="{ base: 'rounded-full' }" @update:model-value="setSearch" />
         <UTooltip v-if="sessionProduct && physicalLocation" :text="$t('cms.repeating_times')">
           <UButton icon="i-lucide-settings" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" :aria-label="$t('cms.schedule_settings')" :to="{ path: `/dashboard/${route.params.org_slug}/products/${sessionProduct.id}/booking/schedule`, query: { location_id: physicalLocation.id } }" />
@@ -410,7 +410,7 @@ const allHomesInitial = computed(() => {
     && scope.all_homes.organization_id === organizationId ? scope : undefined
 })
 
-const searchLabel = computed(() => view.value === 'homes' ? t('cms.search') : view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
+const searchLabel = computed(() => view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
 const routeMonth = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : null
 const routeDay = typeof route.params.day === 'string' ? route.params.day : null
 const routeDate = typeof route.query.date === 'string' ? route.query.date : null
@@ -656,7 +656,7 @@ const isFoundBookings = (value: unknown): value is FoundBookings => isRecord(val
     && typeof booking.day === 'string' && isValidCalendarDate(booking.day)
     && typeof booking.product_name === 'string' && Boolean(booking.product_name.trim()) && typeof booking.status === 'string'
     && (booking.guest_name === null || typeof booking.guest_name === 'string'))
-const bookingSearch = computed(() => props.personalScope || props.sessionProduct ? '' : search.value.trim())
+const bookingSearch = computed(() => props.personalScope || props.sessionProduct || view.value === 'homes' ? '' : search.value.trim())
 const foundBookings = shallowRef<FoundBooking[]>([])
 const foundNext = ref<number | null>(null)
 const foundError = ref<unknown>(null)

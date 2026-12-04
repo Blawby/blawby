@@ -409,16 +409,16 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
     AND NOT EXISTS (${activeHomes.query})
     THEN ${BATCH_VIEWER.organization} END` })
   const source = preloaded?.slug === slug && !ids && !preloaded.calendar.modes.some(mode => mode.id === 'all_homes')
-    ? await getDashboardMemberContext(event, { organizationSlug: slug })
+    ? { ...await getDashboardMemberContext(event, { organizationSlug: slug }), rows: null }
     : await readDashboardMemberResources(event, { slug }, [capabilities.query,
         ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
         ...(location ? [location] : []),
         ...(setup?.queries ?? []),
       ])
-  const { env, organization } = source
+  const { env, organization, rows } = source
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const calendar = 'rows' in source ? capabilities.read(source.rows[0]!) : preloaded!.calendar
-  if (ids && 'rows' in source && !source.rows[1]!.results.length && (!location || !source.rows[2]!.results.length)) {
+  const calendar = rows ? capabilities.read(rows[0]!) : preloaded!.calendar
+  if (ids && rows && !rows[1]!.results.length && (!location || !rows[2]!.results.length)) {
     throw new HTTPError({ statusCode: 404, message: productId ? 'That place to stay is not in this organization' : 'This location is not available in the workspace calendar' })
   }
   const base = { has_places: calendar.has_places, calendar }
@@ -433,7 +433,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const settings = new URLSearchParams({ ...filters, ...(from ? { from } : {}) })
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, `cms.${key}`)
-  const setupRows = setup && 'rows' in source ? source.rows.slice(-setup.queries.length) : null
+  const setupRows = setup && rows ? rows.slice(-setup.queries.length) : null
   const connection = setupRows?.at(-1)?.results.length
     ? await new ChannexConnection(env.DB, env, organization.id, organization.userId).status(setup!.read(setupRows)) : null
   const today = localDateAt(new Date(), timezone)

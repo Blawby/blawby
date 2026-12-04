@@ -197,12 +197,14 @@ type AirbnbWorkspace = {
   connection: AirbnbStatus
   inventory: { listings: AirbnbListing[]; missing_listings: MissingAirbnbListing[] } | null
   listing_details: Array<AirbnbListingDetails & { id: string }>
+  member_options: Array<{ value: string; label: string }>
   jobs: SyncChange[]
 }
 const isAirbnbWorkspace = (value: unknown): value is AirbnbWorkspace =>
   isRecord(value) && isStatus(value.connection) && (value.connection.status === 'connected' ? isListings(value.inventory) : value.inventory === null)
   && Array.isArray(value.listing_details) && value.listing_details.every(detail => isRecord(detail) && typeof detail.id === 'string' && isDetails(detail))
   && (value.inventory === null || isListings(value.inventory) && value.inventory.listings.every(listing => !listing.review_required || (value.listing_details as Array<{ id: string }>).some(detail => detail.id === listing.id)))
+  && Array.isArray(value.member_options) && value.member_options.every(option => isRecord(option) && typeof option.value === 'string' && typeof option.label === 'string')
   && Array.isArray(value.jobs) && value.jobs.every(isChange)
   && isRecord(value.home_context) && Array.isArray(value.home_context.homes) && value.home_context.homes.every(isSyncedHome)
 
@@ -391,6 +393,7 @@ async function addDetails(id: string): Promise<boolean> {
     const turn = dialogQueue.then(() => detailsDialog.open({
       listing: { title: listing.title, subtitle: [listing.city, listing.country_code].filter(Boolean).join(', ') || null },
       details: known,
+      memberOptions: workspace.value?.member_options ?? [],
       entered: entered.value[id] ?? {},
     }))
     dialogQueue = turn.then(() => undefined, () => undefined)

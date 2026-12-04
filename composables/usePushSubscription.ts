@@ -161,8 +161,9 @@ export function usePushSubscription(targetSession: MaybeRefOrGetter<PushSession 
   /** Start subscribe directly from the click so WebKit can open its permission prompt. */
   async function enable() {
     const operation = state.value
-    if (!session.value || !operation.ready || operation.preparing || operation.working || operation.failure === 'check_failed'
-      || availability() !== 'available') return
+    if (!session.value || !operation.ready || operation.preparing || operation.working || operation.failure === 'check_failed') return
+    operation.availability = availability()
+    if (operation.availability !== 'available') return
     if (!registration) {
       await resume()
       return

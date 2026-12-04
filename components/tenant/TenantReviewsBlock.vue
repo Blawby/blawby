@@ -9,7 +9,7 @@
         <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
         <template v-if="ratingSummary">
           <h2 class="tenant-display-md flex flex-wrap items-center gap-4 text-highlighted">
-            <span class="flex text-primary" aria-hidden="true">
+            <span class="flex" aria-hidden="true">
               <TenantIcon v-for="star in 5" :key="star" name="star" :solid="star <= Math.round(Number(ratingSummary.average))" class="size-8" />
             </span>
             <span v-if="ratingSummary.count">{{ t('site.reviews.rating_summary', { average: ratingSummary.average, count: ratingSummary.count.toLocaleString() }) }}</span>

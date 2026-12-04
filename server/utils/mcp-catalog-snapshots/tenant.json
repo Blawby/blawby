@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:22735966ccf3c59d5a40e8ef820e66f81fc3d8192b3d32c17431f3a086eda29e",
-  "documentationFingerprint": "sha256:dff96b2fe713061fc166ee8cb163744c42a6bbc4b78ef5bb73ba3ab93ccf1297",
+  "fingerprint": "sha256:2c74cce178ee32eb64d3a59e8c7f32a6ed91fe28969c018f2ea6b18921af2287",
+  "documentationFingerprint": "sha256:9fd6b2d8c59cfefaddc9f199440e87758a80657e39358d1012ef6a4ad775cb22",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -56602,6 +56602,14 @@
                 ],
                 "type": "string"
               },
+              "heading_size": {
+                "description": "Section heading size: large (display-sized) or compact (about half, for dense pages). Absent when the site uses the Default.",
+                "enum": [
+                  "large",
+                  "compact"
+                ],
+                "type": "string"
+              },
               "heading_weight": {
                 "description": "Display heading weight: regular (light and open) or bold (heavy and tight). Absent when the site uses the Default.",
                 "enum": [
@@ -56949,6 +56957,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "nav_casing": {
+                "description": "Header link casing: uppercase or none (natural case). Absent when the site uses the Default.",
+                "enum": [
+                  "uppercase",
+                  "none"
+                ],
+                "type": "string"
               },
               "navigation": {
                 "additionalProperties": false,
@@ -128495,6 +128511,14 @@
             ],
             "type": "string"
           },
+          "heading_size": {
+            "description": "Section heading size: large (display-sized) or compact (about half, for dense pages).",
+            "enum": [
+              "large",
+              "compact"
+            ],
+            "type": "string"
+          },
           "heading_weight": {
             "description": "Display heading weight: regular (light and open) or bold (heavy and tight).",
             "enum": [
@@ -128575,6 +128599,14 @@
             "type": "array"
           },
           "name": {
+            "type": "string"
+          },
+          "nav_casing": {
+            "description": "Header link casing: uppercase or none (natural case).",
+            "enum": [
+              "uppercase",
+              "none"
+            ],
             "type": "string"
           },
           "navigation": {
@@ -129174,6 +129206,14 @@
                 ],
                 "type": "string"
               },
+              "heading_size": {
+                "description": "Section heading size: large (display-sized) or compact (about half, for dense pages). Absent when the site uses the Default.",
+                "enum": [
+                  "large",
+                  "compact"
+                ],
+                "type": "string"
+              },
               "heading_weight": {
                 "description": "Display heading weight: regular (light and open) or bold (heavy and tight). Absent when the site uses the Default.",
                 "enum": [
@@ -129521,6 +129561,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "nav_casing": {
+                "description": "Header link casing: uppercase or none (natural case). Absent when the site uses the Default.",
+                "enum": [
+                  "uppercase",
+                  "none"
+                ],
+                "type": "string"
               },
               "navigation": {
                 "additionalProperties": false,
@@ -145296,7 +145344,7 @@
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_organization_settings": "sha256:75e12c12265e388740651428d033fa917e5df666be233c779b00786c46d46e5f",
+        "update_organization_settings": "sha256:689208d5f0f8e77e93b65fbfaa1495fd29f101926c07f4253c857fc673312d80",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },

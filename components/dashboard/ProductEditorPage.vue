@@ -464,6 +464,7 @@ import StayArrivalGuideView from '~/components/booking/StayArrivalGuide.vue'
 import { STAY_ARRIVAL_SECTIONS, isStayArrivalGuide, stayCheckInWindow } from '~/shared/stay-arrival'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import type { ProductUpdate } from '~/server/utils/product-management'
+import type { AirbnbUnsynced } from '~/server/domain/stays'
 import { presentationForProduct } from '~/utils/product-presentation'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
@@ -619,10 +620,19 @@ const isProductRead = (value: unknown): value is { success: true; product: Produ
   && 'preview_url' in value && (value.preview_url === null || typeof value.preview_url === 'string')
   && 'host_profile_published' in value && (value.host_profile_published === null || typeof value.host_profile_published === 'boolean')
   && 'public_urls' in value && isRecord(value.public_urls) && Object.values(value.public_urls).every(url => typeof url === 'string')
+const isAirbnbUnsynced = (value: unknown): value is AirbnbUnsynced =>
+  Array.isArray(value) && value.every(entry => isRecord(entry) && typeof entry.field === 'string' && typeof entry.airbnb_url === 'string' && typeof entry.locked === 'boolean')
 const isMutation = (value: unknown): value is { success: true; product: ProductUpdate } =>
   isOne(value) && value.success === true && 'channel_push' in value.product && isSuccessfulChannelPush(value.product.channel_push)
-  && 'airbnb_unsynced' in value.product && Array.isArray(value.product.airbnb_unsynced)
-  && value.product.airbnb_unsynced.every(entry => isRecord(entry) && typeof entry.airbnb_url === 'string' && typeof entry.locked === 'boolean')
+  && 'airbnb_unsynced' in value.product && isAirbnbUnsynced(value.product.airbnb_unsynced)
+/** A save Airbnb does not get from Blawby: the host makes the same change on Airbnb, unlocking the field first when Airbnb has it locked. */
+function noteAirbnbUnsynced(entries: AirbnbUnsynced) {
+  const first = entries.find(entry => entry.locked) ?? entries[0]
+  if (!first) return
+  toast.add({ title: t('cms.airbnb_didn_t_get_this_change'), color: 'warning', duration: 0,
+    description: t(first.locked ? 'cms.airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change' : 'cms.airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'),
+    actions: [{ label: t('cms.open_on_airbnb'), to: first.airbnb_url, target: '_blank' }] })
+}
 
 
 // The product in this scope, read before the level renders. Keyed by location
@@ -678,8 +688,8 @@ const arrivalUrl = () => `/api/dashboard/stay-homes/${encodeURIComponent(product
 const isArrivalResponse = (value: unknown): value is { home: StayArrivalGuide & { turnover_checklist_items: number }; manage: boolean } =>
   isRecord(value) && isStayArrivalGuide(value.home) && typeof value.manage === 'boolean' && value.home.product_id === productId.value
     && Number.isSafeInteger((value.home as { turnover_checklist_items?: unknown }).turnover_checklist_items)
-const isArrivalMutation = (value: unknown): value is { home: StayArrivalGuide & { turnover_checklist_items: number }; channel_push: SuccessfulChannelPush | null } =>
-  isRecord(value) && isStayArrivalGuide(value.home) && value.home.product_id === productId.value && isSuccessfulChannelPush(value.channel_push)
+const isArrivalMutation = (value: unknown): value is { home: StayArrivalGuide & { turnover_checklist_items: number }; channel_push: SuccessfulChannelPush | null; airbnb_unsynced: AirbnbUnsynced } =>
+  isRecord(value) && isStayArrivalGuide(value.home) && value.home.product_id === productId.value && isSuccessfulChannelPush(value.channel_push) && isAirbnbUnsynced(value.airbnb_unsynced)
     && Number.isSafeInteger((value.home as { turnover_checklist_items?: unknown }).turnover_checklist_items)
 const arrivalReadKey = computed(() => `dashboard-product-arrival:${organizationId}:${productId.value}:${arrivalTab.value ? 'open' : 'closed'}`)
 const { data: arrivalLoaded, error: arrivalFailure, refresh: refreshArrival } = await useWebsiteIndexData(
@@ -725,6 +735,7 @@ async function saveArrival(fields: readonly StayArrivalField[], target?: string)
     try {
       const saved = await dashboardApi(arrivalUrl(), { method: 'PATCH', body, validate: isArrivalMutation })
       arrivalLoaded.value = { home: saved.home, manage: arrivalManage.value }
+      noteAirbnbUnsynced(saved.airbnb_unsynced)
       const held = realtime.held.begin(`website:${arrivalReadKey.value}`, businessChanged)
       realtime.held.hold(held, arrivalLoaded.value, Date.now() + 30_000, 16)
     } catch (error) {
@@ -1851,14 +1862,7 @@ async function commit(concern?: ProductConcern) {
     }
     if (savedEditor) {
       const saved = savedEditor.product
-      // Airbnb does not let Blawby change these: the host makes the same change on Airbnb.
-      const unsynced = saved.airbnb_unsynced[0]
-      if (unsynced) {
-        const locked = saved.airbnb_unsynced.some(entry => entry.locked)
-        toast.add({ title: t('cms.airbnb_didn_t_get_this_change'), color: 'warning', duration: 0,
-          description: t(locked ? 'cms.airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change' : 'cms.airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'),
-          actions: [{ label: t('cms.open_on_airbnb'), to: (saved.airbnb_unsynced.find(entry => entry.locked) ?? unsynced).airbnb_url, target: '_blank' }] })
-      }
+      noteAirbnbUnsynced(saved.airbnb_unsynced)
       loaded.value = { product: saved, collections: savedEditor.collections, previewToken: savedEditor.preview_token,
         previewUrl: savedEditor.preview_url, publicUrl: savedEditor.public_url,
         publicUrls: savedEditor.public_urls, hostProfilePublished: savedEditor.host_profile_published, offering: savedEditor.offering, locations: savedEditor.locations, assignedMemberName: savedEditor.assigned_member_name, agreementTemplate: isAgreementTemplateRead(savedEditor) ? savedEditor : null }
@@ -2130,6 +2134,9 @@ async function moveGalleryPhoto(from: number, to: number) {
 const stayPhotoUrl = () => `/api/dashboard/stay-homes/${encodeURIComponent(productId.value)}/photos`
 const isStayPhotoMutation = (value: unknown): value is { home: { product_id: string; photos: unknown[] } } =>
   isRecord(value) && isRecord(value.home) && value.home.product_id === productId.value && Array.isArray(value.home.photos)
+/** A change to the listing's photos, which Airbnb does not get from Blawby. */
+const isStayPhotoChange = (value: unknown): value is { home: { product_id: string; photos: unknown[] }; airbnb_unsynced: AirbnbUnsynced } =>
+  isStayPhotoMutation(value) && isAirbnbUnsynced((value as Record<string, unknown>).airbnb_unsynced)
 
 async function changeStayPhotos(change: () => Promise<unknown>): Promise<boolean> {
   if (saving.value) return false
@@ -2165,27 +2172,29 @@ async function changeStayPhotos(change: () => Promise<unknown>): Promise<boolean
 async function addStayPhoto(assetId: string, roomId?: string) {
   return await changeStayPhotos(async () => {
     if (photoAssets.value.some(photo => photo.asset_id === assetId)) throw new Error(t('cms.this_photo_is_already_on_the_listing'))
-    await dashboardApi(stayPhotoUrl(), { method: 'POST', body: { asset_id: assetId, ...(roomId ? { room_id: roomId } : {}) }, validate: isStayPhotoMutation })
+    noteAirbnbUnsynced((await dashboardApi(stayPhotoUrl(), { method: 'POST', body: { asset_id: assetId, ...(roomId ? { room_id: roomId } : {}) }, validate: isStayPhotoChange })).airbnb_unsynced)
   })
 }
 
 async function reorderStayPhotos(photoIds: string[]) {
-  return await changeStayPhotos(async () => await dashboardApi(stayPhotoUrl(), {
-    method: 'PUT', body: { photo_ids: photoIds }, validate: isStayPhotoMutation,
-  }))
+  return await changeStayPhotos(async () => noteAirbnbUnsynced((await dashboardApi(stayPhotoUrl(), {
+    method: 'PUT', body: { photo_ids: photoIds }, validate: isStayPhotoChange,
+  })).airbnb_unsynced))
 }
 
 async function describeStayPhoto(photoId: string, text: string) {
-  return await changeStayPhotos(async () => await dashboardApi(`${stayPhotoUrl()}/${encodeURIComponent(photoId)}`, {
-    method: 'PATCH', body: { alt_text: text.trim() || null }, validate: isStayPhotoMutation,
-  }))
+  return await changeStayPhotos(async () => noteAirbnbUnsynced((await dashboardApi(`${stayPhotoUrl()}/${encodeURIComponent(photoId)}`, {
+    method: 'PATCH', body: { alt_text: text.trim() || null }, validate: isStayPhotoChange,
+  })).airbnb_unsynced))
 }
 
 async function removeStayPhotos(photoIds: string[]) {
   return await changeStayPhotos(async () => {
     // Each deletion reads the remaining canonical order; concurrent deletes
     // would race their whole-list replacements against one another.
-    for (const photoId of photoIds) await dashboardApi(`${stayPhotoUrl()}/${encodeURIComponent(photoId)}`, { method: 'DELETE', validate: isStayPhotoMutation })
+    let unsynced: AirbnbUnsynced = []
+    for (const photoId of photoIds) unsynced = (await dashboardApi(`${stayPhotoUrl()}/${encodeURIComponent(photoId)}`, { method: 'DELETE', validate: isStayPhotoChange })).airbnb_unsynced
+    noteAirbnbUnsynced(unsynced)
   })
 }
 
@@ -2234,7 +2243,7 @@ async function updateStayAccessibility(accessibility: StayHomeAccessibility, exp
 }
 
 async function moveStayPhotos(photos: Array<{ photo_id: string; expected_room_id: string | null }>, target: { room_id: string | null } | { new_room_type: StayPhotoRoomType }) {
-  return await changeStayPhotos(async () => await dashboardApi(`${stayPhotoUrl()}/move`, { method: 'PUT', body: { ...target, photos }, validate: isStayPhotoMutation }))
+  return await changeStayPhotos(async () => noteAirbnbUnsynced((await dashboardApi(`${stayPhotoUrl()}/move`, { method: 'PUT', body: { ...target, photos }, validate: isStayPhotoChange })).airbnb_unsynced))
 }
 
 // ── Localization ────────────────────────────────────────

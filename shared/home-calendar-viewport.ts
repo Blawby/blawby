@@ -38,7 +38,7 @@ export const homeCalendarViewportSchema = z.object({
 
 export const homeCalendarBookingSearchSchema = z.object({
   bookings: z.array(z.object({
-    booking_id: z.string().min(1), unit: z.enum(['nights', 'slot']), guest_name: z.string().nullable(),
+    booking_id: z.string().min(1), product_id: z.string().min(1), unit: z.enum(['nights', 'slot']), guest_name: z.string().nullable(),
     product_name: z.string(), status: z.string(), status_label: z.string().nullable(), day: calendarDate, to: path,
   })),
   pagination: z.object({ next_offset: amount.nullable() }),

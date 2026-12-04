@@ -26,7 +26,7 @@ type Column = { date: string; weekday: string; day: string; label: string; today
 type NightPrice = { visible: string; spoken: string }
 const todayTintColor = '#38BDF8'
 // Only the originating session, workspace, and route can restore the pending Back destination.
-let returnTo: { scope: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
+let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
 
 function descriptor(value: unknown) {
   const response = value as { all_homes?: unknown; calendar?: unknown; session_id?: unknown } | null | undefined
@@ -67,9 +67,9 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
   if (document?.host !== host || document.path !== documentPath) {
     return error ? <View style={styles.notice}><Text accessibilityRole="alert">{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={retry}><Text>↻</Text></Pressable></View> : <ActivityIndicator />
   }
-  const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint, documentPath])
+  const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])
   const webRoute = Platform.OS === 'web' ? route : undefined
-  return <Calendar key={scope} scope={scope} host={host} document={document.value} capabilities={document.capabilities} revision={attempt}
+  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities} revision={attempt}
     refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
 }
 
@@ -182,24 +182,27 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
+function Calendar({ host, document, capabilities, scope, documentPath, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
   host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope: () => void; colorScheme?: Props['colorScheme']; webRoute?: string
+  scopeError?: string; retryScope: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string
 }) {
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
   const colors = p.theme[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
   const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
+  const documentDay = webRoute === undefined ? undefined : new URL(documentPath, host.apiBaseUrl).searchParams.get('from')
   const [restored] = useState(() => returnTo?.scope === scope
+    && (returnTo.documentPath === documentPath || returnTo.reveal && returnTo.reveal === documentDay)
     && (returnTo.reveal || routeSearch === returnTo.routeSearch || routeSearch === returnTo.search.trim()) ? returnTo : undefined)
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
-    if (restored && returnTo === restored) returnTo = undefined
+    if (restored && returnTo === restored && (!webRoute || !restored.reveal || restored.reveal === documentDay)) returnTo = undefined
     return () => { mounted.current = false }
-  }, [restored])
+  }, [documentDay, restored, webRoute])
   const rowPosition = useRef(restored?.position.row)
   const [search, setSearch] = useState(() => restored?.search ?? routeSearch ?? document.search ?? '')
+  const previousSearch = useRef(search)
   const searchQuery = search.trim()
   const [showSearch, setShowSearch] = useState(false)
   const openingResult = useRef(false)
@@ -280,7 +283,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   const dragged = useRef(false)
   const setList = useCallback((next: FlatList<CalendarRow> | null) => {
     if (!next && list.current) {
-      pendingRow.current = rowPosition.current
+      pendingRow.current ??= rowPosition.current
       listSize.current = { viewport: 0, content: 0 }
       dragStart.current = null
       dragged.current = false
@@ -428,14 +431,16 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     measurement[axis] = size
     restoreRow()
   }, [restoreRow])
-  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: string) => {
+  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition) => {
     if (reveal && openingResult.current) return
     if (reveal) openingResult.current = true
     const index = Math.floor(liveColumn.current)
-    const position = reveal ? { firstDay: reveal, dayFraction: 0 } : {
+    const position: Position = reveal ? {
+      firstDay: reveal.date, dayFraction: 0, row: { home: reveal.home, fraction: 0, atEnd: false },
+    } : {
       firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, row: pendingRow.current ?? rowPosition.current,
     }
-    const saved = { scope, position, selected: reveal ? null : selected, search: reveal ? '' : search, routeSearch, reveal }
+    const saved = { scope, documentPath, position, selected: reveal ? null : selected, search: reveal ? '' : search, routeSearch, reveal: reveal?.date }
     returnTo = saved
     setActionError('')
     try {
@@ -443,11 +448,12 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
       for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value)
       await host.openRoute({ to: url.pathname + url.search, presentation: 'page' })
       if (reveal && Platform.OS !== 'web' && mounted.current) {
+        previousSearch.current = ''
+        pendingRow.current = rowPosition.current = position.row
         setSearch('')
         setShowSearch(false)
         select(null)
-        jump(reveal)
-        if (returnTo === saved) returnTo = undefined
+        jump(reveal.date)
       }
     } catch (cause) {
       if (returnTo === saved) returnTo = undefined
@@ -455,7 +461,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     } finally {
       if (reveal) openingResult.current = false
     }
-  }, [host, jump, routeSearch, scope, search, selected])
+  }, [documentPath, host, jump, routeSearch, scope, search, selected])
   const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
     const first = rows.findIndex(row => row.home.product_id === anchor.home)
     const last = rows.findIndex(row => row.home.product_id === target.home)
@@ -571,7 +577,6 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     setSearch(text)
   }
   const finishDrag = () => { dragStart.current = null }
-  const previousSearch = useRef(search)
   useEffect(() => {
     if (previousSearch.current === search) return
     previousSearch.current = search
@@ -683,7 +688,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, host.language, revision, searchQuery])}
       query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
       fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
-      open={booking => { void open(booking.to, undefined, booking.day) }} />}
+      open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
         setColumn(liveColumn.current)

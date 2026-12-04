@@ -35,21 +35,30 @@ const CATALOGS: Record<string, unknown> = {
   'zh-Hant': traditionalChineseMessages,
 }
 
-const englishMessages = Object.freeze(flattenLocaleManifest(englishManifest))
-
 function nativeLabel(locale: string): string {
   const label = new Intl.DisplayNames(locale, { type: 'language' }).of(locale)
   if (!label) throw new Error(`No language name for platform locale ${locale}`)
   return label
 }
 
+// Validating a catalog walks every key, so it happens the first time that
+// language's messages are read rather than for all eleven at Worker startup,
+// which Cloudflare caps in CPU time.
+function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>): PlatformLocale {
+  let messages: Readonly<Record<string, string>> | undefined
+  return Object.freeze({
+    locale, label: nativeLabel(locale), direction: 'ltr' as const,
+    get messages() { return messages ??= read() },
+  })
+}
+
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
-  { locale: 'en', label: nativeLabel('en'), direction: 'ltr', messages: englishMessages },
-  ...Object.entries(CATALOGS).map(([locale, catalog]): PlatformLocale => {
-    const validation = validateLocaleCatalog(englishMessages, catalog, { complete: true })
+  lazyLocale('en', () => Object.freeze(flattenLocaleManifest(englishManifest))),
+  ...Object.entries(CATALOGS).map(([locale, catalog]) => lazyLocale(locale, () => {
+    const validation = validateLocaleCatalog(platformLocale('en')!.messages, catalog, { complete: true })
     if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
-    return { locale, label: nativeLabel(locale), direction: 'ltr', messages: Object.freeze(validation.messages) }
-  }),
+    return Object.freeze(validation.messages)
+  })),
 ])
 
 export function platformLocale(locale: string): PlatformLocale | null {
@@ -71,11 +80,13 @@ export function createPlatformI18n(locale: string) {
 }
 
 // These composers only read bundled catalogs. No request can change their locale or messages.
-const translators = Object.fromEntries(PLATFORM_LOCALES.map(catalog => [catalog.locale, createPlatformI18n(catalog.locale).global.t]))
+const translators = new Map<string, ReturnType<typeof createPlatformI18n>['global']['t']>()
 
 export function platformText(locale: string, key: string, values: Record<string, string | number> = {}): string {
   const catalog = platformLocale(locale)
   if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
   if (!Object.hasOwn(catalog.messages, key)) throw new Error(`Platform locale ${locale} is missing ${key}`)
-  return translators[locale]!(key, values)
+  let translate = translators.get(locale)
+  if (!translate) translators.set(locale, translate = createPlatformI18n(locale).global.t)
+  return translate(key, values)
 }

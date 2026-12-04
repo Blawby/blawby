@@ -102,7 +102,9 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     release()
     await page.unrouteAll({ behavior: 'wait' })
     await expect(page).toHaveURL(destination)
-    expect((await page.request.get(`${tasks}/${task.id}`)).status()).toBe(200)
+    const persisted = await page.request.get(`${tasks}/${task.id}`)
+    expect(persisted.status()).toBe(200)
+    await expect(persisted.json()).resolves.toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries' } })
   } finally {
     release()
     const done = await page.request.post(`${tasks}/${task.id}/complete`, { data: {} })

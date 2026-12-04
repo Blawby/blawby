@@ -10,7 +10,7 @@ import type { CONTENT_DOCUMENT_KINDS } from "../../shared/content-registries"
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "../../shared/notification-categories"
 import { stayAmenities, STAY_MAP_SHARING_MODES, type StayAmenity } from "../../shared/stay-listing"
 import { stayPhotoRoomTypes, type StayPhotoRoomType } from "../../shared/stay-photos"
-import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibilityFeature, type StayRoomAccessibilityFeature } from "../../shared/stay-accessibility"
+import { STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES, type StayHomeAccessibilityFeature, type StayRoomAccessibilityFeature } from "../../shared/stay-accessibility"
 
 export const account = sqliteTable("account", {
 	id: text().primaryKey(),
@@ -1420,7 +1420,7 @@ export const product_stay_room_accessibility = sqliteTable("product_stay_room_ac
 }, table => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.room_id, table.feature_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.room_id], foreignColumns: [product_stay_photo_rooms.organization_id, product_stay_photo_rooms.product_id, product_stay_photo_rooms.id], name: "product_stay_room_accessibility_room_fk" }).onDelete("cascade"),
-	check("product_stay_room_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(stayRoomAccessibilityDefinitions()).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_room_accessibility_feature_check", sql`feature_code IN (${sql.raw(STAY_ROOM_ACCESSIBILITY_FEATURES.map(code => `'${code}'`).join(', '))})`),
 	check("product_stay_room_accessibility_available_check", sql`available IN (0, 1)`),
 ]);
 
@@ -1433,7 +1433,7 @@ export const product_stay_accessibility = sqliteTable("product_stay_accessibilit
 }, (table) => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.feature_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_stay_accessibility_home_fk" }).onDelete("cascade"),
-	check("product_stay_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(stayHomeAccessibilityDefinitions()).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_accessibility_feature_check", sql`feature_code IN (${sql.raw(STAY_HOME_ACCESSIBILITY_FEATURES.map(code => `'${code}'`).join(', '))})`),
 	check("product_stay_accessibility_available_check", sql`available IN (0, 1)`),
 ]);
 

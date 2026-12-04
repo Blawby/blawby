@@ -143,10 +143,6 @@ const TENANT_SELECT_SQL = `SELECT ${publicBaseColumns('o')},
              EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'page' AND d.row_role = 'root' AND d.path = '/policies/acceptable-use' AND ${publicTenantPageSql('d')}) AS acceptable_use_policy,
              ${PUBLIC_CONFIG_COLUMNS}`
 
-function authoredDocumentPath(path: string) {
-  return /^\/(?:about|contact|schedule|policies\/(?:privacy|terms|acceptable-use))?$/.test(path) ? path : null
-}
-
 function tenantSelectFor(_event: H3Event) {
   return { query: TENANT_SELECT_SQL, params: [] as unknown[] }
 }

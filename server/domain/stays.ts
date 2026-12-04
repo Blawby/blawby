@@ -1479,15 +1479,24 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
 
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar(
-  input: { from: string; to: string; productId: string | null; productIds?: string[]; locationId?: string; cancelled?: boolean; includeTimed?: boolean },
+  input: { from: string; to: string; productId: string | null; productIds?: string[]; locationId?: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean },
 ) {
   const organization: BatchQuery = { query: BATCH_VIEWER.organization, params: [] }
   const homes = stayCalendarHomeIds(input)
   const bookings = bookedRecordsInRange(BATCH_VIEWER, { ...input, includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, calendarHomes: { ...homes, includeTimed: input.includeTimed } })
   const nightQueries = homeNightsQueries(organization, homes, input.from, input.to, true)
+  // The grid needs one photo per home. Resolve the cover, or the first active
+  // gallery photo, through the placement index before loading the media asset.
+  const firstInSlot = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
+    JOIN media_assets asset ON asset.organization_id = p.organization_id AND asset.id = p.asset_id AND asset.status = 'active'
+    WHERE p.owner_type = 'product' AND p.owner_id = home.product_id AND p.organization_id = ${organization.query}
+      AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
+  const photoOwners = input.coverPhotoOnly
+    ? { placementIds: `SELECT COALESCE(${firstInSlot('image')}, ${firstInSlot('gallery')}) FROM (${homes.query}) home`, params: homes.params }
+    : { sql: homes.query, params: homes.params }
   const homeQueries = [
     ...stayHomeQueries(organization, homes, { sql: '1', params: [] }, 'calendar'),
-    mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: { sql: homes.query, params: homes.params } }),
+    mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners }),
   ]
   return {
     homes, queries: [bookings, ...nightQueries, ...homeQueries],

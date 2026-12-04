@@ -42,24 +42,25 @@ function nativeLabel(locale: string): string {
   return label
 }
 
-function bundledLocale(locale: string, loadMessages: () => Record<string, string>): PlatformLocale {
-  let messages: PlatformLocale['messages'] | undefined
-  return {
-    locale, label: nativeLabel(locale), direction: 'ltr',
-    get messages() {
-      messages ??= Object.freeze(loadMessages())
-      return messages
-    },
-  }
+// Validating a catalog walks every key and naming a language builds an
+// Intl.DisplayNames, so both happen the first time that language is read rather than for all eleven at Worker startup,
+// which Cloudflare caps in CPU time.
+function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>): PlatformLocale {
+  let messages: Readonly<Record<string, string>> | undefined
+  let label: string | undefined
+  return Object.freeze({
+    locale, direction: 'ltr' as const,
+    get label() { return label ??= nativeLabel(locale) },
+    get messages() { return messages ??= read() },
+  })
 }
 
-const english = bundledLocale('en', () => flattenLocaleManifest(englishManifest))
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
-  english,
-  ...Object.entries(CATALOGS).map(([locale, catalog]) => bundledLocale(locale, () => {
-    const validation = validateLocaleCatalog(english.messages, catalog, { complete: true })
+  lazyLocale('en', () => Object.freeze(flattenLocaleManifest(englishManifest))),
+  ...Object.entries(CATALOGS).map(([locale, catalog]) => lazyLocale(locale, () => {
+    const validation = validateLocaleCatalog(platformLocale('en')!.messages, catalog, { complete: true })
     if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
-    return validation.messages
+    return Object.freeze(validation.messages)
   })),
 ])
 

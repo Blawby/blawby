@@ -16,10 +16,6 @@ body {
   font-family: var(--font-sans);
 }
 
-button {
-  font: inherit;
-}
-
 .tenant-theme {
   min-height: 100vh;
   display: flex;

@@ -303,12 +303,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
   const count = Math.max(1, Math.ceil(column + viewportColumns) - first)
   const firstDay = useMemo(() => addLocalDays(origin, first), [origin, first])
   const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
-  // Read a page of dates beyond each side, so nights are loaded before they scroll into view.
+  // After the visible dates, read a page beyond each side so nights are loaded before they scroll into view.
   const page = Math.floor(first / dayCount) * dayCount
-  const readWindow = useMemo(() => bodyWidth > 0
-    ? { from: addLocalDays(origin, page - dayCount), to: addLocalDays(origin, page + 3 * dayCount) } : null, [bodyWidth, origin, page, dayCount])
+  const readWindow = useMemo(() => ({ from: addLocalDays(origin, page - dayCount), to: addLocalDays(origin, page + 3 * dayCount) }),
+    [origin, page, dayCount])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
-  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : readWindow, read, revision })
+  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: readWindow, read, revision })
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
     return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows

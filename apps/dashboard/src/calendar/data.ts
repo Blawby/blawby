@@ -184,10 +184,12 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation }
 }
 
-export function useHomeCalendar({ scope, operation, viewport, read, revision }: {
+export function useHomeCalendar({ scope, operation, viewport, prefetch, read, revision }: {
   scope: string
   operation: HomeCalendarOperation
   viewport: CalendarWindow | null
+  // Dates read after the viewport is loaded, so they are ready before they scroll into view.
+  prefetch?: CalendarWindow | null
   read: (endpoint: string, signal: AbortSignal) => Promise<unknown>
   revision?: number | string
 }) {
@@ -200,6 +202,8 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision }: 
   const active = cache?.key === key ? cache : undefined
   const from = viewport?.from
   const to = viewport?.to
+  const aheadFrom = prefetch?.from
+  const aheadTo = prefetch?.to
   if (viewport && (!isValidCalendarDate(from) || !isValidCalendarDate(to) || from >= to)) throw new Error('Invalid calendar viewport dates.')
   const pending = useRef<{ window: CalendarWindow; controller: AbortController } | null>(null)
 
@@ -210,18 +214,20 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision }: 
 
   useEffect(() => {
     const visible = from && to ? { from, to } : null
-    if (pending.current && (!visible || !overlaps(pending.current.window, visible))) {
+    const ahead = visible && aheadFrom && aheadTo && aheadFrom <= visible.from && aheadTo >= visible.to ? { from: aheadFrom, to: aheadTo } : visible
+    if (pending.current && (!ahead || !overlaps(pending.current.window, ahead))) {
       pending.current.controller.abort()
       pending.current = null
     }
     if (!visible || pending.current || active?.failure && overlaps(active.failure.window, visible)) return
-    const missing = firstMissingWindow(visible, active?.windows ?? [], maxDays)
+    const missing = firstMissingWindow(visible, active?.windows ?? [], maxDays) ??
+      (active && firstMissingWindow(ahead!, active.windows, maxDays))
     if (!missing) return
 
     const controller = new AbortController()
     pending.current = { window: missing, controller }
     const buffer = Math.min(maxDays, calendarDayOffset(visible.from, visible.to))
-    const limit = { from: addLocalDays(visible.from, -buffer), to: addLocalDays(visible.to, buffer) }
+    const limit = { from: addLocalDays(ahead!.from, -buffer), to: addLocalDays(ahead!.to, buffer) }
     async function load(window: CalendarWindow) {
       try {
         const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
@@ -239,7 +245,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision }: 
       }
     }
     void load(missing)
-  }, [active, endpoint, from, key, maxDays, product, read, root, to])
+  }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, root, to])
 
   const error = viewport && active?.failure && overlaps(active.failure.window, viewport) ? active.failure.error : null
   const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData

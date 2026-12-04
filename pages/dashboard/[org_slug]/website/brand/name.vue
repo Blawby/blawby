@@ -1,14 +1,14 @@
 <template>
   <DashboardLeafPanel
     id="organization-name"
-    title="Brand name"
+    :title="$t('cms.brand_name')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? ''"
     @cancel="editor.revert"
     @save="editor.save"
   >
-    <p class="mb-2 text-sm font-semibold text-muted">{{ editor.nameCharactersRemaining.value }}/50 available</p>
+    <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_50_available', { value_1: editor.nameCharactersRemaining.value }) }}</p>
     <UInput v-model="editor.form.name" maxlength="50" autofocus class="w-full" />
     <UAlert v-if="editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />
     <div v-if="editor.socialCardRefresh.value" class="mt-6 space-y-3" aria-live="polite">
@@ -16,11 +16,11 @@
         v-if="editor.socialCardRefresh.value.status === 'failed'"
         color="error"
         variant="soft"
-        title="The name was saved. Social cards still need updating."
+        :title="$t('cms.the_name_was_saved_social_cards_still_need_updating')"
         :description="editor.socialCardRefresh.value.error ?? undefined"
       />
       <p v-else class="text-sm text-muted">
-        {{ editor.socialCardRefresh.value.status === 'complete' ? 'Social cards are up to date.' : 'Social cards are updating.' }}
+        {{ editor.socialCardRefresh.value.status === 'complete' ? $t('cms.social_cards_are_up_to_date') : $t('cms.social_cards_are_updating') }}
       </p>
       <UButton
         v-if="editor.socialCardRefresh.value.status !== 'complete'"
@@ -30,7 +30,7 @@
         :disabled="editor.saving.value"
         @click="editor.finishSocialCardRefresh"
       >
-        {{ editor.socialCardRefresh.value.status === 'failed' ? 'Retry social cards' : 'Finish updating social cards' }}
+        {{ editor.socialCardRefresh.value.status === 'failed' ? $t('cms.retry_social_cards') : $t('cms.finish_updating_social_cards') }}
       </UButton>
     </div>
   </DashboardLeafPanel>

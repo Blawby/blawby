@@ -24,16 +24,17 @@ export const isPublicAnnouncement = (value: unknown): value is PublicAnnouncemen
 
 export async function usePublicAnnouncement() {
   const { id: organizationId } = useTenantOrganization().organization
+  const { locale } = useI18n()
   const requestEvent = useRequestEvent()
   const { data, error } = await useAsyncData(
-    `public-announcement:${organizationId}`,
+    () => `public-announcement:${organizationId}:${locale.value}`,
     async () => {
       const payload = await loadPublicResourcePayload<{ announcement: PublicAnnouncement | null }>({
         organizationId,
         resourceKind: 'config',
-        url: '/api/public/config',
-        key: `public-announcement:${organizationId}`,
-        query: {},
+        url: `/api/public/config?locale=${encodeURIComponent(locale.value)}`,
+        key: `public-announcement:${organizationId}:${locale.value}`,
+        query: { locale: locale.value },
         requestEvent,
         failureMessage: 'Public site configuration failed',
         validate: (value): value is { announcement: PublicAnnouncement | null } =>

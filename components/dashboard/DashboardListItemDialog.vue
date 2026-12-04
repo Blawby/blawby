@@ -21,7 +21,7 @@
   >
     <template #close="{ ui }">
       <UButton
-        icon="i-lucide-x" :aria-label="`Close ${title}`"
+        icon="i-lucide-x" :aria-label="$t('cms.close_value_1', { value_1: title })"
         color="neutral" variant="ghost" size="sm" square
         :disabled="saving || removing"
         data-testid="list-item-dismiss" :class="ui.close({ class: 'start-4 end-auto sm:start-6' })"
@@ -50,7 +50,7 @@
         v-if="removable"
         color="error"
         variant="ghost"
-        label="Remove"
+        :label="$t('cms.remove')"
         :loading="removing"
         data-testid="list-item-remove"
         @click="$emit('remove')"
@@ -59,7 +59,7 @@
       <div class="flex items-center gap-2">
         <slot name="actions" />
         <UButton
-          :label="saveLabel ?? 'Save'"
+          :label="saveLabel ?? $t('cms.save')"
           :loading="saving"
           :disabled="saveDisabled"
           data-testid="list-item-save"

@@ -14,7 +14,7 @@ import { getLocation } from '../../server/utils/location-management.ts'
 import { getProduct } from '../../server/utils/product-management.ts'
 import { publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
 import { executeBatch } from '../../server/db/index.ts'
-import { STAY_HOME_ACCESSIBILITY_FEATURES } from '../../shared/stay-accessibility.ts'
+import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -88,7 +88,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const unspecifiedPropertyDetails = { listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null }
     const home = {
       name: 'Cliff Cabin', internal_name: 'Cliff Cabin', timezone: 'America/Denver', currency: 'USD', base_price_minor: 189_50, base_price_tax_behavior: 'unspecified', check_in_time: '15:00', check_in_end_time: null, check_out_time: '11:00', max_guests: 4, min_nights: 2, calendar_rules: null, check_in_instructions: null, assigned_member_id: 'm-owner', assigned_member_name: 'owner', channel: null, photos: [], photo_rooms: [], stay_map_sharing: 'general',
-      accessibility: Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).map(feature => ({ feature, available: null, photo_ids: [] })),
+      accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       address: { address: '1 Cliff Rd', city: 'Moab', state: 'UT', country: 'US', zip_code: '84532' }, latitude: null, longitude: null,
       questions: [], questions_revision: formQuestionsRevision([]), host_profile_published: false,
       description: '', published: false, live: false, airbnb_listings: [], airbnb_listing_id: null, airbnb_editor_url: null, property_type_group: null, property_type: null, ...unspecifiedPropertyDetails, bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], smoke_detector_details: null, carbon_monoxide_detector_details: null, cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', check_in_method: null, wifi_network: null, wifi_password: null, directions: null, house_manual: null, checkout_instructions: [], turnover_checklist_items: 0,

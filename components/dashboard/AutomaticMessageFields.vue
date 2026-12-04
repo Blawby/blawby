@@ -1,28 +1,33 @@
 <template>
   <div class="space-y-8">
     <template v-if="!concern || concern === 'content'">
-      <UFormField label="Name"><UInput v-model="editor.draft.value.title" :maxlength="100" autofocus class="w-full" :disabled="!editor.manage.value || editor.saving.value" /></UFormField>
-      <UFormField label="Message"><UTextarea v-model="editor.draft.value.body" :maxlength="5000" :rows="8" class="w-full" :disabled="!editor.manage.value || editor.saving.value" /></UFormField>
+      <UFormField :label="$t('cms.name')"><UInput v-model="editor.draft.value.title" :maxlength="100" autofocus class="w-full" :disabled="!editor.manage.value || editor.saving.value" /></UFormField>
+      <UFormField :label="$t('cms.message')"><UTextarea v-model="editor.draft.value.body" :maxlength="5000" :rows="8" class="w-full" :disabled="!editor.manage.value || editor.saving.value" /></UFormField>
     </template>
     <template v-if="!concern || concern === 'schedule'">
-      <UFormField label="When to send"><USelect :model-value="trigger" :items="triggers" class="w-full" :disabled="!editor.manage.value || editor.saving.value || !triggers.length" @update:model-value="setTrigger" /></UFormField>
-        <UAlert v-if="editor.offeringsError.value" color="error" :title="`${scopeLabel} could not be loaded`" :description="editor.offeringsError.value" />
-        <UFormField :label="scopeLabel"><USelectMenu v-model="selected" :items="offeringItems" value-key="value" multiple :placeholder="`Select ${scopeLabel.toLowerCase()}`" class="w-full" :disabled="!editor.manage.value || editor.saving.value || !!editor.offeringsError.value" /></UFormField>
+      <UFormField :label="$t('cms.when_to_send')"><USelect :model-value="trigger" :items="triggers" class="w-full" :disabled="!editor.manage.value || editor.saving.value || !triggers.length" @update:model-value="setTrigger" /></UFormField>
+        <UAlert v-if="editor.offeringsError.value" color="error" :title="$t('cms.value_1_could_not_be_loaded', { value_1: scopeLabel })" :description="editor.offeringsError.value" />
+        <UFormField :label="scopeLabel"><USelectMenu v-model="selected" :items="offeringItems" value-key="value" multiple :placeholder="$t('cms.select_value_1', { value_1: scopeLabel.toLowerCase() })" class="w-full" :disabled="!editor.manage.value || editor.saving.value || !!editor.offeringsError.value" /></UFormField>
         <template v-if="editor.draft.value.schedule.trigger !== 'booking_received'">
-          <UFormField label="Timing"><USelectMenu :model-value="offset ?? undefined" :items="offsets" value-key="value" :search-input="{ placeholder: 'Search timing' }" class="w-full" :disabled="!editor.manage.value || editor.saving.value" @update:model-value="setOffset" /></UFormField>
-          <UFormField v-if="'local_time' in editor.draft.value.schedule" label="Local time"><UInput v-model="editor.draft.value.schedule.local_time" type="time" class="w-full" :disabled="!editor.manage.value || editor.saving.value" /></UFormField>
+          <UFormField :label="$t('cms.timing')"><USelectMenu :model-value="offset ?? undefined" :items="offsets" value-key="value" :search-input="{ placeholder: $t('cms.search_timing') }" class="w-full" :disabled="!editor.manage.value || editor.saving.value" @update:model-value="setOffset" /></UFormField>
+          <UFormField v-if="'local_time' in editor.draft.value.schedule" :label="$t('cms.local_time')"><UInput v-model="editor.draft.value.schedule.local_time" type="time" class="w-full" :disabled="!editor.manage.value || editor.saving.value" /></UFormField>
         </template>
         <p class="text-sm text-muted" role="status">{{ messageScheduleLabel(schedule, editor.vertical.value) }}</p>
-        <p class="text-sm text-muted"><template v-if="homesOnly">New-reservation messages apply to new reservations, including Airbnb bookings received as they happen. Imported reservations do not trigger new-reservation messages. Every confirmed stay is also sent its home’s check-in instructions the day before arrival. </template>Failed messages remain visible for review.</p>
+        <p class="text-sm text-muted"><template v-if="homesOnly">{{ $t('cms.new_reservation_messages_apply_to_new_reservations_including_airbnb_bookings_received_as') }} </template>{{ $t('cms.failed_messages_remain_visible_for_review') }}</p>
     </template>
   </div>
 </template>
 <script setup lang="ts">
+
+
 import { messageScheduleLabel, scheduleVocabulary } from '~/utils/message-schedule-presentation'
 import { automaticMessageEditorKey } from './AutomaticMessageEditorPage.vue'
 import type { GuestMessageSchedule } from '~/lib/components/workspace/messages/guest-messaging-client'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { EXPERIENCE_PRESENTATION } from '~/utils/product-presentation'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 defineProps<{ concern?: 'content' | 'schedule' }>()
 const editor = inject(automaticMessageEditorKey)!
 const scopeLabel = computed(() => scheduleVocabulary(editor.vertical.value).scope)
@@ -32,7 +37,7 @@ const trigger = computed(() => schedule.value.trigger)
 const offerings = computed(() => editor.options.value?.offerings ?? [])
 const homesOnly = computed(() => offerings.value.length > 0 && offerings.value.every(offering => offering.kind === 'stay'))
 const kindLabel = (kind: 'stay' | 'experience' | 'service' | 'table') => kind === 'experience' ? EXPERIENCE_PRESENTATION.itemLabel
-  : kind === 'service' ? resolveBookingPresentation('service', 'service').label : kind === 'table' ? resolveBookingPresentation('table', editor.vertical.value).labelPlural : 'Home'
+  : kind === 'service' ? resolveBookingPresentation('service', 'service', presentationLocale.value).label : kind === 'table' ? resolveBookingPresentation('table', editor.vertical.value, presentationLocale.value).labelPlural : t('cms.home')
 const offeringItems = computed(() => offerings.value.map(offering => ({
   label: offering.name, value: offering.id,
   description: [homesOnly.value ? null : kindLabel(offering.kind), offering.timezone].filter(Boolean).join(' · '),

@@ -1,5 +1,5 @@
 <template>
-  <DashboardIndexPanel id="product-checkout-instructions" title="Checkout instructions" lead="Explain what’s essential for guests to do before they leave." column="leaf" :paired-size="63">
+  <DashboardIndexPanel id="product-checkout-instructions" :title="$t('cms.checkout_instructions')" :lead="$t('cms.explain_what_s_essential_for_guests_to_do_before_they_leave')" column="leaf" :paired-size="63">
     <template v-if="level.child.value" #leading>
       <DashboardNavbarLeading :to="overviewPath" :disabled="p.saving.value" />
     </template>
@@ -9,10 +9,10 @@
         v-if="instructions.length || editing"
         :editing="editing"
         :items="instructions"
-        title="Checkout instructions"
-        empty-title="No checkout instructions added yet"
+        :title="$t('cms.checkout_instructions')"
+        :empty-title="$t('cms.no_checkout_instructions_added_yet_6ad9f6')"
         empty-illustration="/images/empty-states/tasks.webp"
-        add-label="Add instructions"
+        :add-label="$t('cms.add_instructions')"
         :add-to="p.sectionPath('checkout-instructions/add')"
         :addable="!editing && instructions.length < taskCount"
         :disabled="p.saving.value"
@@ -21,7 +21,7 @@
         @update:editing="setEditing"
         @remove="remove"
       >
-        <template v-if="editing" #actions><UButton label="Cancel" color="neutral" variant="soft" :disabled="p.saving.value" @click="cancelEditing" /></template>
+        <template v-if="editing" #actions><UButton :label="$t('cms.cancel')" color="neutral" variant="soft" :disabled="p.saving.value" @click="cancelEditing" /></template>
         <template #item="{ item }">
           <div class="flex gap-5">
             <UIcon v-if="!editing" :name="item.icon" class="mt-0.5 size-7 shrink-0 text-highlighted" aria-hidden="true" />
@@ -29,8 +29,8 @@
           </div>
         </template>
       </DashboardListEditor>
-      <DashboardEmptyState v-else illustration="/images/empty-states/tasks.webp" title="No checkout instructions added yet.">
-        <template v-if="p.arrivalManage.value" #actions><UButton :to="p.sectionPath('checkout-instructions/add')" label="Add instructions" icon="i-lucide-plus" color="neutral" variant="outline" /></template>
+      <DashboardEmptyState v-else illustration="/images/empty-states/tasks.webp" :title="$t('cms.no_checkout_instructions_added_yet')">
+        <template v-if="p.arrivalManage.value" #actions><UButton :to="p.sectionPath('checkout-instructions/add')" :label="$t('cms.add_instructions')" icon="i-lucide-plus" color="neutral" variant="outline" /></template>
       </DashboardEmptyState>
     </template>
   </DashboardIndexPanel>
@@ -39,7 +39,9 @@
 <script setup lang="ts">
 import DashboardListEditor from '~/components/dashboard/DashboardListEditor.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_CHECKOUT_TASKS, type StayCheckoutTask } from '~/shared/stay-listing'
+import { stayCheckoutTasks, type StayCheckoutTask } from '~/shared/stay-listing'
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
@@ -47,9 +49,9 @@ const level = useRouteLevel()
 const route = useRoute()
 const router = useRouter()
 const editing = ref(false)
-const taskCount = Object.keys(STAY_CHECKOUT_TASKS).length
+const taskCount = computed(() => (Object.keys(stayCheckoutTasks(registryLocale.value)).length))
 const overviewPath = computed(() => router.resolve({ path: level.path.value, query: route.query }).fullPath)
-const instructions = computed(() => p.arrivalDraft.value?.checkout_instructions.map(instruction => ({ id: instruction.task, title: STAY_CHECKOUT_TASKS[instruction.task].label, icon: STAY_CHECKOUT_TASKS[instruction.task].icon, summary: instruction.details, to: editing.value ? undefined : p.sectionPath(`checkout-instructions/${instruction.task}`) })) ?? [])
+const instructions = computed(() => p.arrivalDraft.value?.checkout_instructions.map(instruction => ({ id: instruction.task, title: stayCheckoutTasks(registryLocale.value)[instruction.task].label, icon: stayCheckoutTasks(registryLocale.value)[instruction.task].icon, summary: instruction.details, to: editing.value ? undefined : p.sectionPath(`checkout-instructions/${instruction.task}`) })) ?? [])
 async function setEditing(value: boolean) {
   if (p.saving.value) return
   if (value) { editing.value = true; return }

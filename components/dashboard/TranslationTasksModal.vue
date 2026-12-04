@@ -3,16 +3,14 @@
     <template #content>
       <div class="space-y-4">
         <div class="flex items-center justify-between">
-          <h3 class="text-lg sm:text-xl font-semibold text-highlighted">
-            Translation tasks
-          </h3>
+          <h3 class="text-lg sm:text-xl font-semibold text-highlighted"> {{ $t('cms.translation_tasks') }} </h3>
           <UButton
             icon="i-lucide-x"
             color="neutral"
             variant="ghost"
             square
             size="sm"
-            aria-label="Close"
+            :aria-label="$t('cms.close')"
             @click="modelValue = false"
           />
         </div>
@@ -43,12 +41,8 @@
 
         <div v-else class="text-center py-8">
           <UIcon name="i-lucide-check-circle" class="size-10 text-success mx-auto mb-2" />
-          <h4 class="text-base font-semibold text-highlighted">
-            All translations complete
-          </h4>
-          <p class="text-xs text-muted mt-1">
-            Every field with content has been translated.
-          </p>
+          <h4 class="text-base font-semibold text-highlighted"> {{ $t('cms.all_translations_complete') }} </h4>
+          <p class="text-xs text-muted mt-1"> {{ $t('cms.every_field_with_content_has_been_translated') }} </p>
         </div>
       </div>
     </template>

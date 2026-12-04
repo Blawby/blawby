@@ -1,5 +1,5 @@
 <template>
-  <section :id="block.id" class="kc-product-story" :class="{ 'kc-product-story--gallery': examples.length > 1 && !appScreens, 'kc-product-story--photos': block.data.example_type === 'posts', 'kc-product-story--editorial': editorial, 'kc-product-story--dark': block.data.tone === 'dark', 'kc-product-story--annotated': editorial && points.length > 0, 'kc-product-story--screens': appScreens, 'kc-product-story--screens-pair': appScreens && examples.length > 1, 'kc-product-story--text': !examples.length }" data-parity-section="product-story">
+  <section class="kc-product-story" :class="{ 'kc-product-story--gallery': examples.length > 1 && !appScreens, 'kc-product-story--photos': block.data.example_type === 'posts', 'kc-product-story--editorial': editorial, 'kc-product-story--dark': block.data.tone === 'dark', 'kc-product-story--annotated': editorial && points.length > 0, 'kc-product-story--screens': appScreens, 'kc-product-story--screens-pair': appScreens && examples.length > 1, 'kc-product-story--text': !examples.length }" data-parity-section="product-story">
     <div class="kc-product-story__inner">
       <div class="kc-product-story__heading">
         <p v-if="text(block.data.eyebrow)" class="kc-product-eyebrow">{{ text(block.data.eyebrow) }}</p>
@@ -33,7 +33,7 @@
       </dl>
       <div v-if="text(block.data.caption)" class="kc-product-story__caption">
         <p>{{ text(block.data.caption) }}</p>
-        <ul v-if="examples.length > 1 && block.data.example_type !== 'posts'" :aria-label="appScreens ? 'App screens' : 'Featured businesses'">
+        <ul v-if="examples.length > 1 && block.data.example_type !== 'posts'" :aria-label="appScreens ? $t('cms.app_screens') : $t('cms.featured_businesses')">
           <li v-for="(example, index) in examples" :key="index">{{ example.title }}</li>
         </ul>
       </div>

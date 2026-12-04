@@ -3,12 +3,12 @@
     A second listing's price against its home's. Opened through useOverlay;
     closes with the adjustment to save, or undefined when cancelled.
   -->
-  <DashboardListItemDialog :title="listing" save-label="Save" :save-disabled="!valid" @update:open="open => { if (!open) emit('close', undefined) }" @save="save">
-    <p class="text-sm text-muted">This listing sells the home’s calendar. Its price follows the home’s price, changed by what you set here.</p>
-    <UFormField label="Price">
+  <DashboardListItemDialog :title="listing" :save-label="$t('cms.save')" :save-disabled="!valid" @update:open="open => { if (!open) emit('close', undefined) }" @save="save">
+    <p class="text-sm text-muted">{{ $t('cms.this_listing_sells_the_home_s_calendar_its_price_follows_the_home') }}</p>
+    <UFormField :label="$t('cms.price')">
       <USelect v-model="kind" :items="kinds" class="w-full" />
     </UFormField>
-    <UFormField v-if="kind !== 'home'" :label="kind.startsWith('percent') ? 'Percent' : `Amount (${currency})`">
+    <UFormField v-if="kind !== 'home'" :label="kind.startsWith('percent') ? $t('cms.percent') : $t('cms.amount_value_1', { value_1: currency })">
       <UInput v-model="value" inputmode="decimal" class="w-full" />
     </UFormField>
   </DashboardListItemDialog>
@@ -18,6 +18,8 @@
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import { majorAmountToMinor } from '~/shared/prices'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
+const { t } = useI18n()
+
 
 export interface ListingPriceAdjustment { price_adjustment_type: 'percent' | 'amount' | null; price_adjustment: number | null }
 
@@ -26,11 +28,11 @@ const emit = defineEmits<{ close: [adjustment: ListingPriceAdjustment | undefine
 
 type Kind = 'home' | 'percent_up' | 'percent_down' | 'amount_up' | 'amount_down'
 const kinds: Array<{ label: string; value: Kind }> = [
-  { label: 'Same as the home', value: 'home' },
-  { label: 'Home price plus a percent', value: 'percent_up' },
-  { label: 'Home price minus a percent', value: 'percent_down' },
-  { label: 'Home price plus an amount', value: 'amount_up' },
-  { label: 'Home price minus an amount', value: 'amount_down' },
+  { get label() { return t('cms.same_as_the_home') }, value: 'home' },
+  { get label() { return t('cms.home_price_plus_a_percent') }, value: 'percent_up' },
+  { get label() { return t('cms.home_price_minus_a_percent') }, value: 'percent_down' },
+  { get label() { return t('cms.home_price_plus_an_amount') }, value: 'amount_up' },
+  { get label() { return t('cms.home_price_minus_an_amount') }, value: 'amount_down' },
 ]
 const { price_adjustment_type: currentType, price_adjustment: currentValue } = props.adjustment
 const current = currentValue ?? 0

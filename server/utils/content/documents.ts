@@ -1,5 +1,6 @@
 import { markdownRequiresSourceMode } from '~/shared/markdown-editor-mode'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectLocalizedMediaAlt, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { resolveMcpDocumentationBlocks } from '~/server/utils/mcp-documentation'
 import { creationRequestHash, organizationEventQuery } from '~/server/utils/organization-events'
 import { HTTPError } from 'nitro';
@@ -760,8 +761,17 @@ export async function deleteContentBlock(
 }
 
 export async function getContentEditorSnapshotForDocument(db: DbClient, document: ContentDocumentRow) {
-  const blocks = await listBlocksForDocument(db, document.id)
-  return { document, blocks: await attachContentBlockMedia(db, document.id, blocks.map(formatBlockOutline)) }
+  const translated = document.row_role === 'representation'
+  const [blockRows, mediaRows, localizationRows] = await executeBatch(db, [
+    contentBlocksQuery(document.id), contentBlockMediaQuery(document.id),
+    ...(translated ? [publicLocalizationsQuery(document.organization_id, document.locale)] : []),
+  ], { operation: 'Read content editor blocks and media' })
+  const blocks = contentBlocksWithMedia((blockRows!.results as ContentBlockRow[]).map(formatBlockOutline), mediaRows!.results as ContentBlockPlacementRow[])
+  if (translated) {
+    const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
+    for (const block of blocks) block.media = projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations)
+  }
+  return { document, blocks }
 }
 
 export async function getContentBlocksForDocument(db: DbClient, documentId: string) {

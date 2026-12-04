@@ -36,6 +36,11 @@ export interface ConversationDelivery {
   updated_at: string
 }
 
+/** All selected delivery attempts failed or were skipped; derived from recorded provider states. */
+export function conversationDeliveryFailed(deliveries: readonly Pick<ConversationDelivery, 'status'>[]): boolean {
+  return deliveries.length > 0 && deliveries.every(delivery => delivery.status === 'failed' || delivery.status === 'skipped')
+}
+
 export interface ConversationMessage {
   type: 'message'
   id: string

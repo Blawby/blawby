@@ -2,7 +2,7 @@
   <DashboardLeafPanel
     v-if="category"
     id="account-notification-category"
-    :title="labels?.[category] ?? NOTIFICATION_CATEGORY_LABELS[category]"
+    :title="labels?.[category] ?? notificationCategoryLabels([], locale)[category]"
     :saving="Boolean(editor?.saving)"
     :disabled="!editor?.dirty"
     @cancel="editor?.cancel()"
@@ -15,7 +15,9 @@
 <script setup lang="ts">
 import AccountNotificationCategoryPage from '~/components/dashboard/AccountNotificationCategoryPage.vue'
 import { authClient } from '~/lib/auth-client'
-import { NOTIFICATION_CATEGORY_LABELS, isNotificationCategory } from '~/shared/notification-categories'
+import { notificationCategoryLabels, isNotificationCategory } from '~/shared/notification-categories'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -28,6 +30,7 @@ interface CategoryEditor {
 }
 
 const route = useRoute()
+const { locale } = useI18n()
 // The index loaded these; the title reads the same copy in the words of the person's businesses.
 const session = authClient.useSession()
 const { labels } = useNotificationPreferences(() => session.value.data?.user?.id)
@@ -43,7 +46,7 @@ const category = computed(() => {
 // Raised, not thrown: the dashboard renders on the client, where a throw in a
 // nested page's setup leaves a blank screen (DESIGN.md).
 watchEffect(() => {
-  if (!category.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (!category.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 
 // The switches live in the component and the Cancel/Save row in the leaf's

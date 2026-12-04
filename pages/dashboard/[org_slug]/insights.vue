@@ -10,8 +10,8 @@
       <InsightsOverview v-if="!current" />
       <template v-else>
       <DefineList>
-        <UAlert v-if="error" color="error" variant="soft" title="Insights could not be loaded" :description="getErrorMessage(error, 'Insights request failed')" />
-        <nav v-else aria-label="Insights pages" class="space-y-3" data-testid="insights-pages">
+        <UAlert v-if="error" color="error" variant="soft" :title="$t('cms.insights_could_not_be_loaded')" :description="getErrorMessage(error, $t('cms.insights_request_failed'))" />
+        <nav v-else :aria-label="$t('cms.insights_pages')" class="space-y-3" data-testid="insights-pages">
           <div v-for="section in sections" :key="section.id">
             <p class="px-3 py-2 font-medium text-highlighted">{{ section.title }}</p>
             <ul class="space-y-1">
@@ -33,14 +33,14 @@
       </DefineList>
       <div class="grid min-h-full" :class="sections.length ? 'md:grid-cols-[16rem_minmax(0,1fr)]' : undefined">
         <aside v-if="sections.length" class="hidden border-e border-default px-3 py-6 md:block">
-          <NuxtLink :to="`/dashboard/${route.params.org_slug}/insights`" class="mb-4 block px-3 text-2xl font-semibold text-highlighted">Performance</NuxtLink>
+          <NuxtLink :to="`/dashboard/${route.params.org_slug}/insights`" class="mb-4 block px-3 text-2xl font-semibold text-highlighted">{{ $t('cms.performance') }}</NuxtLink>
           <ReuseList />
         </aside>
         <div class="min-w-0">
           <NuxtPage :document="document" :failure="error" />
         </div>
       </div>
-      <USlideover v-model:open="listOpen" side="left" title="Insights" :ui="{ content: 'max-w-xs' }">
+      <USlideover v-model:open="listOpen" side="left" :title="$t('cms.insights')" :ui="{ content: 'max-w-xs' }">
         <template #body>
           <ReuseList />
         </template>
@@ -56,6 +56,8 @@ import InsightsOverview from '~/components/dashboard/InsightsOverview.vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { insightsPageSchema, type InsightsPage, type InsightsPageId } from '~/shared/insights'
 import { insightsListKey } from '~/composables/useInsightsRead'
+const { t, locale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })
 
@@ -65,7 +67,7 @@ const dashboardApi = useDashboardApi()
 const recentOrRead = useInsightsRead()
 const current = computed(() => route.params.section && route.params.page ? `${String(route.params.section)}/${String(route.params.page)}` : null)
 const queryText = (name: string) => typeof route.query[name] === 'string' && route.query[name] ? route.query[name] as string : undefined
-const filters = computed(() => ({ kind: queryText('kind'), location_id: queryText('location_id'), start_date: queryText('start_date'), end_date: queryText('end_date') }))
+const filters = computed(() => ({ kind: queryText('kind'), location_id: queryText('location_id'), start_date: queryText('start_date'), end_date: queryText('end_date'), locale: locale.value }))
 const readKey = computed(() => `${String(route.params.org_slug)}:${current.value}:${JSON.stringify(filters.value)}`)
 const isPage = (value: unknown): value is InsightsPage => insightsPageSchema.safeParse(value).success
 const { data, error, status } = await useAsyncData(
@@ -90,5 +92,5 @@ function pageLink(id: InsightsPageId) {
   return { path: `/dashboard/${String(route.params.org_slug)}/insights/${id}`, query: { start_date: route.query.start_date, end_date: route.query.end_date } }
 }
 
-useSeoMeta({ title: 'Insights', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.insights'), robots: 'noindex, nofollow' })
 </script>

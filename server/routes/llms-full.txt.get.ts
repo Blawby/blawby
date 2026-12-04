@@ -19,10 +19,10 @@ export default defineHandler(async (event) => {
   if (isTenant && organizationId) {
     const [docSummaries, postSummaries] = await Promise.all([
       listPublishedDocsForLlm(db, organizationId), listPublishedTenantBlogPostsForLlm(db, organizationId, env, 'blog')])
-    const docs = (await Promise.all(docSummaries.map(doc => getPublishedDocBySlug(db, organizationId, doc.slug))))
+    const docs = (await Promise.all(docSummaries.map(doc => getPublishedDocBySlug(db, organizationId, doc.slug, env))))
       .filter((doc): doc is NonNullable<typeof doc> => Boolean(doc))
     const posts = (await Promise.all(
-      (postSummaries ?? []).map((post) => getPublishedTenantBlogPostBySlug(db, organizationId, post.slug, 'blog')), )).filter((post): post is NonNullable<typeof post> => Boolean(post))
+      (postSummaries ?? []).map((post) => getPublishedTenantBlogPostBySlug(db, organizationId, post.slug, env, 'blog')), )).filter((post): post is NonNullable<typeof post> => Boolean(post))
 
     return textResponse(buildLlmsFullTxt(origin, docs, posts, {
       title: `${organizationName} Blog Full LLM Context`, intro: `Full machine-readable export of ${organizationName}'s published blog.`, includeDocs: docs.length > 0, renderBlog: (post, origin) => renderTenantBlogMarkdown(post, origin), }))
@@ -32,12 +32,12 @@ export default defineHandler(async (event) => {
     listPublishedDocsForLlm(db, String(event.context.organizationId)), listPublishedPlatformBlogPostsForLlm(db, env), ])
 
   const docs = (await Promise.all(
-    (docSummaries ?? []).map(doc => getPublishedDocBySlug(db, String(event.context.organizationId), doc.slug)),
+    (docSummaries ?? []).map(doc => getPublishedDocBySlug(db, String(event.context.organizationId), doc.slug, env)),
   )).filter((doc): doc is NonNullable<typeof doc> => Boolean(doc))
 
   const platformOrganizationId = (await getPlatformOrganization(db)).id
   const posts = (await Promise.all(
-    (postSummaries ?? []).map(post => getPublishedTenantBlogPostBySlug(db, platformOrganizationId, post.slug, 'blog')),
+    (postSummaries ?? []).map(post => getPublishedTenantBlogPostBySlug(db, platformOrganizationId, post.slug, env, 'blog')),
   )).filter((post): post is NonNullable<typeof post> => Boolean(post))
 
   return textResponse(buildLlmsFullTxt(origin, docs, posts))

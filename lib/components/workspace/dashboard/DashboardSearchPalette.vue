@@ -3,9 +3,9 @@
     v-model:open="open"
     v-model:search-term="searchTerm"
     shortcut=""
-    title="Search"
-    description="Search this organization"
-    placeholder="Search…"
+    :title="$t('cms.search')"
+    :description="$t('cms.search_this_organization')"
+    :placeholder="$t('cms.search_733626')"
     size="lg"
     :fullscreen="!navigationWidth"
     :groups="groups"
@@ -13,10 +13,10 @@
     :color-mode="false"
   >
     <template v-if="searchTerm.trim()" #empty="{ searchTerm: query }">
-      <DashboardEmptyState v-if="!error && !loading && !navigation.pending.value" illustration="/images/empty-states/search-empty.webp" :title="`No results for “${query}”`" />
+      <DashboardEmptyState v-if="!error && !loading && !navigation.pending.value" illustration="/images/empty-states/search-empty.webp" :title="$t('cms.no_results_for_value_1', { value_1: query })" />
     </template>
     <template v-if="error" #footer>
-      <DashboardEmptyState :failure="navigation.error.value || requestError" title="Search could not be completed" :description="error" data-testid="dashboard-search-error" />
+      <DashboardEmptyState :failure="navigation.error.value || requestError" :title="$t('cms.search_could_not_be_completed')" :description="error" data-testid="dashboard-search-error" />
     </template>
   </UDashboardSearch>
 </template>
@@ -26,6 +26,8 @@ import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import type { PublicSearchResult } from '~/server/utils/public-search'
 import { dashboardFetch } from '~/composables/dashboardFetch'
 import { normalizeApiError, type ApiClientError } from '~/utils/api-clients'
+const { t } = useI18n()
+
 
 interface SearchResponse {
   results: PublicSearchResult[]
@@ -60,7 +62,7 @@ const loading = ref(false)
 /** Why the last search failed; the palette shows it in place of results. */
 const requestError = shallowRef<ApiClientError | null>(null)
 const error = computed(() => navigation.error.value
-  ? getErrorMessage(navigation.error.value, 'The Menu could not be loaded.')
+  ? getErrorMessage(navigation.error.value, t('cms.the_menu_could_not_be_loaded_91ed9d'))
   : requestError.value?.message ?? null)
 const results = shallowRef<PaletteGroup[]>([])
 
@@ -74,7 +76,7 @@ function navigationGroups(): PaletteGroup[] {
       if (!to) continue
       items.push({ id: item.id, label: item.label, suffix: item.summary, icon: item.icon, onSelect: () => { void router.push(to) } })
     }
-    if (items.length) groups.push({ id: `nav-${group.id}`, label: group.label ?? 'Menu', items })
+    if (items.length) groups.push({ id: `nav-${group.id}`, get label() { return group.label ?? t('cms.menu') }, items })
   }
   return groups
 }

@@ -7,33 +7,33 @@
   <div v-if="record" class="space-y-6">
     <!-- buttons -->
     <template v-if="collection === 'buttons'">
-      <UFormField label="Label" required>
+      <UFormField :label="$t('cms.label')" required>
         <UInput :model-value="str('label')" autofocus class="w-full" @update:model-value="set('label', $event)" />
       </UFormField>
-      <UFormField label="URL" required>
-        <UInput :model-value="str('url')" placeholder="/contact or https://example.com" class="w-full" @update:model-value="set('url', $event)" />
+      <UFormField :label="$t('cms.url')" required>
+        <UInput :model-value="str('url')" :placeholder="$t('cms.contact_or_https_example_com')" class="w-full" @update:model-value="set('url', $event)" />
       </UFormField>
     </template>
 
     <!-- steps -->
     <template v-else-if="collection === 'steps'">
-      <UFormField label="Step name">
+      <UFormField :label="$t('cms.step_name')">
         <UInput :model-value="str('name')" autofocus class="w-full" @update:model-value="set('name', $event)" />
       </UFormField>
-      <UFormField label="Instructions">
+      <UFormField :label="$t('cms.instructions')">
         <UTextarea :model-value="str('text')" :rows="6" autoresize class="w-full" @update:model-value="set('text', $event)" />
       </UFormField>
     </template>
 
     <!-- tiers -->
     <template v-else-if="collection === 'tiers'">
-      <UFormField label="Amount" required>
+      <UFormField :label="$t('cms.amount')" required>
         <UInput :model-value="str('amount')" autofocus class="w-full" @update:model-value="set('amount', $event)" />
       </UFormField>
-      <UFormField label="Title" required>
+      <UFormField :label="$t('cms.title')" required>
         <UInput :model-value="str('title')" class="w-full" @update:model-value="set('title', $event)" />
       </UFormField>
-      <UFormField label="Description">
+      <UFormField :label="$t('cms.description')">
         <UInput :model-value="str('description')" class="w-full" @update:model-value="set('description', $event)" />
       </UFormField>
     </template>
@@ -41,27 +41,27 @@
     <!-- a person -->
     <template v-else-if="isPerson">
       <template v-if="field === 'name'">
-        <UFormField label="First name">
+        <UFormField :label="$t('cms.first_name')">
           <UInput :model-value="str('first_name')" autofocus class="w-full" @update:model-value="set('first_name', $event)" />
         </UFormField>
-        <UFormField label="Last name">
+        <UFormField :label="$t('cms.last_name')">
           <UInput :model-value="str('last_name')" class="w-full" @update:model-value="set('last_name', $event)" />
         </UFormField>
       </template>
-      <UFormField v-else-if="field === 'role'" label="Role">
+      <UFormField v-else-if="field === 'role'" :label="$t('cms.role')">
         <UInput :model-value="str('title')" autofocus class="w-full" @update:model-value="set('title', $event)" />
       </UFormField>
-      <UFormField v-else-if="field === 'bio'" label="Bio">
+      <UFormField v-else-if="field === 'bio'" :label="$t('cms.bio')">
         <UTextarea :model-value="str('bio')" :rows="8" autoresize autofocus class="w-full" @update:model-value="set('bio', $event)" />
       </UFormField>
-      <UFormField v-else-if="field === 'photo'" label="Photo">
+      <UFormField v-else-if="field === 'photo'" :label="$t('cms.photo')">
         <MediaPicker :organization-id="organizationId" :model-value="recordMedia('image')?.asset_id" :selected-summary="recordMedia('image')" accept="image" @update:model-value="setRecordMedia('image', $event)" />
       </UFormField>
     </template>
 
     <!-- a showcase statement: its words, and the three pictures that show it -->
     <template v-else-if="isShowcase">
-      <UFormField v-if="field === 'copy'" label="Statement" required>
+      <UFormField v-if="field === 'copy'" :label="$t('cms.statement')" required>
         <UInput :model-value="str('title')" autofocus class="w-full" @update:model-value="set('title', $event)" />
       </UFormField>
       <template v-else-if="field === 'pictures'">
@@ -73,59 +73,59 @@
 
     <!-- a language: its name, which language it is, and its picture (below) -->
     <template v-else-if="isLanguage && field === 'copy'">
-      <UFormField label="Language name" required>
+      <UFormField :label="$t('cms.language_name')" required>
         <UInput :model-value="str('title')" autofocus class="w-full" @update:model-value="set('title', $event)" />
       </UFormField>
-      <UFormField label="Language" required>
+      <UFormField :label="$t('cms.language')" required>
         <USelect :model-value="str('locale') || undefined" :items="localeOptions" value-key="value" label-key="label" class="w-full" @update:model-value="set('locale', $event)" />
       </UFormField>
     </template>
 
     <!-- a step: its words and where it is explained -->
     <template v-else-if="isStep">
-      <UFormField label="Step" required>
+      <UFormField :label="$t('cms.step')" required>
         <UInput :model-value="str('title')" autofocus class="w-full" @update:model-value="set('title', $event)" />
       </UFormField>
-      <UFormField label="Link">
-        <UInput :model-value="str('url')" placeholder="/docs/getting-started" class="w-full" @update:model-value="set('url', $event)" />
+      <UFormField :label="$t('cms.link')">
+        <UInput :model-value="str('url')" :placeholder="$t('cms.docs_getting_started')" class="w-full" @update:model-value="set('url', $event)" />
       </UFormField>
     </template>
 
     <!-- a question in an FAQ block -->
     <template v-else-if="isFaq">
-      <UFormField label="Question" required>
-        <UInput :model-value="str('title', ['question'])" autofocus class="w-full" placeholder="e.g. What are your consultation fees?" @update:model-value="set('title', $event)" />
+      <UFormField :label="$t('cms.question')" required>
+        <UInput :model-value="str('title', ['question'])" autofocus class="w-full" :placeholder="$t('cms.e_g_what_are_your_consultation_fees')" @update:model-value="set('title', $event)" />
       </UFormField>
-      <UFormField label="Answer">
-        <UTextarea :model-value="str('description', ['answer'])" :rows="6" autoresize class="w-full" placeholder="Write the answer here..." @update:model-value="set('description', $event)" />
+      <UFormField :label="$t('cms.answer')">
+        <UTextarea :model-value="str('description', ['answer'])" :rows="6" autoresize class="w-full" :placeholder="$t('cms.write_the_answer_here')" @update:model-value="set('description', $event)" />
       </UFormField>
     </template>
 
     <!-- a grid item -->
     <template v-else>
       <template v-if="field === 'copy'">
-        <UFormField label="Title">
+        <UFormField :label="$t('cms.title')">
           <UInput :model-value="str('title', ['name'])" autofocus class="w-full" @update:model-value="set('title', $event)" />
         </UFormField>
-        <UFormField label="Description">
+        <UFormField :label="$t('cms.description')">
           <UTextarea :model-value="str('description', ['summary', 'body'])" :rows="4" autoresize class="w-full" @update:model-value="set('description', $event)" />
         </UFormField>
-        <UFormField label="Value" description="A figure shown beside the title, if this row has one.">
+        <UFormField :label="$t('cms.value')" :description="$t('cms.a_figure_shown_beside_the_title_if_this_row_has_one')">
           <UInput :model-value="str('value')" class="w-full" @update:model-value="set('value', $event)" />
         </UFormField>
       </template>
-      <UFormField v-else-if="field === 'icon'" label="Icon" description="A Heroicons name, such as ScaleIcon.">
+      <UFormField v-else-if="field === 'icon'" :label="$t('cms.icon')" :description="$t('cms.a_heroicons_name_such_as_scaleicon')">
         <UInput :model-value="str('icon')" autofocus class="w-full" @update:model-value="set('icon', $event)" />
       </UFormField>
-      <UFormField v-else-if="field === 'image'" label="Image">
+      <UFormField v-else-if="field === 'image'" :label="$t('cms.image')">
         <MediaPicker :organization-id="organizationId" :model-value="recordMedia('image')?.asset_id" :selected-summary="recordMedia('image')" accept="image" @update:model-value="setRecordMedia('image', $event)" />
       </UFormField>
       <template v-else-if="field === 'link'">
-        <UFormField label="Link label">
+        <UFormField :label="$t('cms.link_label')">
           <UInput :model-value="str('label', ['cta_label'])" autofocus class="w-full" @update:model-value="set('label', $event)" />
         </UFormField>
-        <UFormField label="Link URL">
-          <UInput :model-value="str('url', ['cta_url'])" placeholder="/about or https://example.com" class="w-full" @update:model-value="set('url', $event)" />
+        <UFormField :label="$t('cms.link_url')">
+          <UInput :model-value="str('url', ['cta_url'])" :placeholder="$t('cms.about_or_https_example_com')" class="w-full" @update:model-value="set('url', $event)" />
         </UFormField>
       </template>
     </template>
@@ -136,12 +136,12 @@
 import type { MaybeRefOrGetter } from 'vue'
 import {
   reorderTenantPageRecords,
-  TENANT_PAGE_RECORD_NOUNS,
+  tenantPageRecordNouns,
   tenantPageRecordSections,
   tenantPageRecordTitle,
   type TenantPageBlockCollection,
 } from '~/utils/tenant-page-block-sections'
-import { TENANT_PAGE_BLOCK_REGISTRY } from '~/utils/tenant-page-blocks'
+import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
 
 /**
  * One nested collection of one block: its records, and whatever a record holds.
@@ -179,14 +179,14 @@ export function useTenantPageBlockRecords(organizationId: string, pageId: string
   const isLanguage = computed(() => block.value?.type === 'language_reach' && collectionRef.value === 'items')
   const isStep = computed(() => block.value?.type === 'steps' && collectionRef.value === 'items')
   const isFaq = computed(() => block.value?.type === 'faq' && collectionRef.value === 'items')
-  const localeOptions = computed(() => [...(TENANT_PAGE_BLOCK_REGISTRY.language_reach.fields.items?.of?.locale?.options ?? [])])
+  const localeOptions = computed(() => [...(tenantPageBlockRegistry().language_reach.fields.items?.of?.locale?.options ?? [])])
   // The pictures a record holds, as its block's definition declares them.
   const recordPictures = computed(() => {
-    const definition = block.value ? TENANT_PAGE_BLOCK_REGISTRY[block.value.type].fields[collectionRef.value] : undefined
+    const definition = block.value ? tenantPageBlockRegistry()[block.value.type].fields[collectionRef.value] : undefined
     return Object.values(definition?.of ?? {}).flatMap(field => (field.kind === 'media' && field.slot ? [{ slot: field.slot, label: field.label }] : []))
   })
   const noun = computed(() => {
-    const entry = TENANT_PAGE_RECORD_NOUNS[collectionRef.value]
+    const entry = tenantPageRecordNouns()[collectionRef.value]
     const plural = isPerson.value ? 'People' : isFaq.value ? 'Questions' : `${entry.one}s`
     const one = isPerson.value ? 'Person' : isFaq.value ? 'Question' : entry.one
     const add = isPerson.value ? 'Add a person' : isFaq.value ? 'Add a question' : entry.add

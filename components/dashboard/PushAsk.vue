@@ -11,8 +11,8 @@
     </div>
     <UAlert v-if="failure" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="failure" />
     <div class="flex items-center justify-between gap-4 border-t border-default pt-4">
-      <UButton label="Not now" color="neutral" variant="link" :disabled="enabling" @click="emit('done')" />
-      <UButton label="Turn on notifications" size="xl" :loading="enabling" @click="turnOn" />
+      <UButton :label="$t('cms.not_now')" color="neutral" variant="link" :disabled="enabling" @click="emit('done')" />
+      <UButton :label="$t('cms.turn_on_notifications')" size="xl" :loading="enabling" @click="turnOn" />
     </div>
   </div>
 </template>

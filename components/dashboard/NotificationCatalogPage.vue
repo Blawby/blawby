@@ -3,7 +3,7 @@
     Rows preview what each event sends; one event opens at a time with both
     channels beside each other, which is the only way to tell whether they agree.
   -->
-  <DashboardIndexPanel id="notification-catalog" title="Messages" :auto-open="entries[0] ? `${level.path.value}/${entries[0].id}` : null">
+  <DashboardIndexPanel id="notification-catalog" :title="$t('cms.messages')" :auto-open="entries[0] ? `${level.path.value}/${entries[0].id}` : null">
     <UAlert v-if="error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="error" class="mb-6" />
     <EditorNavigationList :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
@@ -11,6 +11,8 @@
 
 <script setup lang="ts">
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
+const { t } = useI18n()
+
 
 const level = useRouteLevel()
 const { entries, error } = await useNotificationCatalog()
@@ -26,10 +28,10 @@ const groups = computed<EditorNavigationGroup[]>(() => {
     to: `${level.path.value}/${entry.id}`,
   })
   return [
-    { id: 'owner', label: 'Owner alerts', items: owner.map(row) },
-    { id: 'guest', label: 'Guest and account', items: guest.map(row) },
+    { id: 'owner', get label() { return t('cms.owner_alerts') }, items: owner.map(row) },
+    { id: 'guest', get label() { return t('cms.guest_and_account') }, items: guest.map(row) },
   ].filter(group => group.items.length)
 })
 
-useSeoMeta({ title: 'Messages | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.messages_blawby'), robots: 'noindex, nofollow' })
 </script>

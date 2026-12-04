@@ -9,7 +9,7 @@
       v-model:editing="editing"
       :title="records.noun.value.plural"
       :items="listItems"
-      :empty-title="`No ${records.noun.value.plural.toLowerCase()} yet`"
+      :empty-title="$t('cms.no_value_1_yet', { value_1: records.noun.value.plural.toLowerCase() })"
       empty-illustration="/images/empty-states/pages.webp"
       :add-label="records.noun.value.add"
       reorderable
@@ -27,7 +27,7 @@
   <DashboardLeafPanel
     v-else
     id="organization-page-block-section"
-    :title="section?.label ?? 'Section'"
+    :title="section?.label ?? $t('cms.section')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :save-label="editor.saveLabel.value"

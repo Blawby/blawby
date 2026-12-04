@@ -1,9 +1,14 @@
-import { HTTPError } from 'nitro'
-import { queryFirst, type DbClient } from '~/server/db'
+import { HTTPError, type H3Event } from 'nitro'
+import { executeBatch, queryFirst, type DbClient } from '~/server/db'
 import { resolveOrganizationFontPreset, type OrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, type SitePalette } from '~/shared/site-palette'
 import { parseSiteRecipe, SITE_RECIPE_KEYS, type SiteRecipe } from '~/shared/site-recipe'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { assertExactCanonicalLocale, publicTenantLocaleNames, readPublicSourceLocale } from '~/server/utils/localization'
+import { platformLocale } from '~/shared/platform-locales'
+import { indexStoredPublicLocalizations, preloadedPublicLocalizations, publicLocalizationsQuery, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
+import { isRecord } from '~/server/utils/type-guards'
 
 export interface OrganizationConfig extends SiteRecipe {
   palette?: SitePalette
@@ -69,23 +74,48 @@ export type PublicConfigRow = ConfigRow & {
 }
 
 /** Canonical public site settings and announcement, shared by API and SSR. */
-export async function getPublicConfig(db: DbClient, organizationId: string, options: { previewAuthorized?: boolean } = {}) {
-  const organization = await queryFirst<PublicConfigRow>(db, `
-    SELECT ${PUBLIC_CONFIG_COLUMNS}, o.default_currency FROM organization o
-     WHERE o.id = ? AND ${publicTenantVisibilitySql('o', options.previewAuthorized)}
-     LIMIT 1
-  `, [organizationId])
+export async function getPublicConfig(event: H3Event, organizationId: string, requestedLocale?: string) {
+  if (organizationId !== event.context.organizationId) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
+  const db = cloudflareEnv(event).db
+  if (!db) throw new HTTPError({ statusCode: 503, statusMessage: 'Database unavailable' })
+  const source = await readPublicSourceLocale(event, db, organizationId)
+  const locale = assertExactCanonicalLocale(requestedLocale ?? source.locale)
+  if (!platformLocale(locale)) throw new HTTPError({ statusCode: 404, statusMessage: 'Application language was not found' })
+  const secondary = locale !== source.locale
+  const publishedLocales = publicTenantLocaleNames(event, organizationId)
+  let published = !secondary || (publishedLocales ? publishedLocales.includes(locale) : null)
+  const preloaded = event.context.tenantConfigRow as (PublicConfigRow & { id: string }) | undefined
+  let organization: PublicConfigRow | null = preloaded?.id === organizationId ? preloaded : null
+  let localizations = secondary ? preloadedPublicLocalizations(event, organizationId, locale) : []
+  const queries = [
+    ...organization ? [] : [{ query: `SELECT ${PUBLIC_CONFIG_COLUMNS}, o.default_currency FROM organization o
+      WHERE o.id = ? AND ${publicTenantVisibilitySql('o', event.context.previewAuthorized === true)} LIMIT 1`, params: [organizationId] }],
+    ...published === null ? [{ query: "SELECT status FROM organization_locales WHERE organization_id = ? AND locale = ?", params: [organizationId, locale] }] : [],
+    ...localizations ? [] : [publicLocalizationsQuery(organizationId, locale, true)],
+  ]
+  if (queries.length) {
+    const rows = await executeBatch(db, queries, { operation: 'Read localized public configuration' })
+    let index = 0
+    if (!organization) organization = rows[index++]?.results[0] as PublicConfigRow | undefined ?? null
+    if (published === null) published = (rows[index++]?.results[0] as { status: string } | undefined)?.status === 'published'
+    if (!localizations) localizations = rows[index]!.results as StoredPublicLocalizationRow[]
+  }
   if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
-  return publicConfigFromRow(organization)
+  const words = secondary
+    ? published ? indexStoredPublicLocalizations(localizations ?? []).find(item => item.resourceType === 'organization' && item.resourceId === organizationId)?.values.announcement ?? {} : {}
+    : undefined
+  return publicConfigFromRow(organization, isRecord(words) ? words : undefined)
 }
 
-export function publicConfigFromRow(organization: PublicConfigRow) {
+export function publicConfigFromRow(organization: PublicConfigRow, words?: Record<string, unknown>) {
   const parsedAnnouncement = organization.announcement_json ? JSON.parse(organization.announcement_json) : null
-  const announcement = parsedAnnouncement && parsedAnnouncement.enabled === true
+  const translated = (field: 'headline' | 'description' | 'cta_label') => words === undefined
+    ? parsedAnnouncement[field] ?? null : typeof words[field] === 'string' ? words[field] : null
+  const announcement = parsedAnnouncement && parsedAnnouncement.enabled === true && (words === undefined || translated('headline'))
     ? {
-        headline: parsedAnnouncement.headline ?? null,
-        description: parsedAnnouncement.description ?? null,
-        cta_label: parsedAnnouncement.cta_label ?? null,
+        headline: translated('headline'),
+        description: translated('description'),
+        cta_label: translated('cta_label'),
         cta_url: parsedAnnouncement.cta_url ?? null,
         dismissible: parsedAnnouncement.dismissible ?? true,
         format: parsedAnnouncement.format === 'banner' ? 'banner' : 'modal',

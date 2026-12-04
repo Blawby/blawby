@@ -1,6 +1,6 @@
 <template>
  <!-- Personal has no organization of its own, so availability starts by naming one. Inside an organization, Account settings opens that organization's availability directly. -->
- <DashboardIndexPanel id="availability-organizations" title="Profile & availability">
+ <DashboardIndexPanel id="availability-organizations" :title="$t('cms.profile_availability')">
   <EditorNavigationList :groups="groups" />
  </DashboardIndexPanel>
 </template>

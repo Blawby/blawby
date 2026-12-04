@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel
     id="product-guests"
-    title="Number of guests"
-    lead="How many guests can stay comfortably?"
+    :title="$t('cms.number_of_guests')"
+    :lead="$t('cms.how_many_guests_can_stay_comfortably')"
     desktop-cancel
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
@@ -11,7 +11,7 @@
     @save="p.save"
   >
     <div v-if="p.product.value && !p.loadError.value" class="flex items-center justify-between gap-8 py-6">
-      <label for="stay-guests" class="text-lg text-highlighted">Guests</label>
+      <label for="stay-guests" class="text-lg text-highlighted">{{ $t('cms.guests') }}</label>
       <UInputNumber
         id="stay-guests"
         :model-value="Number(p.form.max_guests)"
@@ -23,7 +23,7 @@
         :decrement="{ color: 'neutral', variant: 'outline', class: 'rounded-full' }"
         variant="none"
         class="w-36"
-        aria-label="Guests"
+        :aria-label="$t('cms.guests')"
         @update:model-value="p.form.max_guests = $event == null ? '' : String($event)"
       />
     </div>

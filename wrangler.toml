@@ -8,6 +8,10 @@ compatibility_flags = ["nodejs_compat_v2", "nodejs_compat_populate_process_env",
 # isolate over its limit and killed whatever was still streaming (MCP listen
 # streams). Minified it is 23.8M characters and the idle heap 78 MB.
 minify = true
+# Cloudflare refuses source maps over 60 MiB. The bundled translation catalogs
+# took the generated map to 70 MB (43 MB of it embedded sources), so deploys
+# failed. Minification keeps function names, which is what stack traces read.
+upload_source_maps = false
 
 # D1 lives in WNAM and every statement is a round trip to it. Smart placement
 # never moved execution (every request reported cf-placement local-*), so a

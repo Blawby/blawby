@@ -1,5 +1,5 @@
 import type englishManifest from "../i18n/locales/en"
-import { platformLocale } from "../shared/platform-locales"
+import { platformText } from "../shared/platform-locales"
 
 export type OrganizationVertical =
   | "restaurant"
@@ -217,20 +217,6 @@ const ROUTES: Record<OrganizationVertical, Pick<VerticalCopy, Route>> = {
   agency: { ctaRoute: "/contact", reservationExploreRoute: "/blog" },
 }
 
-// Catalog messages use vue-i18n's syntax: `{name}` placeholders and
-// `one | other` plural forms chosen the way vue-i18n chooses them.
-function format(message: string, params: Record<string, string | number>): string {
-  const forms = message.split(" | ")
-  const count = typeof params.count === "number" ? Math.abs(params.count) : null
-  const form = forms.length === 1 || count === null
-    ? forms[0]!
-    : forms.length === 2 ? forms[count === 1 ? 0 : 1]! : forms[Math.min(count, 2)]!
-  return form.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name: string) => {
-    if (!(name in params)) throw new Error(`Vertical copy message "${message}" needs the "${name}" parameter.`)
-    return String(params[name])
-  })
-}
-
 export function normalizeVertical(vertical: string | null | undefined): string {
   // `organizations.vertical` is NOT NULL (organizations_vertical_check in server/db/schema.ts).
   // Every caller already gates on the site being loaded before calling this,
@@ -243,23 +229,18 @@ export function normalizeVertical(vertical: string | null | undefined): string {
   return vertical
 }
 
-export function getVerticalLabel(vertical: string | null | undefined): string {
+export function getVerticalLabel(vertical: string | null | undefined, locale = 'en'): string {
   const v = normalizeVertical(vertical)
-  if (v === "service") return "Legal Services"
-  if (v === "experience") return "Experience"
-  if (v === "restaurant") return "Restaurant"
-  if (v === "lodging") return "Vacation rental"
-  if (v === "agency") return "Agency"
-  return "Business"
+  const kind = ALL_VERTICALS.includes(v as OrganizationVertical) ? v : 'business'
+  return platformText(locale, `cms_metadata.workspace.${kind}`)
 }
 
 export function getVerticalCopy(vertical: string | null | undefined, locale: string = "en"): VerticalCopy {
   const v = normalizeVertical(vertical)
   if (!Object.hasOwn(KEYS, v)) throw new Error(`getVerticalCopy() has no copy for vertical "${v}".`)
-  const catalog = platformLocale(locale)
-  if (!catalog) throw new Error(`getVerticalCopy() has no platform catalog for locale "${locale}".`)
+  const t = (key: string, values: Record<string, string | number> = {}) => platformText(locale, key, values)
   const keys = KEYS[v as OrganizationVertical]
-  const text = (key: CatalogKey) => catalog.messages[key]!
+  const text = (key: CatalogKey) => t(key)
   return {
     ...ROUTES[v as OrganizationVertical],
     assigneeLabel: text(keys.assigneeLabel),
@@ -273,9 +254,9 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     reservationExploreLabel: text(keys.reservationExploreLabel),
     experiencesPageTitle: text(keys.experiencesPageTitle),
     staysPageTitle: text(keys.staysPageTitle),
-    locationGroupLine: (count: number) => format(text(keys.locationGroupLine), { count }),
+    locationGroupLine: (count: number) => t(keys.locationGroupLine, { count }),
     otherLocationsHeading: text(keys.otherLocationsHeading),
-    seoReservationDescription: (name: string) => format(text(keys.seoReservationDescription), { name }),
+    seoReservationDescription: (name: string) => t(keys.seoReservationDescription, { name }),
     findUsKicker: text(keys.findUsKicker),
     visitLocationCta: text(keys.visitLocationCta),
     guestReviewsLabel: text(keys.guestReviewsLabel),
@@ -296,8 +277,8 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     guestsLabelPlural: text(keys.guestsLabelPlural),
     goodToKnowKicker: text(keys.goodToKnowKicker),
     locationLabel: text(keys.locationLabel),
-    thankYouLabel: (name: string) => format(text(keys.thankYouLabel), { name }),
-    callUsLabel: (phone: string) => format(text(keys.callUsLabel), { phone }),
+    thankYouLabel: (name: string) => t(keys.thankYouLabel, { name }),
+    callUsLabel: (phone: string) => t(keys.callUsLabel, { phone }),
   }
 }
 

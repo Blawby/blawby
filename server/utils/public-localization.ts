@@ -7,7 +7,7 @@ import {
   type LocalizedResourceType,
   type LocalizedValues,
 } from '~/server/utils/localization-registry'
-import { PRODUCT_DETAIL_FIELDS, projectStayAlarmDetails, type ProductKind } from '~/shared/product-details'
+import { allProductDetailFields, projectStayAlarmDetails, type ProductKind } from '~/shared/product-details'
 import { isStayAmenityAnswers } from '~/shared/stay-listing'
 import { HTTPError, type H3Event } from 'nitro'
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
@@ -44,16 +44,16 @@ export async function loadExactPublicLocalizations(
   return indexStoredPublicLocalizations(await queryAll<StoredPublicLocalizationRow>(db, query, params))
 }
 
-export function publicLocalizationsQuery(organizationId: string | { sql: string }, locale: string, shell = false): BatchQuery {
+export function publicLocalizationsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }, shell = false): BatchQuery {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   return { query: `
     SELECT rl.resource_type, rl.resource_id, rl.locale, rl.values_json, rl.route_path, p.kind AS product_kind
       FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
       LEFT JOIN products p ON rl.resource_type = 'product' AND p.id = rl.resource_id AND p.organization_id = rl.organization_id
-     WHERE rl.organization_id = ${organization} AND rl.locale = ?
+     WHERE rl.organization_id = ${organization} AND rl.locale = ${typeof locale === 'string' ? '?' : locale.sql}
        ${shell ? "AND rl.resource_type IN ('organization', 'business_location')" : ''}
      ORDER BY rl.resource_type, rl.resource_id
-  `, params: [...(typeof organizationId === 'string' ? [organizationId] : []), locale] }
+  `, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(typeof locale === 'string' ? [locale] : [])] }
 }
 
 export function preloadedPublicLocalizations(event: H3Event, organizationId: string, locale: string) {
@@ -92,7 +92,7 @@ export function projectExactLocalizedResource<T extends { id: string }>(
   }
   const definition = RESOURCE_LOCALIZATION_REGISTRY[resourceType]
   const canonicalDetails = (canonical as { details?: unknown }).details
-  const unlocalizedDetails = Object.fromEntries(PRODUCT_DETAIL_FIELDS.filter(field => !field.localizable).flatMap(field =>
+  const unlocalizedDetails = Object.fromEntries(allProductDetailFields().filter(field => !field.localizable).flatMap(field =>
     isRecord(canonicalDetails) && Object.hasOwn(canonicalDetails, field.key) ? [[field.key, canonicalDetails[field.key]]] : []))
   // Clearing a field is the empty state of its declared type. A map of
   // translated attributes empties to a map with nothing in it: "this product

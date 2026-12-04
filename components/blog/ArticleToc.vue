@@ -1,10 +1,10 @@
 <template>
-  <nav v-if="headings.length" aria-label="On this page" :class="collapsible ? 'rounded-xl border border-default p-4 text-sm' : 'sticky top-28 text-sm'">
+  <nav v-if="headings.length" :aria-label="$t('cms.on_this_page')" :class="collapsible ? 'rounded-xl border border-default p-4 text-sm' : 'sticky top-28 text-sm'">
     <button v-if="collapsible" type="button" class="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold text-default focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" :aria-expanded="expanded" :aria-controls="listId" @click="expanded = !expanded">
-      On this page
+      {{ $t('cms.on_this_page') }}
       <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
     </button>
-    <p v-else class="mb-3 font-semibold text-default">On this page</p>
+    <p v-else class="mb-3 font-semibold text-default">{{ $t('cms.on_this_page') }}</p>
     <ul :id="listId" class="space-y-1" :class="collapsible && !expanded ? 'hidden' : ''">
       <li v-for="heading in headings" :key="heading.id">
         <a

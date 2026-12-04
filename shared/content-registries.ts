@@ -1,4 +1,4 @@
-import { CONTENT_BLOCK_TEXT_FIELDS, TENANT_PAGE_BLOCK_REGISTRY, type LocalizedContentFieldSegment, type TenantPageBlockType, type TenantPageField } from '../utils/tenant-page-blocks'
+import { CONTENT_BLOCK_TEXT_FIELDS, tenantPageBlockRegistry, type LocalizedContentFieldSegment, type TenantPageBlockType, type TenantPageField } from '../utils/tenant-page-blocks'
 import { PRICING_CALCULATOR_SCHEMA } from '../utils/pricing-calculator'
 import { isRecord } from '../utils/api-clients'
 
@@ -37,10 +37,10 @@ export const PUBLICATION_CONTENT_BLOCK_LOCALIZED_FIELDS = Object.fromEntries(
   PUBLICATION_CONTENT_BLOCK_TYPES.map(type => [type, CONTENT_BLOCK_TEXT_FIELDS[type].map(field => field.path)]),
 ) as unknown as Record<PublicationContentBlockType, ReadonlyArray<readonly LocalizedContentFieldSegment[]>>
 
-export const CONTENT_BLOCK_TYPES = Object.keys(TENANT_PAGE_BLOCK_REGISTRY) as readonly TenantPageBlockType[]
+export const CONTENT_BLOCK_TYPES = Object.keys(tenantPageBlockRegistry()) as readonly TenantPageBlockType[]
 
 /** The block types a site page may hold: an article-only block names no page type. */
-export const PAGE_CONTENT_BLOCK_TYPES = CONTENT_BLOCK_TYPES.filter(type => TENANT_PAGE_BLOCK_REGISTRY[type].allowedPageTypes.length > 0)
+export const PAGE_CONTENT_BLOCK_TYPES = CONTENT_BLOCK_TYPES.filter(type => tenantPageBlockRegistry()[type].allowedPageTypes.length > 0)
 
 export type ContentBlockType = TenantPageBlockType
 
@@ -67,7 +67,7 @@ function fieldsSchema(fields: Readonly<Record<string, TenantPageField>>): Record
 }
 
 const blockDataDefinitions = Object.fromEntries(
-  CONTENT_BLOCK_TYPES.map(type => [`content_${type}`, fieldsSchema(TENANT_PAGE_BLOCK_REGISTRY[type].fields)]),
+  CONTENT_BLOCK_TYPES.map(type => [`content_${type}`, fieldsSchema(tenantPageBlockRegistry()[type].fields)]),
 )
 
 export function contentBlockDataSchema(type: ContentBlockType) {

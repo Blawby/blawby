@@ -1,15 +1,15 @@
 <template>
-  <UModal v-model:open="open" title="Select nights" :dismissible="!pending">
+  <UModal v-model:open="open" :title="$t('cms.select_nights')" :dismissible="!pending">
     <template #body>
       <UAlert v-if="error" class="mb-4" color="error" variant="soft" :description="error" />
       <form :id="formId" class="grid gap-5 sm:grid-cols-2" novalidate @submit.prevent="submit">
-        <UFormField label="Start night"><UInput v-model="startNight" type="date" :min="firstNight" class="w-full" /></UFormField>
-        <UFormField label="End night (optional)"><UInput v-model="endNight" type="date" :min="firstNight" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.start_night')"><UInput v-model="startNight" type="date" :min="firstNight" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.end_night_optional')"><UInput v-model="endNight" type="date" :min="firstNight" class="w-full" /></UFormField>
       </form>
     </template>
     <template #footer>
-      <UButton label="Cancel" color="neutral" variant="link" :disabled="pending" @click="open = false" />
-      <UButton label="Edit selected nights" color="neutral" type="submit" :form="formId" :loading="pending" />
+      <UButton :label="$t('cms.cancel')" color="neutral" variant="link" :disabled="pending" @click="open = false" />
+      <UButton :label="$t('cms.edit_selected_nights')" color="neutral" type="submit" :form="formId" :loading="pending" />
     </template>
   </UModal>
 </template>
@@ -19,6 +19,8 @@ import { parseDate, type CalendarDate } from '@internationalized/date'
 import { STAY_CALENDAR_DAYS } from '~/shared/bookings'
 import { getErrorMessage } from '~/utils/errors'
 import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -45,7 +47,7 @@ watch(open, (show) => {
 async function submit() {
   if (pending.value) return
   if (!isValidCalendarDate(startNight.value) || (endNight.value && !isValidCalendarDate(endNight.value))) {
-    error.value = 'Choose valid start and end nights.'
+    error.value = t('cms.choose_valid_start_and_end_nights')
     return
   }
   if (startNight.value < props.firstNight) {
@@ -56,7 +58,7 @@ async function submit() {
   const end = parseDate(endNight.value || startNight.value)
   const difference = end.compare(start)
   if (difference < 0 || difference >= STAY_CALENDAR_DAYS) {
-    error.value = `Choose an end night on or after the start, with at most ${STAY_CALENDAR_DAYS} nights.`
+    error.value = t('cms.choose_an_end_night_on_or_after_the_start_with_at_most', { value_1: STAY_CALENDAR_DAYS })
     return
   }
 
@@ -65,7 +67,7 @@ async function submit() {
     error.value = await props.select(start, end) ?? ''
     if (!error.value) open.value = false
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'The selected nights could not be shown.')
+    error.value = getErrorMessage(cause, t('cms.the_selected_nights_could_not_be_shown'))
   } finally {
     pending.value = false
   }

@@ -1,17 +1,22 @@
 <template>
   <DashboardIndexPanel id="product-booking" :title="p.sectionLabels.booking" :auto-open="groups[0]?.items[0]?.to ?? null">
-    <DashboardEmptyState v-if="p.loadError.value" :failure="p.loadError.value" title="Booking settings could not be loaded" :description="p.loadError.value" />
+    <DashboardEmptyState v-if="p.loadError.value" :failure="p.loadError.value" :title="$t('cms.booking_settings_could_not_be_loaded')" :description="p.loadError.value" />
     <EditorNavigationList v-else :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
 </template>
 
 <script setup lang="ts">
+
+
 import EditorNavigationList, { type EditorNavigationGroup, type EditorNavigationItem } from '~/components/dashboard/EditorNavigationList.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { formQuestionsSummary } from '~/utils/form-question-editing'
 import { noticeSummary } from '~/shared/availability-settings'
 import { formatMinorAmount } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
@@ -22,7 +27,7 @@ const legal = computed(() => p.product.value?.kind === 'service')
 const table = computed(() => p.product.value?.kind === 'table')
 const to = (name: string) => router.resolve({ path: `${level.path.value}/${name}`, query: route.query }).fullPath
 const row = (id: string, label: string, summary: string, icon?: string) => ({ id, label, summary, icon, to: to(id) })
-const availability = () => ({ id: 'availability', label: 'Availability', summary: `Add or change ${legal.value ? 'consultation' : 'bookable'} times in Calendar`, icon: 'i-lucide-calendar-days', to: router.resolve({ path: `/dashboard/${route.params.org_slug}/calendar`, query: { product_id: p.product.value?.id, location_id: typeof route.query.location_id === 'string' ? route.query.location_id : undefined } }).fullPath })
+const availability = () => ({ id: 'availability', get label() { return t('cms.availability') }, get summary() { return t('cms.add_or_change_value_1_times_in_calendar', { value_1: legal.value ? t('cms.consultation') : t('cms.bookable') }) }, icon: 'i-lucide-calendar-days', to: router.resolve({ path: `/dashboard/${route.params.org_slug}/calendar`, query: { product_id: p.product.value?.id, location_id: typeof route.query.location_id === 'string' ? route.query.location_id : undefined } }).fullPath })
 const groups = computed<EditorNavigationGroup[]>(() => {
   const config = p.product.value?.booking
   const copy = p.bookingCopy.value
@@ -36,7 +41,7 @@ const groups = computed<EditorNavigationGroup[]>(() => {
       : row('duration', 'Duration', config.duration_minutes ? `${config.duration_minutes} minutes` : 'Choose a duration'),
     ...(p.managesCatalog.value ? [p.product.value?.kind === 'experience' || legal.value
       ? row('location', 'Meeting format', config.held_online ? legal.value ? 'Online consultations available' : 'Online booking available' : p.product.value!.locations.length ? legal.value ? 'At assigned offices' : 'At physical locations' : legal.value ? 'No offices assigned' : 'No physical locations assigned')
-      : p.locationId.value ? { id: 'location', label: 'Meeting location', summary: p.location.value?.title ?? '' } : row('location', 'Meeting location', config.held_online ? 'Online' : 'Not set')] : []),
+      : p.locationId.value ? { id: 'location', get label() { return t('cms.meeting_location') }, summary: p.location.value?.title ?? '' } : row('location', 'Meeting location', config.held_online ? 'Online' : 'Not set')] : []),
     row('capacity', legal.value ? 'Client limit' : 'Guest limit', config.default_capacity === null ? `No ${copy.guestLabel} limit` : config.default_capacity === 1 ? `One ${copy.guestLabel} per ${occurrence}` : config.default_capacity === 0 ? `Closed to new ${copy.guestsLabelPlural}` : `Up to ${config.default_capacity} ${copy.guestsLabelPlural} per ${occurrence}`),
     row('party', 'Party size', config.party_size_min === null && config.party_size_max === null ? 'Any party the times have room for'
       : config.party_size_max === null ? `${config.party_size_min} or more` : `${config.party_size_min ?? 1} to ${config.party_size_max}`, 'i-lucide-users'),
@@ -44,11 +49,11 @@ const groups = computed<EditorNavigationGroup[]>(() => {
     ...(p.managesCatalog.value ? [row('assignment', copy.assigneeLabel, p.assignmentSummary.value, 'i-lucide-user-round')] : []),
     row('confirmation', 'Confirmation', config.confirmation_mode === 'instant' ? 'Confirm automatically' : 'Review each request'),
     row('notice', 'Advance notice', noticeSummary(config.advance_notice_minutes), 'i-lucide-alarm-clock'),
-    row('questions', 'Questions', formQuestionsSummary(config.questions), 'i-lucide-message-square-text'),
+    row('questions', 'Questions', formQuestionsSummary(config.questions, presentationLocale.value), 'i-lucide-message-square-text'),
     ...((p.product.value?.kind === 'experience' || legal.value ? config.scheduling_mode === 'provider' : config.held_online)
-      ? [{ id: 'hours', icon: 'i-lucide-clock', label: 'Bookable times', summary: `The ${copy.assigneeNoun}'s working hours`, to: config.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${config.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team` }]
+      ? [{ id: 'hours', icon: 'i-lucide-clock', get label() { return t('cms.bookable_times') }, get summary() { return t('cms.the_value_1_s_working_hours', { value_1: copy.assigneeNoun }) }, to: config.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${config.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team` }]
       : []),
-    ...(table.value && tableLocation ? [{ id: 'hours', icon: 'i-lucide-store', label: 'Bookable times', summary: `${tableLocation.title}'s opening hours, special hours and closures`, to: `/dashboard/${route.params.org_slug}/locations/${tableLocation.slug}/hours` }] : []),
+    ...(table.value && tableLocation ? [{ id: 'hours', icon: 'i-lucide-store', get label() { return t('cms.bookable_times') }, get summary() { return t('cms.value_1_s_opening_hours_special_hours_and_closures', { value_1: tableLocation.title }) }, to: `/dashboard/${route.params.org_slug}/locations/${tableLocation.slug}/hours` }] : []),
     // Defaults above belong to the offering; weekly times belong to the chosen physical location.
     ...(!table.value && route.query.location_id !== 'online' && (!config.held_online || p.product.value?.kind === 'experience' && (p.locationId.value || p.product.value.locations.length))
       ? p.product.value?.kind === 'experience' ? [

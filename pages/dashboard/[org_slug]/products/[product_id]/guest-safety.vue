@@ -1,5 +1,5 @@
 <template>
-  <DashboardIndexPanel id="product-guest-safety" title="Guest safety" lead="These safety details appear on your listing." column="leaf">
+  <DashboardIndexPanel id="product-guest-safety" :title="$t('cms.guest_safety')" :lead="$t('cms.these_safety_details_appear_on_your_listing')" column="leaf">
     <template v-if="level.child.value" #leading>
       <DashboardNavbarLeading :to="router.resolve({ path: level.path.value, query: route.query }).fullPath" :disabled="p.saving.value" />
     </template>
@@ -16,22 +16,26 @@
 <script setup lang="ts">
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_SAFETY_SECTIONS, staySafetyLines, stayAlarmLines, type StaySafetySection } from '~/shared/stay-safety'
+import { staySafetySections, staySafetyLines, stayAlarmLines, type StaySafetySection } from '~/shared/stay-safety'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
 const level = useRouteLevel()
 const route = useRoute()
 const router = useRouter()
-const groups = computed<EditorNavigationGroup[]>(() => [{ id: 'guest-safety', items: (Object.keys(STAY_SAFETY_SECTIONS) as StaySafetySection[]).map((section) => {
+const groups = computed<EditorNavigationGroup[]>(() => [{ id: 'guest-safety', items: (Object.keys(staySafetySections(registryLocale.value)) as StaySafetySection[]).map((section) => {
   const product = p.product.value
   const lines = product ? [
-    ...staySafetyLines(product.details, { section, includeNo: true }),
-    ...(section === 'devices' ? stayAlarmLines(product.stay!.amenity_answers, product.details) : []),
+    ...staySafetyLines(product.details, { section, includeNo: true }, registryLocale.value),
+    ...(section === 'devices' ? stayAlarmLines(product.stay!.amenity_answers, product.details, undefined, registryLocale.value) : []),
   ] : []
-  return { id: section, label: STAY_SAFETY_SECTIONS[section].label, summary: lines.join('\n') || 'Not provided', placeholder: !lines.length, to: p.sectionPath(`guest-safety/${section}`) }
+  return { id: section, label: staySafetySections(registryLocale.value)[section].label, get summary() { return lines.join('\n') || t('cms.not_provided') }, placeholder: !lines.length, to: p.sectionPath(`guest-safety/${section}`) }
 }) }])
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && p.product.value.kind !== 'stay') showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (p.product.value && !p.loadError.value && p.product.value.kind !== 'stay') showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 </script>

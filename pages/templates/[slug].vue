@@ -1,44 +1,44 @@
 <template>
   <div class="template-page">
     <Teleport to="body">
-      <div v-if="isDemoPreviewOpen" ref="previewDialogRef" class="template-preview" role="dialog" aria-modal="true" :aria-label="`${template.displayName} template demo preview`">
+      <div v-if="isDemoPreviewOpen" ref="previewDialogRef" class="template-preview" role="dialog" aria-modal="true" :aria-label="$t('cms.value_1_template_demo_preview', { value_1: template.displayName })">
         <div class="template-preview__bar">
-          <button ref="closePreviewButtonRef" type="button" class="template-preview__close" aria-label="Close demo preview" @click="closeDemoPreview">
+          <button ref="closePreviewButtonRef" type="button" class="template-preview__close" :aria-label="$t('cms.close_demo_preview')" @click="closeDemoPreview">
             <PlatformIcon name="x" class="size-5" />
           </button>
-          <img v-if="template.logoUrl" :src="template.logoUrl" width="32" height="32" :alt="`${template.displayName} logo`" class="template-preview__logo">
+          <img v-if="template.logoUrl" :src="template.logoUrl" width="32" height="32" :alt="$t('cms.value_1_logo', { value_1: template.displayName })" class="template-preview__logo">
           <div class="template-preview__name">
             <p>{{ template.displayName }}</p>
             <span>{{ template.priceLabel }}</span>
           </div>
           <PlatformAccountCta :to="template.ctaTo" :label="template.ctaLabel" size="md" class="template-preview__start" />
         </div>
-        <iframe :src="demoUrl" class="template-preview__site" :title="`${template.displayName} template live demo`" />
+        <iframe :src="demoUrl" class="template-preview__site" :title="$t('cms.value_1_template_live_demo', { value_1: template.displayName })" />
       </div>
     </Teleport>
 
     <div :inert="isDemoPreviewOpen">
       <section v-if="isNclsShowcase" class="theme-intro theme-intro--law">
         <div class="theme-intro__copy">
-          <NuxtLink to="/templates" class="theme-back">← All templates</NuxtLink>
-          <p class="theme-eyebrow">{{ template.displayName }} / Websites for lawyers</p>
+          <NuxtLink to="/templates" class="theme-back">{{ $t('cms.all_templates') }}</NuxtLink>
+          <p class="theme-eyebrow">{{ $t('cms.value_1_websites_for_lawyers', { value_1: template.displayName }) }}</p>
           <h1>{{ template.tagline }}</h1>
           <p class="theme-intro__summary">{{ template.summary }}</p>
           <div class="theme-actions">
             <PlatformAccountCta :to="template.ctaTo" :label="template.ctaLabel" size="xl" class="theme-start" />
-            <button type="button" class="theme-text-action" @click="openDemoPreview">View live customer site <span aria-hidden="true">↗</span></button>
+            <button type="button" class="theme-text-action" @click="openDemoPreview"><i18n-t keypath="cms.view_live_customer_site_content_1" scope="global"><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></button>
           </div>
           <p class="theme-note">{{ template.priceLabel }}</p>
         </div>
         <figure class="theme-intro__painting">
-          <img :src="template.artworkUrl" width="1122" height="1402" alt="A warmly lit law office, painted in indigo and coral" fetchpriority="high" decoding="async">
+          <img :src="template.artworkUrl" width="1122" height="1402" :alt="$t('cms.a_warmly_lit_law_office_painted_in_indigo_and_coral')" fetchpriority="high" decoding="async">
         </figure>
       </section>
 
       <section v-else class="theme-intro theme-intro--saya">
         <div class="theme-intro__top">
           <div>
-            <NuxtLink to="/templates" class="theme-back">← All templates</NuxtLink>
+            <NuxtLink to="/templates" class="theme-back">{{ $t('cms.all_templates') }}</NuxtLink>
             <p class="theme-eyebrow">{{ template.displayName }} / {{ template.supportedVerticals.join(', ') }}</p>
             <h1>{{ template.tagline }}</h1>
           </div>
@@ -46,40 +46,40 @@
             <p class="theme-intro__summary">{{ template.summary }}</p>
             <div class="theme-actions">
               <PlatformAccountCta :to="template.ctaTo" :label="template.ctaLabel" size="xl" class="theme-start" />
-              <button type="button" class="theme-text-action" @click="openDemoPreview">View live demo <span aria-hidden="true">↗</span></button>
-              <NuxtLink to="/lodging" class="theme-text-action">Explore lodging websites <span aria-hidden="true">↗</span></NuxtLink>
+              <button type="button" class="theme-text-action" @click="openDemoPreview"><i18n-t keypath="cms.view_live_demo_content_1" scope="global"><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></button>
+              <NuxtLink to="/lodging" class="theme-text-action"><i18n-t keypath="cms.explore_lodging_websites_content_1" scope="global"><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></NuxtLink>
             </div>
             <p class="theme-note">{{ template.priceLabel }}</p>
           </div>
         </div>
         <figure class="theme-saya-preview">
-          <img :src="template.previewImageUrl" width="2048" height="1340" alt="Kikuzuki restaurant’s Saya website, with its menu, experiences, and location links" fetchpriority="high" decoding="async" class="theme-saya-preview__desktop">
-          <img src="/images/products/pottery-phone.png" width="946" height="1884" alt="Pottery House Krabi’s Saya website on a phone" decoding="async" class="theme-saya-preview__phone">
-          <figcaption>Real places, made with Saya. Kikuzuki & Pottery House Krabi.</figcaption>
+          <img :src="template.previewImageUrl" width="2048" height="1340" :alt="$t('cms.kikuzuki_restaurant_s_saya_website_with_its_menu_experiences_and_location_links')" fetchpriority="high" decoding="async" class="theme-saya-preview__desktop">
+          <img src="/images/products/pottery-phone.png" width="946" height="1884" :alt="$t('cms.pottery_house_krabi_s_saya_website_on_a_phone')" decoding="async" class="theme-saya-preview__phone">
+          <figcaption>{{ $t('cms.real_places_made_with_saya_kikuzuki_pottery_house_krabi') }}</figcaption>
         </figure>
       </section>
 
       <section class="theme-story" :class="{ 'theme-story--law': isNclsShowcase }">
         <div class="theme-story__heading">
-          <p class="theme-eyebrow">{{ isNclsShowcase ? 'Built around your practice' : 'A welcome that feels like you' }}</p>
-          <h2>{{ isNclsShowcase ? 'Make the first step\nfeel straightforward.' : 'Tell the story\nbehind the visit.' }}</h2>
+          <p class="theme-eyebrow">{{ isNclsShowcase ? $t('cms.built_around_your_practice') : $t('cms.a_welcome_that_feels_like_you') }}</p>
+          <h2>{{ isNclsShowcase ? $t('cms.make_the_first_step_feel_straightforward') : $t('cms.tell_the_story_behind_the_visit') }}</h2>
         </div>
         <p class="theme-story__body">{{ template.description }}</p>
         <figure v-if="isNclsShowcase" class="theme-customer">
           <button type="button" :aria-label="template.demoLabel" @click="openDemoPreview">
-            <img :src="template.previewImageUrl" width="2048" height="1466" alt="North Carolina Legal Services’ live Blawby website, with a clear consultation call to action" loading="lazy" decoding="async">
+            <img :src="template.previewImageUrl" width="2048" height="1466" :alt="$t('cms.north_carolina_legal_services_live_blawby_website_with_a_clear_consultation_call')" loading="lazy" decoding="async">
           </button>
-          <figcaption><span>North Carolina Legal Services · A live customer website built with Blawby.</span><button type="button" class="theme-text-action" @click="openDemoPreview">Explore the site <span aria-hidden="true">↗</span></button></figcaption>
+          <figcaption><span>{{ $t('cms.north_carolina_legal_services_a_live_customer_website_built_with_blawby') }}</span><button type="button" class="theme-text-action" @click="openDemoPreview"><i18n-t keypath="cms.explore_the_site_content_1" scope="global"><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></button></figcaption>
         </figure>
         <figure v-else class="theme-story__art">
-          <img :src="template.artworkUrl" width="1536" height="1024" alt="Food and hands-on craft, painted in warm coral and indigo" loading="lazy" decoding="async">
+          <img :src="template.artworkUrl" width="1536" height="1024" :alt="$t('cms.food_and_hands_on_craft_painted_in_warm_coral_and_indigo')" loading="lazy" decoding="async">
         </figure>
       </section>
 
       <section class="theme-features">
         <div class="theme-features__intro">
-          <p class="theme-eyebrow">Made for your day to day</p>
-          <h2>{{ isNclsShowcase ? 'A website with\nyour clients in mind.' : 'The details that\nbring people in.' }}</h2>
+          <p class="theme-eyebrow">{{ $t('cms.made_for_your_day_to_day') }}</p>
+          <h2>{{ isNclsShowcase ? $t('cms.a_website_with_your_clients_in_mind') : $t('cms.the_details_that_bring_people_in') }}</h2>
         </div>
         <ol class="theme-features__list">
           <li v-for="(feature, index) in template.features" :key="feature.label">
@@ -91,23 +91,23 @@
 
       <section class="theme-included">
         <div>
-          <p class="theme-eyebrow">Your starting point</p>
-          <h2>Ready to make yours.</h2>
-          <p>Both templates are included on every plan. Add your own domain on Growth or Business. Payment features require Business and provider setup.</p>
-          <NuxtLink to="/pricing" class="theme-text-action">See plans and what’s included <span aria-hidden="true">↗</span></NuxtLink>
+          <p class="theme-eyebrow">{{ $t('cms.your_starting_point') }}</p>
+          <h2>{{ $t('cms.ready_to_make_yours') }}</h2>
+          <p>{{ $t('cms.both_templates_are_included_on_every_plan_add_your_own_domain_on') }}</p>
+          <NuxtLink to="/pricing" class="theme-text-action"><i18n-t keypath="cms.see_plans_and_what_s_included_content_1" scope="global"><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></NuxtLink>
         </div>
         <ul><li v-for="item in template.included" :key="item">{{ item }}</li></ul>
       </section>
 
       <section class="theme-connect">
         <div>
-          <p class="theme-eyebrow">Keep it current</p>
-          <h2>Your next update<br>starts with a conversation.</h2>
-          <p>Use the dashboard, or connect ChatGPT, Claude, or another compatible AI app to run your business with Blawby.</p>
-          <NuxtLink to="/plugin" class="theme-text-action">Explore AI agent <span aria-hidden="true">↗</span></NuxtLink>
+          <p class="theme-eyebrow">{{ $t('cms.keep_it_current') }}</p>
+          <h2>{{ $t('cms.your_next_update') }}<br>{{ $t('cms.starts_with_a_conversation') }}</h2>
+          <p>{{ $t('cms.use_the_dashboard_or_connect_chatgpt_claude_or_another_compatible_ai_app') }}</p>
+          <NuxtLink to="/plugin" class="theme-text-action"><i18n-t keypath="cms.explore_ai_agent_content_1" scope="global"><template #content_1><span aria-hidden="true">↗</span></template></i18n-t></NuxtLink>
         </div>
         <div class="theme-connect__start">
-          <p>Start with {{ template.displayName }}.<br>Make it your own.</p>
+          <p>{{ $t('cms.start_with_value_1', { value_1: template.displayName }) }}<br>{{ $t('cms.make_it_your_own') }}</p>
           <PlatformAccountCta :to="template.ctaTo" :label="template.ctaLabel" size="xl" class="theme-start" />
           <button type="button" class="theme-text-action" @click="openDemoPreview">{{ template.demoLabel }} <span aria-hidden="true">↗</span></button>
         </div>
@@ -119,6 +119,8 @@
 <script setup lang="ts">
 import { findPublishedTemplateMarketing } from '~/utils/template-marketing'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
+const { t } = useI18n()
+
 
 // Keyed by full path so navigating directly between two template slugs (e.g.
 // /templates/saya -> /templates/blawby) remounts the page instead of Vue
@@ -135,7 +137,7 @@ const slug = String(route.params.slug ?? '')
 const template = findPublishedTemplateMarketing(slug)
 
 if (!template) {
-  throw createError({ statusCode: 404, statusMessage: 'Template not found', fatal: true })
+  throw createError({ statusCode: 404, get statusMessage() { return t('cms.template_not_found') }, fatal: true })
 }
 
 const config = useRuntimeConfig()
@@ -155,7 +157,7 @@ const demoUrl = computed(() => {
     freeOrganizationDomain: config.public.freeOrganizationDomain,
     subdomain: 'demo',
   })
-  if (!origin) throw createError({ statusCode: 500, statusMessage: 'NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN is required' })
+  if (!origin) throw createError({ statusCode: 500, get statusMessage() { return t('cms.nuxt_public_free_organization_domain_is_required') } })
   return origin
 })
 
@@ -205,7 +207,7 @@ const organizationUrl = config.public.siteUrl
 
 // A page about the business: its image is the organization's.
 const { social_image: organizationSocialImage, site: organizationSite } = useTenantOrganization().organization
-if (organizationSite.slug !== 'platform') throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+if (organizationSite.slug !== 'platform') throw createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') }, fatal: true })
 useSocialMetadata({
   path: `/templates/${template.slug}`,
   socialImage: organizationSocialImage,

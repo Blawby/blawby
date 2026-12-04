@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
@@ -25,5 +26,5 @@ export default defineHandler(async event => {
     const { stay, ...details } = await readGuestStay(env, { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null }, record.conversation_id)
     return jsonResponse({ ...details, booking: nightBooking(stay) }, { headers })
   }
-  return jsonResponse({ booking: await loadBuyerBookingDetails(env.DB, env, { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null }, 'booking', record.booking_id, 'booking') }, { headers })
+  return jsonResponse({ booking: await loadBuyerBookingDetails(env.DB, env, { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null }, 'booking', record.booking_id, 'booking', applicationLocale(event)) }, { headers })
 })

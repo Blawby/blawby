@@ -1,3 +1,5 @@
+import { platformText } from './platform-locales'
+
 /**
  * What a person can be notified about, and over which channel.
  *
@@ -62,48 +64,26 @@ export const NOTIFICATION_CATEGORY_DEFAULTS = {
   product_news: { email: true, whatsapp: false, push: false },
 } as const satisfies Record<NotificationCategory, NotificationCategorySetting>
 
-export const NOTIFICATION_CATEGORY_LABELS = {
-  account_security: 'Account and security',
-  reservations_bookings: 'Reservations and bookings',
-  messages: 'Messages',
-  tasks: 'Tasks',
-  reviews: 'New reviews',
-  review_requests: 'Review requests',
-  organization_and_billing: 'Organization and billing',
-  product_news: 'Blawby news',
-} as const satisfies Record<NotificationCategory, string>
-
 /**
  * What each business calls the requests in their notification settings. A law practice takes consultation requests from
  * clients; it never has guests or bookings.
  */
-const VERTICAL_CATEGORY_WORDS = {
-  restaurant: { requests: 'Reservations' },
-  experience: { requests: 'Bookings' },
-  lodging: { requests: 'Stays' },
-  service: { requests: 'Consultation requests' },
-} as const
+const VERTICAL_CATEGORY_WORDS = ['restaurant', 'experience', 'lodging', 'service'] as const
 
-type CategoryVertical = keyof typeof VERTICAL_CATEGORY_WORDS
-
-function joinWords(words: readonly string[]): string {
-  const [first, ...rest] = [...new Set(words)]
-  if (!first) return ''
-  const tail = rest.map(word => word.toLowerCase())
-  return tail.length === 0 ? first : `${[first, ...tail.slice(0, -1)].join(', ')} and ${tail.at(-1)}`
-}
 
 /**
  * Category names in the words of the businesses this person belongs to, so a
  * lawyer reads "Consultation requests" and someone with a restaurant and a
  * practice reads "Reservations and consultation requests". Message settings cover every conversation, independently of the business vertical.
  */
-export function notificationCategoryLabels(verticals: readonly string[]): Record<NotificationCategory, string> {
-  const words = (Object.keys(VERTICAL_CATEGORY_WORDS) as CategoryVertical[]).filter(vertical => verticals.includes(vertical)).map(vertical => VERTICAL_CATEGORY_WORDS[vertical])
-  if (!words.length) return { ...NOTIFICATION_CATEGORY_LABELS }
+export function notificationCategoryLabels(verticals: readonly string[], locale = 'en'): Record<NotificationCategory, string> {
+  const labels = Object.fromEntries(NOTIFICATION_CATEGORIES.map(category => [category, platformText(locale, `cms_metadata.notifications.${category}`)])) as Record<NotificationCategory, string>
+  const words = VERTICAL_CATEGORY_WORDS.filter(vertical => verticals.includes(vertical))
+    .map(vertical => platformText(locale, `cms_metadata.notifications.requests_${vertical}`))
+  if (!words.length) return labels
   return {
-    ...NOTIFICATION_CATEGORY_LABELS,
-    reservations_bookings: joinWords(words.map(word => word.requests)),
+    ...labels,
+    reservations_bookings: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(words),
   }
 }
 
@@ -119,10 +99,10 @@ export const NOTIFICATION_CATEGORY_ICONS = {
 } as const satisfies Record<NotificationCategory, string>
 
 /** The state a settings row previews, without restating the channel names twice. */
-export function describeNotificationSetting(setting: NotificationCategorySetting): string {
-  const channels = ([['Email', setting.email], ['WhatsApp', setting.whatsapp], ['Push', setting.push]] as const)
+export function describeNotificationSetting(setting: NotificationCategorySetting, locale = 'en'): string {
+  const channels = ([['email', setting.email], ['whatsapp', setting.whatsapp], ['push', setting.push]] as const)
     .filter(([, enabled]) => enabled)
-    .map(([label]) => label)
-  if (channels.length === 0) return 'Off'
-  return channels.length === 1 ? channels[0]! : `${channels.slice(0, -1).join(', ')} and ${channels.at(-1)}`
+    .map(([channel]) => platformText(locale, `cms_metadata.notifications.channel_${channel}`))
+  return channels.length ? new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(channels)
+    : platformText(locale, 'cms_metadata.notifications.off')
 }

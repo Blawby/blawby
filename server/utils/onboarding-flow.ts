@@ -2,7 +2,7 @@ import { isAPIError } from 'better-auth/api'
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { isSystemSubdomainSpent, platformHostname } from '~/server/utils/domains'
 import { z } from 'zod'
-import { LODGING_BOOKING_CHOICES, LODGING_CONFIRMATION_MODES } from '~/shared/lodging-booking'
+import { lodgingBookingChoices, LODGING_CONFIRMATION_MODES } from '~/shared/lodging-booking'
 import { ONBOARDING_STEP_IDS, type OnboardingFlow, type OnboardingStep, type OnboardingStepField } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformLocale } from '~/shared/platform-locales'
 import { CURRENCY_OPTIONS, currencyForCountry, isCurrencyCode } from '~/shared/currencies'
@@ -158,7 +158,7 @@ export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, optio
     countries: listPhoneCountries(),
     currencies: CURRENCY_OPTIONS,
     timezones,
-    bookingChoices: lodging ? LODGING_BOOKING_CHOICES : [],
+    bookingChoices: lodging ? lodgingBookingChoices() : [],
     languages: PLATFORM_LOCALES.map(({ locale, label }) => ({ value: locale, label, icon: 'i-lucide-languages' })),
     businessTypes: ALL_VERTICALS.map(value => ({ value, ...presentation[value] })),
   }

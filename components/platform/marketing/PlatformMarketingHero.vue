@@ -19,7 +19,7 @@
       ref="homeHero"
       class="kc-parallax-hero"
       data-parity-section="hero"
-      aria-label="Blawby"
+      :aria-label="$t('cms.blawby')"
     >
       <div class="kc-parallax-hero__scene" aria-hidden="true">
         <img class="kc-parallax-hero__bay" src="/platform/blawby-coastal-bay.webp" alt="" width="1774" height="887" fetchpriority="high">

@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler } from 'nitro'
 import { jsonResponse } from '~/server/utils/api-response'
 import { conversationIdParam, messageSession } from '~/server/utils/conversation-request'
@@ -9,7 +10,7 @@ export default defineHandler(async event => {
   markTranscriptHandlerEntry(event)
   const { db, env, user } = await timeTranscriptPhase(event, 'message_session', () => messageSession(event))
   const page = await timeTranscriptPhase(event, 'transcript', () =>
-    loadConversationPage(db, env, { conversationId: conversationIdParam(event), userId: user.id }, parseTranscriptWindow(event.url.searchParams)),
+    loadConversationPage(db, env, { conversationId: conversationIdParam(event), userId: user.id, locale: applicationLocale(event) }, parseTranscriptWindow(event.url.searchParams)),
   )
   return jsonResponse(finalizeRequestMetrics(event, 'conversation-page', page), { headers: { 'cache-control': 'private, no-store' } })
 })

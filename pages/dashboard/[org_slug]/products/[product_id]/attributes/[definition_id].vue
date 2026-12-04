@@ -11,7 +11,7 @@
     @save="p.save(level.to.value ?? undefined)"
   >
     <template v-if="definition">
-      <UButton v-if="p.saveError.value" label="Use saved details" color="neutral" variant="outline" :disabled="p.saving.value" class="mb-5" @click="p.revert()" />
+      <UButton v-if="p.saveError.value" :label="$t('cms.use_saved_details')" color="neutral" variant="outline" :disabled="p.saving.value" class="mb-5" @click="p.revert()" />
       <USwitch
         v-if="definition.value_type === 'boolean'"
         :model-value="p.form.details[definition.key] === true"
@@ -21,7 +21,7 @@
       <UInputTags
         v-else-if="definition.value_type === 'list.single_line_text'"
         :model-value="p.listValue(definition)"
-        placeholder="Add a value"
+        :placeholder="$t('cms.add_a_value')"
         delimiter=","
         add-on-blur
         add-on-paste
@@ -39,6 +39,8 @@
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { isStayFocusedDetail } from '~/shared/product-details'
 import { useTextareaAutosize } from '@vueuse/core'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -51,6 +53,6 @@ useTextareaAutosize({ element: computed(() => narrative.value?.textareaRef), inp
 
 // An attribute this catalog does not define is not a page (DESIGN.md).
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && !definition.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (p.product.value && !p.loadError.value && !definition.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 </script>

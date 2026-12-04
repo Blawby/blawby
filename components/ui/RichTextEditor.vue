@@ -4,7 +4,7 @@
     v-slot="{ editor }"
     :model-value="modelValue"
     content-type="markdown"
-    :placeholder="placeholder"
+    :placeholder="placeholder ?? t('cms.start_writing_in_markdown')"
     :editable="editable"
     class="w-full"
     :starter-kit="{ heading: { levels: [2, 3] }, trailingNode: false }"
@@ -16,26 +16,26 @@
     <UEditorSuggestionMenu v-if="editable" :editor="editor" :items="suggestionItems" />
   </UEditor>
   <div v-else class="w-full space-y-2">
-    <div v-if="editable" class="flex flex-wrap items-center gap-1" role="toolbar" aria-label="Markdown source formatting">
-      <UButton size="xs" color="neutral" variant="ghost" aria-label="Bold" @click="wrapSelection('**', '**', 'bold text')"><strong>B</strong></UButton>
-      <UButton size="xs" color="neutral" variant="ghost" aria-label="Italic" @click="wrapSelection('_', '_', 'italic text')"><em>I</em></UButton>
-      <UButton size="xs" color="neutral" variant="ghost" aria-label="Link" @click="wrapSelection('[', '](https://)', 'link text')">Link</UButton>
-      <UButton size="xs" color="neutral" variant="ghost" aria-label="Heading 2" @click="prefixLines('## ')">H2</UButton>
-      <UButton size="xs" color="neutral" variant="ghost" aria-label="Heading 3" @click="prefixLines('### ')">H3</UButton>
-      <UButton size="xs" color="neutral" variant="ghost" aria-label="Block quote" @click="prefixLines('> ')">Quote</UButton>
-      <UButton size="xs" color="neutral" variant="ghost" aria-label="Bulleted list" @click="prefixLines('- ')">List</UButton>
+    <div v-if="editable" class="flex flex-wrap items-center gap-1" role="toolbar" :aria-label="t('cms.authoring_markdown_source_formatting')">
+      <UButton size="xs" color="neutral" variant="ghost" :aria-label="t('cms.authoring_bold')" @click="wrapSelection('**', '**', t('cms.authoring_bold_text'))"><strong>B</strong></UButton>
+      <UButton size="xs" color="neutral" variant="ghost" :aria-label="t('cms.authoring_italic')" @click="wrapSelection('_', '_', t('cms.authoring_italic_text'))"><em>I</em></UButton>
+      <UButton size="xs" color="neutral" variant="ghost" :aria-label="t('cms.link')" @click="wrapSelection('[', '](https://)', t('cms.authoring_link_text'))">{{ t('cms.link') }}</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" :aria-label="t('cms.authoring_heading_2')" @click="prefixLines('## ')">H2</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" :aria-label="t('cms.authoring_heading_3')" @click="prefixLines('### ')">H3</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" :aria-label="t('cms.authoring_block_quote')" @click="prefixLines('> ')">{{ t('cms.authoring_quote') }}</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" :aria-label="t('cms.authoring_bulleted_list')" @click="prefixLines('- ')">{{ t('cms.list') }}</UButton>
       <span class="mx-1 h-5 border-l border-default" aria-hidden="true" />
-      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-image" @click="splitAtCursorAndInsert('image')">Image</UButton>
-      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-circle-help" @click="splitAtCursorAndInsert('faq')">FAQ</UButton>
-      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-ordered" @click="splitAtCursorAndInsert('how_to')">How-To</UButton>
-      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-mail-plus" @click="splitAtCursorAndInsert('subscribe')">Newsletter signup</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-image" @click="splitAtCursorAndInsert('image')">{{ blockRegistry.image.label }}</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-circle-help" @click="splitAtCursorAndInsert('faq')">{{ blockRegistry.faq.label }}</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-list-ordered" @click="splitAtCursorAndInsert('how_to')">{{ blockRegistry.how_to.label }}</UButton>
+      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-mail-plus" @click="splitAtCursorAndInsert('subscribe')">{{ blockRegistry.subscribe.label }}</UButton>
     </div>
     <textarea
       ref="textarea"
       :value="modelValue"
-      :placeholder="placeholder"
+      :placeholder="placeholder ?? t('cms.start_writing_in_markdown')"
       :readonly="!editable"
-      aria-label="Article Markdown"
+      :aria-label="t('cms.authoring_article_markdown')"
       class="field-sizing-content min-h-32 w-full resize-none overflow-hidden border-0 bg-transparent p-0 font-mono text-base leading-7 text-inherit outline-none"
       @input="emitSource"
     />
@@ -43,6 +43,8 @@
 </template>
 
 <script setup lang="ts">
+import { createLinkHandler } from '@nuxt/ui/utils/editor'
+import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
 import type { EditorCustomHandlers, EditorSuggestionMenuItem, EditorToolbarItem } from '@nuxt/ui'
 import { replaceMarkdownRange, splitMarkdownAt } from '~/utils/markdown-source'
 
@@ -55,7 +57,6 @@ const props = withDefaults(defineProps<{
   mode?: 'rich' | 'source'
 }>(), {
   modelValue: '',
-  placeholder: 'Start writing in Markdown…',
   editable: true,
   mode: 'rich',
 })
@@ -64,6 +65,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
   'split-insert': [payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe'; editorMode: 'rich' | 'source' }]
 }>()
+const { t, locale } = useI18n()
+const blockRegistry = computed(() => tenantPageBlockRegistry(locale.value))
 const textarea = useTemplateRef<HTMLTextAreaElement>('textarea')
 
 function emitSource(event: Event) {
@@ -122,17 +125,26 @@ function splitRichTextAtCursor(editor: Editor, blockType: 'image' | 'faq' | 'how
   emit('split-insert', { after, blockType, editorMode: 'rich' })
 }
 
-const toolbarItems: EditorToolbarItem[][] = [[
-  { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold' },
-  { kind: 'mark', mark: 'italic', icon: 'i-lucide-italic' },
-  { kind: 'link', icon: 'i-lucide-link' },
+const toolbarItems = computed<EditorToolbarItem[][]>(() => [[
+  { kind: 'mark', mark: 'bold', 'aria-label': t('cms.authoring_bold'), tooltip: { text: t('cms.authoring_bold') }, icon: 'i-lucide-bold' },
+  { kind: 'mark', mark: 'italic', 'aria-label': t('cms.authoring_italic'), tooltip: { text: t('cms.authoring_italic') }, icon: 'i-lucide-italic' },
+  { kind: 'link', 'aria-label': t('cms.link'), tooltip: { text: t('cms.link') }, icon: 'i-lucide-link' },
 ], [
-  { kind: 'heading', level: 2, icon: 'i-lucide-heading-2' },
-  { kind: 'heading', level: 3, icon: 'i-lucide-heading-3' },
-  { kind: 'blockquote', icon: 'i-lucide-quote' },
-]]
+  { kind: 'heading', level: 2, 'aria-label': t('cms.authoring_heading_2'), tooltip: { text: t('cms.authoring_heading_2') }, icon: 'i-lucide-heading-2' },
+  { kind: 'heading', level: 3, 'aria-label': t('cms.authoring_heading_3'), tooltip: { text: t('cms.authoring_heading_3') }, icon: 'i-lucide-heading-3' },
+  { kind: 'blockquote', 'aria-label': t('cms.authoring_block_quote'), tooltip: { text: t('cms.authoring_block_quote') }, icon: 'i-lucide-quote' },
+]])
 
+const linkHandler = createLinkHandler()
 const customHandlers = {
+  link: {
+    ...linkHandler,
+    execute: (editor: Editor, item?: { href?: string }) => {
+      if (editor.getAttributes('link').href) return linkHandler.execute(editor, item)
+      const href = item?.href || window.prompt(t('cms.authoring_enter_the_url'))
+      return href ? linkHandler.execute(editor, { ...item, href }) : editor.chain()
+    },
+  },
   insertStructuralBlock: {
     canExecute: () => true,
     execute: (editor: Editor, item?: { blockType?: 'image' | 'faq' | 'how_to' | 'subscribe' }) => {
@@ -143,16 +155,16 @@ const customHandlers = {
   },
 } satisfies EditorCustomHandlers
 
-const suggestionItems: EditorSuggestionMenuItem<typeof customHandlers>[] = [
-  { kind: 'heading', level: 2, label: 'Heading 2', icon: 'i-lucide-heading-2' },
-  { kind: 'heading', level: 3, label: 'Heading 3', icon: 'i-lucide-heading-3' },
-  { kind: 'blockquote', label: 'Quote', icon: 'i-lucide-quote' },
-  { kind: 'bulletList', label: 'Bulleted list', icon: 'i-lucide-list' },
-  { kind: 'orderedList', label: 'Numbered list', icon: 'i-lucide-list-ordered' },
-  { kind: 'horizontalRule', label: 'Divider', icon: 'i-lucide-minus' },
-  { kind: 'insertStructuralBlock', blockType: 'image', label: 'Image', icon: 'i-lucide-image' },
-  { kind: 'insertStructuralBlock', blockType: 'faq', label: 'FAQ', icon: 'i-lucide-circle-help' },
-  { kind: 'insertStructuralBlock', blockType: 'how_to', label: 'How-To', icon: 'i-lucide-list-ordered' },
-  { kind: 'insertStructuralBlock', blockType: 'subscribe', label: 'Newsletter signup', icon: 'i-lucide-mail-plus' },
-]
+const suggestionItems = computed<EditorSuggestionMenuItem<typeof customHandlers>[]>(() => [
+  { kind: 'heading', level: 2, label: t('cms.authoring_heading_2'), icon: 'i-lucide-heading-2' },
+  { kind: 'heading', level: 3, label: t('cms.authoring_heading_3'), icon: 'i-lucide-heading-3' },
+  { kind: 'blockquote', label: t('cms.authoring_quote'), icon: 'i-lucide-quote' },
+  { kind: 'bulletList', label: t('cms.authoring_bulleted_list'), icon: 'i-lucide-list' },
+  { kind: 'orderedList', label: t('cms.authoring_numbered_list'), icon: 'i-lucide-list-ordered' },
+  { kind: 'horizontalRule', label: blockRegistry.value.divider.label, icon: 'i-lucide-minus' },
+  { kind: 'insertStructuralBlock', blockType: 'image', label: blockRegistry.value.image.label, icon: 'i-lucide-image' },
+  { kind: 'insertStructuralBlock', blockType: 'faq', label: blockRegistry.value.faq.label, icon: 'i-lucide-circle-help' },
+  { kind: 'insertStructuralBlock', blockType: 'how_to', label: blockRegistry.value.how_to.label, icon: 'i-lucide-list-ordered' },
+  { kind: 'insertStructuralBlock', blockType: 'subscribe', label: blockRegistry.value.subscribe.label, icon: 'i-lucide-mail-plus' },
+])
 </script>

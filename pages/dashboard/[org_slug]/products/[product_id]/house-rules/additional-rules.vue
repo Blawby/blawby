@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="product-additional-rules"
-    title="Additional rules"
+    :title="$t('cms.additional_rules')"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value || value.length > PRODUCT_LIMITS.description"
     :error="p.loadError.value || p.saveError.value || ''"
@@ -10,7 +10,7 @@
     @save="p.save(level.to.value ?? undefined, 'additional-rules')"
   >
     <template v-if="p.product.value?.kind === 'stay' && !p.loadError.value">
-      <UTextarea v-model="value" aria-label="Additional rules" :rows="12" :maxlength="PRODUCT_LIMITS.description" :disabled="p.saving.value" autofocus class="w-full" />
+      <UTextarea v-model="value" :aria-label="$t('cms.additional_rules')" :rows="12" :maxlength="PRODUCT_LIMITS.description" :disabled="p.saving.value" autofocus class="w-full" />
       <p class="mt-2 text-sm text-muted">{{ value.length }}/{{ PRODUCT_LIMITS.description }}</p>
     </template>
   </DashboardLeafPanel>

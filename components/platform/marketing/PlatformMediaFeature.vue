@@ -14,7 +14,7 @@
   <section v-else class="kc-media-feature" data-parity-section="media-feature">
     <div class="kc-media-feature__card">
       <div class="kc-media-feature__copy">
-        <ul class="kc-media-feature__badges" aria-label="Works with">
+        <ul class="kc-media-feature__badges" :aria-label="$t('cms.works_with')">
           <li v-for="client in CLIENTS" :key="client.icon" class="kc-media-feature__badge" :title="client.name">
             <Icon :name="client.icon" class="kc-media-feature__badge-icon" :style="{ color: client.color }" />
             <span class="sr-only">{{ client.name }}</span>

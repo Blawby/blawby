@@ -92,7 +92,7 @@ onMounted(async () => {
   }
 })
 
-const policy = computed(() => guestStay.value?.stay.cancellation_policy ? bookedPolicyTerms(guestStay.value.stay.cancellation_policy) : null)
+const policy = computed(() => guestStay.value?.stay.cancellation_policy ? bookedPolicyTerms(guestStay.value.stay.cancellation_policy, locale.value) : null)
 const receiptTitle = computed(() => t(guestStay.value?.stay.status === 'cancelled' ? 'site.experience_cancel.cancelled_title' : guestStay.value?.stay.status === 'pending' ? 'booking.request_received' : 'stay.confirmed_title'))
 const day = (date: string) => formatCalendarDate(date, locale.value, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 const receiptDescription = computed(() => {
@@ -112,7 +112,7 @@ const receiptRows = computed(() => {
     { label: t('stay.check_out'), value: [day(stay.check_out_date), home.check_out_time ? formatTime(home.check_out_time, locale.value) : null].filter(Boolean).join(' · ') },
     { label: t('stay.nights'), value: String(nights) },
     { label: t('stay.guests'), value: String(stay.adults + stay.children) },
-    { label: t('payment.paid'), value: paymentMoney(stay.paid_minor, stay.currency) },
+    { label: t('payment.paid'), value: paymentMoney(stay.paid_minor, stay.currency, locale.value) },
     ...(home.location?.address ? [{ label: t('site.location.address'), value: formatPostalAddress(home.location.address), wide: true }] : []),
   ]
 })

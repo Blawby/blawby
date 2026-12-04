@@ -14,7 +14,7 @@
           <slot v-if="!readOnly && editing && selected.length" name="selection-actions" :selected="selected" />
           <UButton
             v-if="!readOnly && editable && (items.length || editing)"
-            :label="editing ? 'Done' : 'Edit'"
+            :label="editing ? $t('cms.done') : $t('cms.edit')"
             color="neutral"
             :variant="editing ? 'solid' : 'soft'"
             :disabled="disabled"
@@ -39,7 +39,7 @@
 
       <!-- A list explains nothing about itself; in the edit state it says what you are acting on. -->
       <p v-if="!readOnly && editing && selectable" class="mb-6 text-sm text-muted" data-testid="list-editor-selection-count">
-        {{ selected.length ? `${selected.length} selected` : 'Select items to move them' }}
+        {{ selected.length ? $t('cms.value_1_selected', { value_1: selected.length }) : $t('cms.select_items_to_move_them') }}
       </p>
     </header>
 
@@ -55,7 +55,7 @@
     <DashboardEmptyState
       v-if="error"
       :failure="error"
-      :title="`${title} could not be loaded`"
+      :title="$t('cms.value_1_could_not_be_loaded', { value_1: title })"
       :description="error"
     />
 
@@ -76,7 +76,7 @@
           v-if="!readOnly && editing && selectable"
           :model-value="selected.includes(item.id)"
           :disabled="disabled"
-          :aria-label="`Select ${item.title}`"
+          :aria-label="$t('cms.select_value_1', { value_1: item.title })"
           :data-testid="`list-editor-select-${item.id}`"
           @update:model-value="toggleSelected(item.id)"
         />
@@ -89,7 +89,7 @@
         <UButton
           v-if="!readOnly && editing && !selectable && item.removable !== false"
           icon="i-lucide-circle-minus"
-          :aria-label="`Remove ${item.title}`"
+          :aria-label="$t('cms.remove_value_1', { value_1: item.title })"
           color="neutral"
           variant="ghost"
           size="sm"
@@ -126,7 +126,7 @@
           <template v-if="reorderable">
             <UButton
               icon="i-lucide-arrow-up"
-              :aria-label="`Move ${item.title} up`"
+              :aria-label="$t('cms.move_value_1_up', { value_1: item.title })"
               color="neutral"
               variant="ghost"
               size="sm"
@@ -136,7 +136,7 @@
             />
             <UButton
               icon="i-lucide-arrow-down"
-              :aria-label="`Move ${item.title} down`"
+              :aria-label="$t('cms.move_value_1_down', { value_1: item.title })"
               color="neutral"
               variant="ghost"
               size="sm"
@@ -148,7 +148,7 @@
           <UButton
             v-if="item.to"
             icon="i-lucide-pencil"
-            :aria-label="`Edit ${item.title}`"
+            :aria-label="$t('cms.edit_value_1', { value_1: item.title })"
             color="neutral"
             variant="ghost"
             size="sm"

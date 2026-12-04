@@ -1,7 +1,7 @@
 <template>
   <DashboardIndexPanel
     id="organization-domains"
-    title="Domains"
+    :title="$t('cms.domains')"
   >
     <div class="w-full py-2">
 
@@ -17,7 +17,7 @@
         v-if="loadError"
         color="error"
         variant="soft"
-        title="Domains could not be loaded"
+        :title="$t('cms.domains_could_not_be_loaded')"
         :description="loadError"
         class="mb-6"
       />
@@ -49,9 +49,7 @@
         <!-- Custom Domains Section -->
         <div>
           <div class="flex items-center justify-between mb-3">
-            <h3 class="text-base font-semibold text-highlighted">
-              Custom domain
-            </h3>
+            <h3 class="text-base font-semibold text-highlighted"> {{ $t('cms.custom_domain') }} </h3>
             <UButton
               v-if="domainSettings?.action && !domainSettings.action.to"
               icon="i-lucide-plus"
@@ -102,8 +100,7 @@
                       <span>{{ group.status_label }}</span>
                     </span>
                   </div>
-                  <p v-if="group.www_domain_id" class="mt-1 text-xs text-muted">
-                    www.{{ group.root_domain }} redirects to {{ group.domain }}
+                  <p v-if="group.www_domain_id" class="mt-1 text-xs text-muted"> {{ $t('cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain }) }}
                   </p>
                 </div>
 
@@ -127,25 +124,23 @@
                   :icon="expandedGroups[group.id] ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
                   @click="toggleGroup(group.id)"
                 >
-                  {{ expandedGroups[group.id] ? 'Hide DNS' : 'DNS Records' }}
+                  {{ expandedGroups[group.id] ? $t('cms.hide_dns') : $t('cms.dns_records') }}
                 </UButton>
 
                 <UDropdownMenu :items="domainMenuItems(group)" :content="{ align: 'end' }">
-                  <UButton icon="i-lucide-more-horizontal" color="neutral" variant="ghost" size="sm" aria-label="Domain actions" />
+                  <UButton icon="i-lucide-more-horizontal" color="neutral" variant="ghost" size="sm" :aria-label="$t('cms.domain_actions')" />
                 </UDropdownMenu>
               </div>
             </div>
 
             <!-- Expanded DNS Verification Details -->
             <div v-if="expandedGroups[group.id]" class="mt-5 pt-5 border-t border-default space-y-4">
-              <p v-if="group.status !== 'active'" class="text-sm text-muted">
-                After updating the records at your DNS provider, select Check DNS.
-              </p>
+              <p v-if="group.status !== 'active'" class="text-sm text-muted"> {{ $t('cms.after_updating_the_records_at_your_dns_provider_select_check_dns') }} </p>
               <UAlert
                 v-if="group.warning || group.error"
                 :color="group.error ? 'error' : 'warning'"
                 variant="soft"
-                :title="group.error ? 'Action required' : 'Needs attention'"
+                :title="group.error ? $t('cms.action_required') : $t('cms.needs_attention')"
                 :description="group.error || group.warning || undefined"
               />
 
@@ -161,7 +156,7 @@
                     <code class="block max-w-full break-all text-xs text-muted font-mono">{{ row.original.value }}</code>
                   </template>
                   <template #actions-cell="{ row }">
-                    <UTooltip :text="copiedValue === row.original.value ? 'Copied' : 'Copy value'">
+                    <UTooltip :text="copiedValue === row.original.value ? $t('cms.copied') : $t('cms.copy_value')">
                       <UButton
                         :icon="copiedValue === row.original.value ? 'i-lucide-check' : 'i-lucide-copy'"
                         :color="copiedValue === row.original.value ? 'success' : 'neutral'"
@@ -176,10 +171,8 @@
 
               <div class="flex flex-col gap-2 text-xs text-muted sm:flex-row sm:items-center sm:justify-between pt-2">
                 <div class="flex items-center gap-2">
-                  <span role="status">{{ checkRequested === group.id ? 'Domain check requested' : group.last_synced_at ? `Last checked ${formatDateTime(group.last_synced_at)}` : 'Not checked yet' }}</span>
-                  <UButton v-if="checkRequested === group.id" size="xs" color="neutral" variant="ghost" @click="refreshDomainStatus">
-                    Refresh status
-                  </UButton>
+                  <span role="status">{{ checkRequested === group.id ? $t('cms.domain_check_requested') : group.last_synced_at ? $t('cms.last_checked_value_1', { value_1: formatDateTime(group.last_synced_at) }) : $t('cms.not_checked_yet') }}</span>
+                  <UButton v-if="checkRequested === group.id" size="xs" color="neutral" variant="ghost" @click="refreshDomainStatus"> {{ $t('cms.refresh_status') }} </UButton>
                 </div>
                 <UButton
                   size="xs"
@@ -188,9 +181,7 @@
                   icon="i-lucide-refresh-cw"
                   :loading="syncingGroupId === group.id"
                   @click="syncGroup(group)"
-                >
-                  Check DNS
-                </UButton>
+                > {{ $t('cms.check_dns') }} </UButton>
               </div>
             </div>
           </div>
@@ -203,27 +194,25 @@
     <UModal v-model:open="addModalOpen" :ui="{ content: 'max-w-md p-6 sm:p-7 rounded-3xl' }">
       <template #content>
         <div class="flex items-center justify-between mb-4">
-          <h3 class="text-xl font-semibold text-highlighted">Connect a custom domain</h3>
+          <h3 class="text-xl font-semibold text-highlighted">{{ $t('cms.connect_a_custom_domain') }}</h3>
           <UButton
             icon="i-lucide-x"
             color="neutral"
             variant="ghost"
             square
             size="sm"
-            aria-label="Close"
+            :aria-label="$t('cms.close')"
             @click="closeAddModal"
           />
         </div>
 
-        <p class="text-xs sm:text-sm text-muted mb-5 leading-relaxed">
-          Enter the domain you purchased from your registrar (e.g. GoDaddy, Namecheap, Cloudflare).
-        </p>
+        <p class="text-xs sm:text-sm text-muted mb-5 leading-relaxed"> {{ $t('cms.enter_the_domain_you_purchased_from_your_registrar_e_g_godaddy_namecheap') }} </p>
 
         <UForm :state="addForm" class="space-y-4" @submit="addDomain">
-          <UFormField label="Domain name" name="domain" :error="addError">
+          <UFormField :label="$t('cms.domain_name')" name="domain" :error="addError">
             <UInput
               v-model="addForm.domain"
-              placeholder="example.com"
+              :placeholder="$t('cms.example_com')"
               class="w-full"
               :disabled="adding"
               autofocus
@@ -234,14 +223,14 @@
             v-if="liveCutoverWarning"
             color="warning"
             variant="soft"
-            title="This domain may already be live"
+            :title="$t('cms.this_domain_may_already_be_live')"
             :description="liveCutoverWarning.message"
           />
 
           <SettingRow
             v-if="liveCutoverWarning"
             v-model="addForm.acknowledge_live_cutover"
-            label="I understand changing DNS can interrupt the current site until validation finishes."
+            :label="$t('cms.i_understand_changing_dns_can_interrupt_the_current_site_until_validation_finishes')"
           />
 
           <div class="flex items-center justify-between pt-6">
@@ -252,9 +241,7 @@
               class="font-semibold"
               :disabled="adding"
               @click="closeAddModal"
-            >
-              Cancel
-            </UButton>
+            > {{ $t('cms.cancel') }} </UButton>
             <UButton
               type="submit"
               color="neutral"
@@ -264,9 +251,7 @@
               :loading="adding"
               :disabled="!addForm.domain.trim() || Boolean(liveCutoverWarning && !addForm.acknowledge_live_cutover)"
               data-testid="submit-add-domain"
-            >
-              Connect domain
-            </UButton>
+            > {{ $t('cms.connect_domain') }} </UButton>
           </div>
         </UForm>
       </template>
@@ -278,6 +263,8 @@
 import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
 import SettingRow from '~/components/dashboard/SettingRow.vue'
 import { formatTimestamp } from '~/utils/timezone'
+const { t, locale: interfaceLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -368,7 +355,7 @@ const isDomainsResponse = (value: unknown): value is DomainsResponse =>
 
 const organizationId = computed(() => dashboard.organization.value?.id ?? null)
 if (!organizationId.value) {
-  throw createError({ statusCode: 404, statusMessage: 'Organization not found' })
+  throw createError({ statusCode: 404, get statusMessage() { return t('cms.organization_not_found') } })
 }
 
 const { data: domainSettings, error: domainsError, refresh: loadDomains } = await useAsyncData(
@@ -387,7 +374,7 @@ const { data: domainSettings, error: domainsError, refresh: loadDomains } = awai
 )
 const domainGroups = computed(() => domainSettings.value?.domain_groups)
 
-const loadError = computed(() => domainsError.value ? getErrorMessage(domainsError.value, 'Failed to load domains') : null)
+const loadError = computed(() => domainsError.value ? getErrorMessage(domainsError.value, t('cms.failed_to_load_domains')) : null)
 
 const copiedValue = ref<string | null>(null)
 const actionError = ref<string | null>(null)
@@ -463,7 +450,7 @@ async function addDomain() {
       liveCutoverWarning.value = null
       addError.value = typeof data.error === 'string'
         ? data.error
-        : error instanceof Error ? error.message : 'Failed to add domain'
+        : error instanceof Error ? error.message : t('cms.failed_to_add_domain')
     }
   } finally {
     adding.value = false
@@ -489,17 +476,17 @@ async function copy(value: string) {
       if (copiedValue.value === value) copiedValue.value = null
     }, 1500)
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'Failed to copy to clipboard')
+    actionError.value = getErrorMessage(cause, t('cms.failed_to_copy_to_clipboard'))
   }
 }
 
 function primaryAction(group: DomainGroup) {
   if (group.status === 'active' && group.role === 'canonical') return null
-  if (group.status === 'active') return { label: 'Make primary', icon: 'i-lucide-star', color: 'neutral' as const, variant: 'soft' as const }
-  if (group.status === 'pending') return { label: 'Configure', icon: 'i-lucide-list-checks', color: 'neutral' as const, variant: 'soft' as const }
-  if (group.status === 'verifying') return { label: 'Check DNS', icon: 'i-lucide-refresh-cw', color: 'neutral' as const, variant: 'soft' as const }
-  if (group.status === 'failed') return { label: 'Retry', icon: 'i-lucide-rotate-cw', color: 'error' as const, variant: 'soft' as const }
-  return { label: 'Resolve', icon: 'i-lucide-circle-alert', color: 'error' as const, variant: 'soft' as const }
+  if (group.status === 'active') return { get label() { return t('cms.make_primary') }, icon: 'i-lucide-star', color: 'neutral' as const, variant: 'soft' as const }
+  if (group.status === 'pending') return { get label() { return t('cms.configure') }, icon: 'i-lucide-list-checks', color: 'neutral' as const, variant: 'soft' as const }
+  if (group.status === 'verifying') return { get label() { return t('cms.check_dns') }, icon: 'i-lucide-refresh-cw', color: 'neutral' as const, variant: 'soft' as const }
+  if (group.status === 'failed') return { get label() { return t('cms.retry') }, icon: 'i-lucide-rotate-cw', color: 'error' as const, variant: 'soft' as const }
+  return { get label() { return t('cms.resolve') }, icon: 'i-lucide-circle-alert', color: 'error' as const, variant: 'soft' as const }
 }
 
 async function runPrimaryAction(group: DomainGroup) {
@@ -526,7 +513,7 @@ async function syncGroup(group: DomainGroup) {
     expandedGroups.value[group.id] = true
     checkRequested.value = group.id
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'Domain check failed')
+    actionError.value = getErrorMessage(cause, t('cms.domain_check_failed'))
   } finally {
     syncingGroupId.value = null
   }
@@ -550,7 +537,7 @@ async function makePrimary(group: DomainGroup) {
     })
     await loadDomains()
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, 'Failed to update primary domain')
+    actionError.value = getErrorMessage(cause, t('cms.failed_to_update_primary_domain'))
   } finally {
     promotingGroupId.value = null
   }
@@ -558,7 +545,7 @@ async function makePrimary(group: DomainGroup) {
 
 async function deleteGroup(group: DomainGroup) {
   if (!organizationId.value || !group.primary_domain_id || deletingGroupId.value) return
-  if (!await confirmDialog.open({ title: `Remove ${group.domain}`, description: 'The domain stops serving this site.', confirmLabel: 'Remove domain', cancelLabel: 'Keep domain' })) return
+  if (!await confirmDialog.open({ get title() { return t('cms.remove_value_1', { value_1: group.domain }) }, get description() { return t('cms.the_domain_stops_serving_this_site') }, get confirmLabel() { return t('cms.remove_domain') }, get cancelLabel() { return t('cms.keep_domain') } })) return
   deletingGroupId.value = group.id
   actionError.value = null
   try {
@@ -574,7 +561,7 @@ async function deleteGroup(group: DomainGroup) {
     }
   } catch (cause) {
     await loadDomains()
-    actionError.value = getErrorMessage(cause, 'Failed to remove domain')
+    actionError.value = getErrorMessage(cause, t('cms.failed_to_remove_domain'))
   } finally {
     deletingGroupId.value = null
   }
@@ -582,14 +569,14 @@ async function deleteGroup(group: DomainGroup) {
 
 function domainMenuItems(group: DomainGroup) {
   return [[
-    { label: 'Visit', icon: 'i-lucide-external-link', to: `https://${group.domain}`, target: '_blank' },
-    { label: copiedValue.value === group.domain ? 'Copied' : 'Copy domain', icon: copiedValue.value === group.domain ? 'i-lucide-check' : 'i-lucide-copy', onSelect: () => copy(group.domain) },
-    { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => deleteGroup(group) },
+    { get label() { return t('cms.visit') }, icon: 'i-lucide-external-link', to: `https://${group.domain}`, target: '_blank' },
+    { get label() { return copiedValue.value === group.domain ? t('cms.copied') : t('cms.copy_domain') }, icon: copiedValue.value === group.domain ? 'i-lucide-check' : 'i-lucide-copy', onSelect: () => copy(group.domain) },
+    { get label() { return t('cms.delete') }, icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => deleteGroup(group) },
   ]]
 }
 
 function formatDateTime(value: string) {
-  return formatTimestamp(value, 'en', 'UTC') + ' UTC'
+  return formatTimestamp(value, interfaceLocale.value, 'UTC') + ' UTC'
 }
 
 watch(() => route.params.org_slug, () => {
@@ -604,5 +591,5 @@ watch(addModalOpen, (open) => {
   if (!open) resetAddModal()
 })
 
-useSeoMeta({ title: 'Domains | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.domains_blawby_dashboard'), robots: 'noindex, nofollow' })
 </script>

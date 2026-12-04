@@ -73,7 +73,7 @@
         :items="plan?.currencies ?? []"
         :filter-fields="['label', 'value']"
         value-key="value"
-        placeholder="Select currency"
+        :placeholder="$t('cms.select_currency')"
         class="w-full"
         size="lg"
         @update:model-value="state.details.currency = isCurrencyCode($event) ? $event : null"

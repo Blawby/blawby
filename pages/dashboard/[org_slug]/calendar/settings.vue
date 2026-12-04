@@ -5,13 +5,15 @@
     choices. Availability is when guests can book — the hours the slots come
     from, how far ahead, how many seats. Closures are the calendar's own: block a day on it.
   -->
-  <DashboardIndexPanel id="calendar-settings" title="Settings" :auto-open="groups[0]?.items[0]?.to ?? null">
+  <DashboardIndexPanel id="calendar-settings" :title="$t('cms.settings')" :auto-open="groups[0]?.items[0]?.to ?? null">
     <EditorNavigationList :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
 </template>
 
 <script setup lang="ts">
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', key: route => String(route.query.location_id ?? 'business') })
 
@@ -24,7 +26,7 @@ const to = (segment: string) => router.resolve({ path: `${level.path.value}/${se
 const groups = computed<EditorNavigationGroup[]>(() => [
   {
     id: 'availability',
-    items: [{ id: 'availability', icon: 'i-lucide-calendar-clock', label: 'Availability', to: to('availability') }],
+    items: [{ id: 'availability', icon: 'i-lucide-calendar-clock', get label() { return t('cms.availability') }, to: to('availability') }],
   },
 ])
 </script>

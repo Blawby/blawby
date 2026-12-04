@@ -23,10 +23,13 @@ import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { CONTENT_DOCUMENT_SCOPE_QUERY, MEDIA_PLACEMENT_OWNER_AUDIT_QUERY } from './audit-orphaned-media-placements.mjs'
 import { isSupportedMediaPlacement } from '../shared/media-placement-contract.ts'
-import { organizationRoles } from '../utils/organization-access.ts'
-import { PRODUCT_KINDS } from '../shared/product-details.ts'
 
 register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
+
+const [{ organizationRoles }, { PRODUCT_KINDS }] = await Promise.all([
+  import('../utils/organization-access.ts'),
+  import('../shared/product-details.ts'),
+])
 
 /** The roles the access matrix declares. Anything else evaluates to no permissions. */
 const DECLARED_ORGANIZATION_ROLES = new Set(Object.keys(organizationRoles))

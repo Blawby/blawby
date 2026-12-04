@@ -2,15 +2,15 @@
   <div class="space-y-6">
   <DashboardListEditor
     v-model:editing="editing"
-    title="Sections"
+    :title="$t('cms.sections')"
     :items="listItems"
     :loading="catalog.pending.value"
     :error="loadError"
     :read-only="readOnly"
     :disabled="catalog.pending.value || Boolean(removingId) || savingOrder || Boolean(loadError) || Boolean(orderError)"
-    empty-title="No sections yet"
+    :empty-title="$t('cms.no_sections_yet')"
     empty-illustration="/images/empty-states/menu.webp"
-    add-label="Add section"
+    :add-label="$t('cms.add_section')"
     reorderable
     :removing-id="removingId"
     @add="openNew"
@@ -26,7 +26,7 @@
         <DashboardMediaThumb :asset="item.row.image" :label="item.row.name" fallback-icon="i-lucide-image" size="lg" />
         <span class="min-w-0 flex-1">
         <p class="truncate text-sm font-semibold text-highlighted">{{ item.row.name }}</p>
-        <p class="mt-1 text-sm text-muted">{{ item.row.product_count === 1 ? '1 item' : `${item.row.product_count} items` }}<span v-if="!item.row.image"> · No section photo</span></p>
+        <p class="mt-1 text-sm text-muted">{{ item.row.product_count === 1 ? $t('cms.1_item') : $t('cms.value_1_items', { value_1: item.row.product_count }) }}<span v-if="!item.row.image"> {{ $t('cms.no_section_photo') }}</span></p>
         <p v-if="item.row.description" class="mt-2 line-clamp-2 text-sm text-muted">{{ item.row.description }}</p>
         </span>
       </span>
@@ -34,7 +34,7 @@
   </DashboardListEditor>
   <UAlert v-if="deleteError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="deleteError" />
   <UAlert v-if="orderError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="orderError" />
-  <UButton v-if="orderError" label="Use current order" color="neutral" variant="soft" :disabled="savingOrder || Boolean(removingId)" @click="resetOrder" />
+  <UButton v-if="orderError" :label="$t('cms.use_current_order')" color="neutral" variant="soft" :disabled="savingOrder || Boolean(removingId)" @click="resetOrder" />
 
   </div>
 </template>
@@ -50,6 +50,8 @@ import DashboardMediaThumb from '~/components/dashboard/DashboardMediaThumb.vue'
 import type { Collection } from '~/server/types/products'
 import type { CatalogCollection, useProductCatalog } from '~/composables/useProductCatalog'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 const dashboardApi = useDashboardApi()
 const route = useRoute()
@@ -92,7 +94,7 @@ const sections = computed(() => collections.value.filter(isMenuSection))
 
 // A section opens in its own scope. Shared membership has no location filter.
 const listItems = computed(() => sections.value.map(row => ({ id: row.id, title: row.name, to: router.resolve({ path: `${menuPath.value}/${row.id}`, query: { location_id: locationId.value ?? row.location_id ?? undefined, kind: 'dish' } }).fullPath, row })))
-const loadError = computed(() => (catalog.error.value ? getErrorMessage(catalog.error.value, 'Failed to load sections') : null))
+const loadError = computed(() => (catalog.error.value ? getErrorMessage(catalog.error.value, t('cms.failed_to_load_sections')) : null))
 
 const load = catalog.refresh
 
@@ -109,9 +111,9 @@ async function removeCollection(item: { row: CatalogCollection }) {
   const count = item.row.product_count
   // Deleting a section never deletes what was in it; the items stay in the catalog.
   if (!await confirmDialog.open({
-    title: `Delete ${item.row.name}`,
-    description: count ? `Its ${count === 1 ? 'item stays' : `${count} items stay`} in your catalog.` : 'The section is empty.',
-    confirmLabel: 'Delete section', cancelLabel: 'Keep section',
+    get title() { return t('cms.delete_value_1', { value_1: item.row.name }) },
+    get description() { return count ? t('cms.its_value_1_in_your_catalog', { value_1: count === 1 ? t('cms.item_stays') : t('cms.value_1_items_stay', { value_1: count }) }) : t('cms.the_section_is_empty') },
+    get confirmLabel() { return t('cms.delete_section') }, get cancelLabel() { return t('cms.keep_section') },
   })) return
   removingId.value = item.row.id
   deleteError.value = null
@@ -121,7 +123,7 @@ async function removeCollection(item: { row: CatalogCollection }) {
     if (localOrder.value) localOrder.value = localOrder.value.filter(collection => collection.id !== item.row.id)
     if (orderSnapshot.value) orderSnapshot.value = orderSnapshot.value.filter(id => id !== item.row.id)
   } catch (error) {
-    deleteError.value = getErrorMessage(error, 'Failed to delete section')
+    deleteError.value = getErrorMessage(error, t('cms.failed_to_delete_section'))
   } finally {
     removingId.value = null
   }
@@ -177,8 +179,8 @@ async function commitOrder(): Promise<boolean> {
     return true
   } catch (error) {
     orderDirty.value = true
-    orderError.value = getErrorMessage(error, 'Failed to save the new order')
-    try { await load() } catch (readError) { orderError.value += ` The sections could not be read again: ${getErrorMessage(readError, 'Read failed')}` }
+    orderError.value = getErrorMessage(error, t('cms.failed_to_save_the_new_order'))
+    try { await load() } catch (readError) { orderError.value += ` The sections could not be read again: ${getErrorMessage(readError, t('cms.read_failed'))}` }
     return false
   } finally {
     savingOrder.value = false
@@ -200,7 +202,7 @@ async function resetOrder() {
     orderSnapshot.value = null
     orderError.value = null
     editing.value = false
-  } catch (error) { orderError.value = getErrorMessage(error, 'The current section order could not be read') }
+  } catch (error) { orderError.value = getErrorMessage(error, t('cms.the_current_section_order_could_not_be_read')) }
   finally { savingOrder.value = false }
 }
 

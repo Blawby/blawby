@@ -3,7 +3,7 @@
     Account settings: a row per section, each a leaf below. Where there is a
     pane it opens on Personal information, the way the reference does.
   -->
-  <DashboardIndexPanel id="account-profile" title="Account settings" :auto-open="`${level.path.value}/personal`">
+  <DashboardIndexPanel id="account-profile" :title="$t('cms.account_settings')" :auto-open="`${level.path.value}/personal`">
     <EditorNavigationList :groups="groups" :active-item="openRow" @act="runRowAction" />
   </DashboardIndexPanel>
 
@@ -12,8 +12,8 @@
     <template #content>
       <div class="p-6 space-y-4">
         <div>
-          <h3 class="text-lg font-semibold text-highlighted">Enter the code</h3>
-          <p class="mt-1 text-sm text-muted">Sent to {{ formatPhone(phoneInput) }} on WhatsApp.</p>
+          <h3 class="text-lg font-semibold text-highlighted">{{ $t('cms.enter_the_code') }}</h3>
+          <p class="mt-1 text-sm text-muted">{{ $t('cms.sent_to_value_1_on_whatsapp', { value_1: formatPhone(phoneInput) }) }}</p>
         </div>
         
         <UAlert v-if="verifyError" color="error" variant="soft" :description="verifyError" />
@@ -28,16 +28,12 @@
         />
 
         <div class="flex justify-end gap-2 pt-2">
-          <UButton variant="ghost" color="neutral" :disabled="otpVerifying" @click="verifyModalOpen = false">
-            Cancel
-          </UButton>
+          <UButton variant="ghost" color="neutral" :disabled="otpVerifying" @click="verifyModalOpen = false"> {{ $t('cms.cancel') }} </UButton>
           <UButton
             :loading="otpVerifying"
             :disabled="otpCode.length !== 6"
             @click="verifyPhone"
-          >
-            Verify
-          </UButton>
+          > {{ $t('cms.verify') }} </UButton>
         </div>
       </div>
     </template>
@@ -120,12 +116,15 @@ import { dashboardScopeHeaderModelKey } from '~/lib/components/workspace/dashboa
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import { authClient } from '~/lib/auth-client'
 import { parsePhoneOrThrow, formatPhone } from '~/utils/phone'
-import { accountRows, describeDevice, THEME_OPTIONS, type AccountRowId } from '~/shared/account-screen'
+import { accountRows, describeDevice, getThemeOptions, type AccountRowId } from '~/shared/account-screen'
+const { t } = useI18n()
+
 
 
 // The level runs while setup is still synchronous: it injects the record the
 // `<RouterView>` above rendered, and an `await` before it would bind nothing.
 const level = useRouteLevel()
+const { locale } = useI18n()
 // The organizations this account belongs to, read off the layout's one list of them.
 const scopeHeaderModel = inject(dashboardScopeHeaderModelKey, null)
 const profilePath = level.path
@@ -133,7 +132,7 @@ const session = authClient.useSession()
 const sessionData = computed(() => session.value.data)
 async function refreshSession() {
   await session.value.refetch()
-  if (session.value.error) throw new Error(session.value.error.message || 'Your session could not be refreshed.')
+  if (session.value.error) throw new Error(session.value.error.message || t('cms.your_session_could_not_be_refreshed'))
 }
 
 const { logOut, reauthenticate, organization } = useDashboardMenu()
@@ -145,7 +144,7 @@ const { formatExactDateTime } = useHumanTime()
 // failed lookup to false would misreport a real linked account as unlinked.
 const { data: linkedAccounts, error: linkedAccountsError } = await useAsyncData('account-linked-accounts', async () => {
   const { data, error } = await authClient.listAccounts()
-  if (error) throw createError({ statusCode: error.status, statusMessage: error.message || 'Linked accounts could not be loaded' })
+  if (error) throw createError({ statusCode: error.status, get statusMessage() { return error.message || t('cms.linked_accounts_could_not_be_loaded') } })
   return data
 })
 function loginProviderStatus(provider: LoginProvider) {
@@ -163,7 +162,7 @@ async function connectProvider(provider: LoginProvider) {
   const callbackURL = route.path
   const { error } = await authClient.linkSocial({ provider, callbackURL, errorCallbackURL: callbackURL })
   if (error) {
-    connectError.value = error.message || 'That sign-in could not be added.'
+    connectError.value = error.message || t('cms.that_sign_in_could_not_be_added')
     connectingProvider.value = null
   }
 }
@@ -184,8 +183,8 @@ async function loadSessions() {
   if (error) {
     sessionsRequireSignIn.value = error.code === 'SESSION_NOT_FRESH'
     sessionsError.value = sessionsRequireSignIn.value
-      ? 'Sign in again to view your sign-in methods and device history.'
-      : error.message || 'Devices could not be loaded.'
+      ? t('cms.sign_in_again_to_view_your_sign_in_methods_and_device_history')
+      : error.message || t('cms.devices_could_not_be_loaded')
     return
   }
   const current = sessionData.value?.session?.token
@@ -210,7 +209,7 @@ async function revokeDevice(token: string) {
   revoking.value = token
   try {
     const { error } = await authClient.revokeSession({ token })
-    if (error) throw new Error(error.message || 'Logging out that device failed.')
+    if (error) throw new Error(error.message || t('cms.logging_out_that_device_failed'))
     await loadSessions()
   } catch (cause) {
     sessionsError.value = cause instanceof Error ? cause.message : String(cause)
@@ -312,7 +311,7 @@ const groups = computed<EditorNavigationGroup[]>(() => [
       notifications: notificationPreferences.value ? Object.values(notificationPreferences.value) : null,
       organizations: (scopeHeaderModel?.value.peers ?? []).filter(peer => peer.id).length,
       theme: themePreference.value,
-    }).map(row => ({ ...row, ...ROW_DESTINATIONS[row.id]() })),
+    }, locale.value).map(row => ({ ...row, ...ROW_DESTINATIONS[row.id]() })),
   },
 ])
 
@@ -400,7 +399,7 @@ async function requestPhoneVerify() {
   try {
     const phoneNumber = parsePhoneOrThrow(phoneInput.value)
     const res = await authClient.phoneNumber.sendOtp({ phoneNumber })
-    if (res.error) throw new Error(res.error.message || 'Failed to send OTP')
+    if (res.error) throw new Error(res.error.message || t('cms.failed_to_send_otp'))
     phoneInput.value = phoneNumber
     
     otpCode.value = ''
@@ -424,7 +423,7 @@ async function verifyPhone() {
       code: otpCode.value.trim(),
       updatePhoneNumber: true,
     })
-    if (res.error) throw new Error(res.error.message || 'Invalid code')
+    if (res.error) throw new Error(res.error.message || t('cms.invalid_code'))
     
     await refreshSession()
     verifyModalOpen.value = false
@@ -455,25 +454,26 @@ async function confirmDeleteAccount() {
 
   try {
     const { error } = await authClient.deleteUser()
-    if (error) throw new Error(error.message || 'Account deletion failed. Please try again.')
+    if (error) throw new Error(error.message || t('cms.account_deletion_failed_please_try_again'))
     await navigateTo('/', { replace: true })
   } catch (error) {
-    deleteError.value = error instanceof Error ? error.message : 'Account deletion failed. Please try again.'
+    deleteError.value = error instanceof Error ? error.message : t('cms.account_deletion_failed_please_try_again')
   } finally {
     deleting.value = false
   }
 }
 
-useSeoMeta({ title: 'Account settings | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.account_settings_blawby_dashboard'), robots: 'noindex, nofollow' })
 provide(accountEditorKey, {
   sessionData,
   editing, toggleEdit,
   photoPreview, photoSaving, photoError, pickPhoto,
   nameInput, nameDirty, nameSaving, nameError, nameTouched, saveNameInline,
   phoneInput, phoneDirty, phoneSaving, phoneError, phoneTouched, requestPhoneVerify,
-  loginProviderStatus, connectingProvider, connectError, connectProvider, sessions, sessionsError, sessionsRequireSignIn, signingInAgain, signInAgain, revoking, revokeDevice, describeDevice, formatExactDateTime,
+  loginProviderStatus, connectingProvider, connectError, connectProvider, sessions, sessionsError, sessionsRequireSignIn, signingInAgain, signInAgain, revoking, revokeDevice,
+  describeDevice: (userAgent?: string | null) => describeDevice(userAgent, locale.value), formatExactDateTime,
   deleteError, deleting, deleteConfirmText, confirmDeleteAccount,
-  themeInput, themeOptions: [...THEME_OPTIONS], saveDisabled,
+  themeInput, get themeOptions() { return getThemeOptions(locale.value) }, saveDisabled,
   revert: cancelEdit,
   save: saveDetail,
 })

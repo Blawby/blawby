@@ -1,36 +1,35 @@
 <template>
-  <UModal v-model:open="open" :title="report ? 'New maintenance job' : 'Add a task'" data-testid="task-create">
+  <UModal v-model:open="open" :title="report ? $t('cms.new_maintenance_job') : $t('cms.add_a_task')" data-testid="task-create">
     <template #body>
       <form id="task-create-form" class="space-y-4" @submit.prevent="save">
-        <UFormField label="What needs doing" required>
-          <UInput v-model="title" :maxlength="200" required class="w-full" placeholder="Describe the task" />
+        <UFormField :label="$t('cms.what_needs_doing')" required>
+          <UInput v-model="title" :maxlength="200" required class="w-full" :placeholder="$t('cms.describe_the_task')" />
         </UFormField>
-        <UCheckbox v-if="!report" v-model="repair" label="This task is a repair" />
-        <UFormField v-if="maintenance" label="Where" required>
-          <USelect v-model="placeKey" :items="placeItems" :loading="!options && !failure" class="w-full" placeholder="Choose a listing or location" />
+        <UCheckbox v-if="!report" v-model="repair" :label="$t('cms.this_task_is_a_repair')" />
+        <UFormField v-if="maintenance" :label="$t('cms.where')" required>
+          <USelect v-model="placeKey" :items="placeItems" :loading="!options && !failure" class="w-full" :placeholder="$t('cms.choose_a_listing_or_location')" />
         </UFormField>
-        <UFormField label="Instructions">
+        <UFormField :label="$t('cms.instructions')">
           <UTextarea v-model="notes" :maxlength="5000" :rows="3" class="w-full" />
         </UFormField>
-        <UFormField label="Due">
+        <UFormField :label="$t('cms.due')">
           <UInput v-model="due" type="date" class="w-full" />
         </UFormField>
-        <UFormField label="Assigned" :required="maintenance">
+        <UFormField :label="$t('cms.assigned')" :required="maintenance">
           <USelect v-model="assignedSelection" :items="assigneeItems" class="w-full" />
         </UFormField>
-        <UFormField v-if="claimRole && (claimOptions?.listings.length ?? 0) > 1" label="Listing" required>
+        <UFormField v-if="claimRole && (claimOptions?.listings.length ?? 0) > 1" :label="$t('cms.listing')" required>
           <USelect v-model="listingId" :items="(claimOptions?.listings ?? []).map(listing => ({ value: listing.listing_id, label: listing.label }))" class="w-full" />
         </UFormField>
         <p v-if="report" class="rounded-xl bg-elevated px-3 py-2 text-sm text-muted" data-testid="task-create-report">
-          {{ report.guest }}’s message{{ report.photos ? ` and ${report.photos === 1 ? 'photo go' : `${report.photos} photos go`}` : ' goes' }} with the job.
-        </p>
+          {{ report.photos === 0 ? $t('cms_semantics.job_message', { guest: report.guest }) : report.photos === 1 ? $t('cms_semantics.job_photo', { guest: report.guest }) : $t('cms_semantics.job_photos', { guest: report.guest, count: report.photos }) }} </p>
         <UAlert v-if="failure" color="error" variant="soft" :description="failure" />
       </form>
     </template>
     <template #footer>
       <div class="flex w-full justify-end gap-2">
-        <UButton color="neutral" variant="ghost" label="Cancel" @click="open = false" />
-        <UButton type="submit" form="task-create-form" color="neutral" :label="report ? 'Create' : 'Add'" :loading="busy" :disabled="!ready" />
+        <UButton color="neutral" variant="ghost" :label="$t('cms.cancel')" @click="open = false" />
+        <UButton type="submit" form="task-create-form" color="neutral" :label="report ? $t('cms.create') : $t('cms.add')" :loading="busy" :disabled="!ready" />
       </div>
     </template>
   </UModal>
@@ -40,6 +39,8 @@
 import type { BusinessToday } from '~/shared/dashboard-today'
 import type { MaintenancePlace, TaskPerson, TaskView } from '~/server/domain/tasks'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 /**
  * Adds a task or a maintenance job. From a guest's message (`report`) it is a
@@ -81,10 +82,10 @@ const assignedSelection = computed({
 })
 const assigneeItems = computed(() => {
   if (maintenance.value) return (options.value?.assignees ?? []).map(person => ({ label: person.name, value: person.id }))
-  const items: Array<{ label: string; value: string }> = [{ label: 'Unassigned', value: 'none' }]
+  const items: Array<{ label: string; value: string }> = [{ get label() { return t('cms.unassigned') }, value: 'none' }]
   if (props.claimOptions?.roles.length) {
     for (const role of props.claimOptions.roles) {
-      items.push({ label: `Any ${role.label} (claimable)`, value: `role:${role.value}` })
+      items.push({ get label() { return t('cms.any_value_1_claimable', { value_1: role.label }) }, value: `role:${role.value}` })
     }
   }
   for (const person of assignees.value) {
@@ -122,7 +123,7 @@ watch([open, maintenance], async ([isOpen, isMaintenance]) => {
   try {
     options.value ??= await applicationFetch(`/api/organizations/${encodeURIComponent(props.organizationId)}/tasks/maintenance-options`, { validate: isOptions })
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'Places and people for maintenance could not be loaded')
+    failure.value = getErrorMessage(cause, t('cms.places_and_people_for_maintenance_could_not_be_loaded'))
     return
   }
   const loaded = options.value
@@ -156,7 +157,7 @@ async function save() {
     open.value = false
   } catch (cause) {
     if (draft !== idempotencyKey.value) return
-    failure.value = getErrorMessage(cause, maintenance.value ? 'The maintenance job could not be created' : 'The task could not be added')
+    failure.value = getErrorMessage(cause, maintenance.value ? t('cms.the_maintenance_job_could_not_be_created') : t('cms.the_task_could_not_be_added'))
   } finally {
     busy.value = false
   }

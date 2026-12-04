@@ -1,3 +1,5 @@
+import { useMemoize } from '@vueuse/core'
+import { platformText } from '~/shared/platform-locales'
 import type { ProductFeature } from '~/config/cms-registry'
 
 /**
@@ -26,10 +28,10 @@ export type IntegrationKey =
 export type IntegrationGroup = 'sync' | 'connection'
 
 /** The provider's items that map to ours, named the way the host reads them: one property, two properties. */
-export interface IntegrationItems { noun: string; plural: string; selection: 'one' | 'many' }
+export interface IntegrationItems { noun: string; plural: string; selection: 'one' | 'many'; count_key: string }
 
 /** "1 listing", "3 properties": every count of a connection's items. */
-export const itemsCount = (items: IntegrationItems, n: number) => `${n} ${n === 1 ? items.noun : items.plural}`
+export const itemsCount = (items: IntegrationItems, n: number, locale: string = 'en') => platformText(locale, items.count_key, { count: n })
 
 /** One line of what a connection gets the business: a Lucide icon, a bold line and one sentence. */
 export interface IntegrationGain { icon: string; title: string; text: string }
@@ -37,6 +39,7 @@ export interface IntegrationGain { icon: string; title: string; text: string }
 export interface IntegrationDefinition {
   key: IntegrationKey
   name: string
+  provider_name: string
   logo: string
   group: IntegrationGroup
   /** One sentence: what connecting it gets the business. */
@@ -56,151 +59,151 @@ export interface IntegrationDefinition {
   asks: string
 }
 
-export const INTEGRATIONS: readonly IntegrationDefinition[] = [
+export const INTEGRATIONS = useMemoize((locale: string = 'en'): readonly IntegrationDefinition[] => [
   {
-    key: 'google-calendar', name: 'Google Calendar sync', logo: 'i-logos-google-calendar', group: 'sync', entitlement: 'calendar_sync', items: { noun: 'calendar', plural: 'calendars', selection: 'one' },
-    purpose: 'Busy on your calendar? Booked out on your website. New bookings show up on your calendar.',
+    key: 'google-calendar', name: platformText(locale, 'cms.google_calendar_sync'), provider_name: 'Google Calendar', logo: 'i-logos-google-calendar', group: 'sync', entitlement: 'calendar_sync', items: { noun: platformText(locale, 'cms_metadata.integrations.calendar'), plural: platformText(locale, 'cms_metadata.integrations.calendars'), selection: 'one', count_key: 'cms_metadata.integrations.count_calendar_count_calendars' },
+    purpose: platformText(locale, 'cms_metadata.registry.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show_8f7f77'),
     gains: [
-      { icon: 'i-lucide-calendar', title: 'No double bookings', text: 'Times you are busy on Google are closed on your website.' },
-      { icon: 'i-lucide-send', title: 'Bookings land on your calendar', text: 'Each new booking is added to a Blawby calendar in your Google account.' },
-      { icon: 'i-lucide-sparkle', title: 'Each teammate decides', text: 'Everyone chooses which of their own calendars count as busy.' },
+      { icon: 'i-lucide-calendar', title: platformText(locale, 'cms_metadata.integrations.no_double_bookings'), text: platformText(locale, 'cms_metadata.integrations.times_you_are_busy_on_google_are_closed_on_your_website') },
+      { icon: 'i-lucide-send', title: platformText(locale, 'cms_metadata.registry.bookings_land_on_your_calendar_df9df3'), text: platformText(locale, 'cms_metadata.integrations.each_new_booking_is_added_to_a_blawby_calendar_in_your_google_account') },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.each_teammate_decides'), text: platformText(locale, 'cms_metadata.integrations.everyone_chooses_which_of_their_own_calendars_count_as_busy') },
     ],
-    asks: 'Google will ask to let Blawby see your list of calendars and manage the one calendar it adds. It cannot read your other events’ details.',
+    asks: platformText(locale, 'cms_metadata.integrations.google_will_ask_to_let_blawby_see_your_list_of_calendars_and_manage_the_one_calendar_it_adds_it_cannot_read_yo'),
   },
   {
-    key: 'airbnb', name: 'Airbnb sync', logo: 'i-simple-icons-airbnb', group: 'sync', entitlement: 'channel_sync', feature: 'stays', items: { noun: 'listing', plural: 'listings', selection: 'many' },
-    purpose: 'Reservations, nightly rates and open dates stay in step with Airbnb, so no night is sold twice.',
+    key: 'airbnb', name: platformText(locale, 'cms.airbnb_sync'), provider_name: 'Airbnb', logo: 'i-simple-icons-airbnb', group: 'sync', entitlement: 'channel_sync', feature: 'stays', items: { noun: platformText(locale, 'cms_metadata.integrations.listing'), plural: platformText(locale, 'cms_metadata.integrations.listings'), selection: 'many', count_key: 'cms_metadata.integrations.count_listing_count_listings' },
+    purpose: platformText(locale, 'cms_metadata.registry.reservations_nightly_rates_and_open_dates_stay_in_step_with_airbnb_so_bac14f'),
     gains: [
-      { icon: 'i-lucide-message-square', title: 'Guests in one inbox', text: 'Airbnb reservations and messages arrive in Messages and on your calendar.' },
-      { icon: 'i-lucide-tag', title: 'Change a price once', text: 'Set a night’s price or block dates here and Airbnb follows.' },
-      { icon: 'i-lucide-house', title: 'You pick the listings', text: 'Choose which listings sync, and change that any time.' },
+      { icon: 'i-lucide-message-square', title: platformText(locale, 'cms_metadata.integrations.guests_in_one_inbox'), text: platformText(locale, 'cms_metadata.integrations.airbnb_reservations_and_messages_arrive_in_messages_and_on_your_calendar') },
+      { icon: 'i-lucide-tag', title: platformText(locale, 'cms_metadata.integrations.change_a_price_once'), text: platformText(locale, 'cms_metadata.integrations.set_a_night_s_price_or_block_dates_here_and_airbnb_follows') },
+      { icon: 'i-lucide-house', title: platformText(locale, 'cms_metadata.integrations.you_pick_the_listings'), text: platformText(locale, 'cms_metadata.integrations.choose_which_listings_sync_and_change_that_any_time') },
     ],
-    asks: 'You sign in on Airbnb and approve the connection there.',
+    asks: platformText(locale, 'cms_metadata.integrations.you_sign_in_on_airbnb_and_approve_the_connection_there'),
   },
   {
-    key: 'vrbo', name: 'Vrbo sync', logo: 'i-lucide-house', group: 'sync', entitlement: 'channel_sync', feature: 'stays', items: { noun: 'home', plural: 'homes', selection: 'many' },
-    purpose: 'Connect Vrbo through Channex to sync reservations, rates and availability.',
+    key: 'vrbo', name: platformText(locale, 'cms_metadata.integrations.vrbo_sync'), provider_name: 'Vrbo', logo: 'i-lucide-house', group: 'sync', entitlement: 'channel_sync', feature: 'stays', items: { noun: platformText(locale, 'cms.home_4ea140'), plural: platformText(locale, 'cms.homes_cd6688'), selection: 'many', count_key: 'cms_metadata.integrations.count_home_count_homes' },
+    purpose: platformText(locale, 'cms_metadata.integrations.connect_vrbo_through_channex_to_sync_reservations_rates_and_availability'),
     gains: [
-      { icon: 'i-lucide-message-square', title: 'Vrbo reservations here', text: 'Bookings arrive on your calendar with the rest.' },
-      { icon: 'i-lucide-tag', title: 'Rates and open dates follow', text: 'What you set here is what Vrbo shows.' },
-      { icon: 'i-lucide-house', title: 'One home at a time', text: 'You authorise each home with Vrbo in Channex.' },
+      { icon: 'i-lucide-message-square', title: platformText(locale, 'cms_metadata.integrations.vrbo_reservations_here'), text: platformText(locale, 'cms_metadata.integrations.bookings_arrive_on_your_calendar_with_the_rest') },
+      { icon: 'i-lucide-tag', title: platformText(locale, 'cms_metadata.integrations.rates_and_open_dates_follow'), text: platformText(locale, 'cms_metadata.integrations.what_you_set_here_is_what_vrbo_shows') },
+      { icon: 'i-lucide-house', title: platformText(locale, 'cms_metadata.integrations.one_home_at_a_time'), text: platformText(locale, 'cms_metadata.integrations.you_authorise_each_home_with_vrbo_in_channex') },
     ],
-    asks: 'Remove any iCal feeds from Airbnb or another property manager in Vrbo before you authenticate. Those feeds can overwrite calendar updates.',
+    asks: platformText(locale, 'cms_metadata.integrations.remove_any_ical_feeds_from_airbnb_or_another_property_manager_in_vrbo_before_you_authenticate_those_feeds_can_'),
   },
   {
-    key: 'google-maps', name: 'Google Maps sync', logo: 'i-logos-google-maps', group: 'sync', entitlement: 'google_places', items: { noun: 'location', plural: 'locations', selection: 'many' },
-    purpose: 'Hours, contact details, rating and reviews from each location’s Google Maps listing; the rating and reviews refresh weekly.',
+    key: 'google-maps', name: platformText(locale, 'cms_metadata.integrations.google_maps_sync'), provider_name: 'Google Maps', logo: 'i-logos-google-maps', group: 'sync', entitlement: 'google_places', items: { noun: platformText(locale, 'cms.location_e6eaea'), plural: platformText(locale, 'cms_metadata.integrations.locations'), selection: 'many', count_key: 'cms_metadata.integrations.count_location_count_locations' },
+    purpose: platformText(locale, 'cms_metadata.integrations.hours_contact_details_rating_and_reviews_from_each_location_s_google_maps_listing_the_rating_and_reviews_refre'),
     gains: [
-      { icon: 'i-lucide-star', title: 'Your rating on your site', text: 'Each location page shows its Google rating and reviews, refreshed weekly.' },
-      { icon: 'i-lucide-calendar', title: 'Hours kept in step', text: 'Opening hours come from the Google Maps listing.' },
-      { icon: 'i-lucide-map-pin', title: 'Contact details filled in', text: 'The address, phone and website come from the listing.' },
+      { icon: 'i-lucide-star', title: platformText(locale, 'cms_metadata.integrations.your_rating_on_your_site'), text: platformText(locale, 'cms_metadata.integrations.each_location_page_shows_its_google_rating_and_reviews_refreshed_weekly') },
+      { icon: 'i-lucide-calendar', title: platformText(locale, 'cms_metadata.integrations.hours_kept_in_step'), text: platformText(locale, 'cms_metadata.integrations.opening_hours_come_from_the_google_maps_listing') },
+      { icon: 'i-lucide-map-pin', title: platformText(locale, 'cms_metadata.integrations.contact_details_filled_in'), text: platformText(locale, 'cms_metadata.integrations.the_address_phone_and_website_come_from_the_listing') },
     ],
-    asks: 'You choose which Google Maps listing belongs to each location.',
+    asks: platformText(locale, 'cms_metadata.integrations.you_choose_which_google_maps_listing_belongs_to_each_location'),
   },
   {
-    key: 'google-analytics', name: 'Google Analytics', logo: 'i-logos-google-analytics', group: 'connection', items: { noun: 'property', plural: 'properties', selection: 'one' },
-    purpose: 'See who visits your website and which pages turn into bookings.',
+    key: 'google-analytics', name: 'Google Analytics', provider_name: 'Google Analytics', logo: 'i-logos-google-analytics', group: 'connection', items: { noun: platformText(locale, 'cms_metadata.integrations.property'), plural: platformText(locale, 'cms_metadata.integrations.properties'), selection: 'one', count_key: 'cms_metadata.integrations.count_property_count_properties' },
+    purpose: platformText(locale, 'cms_metadata.integrations.see_who_visits_your_website_and_which_pages_turn_into_bookings'),
     gains: [
-      { icon: 'i-lucide-chart-column', title: 'Your site in your Analytics', text: 'Blawby adds your property’s tag to your website. No code to paste.' },
-      { icon: 'i-lucide-tag', title: 'Bookings counted', text: 'Each booking on your site is sent to Analytics as a conversion.' },
-      { icon: 'i-lucide-sparkle', title: 'Ask your assistant', text: 'In ChatGPT or Claude, ask about your traffic and get your own numbers.' },
+      { icon: 'i-lucide-chart-column', title: platformText(locale, 'cms_metadata.integrations.your_site_in_your_analytics'), text: platformText(locale, 'cms_metadata.integrations.blawby_adds_your_property_s_tag_to_your_website_no_code_to_paste') },
+      { icon: 'i-lucide-tag', title: platformText(locale, 'cms_metadata.integrations.bookings_counted'), text: platformText(locale, 'cms_metadata.integrations.each_booking_on_your_site_is_sent_to_analytics_as_a_conversion') },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.ask_your_assistant'), text: platformText(locale, 'cms_metadata.integrations.in_chatgpt_or_claude_ask_about_your_traffic_and_get_your_own_numbers') },
     ],
-    asks: 'Google will ask to let Blawby read your Analytics reports. It cannot change anything in Analytics.',
+    asks: platformText(locale, 'cms_metadata.integrations.google_will_ask_to_let_blawby_read_your_analytics_reports_it_cannot_change_anything_in_analytics'),
   },
   {
-    key: 'google-search-console', name: 'Google Search Console', logo: 'i-logos-google-search-console', group: 'connection', items: { noun: 'site', plural: 'sites', selection: 'one' },
-    purpose: 'Show Google this site is yours so every page can be found.',
+    key: 'google-search-console', name: 'Google Search Console', provider_name: 'Google Search Console', logo: 'i-logos-google-search-console', group: 'connection', items: { noun: platformText(locale, 'cms_metadata.integrations.site'), plural: platformText(locale, 'cms_metadata.integrations.sites'), selection: 'one', count_key: 'cms_metadata.integrations.count_site_count_sites' },
+    purpose: platformText(locale, 'cms_metadata.integrations.show_google_this_site_is_yours_so_every_page_can_be_found'),
     gains: [
-      { icon: 'i-lucide-shield', title: 'Verified for you', text: 'Blawby proves to Google that the site is yours. No code to paste.' },
-      { icon: 'i-lucide-search', title: 'Searches that find you', text: 'Ask your assistant which Google searches show your site and which get clicks.' },
-      { icon: 'i-lucide-sparkle', title: 'Pages people land on', text: 'Ask which of your pages people reach from Google, and from which searches.' },
+      { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.verified_for_you'), text: platformText(locale, 'cms_metadata.integrations.blawby_proves_to_google_that_the_site_is_yours_no_code_to_paste') },
+      { icon: 'i-lucide-search', title: platformText(locale, 'cms_metadata.integrations.searches_that_find_you'), text: platformText(locale, 'cms_metadata.integrations.ask_your_assistant_which_google_searches_show_your_site_and_which_get_clicks') },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.pages_people_land_on'), text: platformText(locale, 'cms_metadata.integrations.ask_which_of_your_pages_people_reach_from_google_and_from_which_searches') },
     ],
-    asks: 'Google will ask to let Blawby manage your Search Console sites and verify that you own this one.',
+    asks: platformText(locale, 'cms_metadata.integrations.google_will_ask_to_let_blawby_manage_your_search_console_sites_and_verify_that_you_own_this_one'),
   },
   {
-    key: 'google-ads', name: 'Google Ads', logo: 'i-logos-google-ads', group: 'connection', items: { noun: 'account', plural: 'accounts', selection: 'one' },
-    purpose: 'Run Search campaigns from ChatGPT or Claude, and see what they bring in.',
+    key: 'google-ads', name: 'Google Ads', provider_name: 'Google Ads', logo: 'i-logos-google-ads', group: 'connection', items: { noun: platformText(locale, 'cms_metadata.integrations.account'), plural: platformText(locale, 'cms_metadata.integrations.accounts'), selection: 'one', count_key: 'cms_metadata.integrations.count_account_count_accounts' },
+    purpose: platformText(locale, 'cms_metadata.integrations.run_search_campaigns_from_chatgpt_or_claude_and_see_what_they_bring_in'),
     gains: [
-      { icon: 'i-lucide-sparkle', title: 'Campaigns without the console', text: 'Ask ChatGPT or Claude to create and edit your Search campaigns.' },
-      { icon: 'i-lucide-chart-column', title: 'What the spend brought in', text: 'See spend, clicks and conversions together in Insights.' },
-      { icon: 'i-lucide-shield', title: 'Tracking you can check', text: 'Ask your assistant whether conversion tracking is reporting.' },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.campaigns_without_the_console'), text: platformText(locale, 'cms_metadata.integrations.ask_chatgpt_or_claude_to_create_and_edit_your_search_campaigns') },
+      { icon: 'i-lucide-chart-column', title: platformText(locale, 'cms_metadata.integrations.what_the_spend_brought_in'), text: platformText(locale, 'cms_metadata.integrations.see_spend_clicks_and_conversions_together_in_insights') },
+      { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.tracking_you_can_check'), text: platformText(locale, 'cms_metadata.integrations.ask_your_assistant_whether_conversion_tracking_is_reporting') },
     ],
-    asks: 'Google will ask to let Blawby manage your Google Ads campaigns. You choose which ad account.',
+    asks: platformText(locale, 'cms_metadata.integrations.google_will_ask_to_let_blawby_manage_your_google_ads_campaigns_you_choose_which_ad_account'),
   },
   {
-    key: 'meta-ads', name: 'Meta Ads', logo: 'i-logos-meta-icon', group: 'connection', items: { noun: 'account', plural: 'accounts', selection: 'one' },
-    purpose: 'Run Facebook & Instagram ad campaigns from ChatGPT or Claude, and measure conversions.',
+    key: 'meta-ads', name: 'Meta Ads', provider_name: 'Meta Ads', logo: 'i-logos-meta-icon', group: 'connection', items: { noun: platformText(locale, 'cms_metadata.integrations.account'), plural: platformText(locale, 'cms_metadata.integrations.accounts'), selection: 'one', count_key: 'cms_metadata.integrations.count_account_count_accounts' },
+    purpose: platformText(locale, 'cms_metadata.integrations.run_facebook_instagram_ad_campaigns_from_chatgpt_or_claude_and_measure_conversions'),
     gains: [
-      { icon: 'i-lucide-sparkle', title: 'Campaigns from your assistant', text: 'Ask ChatGPT or Claude to create and edit Facebook and Instagram campaigns.' },
-      { icon: 'i-lucide-chart-column', title: 'Results you can read', text: 'Ask what each campaign spent and what it led to.' },
-      { icon: 'i-lucide-tag', title: 'Conversions measured', text: 'Bookings on your site are reported back to Meta.' },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.campaigns_from_your_assistant'), text: platformText(locale, 'cms_metadata.integrations.ask_chatgpt_or_claude_to_create_and_edit_facebook_and_instagram_campaigns') },
+      { icon: 'i-lucide-chart-column', title: platformText(locale, 'cms_metadata.integrations.results_you_can_read'), text: platformText(locale, 'cms_metadata.integrations.ask_what_each_campaign_spent_and_what_it_led_to') },
+      { icon: 'i-lucide-tag', title: platformText(locale, 'cms_metadata.integrations.conversions_measured'), text: platformText(locale, 'cms_metadata.integrations.bookings_on_your_site_are_reported_back_to_meta') },
     ],
-    asks: 'Meta will ask to let Blawby manage and read your ad accounts. You choose which one.',
+    asks: platformText(locale, 'cms_metadata.integrations.meta_will_ask_to_let_blawby_manage_and_read_your_ad_accounts_you_choose_which_one'),
   },
   {
-    key: 'facebook', name: 'Facebook', logo: 'i-logos-facebook', group: 'connection', entitlement: 'managed_service', items: { noun: 'Page', plural: 'Pages', selection: 'one' },
-    purpose: 'Publish posts from your site to your Facebook Page.',
+    key: 'facebook', name: 'Facebook', provider_name: 'Facebook', logo: 'i-logos-facebook', group: 'connection', entitlement: 'managed_service', items: { noun: platformText(locale, 'cms.page'), plural: platformText(locale, 'cms.pages'), selection: 'one', count_key: 'cms_metadata.integrations.count_page_count_pages' },
+    purpose: platformText(locale, 'cms_metadata.integrations.publish_posts_from_your_site_to_your_facebook_page'),
     gains: [
-      { icon: 'i-lucide-send', title: 'Write once, post twice', text: 'Publish a post on your site and send it to your Page in the same step.' },
-      { icon: 'i-lucide-sparkle', title: 'Or just ask', text: 'Have your assistant draft the post and publish it when you say so.' },
-      { icon: 'i-lucide-shield', title: 'Only the Page you choose', text: 'Blawby posts to one Page and nowhere else.' },
+      { icon: 'i-lucide-send', title: platformText(locale, 'cms_metadata.integrations.write_once_post_twice'), text: platformText(locale, 'cms_metadata.integrations.publish_a_post_on_your_site_and_send_it_to_your_page_in_the_same_step') },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.or_just_ask'), text: platformText(locale, 'cms_metadata.integrations.have_your_assistant_draft_the_post_and_publish_it_when_you_say_so') },
+      { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.only_the_page_you_choose'), text: platformText(locale, 'cms_metadata.integrations.blawby_posts_to_one_page_and_nowhere_else') },
     ],
-    asks: 'Facebook will ask which Pages Blawby can post to. Your personal profile is never posted to.',
+    asks: platformText(locale, 'cms_metadata.integrations.facebook_will_ask_which_pages_blawby_can_post_to_your_personal_profile_is_never_posted_to'),
   },
   {
-    key: 'instagram', name: 'Instagram', logo: 'i-skill-icons-instagram', group: 'connection', entitlement: 'managed_service', items: { noun: 'account', plural: 'accounts', selection: 'one' },
-    purpose: 'Publish photo posts to your Instagram professional account.',
+    key: 'instagram', name: 'Instagram', provider_name: 'Instagram', logo: 'i-skill-icons-instagram', group: 'connection', entitlement: 'managed_service', items: { noun: platformText(locale, 'cms_metadata.integrations.account'), plural: platformText(locale, 'cms_metadata.integrations.accounts'), selection: 'one', count_key: 'cms_metadata.integrations.count_account_count_accounts' },
+    purpose: platformText(locale, 'cms_metadata.integrations.publish_photo_posts_to_your_instagram_professional_account'),
     gains: [
-      { icon: 'i-lucide-send', title: 'Photo posts from your site', text: 'Publish a photo post on your site and send it to Instagram in the same step.' },
-      { icon: 'i-lucide-sparkle', title: 'Or just ask', text: 'Have your assistant write the caption and publish when you say so.' },
-      { icon: 'i-lucide-shield', title: 'A professional account', text: 'Instagram only allows publishing to business and creator accounts.' },
+      { icon: 'i-lucide-send', title: platformText(locale, 'cms_metadata.integrations.photo_posts_from_your_site'), text: platformText(locale, 'cms_metadata.integrations.publish_a_photo_post_on_your_site_and_send_it_to_instagram_in_the_same_step') },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.or_just_ask'), text: platformText(locale, 'cms_metadata.integrations.have_your_assistant_write_the_caption_and_publish_when_you_say_so') },
+      { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.a_professional_account'), text: platformText(locale, 'cms_metadata.integrations.instagram_only_allows_publishing_to_business_and_creator_accounts') },
     ],
-    asks: 'Instagram will ask to let Blawby publish to your professional account.',
+    asks: platformText(locale, 'cms_metadata.integrations.instagram_will_ask_to_let_blawby_publish_to_your_professional_account'),
   },
   {
-    key: 'discord', name: 'Discord', logo: 'i-logos-discord-icon', group: 'connection', entitlement: 'managed_service', items: { noun: 'channel', plural: 'channels', selection: 'one' },
-    purpose: 'Post announcements to one channel in your server.',
+    key: 'discord', name: 'Discord', provider_name: 'Discord', logo: 'i-logos-discord-icon', group: 'connection', entitlement: 'managed_service', items: { noun: platformText(locale, 'cms_metadata.integrations.channel'), plural: platformText(locale, 'cms_metadata.integrations.channels'), selection: 'one', count_key: 'cms_metadata.integrations.count_channel_count_channels' },
+    purpose: platformText(locale, 'cms_metadata.integrations.post_announcements_to_one_channel_in_your_server'),
     gains: [
-      { icon: 'i-lucide-send', title: 'Announcements in your server', text: 'Send a post you publish on your site to the channel you choose.' },
-      { icon: 'i-lucide-sparkle', title: 'Or just ask', text: 'Have your assistant post it for you.' },
-      { icon: 'i-lucide-shield', title: 'One channel', text: 'Blawby posts only in that channel, and looks there only for its own posts.' },
+      { icon: 'i-lucide-send', title: platformText(locale, 'cms_metadata.integrations.announcements_in_your_server'), text: platformText(locale, 'cms_metadata.integrations.send_a_post_you_publish_on_your_site_to_the_channel_you_choose') },
+      { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.or_just_ask'), text: platformText(locale, 'cms_metadata.integrations.have_your_assistant_post_it_for_you') },
+      { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.one_channel'), text: platformText(locale, 'cms_metadata.integrations.blawby_posts_only_in_that_channel_and_looks_there_only_for_its_own_posts') },
     ],
-    asks: 'Discord will ask which server to add the Blawby bot to, and to see which servers you manage.',
+    asks: platformText(locale, 'cms_metadata.integrations.discord_will_ask_which_server_to_add_the_blawby_bot_to_and_to_see_which_servers_you_manage'),
   },
   {
-    key: 'youtube', name: 'YouTube', logo: 'i-logos-youtube-icon', group: 'connection', entitlement: 'managed_service', items: { noun: 'channel', plural: 'channels', selection: 'one' },
-    purpose: 'Turn your YouTube videos into articles and see how they perform.',
+    key: 'youtube', name: 'YouTube', provider_name: 'YouTube', logo: 'i-logos-youtube-icon', group: 'connection', entitlement: 'managed_service', items: { noun: platformText(locale, 'cms_metadata.integrations.channel'), plural: platformText(locale, 'cms_metadata.integrations.channels'), selection: 'one', count_key: 'cms_metadata.integrations.count_channel_count_channels' },
+    purpose: platformText(locale, 'cms_metadata.integrations.turn_your_youtube_videos_into_articles_and_see_how_they_perform'),
     gains: [
-      { icon: 'i-lucide-file-text', title: 'Videos into articles', text: 'Ask your assistant to write an article from a video, with its chapters and transcript.' },
-      { icon: 'i-lucide-video', title: 'Video details filled in', text: 'Fill a video block’s title and upload date from YouTube.' },
-      { icon: 'i-lucide-chart-column', title: 'How your videos do', text: 'See views, watch time and subscribers in Insights.' },
+      { icon: 'i-lucide-file-text', title: platformText(locale, 'cms_metadata.integrations.videos_into_articles'), text: platformText(locale, 'cms_metadata.integrations.ask_your_assistant_to_write_an_article_from_a_video_with_its_chapters_and_transcript') },
+      { icon: 'i-lucide-video', title: platformText(locale, 'cms_metadata.integrations.video_details_filled_in'), text: platformText(locale, 'cms_metadata.integrations.fill_a_video_block_s_title_and_upload_date_from_youtube') },
+      { icon: 'i-lucide-chart-column', title: platformText(locale, 'cms_metadata.integrations.how_your_videos_do'), text: platformText(locale, 'cms_metadata.integrations.see_views_watch_time_and_subscribers_in_insights') },
     ],
-    asks: 'Google will ask to let Blawby see your YouTube channel and its analytics, and to see, edit and delete your videos and captions: YouTube grants caption downloads only with that permission. Blawby only reads; it never uploads, edits or deletes anything on YouTube.',
+    asks: platformText(locale, 'cms_metadata.integrations.google_will_ask_to_let_blawby_see_your_youtube_channel_and_its_analytics_and_to_see_edit_and_delete_your_video'),
   },
-]
+], { getKey: (locale: string = 'en') => locale })
 
 export function isIntegrationKey(value: unknown): value is IntegrationKey {
-  return INTEGRATIONS.some(integration => integration.key === value)
+  return INTEGRATIONS().some(integration => integration.key === value)
 }
 
-export function integrationDefinition(key: IntegrationKey): IntegrationDefinition {
-  const definition = INTEGRATIONS.find(integration => integration.key === key)
+export function integrationDefinition(key: IntegrationKey, locale: string = 'en'): IntegrationDefinition {
+  const definition = INTEGRATIONS(locale).find(integration => integration.key === key)
   if (!definition) throw new Error(`Unknown integration ${key}`)
   return definition
 }
 
 /** The provider's own name, as a button or link says it: "Connect Airbnb", "Disconnect Google Calendar". */
-export const integrationShortName = (definition: IntegrationDefinition) => definition.name.replace(/ sync$/, '')
+export const integrationShortName = (definition: IntegrationDefinition) => definition.provider_name
 
 /**
  * What applying a changed selection does, in the words the iOS app uses:
  * "Sync 2 listings", "Stop syncing 1 listing", or "Update 3 listings" when
  * some start and some stop. Null when nothing changed.
  */
-export function itemsApplyLabel(items: IntegrationItems, starting: number, stopping: number): string | null {
-  const count = (n: number) => itemsCount(items, n)
-  if (starting && stopping) return `Update ${count(starting + stopping)}`
-  if (starting) return `Sync ${count(starting)}`
-  if (stopping) return `Stop syncing ${count(stopping)}`
+export function itemsApplyLabel(items: IntegrationItems, starting: number, stopping: number, locale: string = 'en'): string | null {
+  const count = (n: number) => itemsCount(items, n, locale)
+  if (starting && stopping) return platformText(locale, 'cms_metadata.integrations.update_items', { items: count(starting + stopping) })
+  if (starting) return platformText(locale, 'cms_metadata.integrations.sync_items', { items: count(starting) })
+  if (stopping) return platformText(locale, 'cms_metadata.integrations.stop_syncing_items', { items: count(stopping) })
   return null
 }

@@ -1,5 +1,5 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
-import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, STAY_CANCELLATION_POLICIES, STAY_LONG_TERM_CANCELLATION_POLICIES, STAY_LISTING_TYPES, STAY_PROPERTY_SIZE_UNITS, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
+import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { assertResponsibleMember, ASSIGNED_SERVICE_SQL, assignedOfferingCondition, memberAccessPrincipal, resolveMembership, type OfferingReadScope } from '~/server/utils/member-access'
 import { assertPublishedHost } from '~/server/utils/public-provider'
@@ -1121,12 +1121,12 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
   if (totalFloors !== null && listingFloor !== null && listingFloor > totalFloors) invalidStayField('listing_floor', 'stay.listing_floor cannot exceed stay.total_floors')
   const propertySize = stay.property_size ?? null
   if (propertySize !== null && (typeof propertySize !== 'number' || !Number.isFinite(propertySize) || propertySize <= 0)) invalidStayField('property_size', 'stay.property_size must be a finite positive number, or null')
-  const propertySizeUnit = stayCode(stay, 'property_size_unit', stayCodes(STAY_PROPERTY_SIZE_UNITS))
+  const propertySizeUnit = stayCode(stay, 'property_size_unit', stayCodes(stayPropertySizeUnits()))
   if (propertySize === null && propertySizeUnit !== null) invalidStayField('property_size', 'Provide stay.property_size with its unit, or clear both')
   if (propertySize !== null && propertySizeUnit === null) invalidStayField('property_size_unit', 'Provide stay.property_size_unit with its size, or clear both')
   return {
     ...stayPropertyType(stay),
-    listing_type: stayCode(stay, 'listing_type', stayCodes(STAY_LISTING_TYPES)),
+    listing_type: stayCode(stay, 'listing_type', stayCodes(stayListingTypes())),
     total_floors: totalFloors,
     listing_floor: listingFloor,
     year_built: stayCount(stay, 'year_built', 1, Number.MAX_SAFE_INTEGER, 1),
@@ -1137,8 +1137,8 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
     bathrooms: stayCount(stay, 'bathrooms', 0, 50, 0.5),
     amenities: answers.filter(answer => answer.available).map(answer => answer.code),
     amenity_answers: answers,
-    cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(STAY_CANCELLATION_POLICIES)),
-    long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(STAY_LONG_TERM_CANCELLATION_POLICIES)),
+    cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(stayCancellationPolicies())),
+    long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(stayLongTermCancellationPolicies())),
   }
 }
 

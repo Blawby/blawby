@@ -1,3 +1,4 @@
+import { platformText } from './platform-locales'
 import {isCurrencyCode} from './currencies'
 import {formatMinorAmount} from './prices'
 import type {CurrencyCode} from './currencies'
@@ -32,11 +33,11 @@ export function paymentMoney(amount:unknown,currency:unknown,locale?:string):str
  return `${value<0?'-':''}${formatMinorAmount(Math.abs(value),currency,locale)}`
 }
 /** What a reader is told about a payment, in the words the booking screen uses; one place for both the business and the buyer. */
-export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|'refunded_amount'>):string {
+export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|'refunded_amount'>,locale:string='en'):string {
  if(payment.captured_amount>0){
-  if(payment.refunded_amount===payment.captured_amount)return 'Refunded'
-  if(payment.refunded_amount>0)return 'Partially refunded'
-  return 'Paid'
+  if(payment.refunded_amount===payment.captured_amount)return platformText(locale, 'cms.refunded')
+  if(payment.refunded_amount>0)return platformText(locale, 'cms_metadata.stay.partially_refunded')
+  return platformText(locale, 'cms.paid')
  }
- return 'Not paid'
+ return platformText(locale, 'cms_metadata.registry.not_paid_1e6a78')
 }

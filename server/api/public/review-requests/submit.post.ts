@@ -3,7 +3,7 @@ import { executeBatch, queryAll, type BatchQuery } from '~/server/db'
 import { getClientIp, hashClientIp, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
 import { getReviewRequestByToken, hashReviewRequestToken } from '~/server/utils/review-requests'
 import { notifyReviewReceived } from '~/server/utils/notifications'
-import { REVIEW_CATEGORIES } from '~/shared/review-questions'
+import { reviewCategories } from '~/shared/review-questions'
 
 function batchAssertion(condition: string, params: unknown[], message: string): BatchQuery {
   return {
@@ -45,7 +45,7 @@ export default defineHandler(async (event) => {
   const result = await getReviewRequestByToken(db, token)
   if (!result) return jsonResponse({ error: 'Review request not found or expired' }, { status: 404 })
   // Only the visit's own questions, each answered 1-5; one the guest skipped stays unanswered.
-  const questions = new Set<string>(REVIEW_CATEGORIES[result.context.subject].map(question => question.key))
+  const questions = new Set<string>(reviewCategories()[result.context.subject].map(question => question.key))
   const categories = Object.entries(categoryInput as Record<string, unknown>)
   for (const [key, value] of categories) {
     if (!questions.has(key)) return jsonResponse({ error: `"${key}" is not a question about this visit.` }, { status: 400 })

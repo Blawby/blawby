@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="product-arrival-time"
-    title="Check-in & checkout"
+    :title="$t('cms.check_in_checkout')"
     desktop-cancel
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value || !checkInValid || !checkInEndValid || !checkOutValid"
@@ -11,17 +11,17 @@
   >
     <div v-if="p.product.value && !p.loadError.value" class="space-y-8">
       <fieldset class="space-y-4">
-        <legend class="text-base font-medium text-highlighted">Check-in window</legend>
-        <UFormField label="Start time" :error="checkInValid ? undefined : 'Choose a check-in start time.'">
+        <legend class="text-base font-medium text-highlighted">{{ $t('cms.check_in_window') }}</legend>
+        <UFormField :label="$t('cms.start_time')" :error="checkInValid ? undefined : $t('cms.choose_a_check_in_start_time')">
           <UInput v-model="p.form.check_in_time" type="time" :disabled="p.saving.value" class="w-full" />
         </UFormField>
-        <UFormField label="End time" :error="checkInEndValid ? undefined : 'Choose an end time other than the start, or Flexible.'">
+        <UFormField :label="$t('cms.end_time')" :error="checkInEndValid ? undefined : $t('cms.choose_an_end_time_other_than_the_start_or_flexible')">
           <StayCheckInEndSelect v-model="p.form.check_in_end_time" :disabled="p.saving.value" />
         </UFormField>
       </fieldset>
       <fieldset class="space-y-4">
-        <legend class="text-base font-medium text-highlighted">Checkout</legend>
-        <UFormField label="Time" :error="checkOutValid ? undefined : 'Choose a checkout time.'">
+        <legend class="text-base font-medium text-highlighted">{{ $t('cms.checkout') }}</legend>
+        <UFormField :label="$t('cms.time')" :error="checkOutValid ? undefined : $t('cms.choose_a_checkout_time')">
           <UInput v-model="p.form.check_out_time" type="time" :disabled="p.saving.value" class="w-full" />
         </UFormField>
       </fieldset>
@@ -33,6 +33,8 @@
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import StayCheckInEndSelect from '~/components/dashboard/StayCheckInEndSelect.vue'
 import { MINUTE_TIME_PATTERN } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 const p = inject(productEditorKey)!
 const level = useRouteLevel()
@@ -40,7 +42,7 @@ const checkInValid = computed(() => (p.form.check_in_time === '' || MINUTE_TIME_
 const checkInEndValid = computed(() => p.form.check_in_end_time === '' || (MINUTE_TIME_PATTERN.test(p.form.check_in_end_time) && p.form.check_in_end_time !== p.form.check_in_time))
 const checkOutValid = computed(() => (p.form.check_out_time === '' || MINUTE_TIME_PATTERN.test(p.form.check_out_time)))
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && p.product.value.kind !== 'stay') showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (p.product.value && !p.loadError.value && p.product.value.kind !== 'stay') showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 onBeforeRouteLeave(() => p.revert('arrival-time'))
 </script>

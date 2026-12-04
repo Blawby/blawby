@@ -1,5 +1,6 @@
+import { platformText } from '~/shared/platform-locales'
+import { conversationDeliveryFailed } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, workspaceOperationsRoles } from '~/utils/organization-access'
-import { agreementRequestLine } from '~/shared/agreements'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole } from '~/shared/messages-contract'
@@ -14,9 +15,9 @@ import {
   channelSenderName, MIRRORED_EVENT, OPENING_EVENT, parseMessagePayload, participantGuard, SCHEDULED_MESSAGE_EVENT, SUBMISSION_EVENT, SUPPORT_CONVERSATION_SQL,
   type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
 } from './conversations'
-import { conversationDeliveryReceipt, conversationGuestName } from './guest-threads/inbox'
+import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
 import { conversationGroupCapabilities } from './team-messages'
-import { calendarDate, firstName, providerInstant, transcriptDays } from './guest-threads/presentation'
+import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, providerInstant, transcriptDays } from './guest-threads/presentation'
 import { conversationHistorySql, conversationMessage, groupConversationEntries, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
@@ -25,9 +26,9 @@ import { jobBookingIdSql, jobPostMatchSql, taskScopeSql } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
-type TranscriptViewer = { conversationId: string; userId: string; organizationId?: string }
+type TranscriptViewer = { conversationId: string; userId: string; organizationId?: string; locale?: string }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'>
-type HistoryContext = { order_id: string | null; organization_name: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1 }
 
@@ -36,34 +37,36 @@ type ReservationFacts = {
   confirmation: { at: string; message_id: string; event: 'booking.confirm' | 'payment.payment_captured' } | null
 }
 
-function reservationInThread(context: HistoryContext, viewer: { conversation: ConversationRow; role: ConversationViewerRole }, now: Date): ConversationHeader['reservation'] {
+function reservationInThread(context: HistoryContext, viewer: { conversation: ConversationRow; role: ConversationViewerRole }, now: Date, locale: string): ConversationHeader['reservation'] {
   if (!context.reservation) return undefined
   const facts = JSON.parse(context.reservation) as ReservationFacts
   const { role, conversation } = viewer
   const at = facts.confirmation?.at ?? facts.created_at
-  const dayFormat = transcriptDays(context.timezone, now)
+  const dayFormat = transcriptDays(context.timezone, now, locale)
   const instant = new Date(at)
   const day = dayFormat.date(instant)
   let confirmation = null
   if (facts.status === 'confirmed' && conversation.kind === 'booking') {
     const from = bookingDay(facts.starts_at, facts.timezone)
-    const dates = facts.stay ? formatCalendarRange(from, bookingDay(facts.ends_at, facts.timezone), 'en-US') : calendarDate(from)
+    const dates = facts.stay ? formatCalendarRange(from, bookingDay(facts.ends_at, facts.timezone), locale) : calendarDate(from, locale)
     // A stay is a reservation of guests; anything else is named as its business names it: a law firm's consultation of clients.
-    const words = facts.stay ? null : resolveBookingPresentation(facts.product_kind, facts.vertical)
-    const party = words ? words.formatCount(facts.party_size) : `${facts.party_size} ${facts.party_size === 1 ? 'guest' : 'guests'}`
-    const subject = role === 'guest' ? `Your ${words?.noun ?? 'reservation'} is confirmed` : `${words?.label ?? 'Reservation'} confirmed`
-    confirmation = { message_id: facts.confirmation?.event === 'booking.confirm' ? facts.confirmation.message_id : null, text: `${subject} for ${party} on ${dates}.` }
+    const words = facts.stay ? null : resolveBookingPresentation(facts.product_kind, facts.vertical, locale)
+    const party = words ? words.formatCount(facts.party_size) : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: facts.party_size, value: facts.party_size })
+    const booking = words?.noun ?? platformText(locale, 'cms.reservation')
+    confirmation = { message_id: facts.confirmation?.event === 'booking.confirm' ? facts.confirmation.message_id : null, text: role === 'guest'
+      ? platformText(locale, 'cms_metadata.messages.your_booking_is_confirmed_for_party_on_dates', { booking, party, dates })
+      : platformText(locale, 'cms_metadata.messages.booking_confirmed_for_party_on_dates', { booking: words?.label ?? platformText(locale, 'cms_metadata.stay.reservation'), party, dates }) }
   }
   return { at, day: { type: 'day', id: `day:${day.key}`, label: dayFormat.label(instant, day) }, confirmation }
 }
 
 /** The class or experience date a session's conversation is for, and when it is, in its own clock. */
-function sessionInThread(value: string | null): ConversationHeader['session'] {
+function sessionInThread(value: string | null, locale: string): ConversationHeader['session'] {
   if (value === null) return null
   const session = JSON.parse(value) as { id: string; product_id: string; starts_at: string; timezone: string }
   return {
     id: session.id, product_id: session.product_id, date: bookingDay(session.starts_at, session.timezone),
-    when: formatTimestamp(session.starts_at, 'en-US', session.timezone, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    when: formatTimestamp(session.starts_at, locale, session.timezone, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
   }
 }
 
@@ -71,17 +74,17 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   author: string; viewerRole: ConversationViewerRole; guestName: string; authorUserId: string | null
   side: ConversationMessage['side']; body: string | null; sentAt: string; automatic: boolean; showAlerts: boolean
   unshownFiles?: number
-}): ConversationMessage {
+}, locale: string): ConversationMessage {
   const deliveries = input.viewerRole === 'member' ? context.deliveriesByMessage.get(message.id) : undefined
   const projected = conversationMessage({
     id: message.id, sequence: message.sequence, authorUserId: input.authorUserId, authorKind: message.author_kind, side: input.side, author: input.author,
     automatic: input.automatic, sentAt: input.sentAt, body: input.body, attachments: context.photos.get(message.id) ?? [],
-    deliveries: input.showAlerts ? deliveries?.filter(delivery => delivery.purpose === 'owner_alert') : undefined,
+    deliveries: input.showAlerts ? deliveries?.filter(delivery => delivery.purpose === 'owner_alert') : deliveries ? conversationReplyDeliveries(deliveries) : undefined,
     unshownFiles: input.unshownFiles,
   })
   if (deliveries) {
-    projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName)
-    projected.retryable = projected.receipt === 'Not delivered' && message.event_name === MEMBER_REPLY_EVENT
+    projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
+    projected.retryable = conversationDeliveryFailed(projected.deliveries) && message.event_name === MEMBER_REPLY_EVENT
       && !projected.photos.length && Boolean(projected.body?.trim())
   }
   return projected
@@ -93,6 +96,7 @@ export async function projectSentConversationMessage(
   env: MediaLinkEnv,
   input: { message: MessageRow; userId: string; role: ConversationViewerRole; conversation: ConversationRow },
   senderName: string,
+  locale: string = 'en',
 ): Promise<ConversationMessage> {
   const { message, conversation, role, userId } = input
   if (message.conversation_id !== conversation.id || message.organization_id !== conversation.organization_id) conversationAccessDenied()
@@ -104,55 +108,18 @@ export async function projectSentConversationMessage(
   ])
   if (!authorized) conversationAccessDenied()
   return presentMessage(message, photosAndDeliveries, {
-    author: message.author_user_id === userId ? 'You' : senderName, viewerRole: role,
-    guestName: conversation.kind === 'session' ? 'guests' : role === 'member' && conversation.kind !== 'team' ? participantLabel(parseGuestRequest(conversation)) : senderName,
+    author: message.author_user_id === userId ? platformText(locale, 'cms.you_08b041') : senderName, viewerRole: role,
+    guestName: conversation.kind === 'session' ? platformText(locale, 'cms_metadata.messages.guests') : role === 'member' && conversation.kind !== 'team' ? participantLabel(parseGuestRequest(conversation)) : senderName,
     authorUserId: message.author_user_id, body: message.body, side: message.author_kind === 'guest' ? 'guest' : 'business',
     sentAt: message.occurred_at, automatic: false, showAlerts: conversation.kind === 'team',
-  })
-}
-
-function entryText(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function eventText(message: Pick<MessageRow, 'event_name' | 'body' | 'id' | 'payload_json'>, actor: string, guestName: string, buyer: boolean, airbnb: boolean, reader?: { userId: string; booker: boolean }): string {
-  const name = message.event_name ?? ''
-  const action = name.split('.').at(-1)
-  const noun = name.startsWith('stay.') || airbnb ? 'reservation' : 'booking'
-  if (name.startsWith('booking_change.') && (action === 'accepted' || action === 'declined' || action === 'withdrawn')) {
-    return `${buyer ? 'Your' : `${guestName}’s`} change was ${action}${airbnb ? ' on Airbnb' : ''}`
-  }
-  // An agreement's record reads as its actor's own act: "Eva signed the rental agreement".
-  // It comes before the booking's own actions: agreement.cancelled withdraws a document, not the booking.
-  if (name.startsWith('agreement.')) {
-    const act = entryText(message.body)
-    if (!act) throw new HTTPError({ statusCode: 500, message: `The agreement activity ${name} has nothing to say`, data: { code: 'INVALID_CONVERSATION_EVENT', field: 'body', entry_id: message.id } })
-    // The signer reads the request as theirs: "Saltleaf asked you to sign the rental agreement".
-    const line = name === 'agreement.sent' && reader ? agreementRequestLine(act, (JSON.parse(message.payload_json) as { signers?: unknown }).signers, reader) : act
-    return `${actor} ${line.charAt(0).toLowerCase()}${line.slice(1)}`
-  }
-  // An order's own record says what happened to it in its first line ("Order #1005 cancelled"), not a booking's action.
-  if (name.startsWith('order.')) {
-    const line = entryText(message.body)?.split('\n')[0]?.trim()
-    if (!line) throw new HTTPError({ statusCode: 500, message: `The order activity ${name} has nothing to say`, data: { code: 'INVALID_CONVERSATION_EVENT', field: 'body', entry_id: message.id } })
-    return line
-  }
-  if (action === 'guest_cancelled') return `${buyer ? 'You' : guestName} canceled the ${noun}`
-  if (action === 'cancel' || action === 'cancelled') return `${actor} canceled the ${noun}`
-  if (action === 'confirm' || action === 'confirmed') return `${actor} confirmed the ${noun}`
-  if (action === 'reject') return `${actor} declined the ${noun}`
-  if (action === 'no_show') return `${actor} marked the ${noun} as a no-show`
-  if (name === 'review.requested') return 'Review invitation sent'
-  const firstLine = entryText(message.body)?.split('\n')[0]?.trim()
-  if (firstLine) return firstLine
-  throw new HTTPError({ statusCode: 500, message: `The conversation activity ${name} has nothing to say`, data: { code: 'INVALID_CONVERSATION_EVENT', field: 'event_name', entry_id: message.id } })
+  }, locale)
 }
 
 function presentEntries(
   viewer: { conversation: ConversationRow; userId: string; role: ConversationViewerRole }, history: ConversationHistory,
   context: HistoryContext & { guestName: string; contactAnswers: string[]; references: ReadonlyMap<string, ChecklistPhoto>
     /** A session guest's message is named as its booking names them. */
-    sessionGuestName: (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => string | null }, now: Date,
+    sessionGuestName: (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => string | null }, now: Date, locale: string,
 ): ConversationEntry[] {
   const { conversation, userId, role } = viewer
   const { guestName, airbnb, contactAnswers } = context
@@ -169,11 +136,9 @@ function presentEntries(
     const mine = message.author_user_id === userId
     if (isEventMessage(message)) {
       // Every party to an agreement signs as themselves, so its record names each one.
-      const actor = message.event_name?.startsWith('agreement.') ? mine ? 'You' : name ? firstName(name) : authorKind === 'guest' ? guestName : context.organization_name
-        : authorKind === 'guest' ? guestViewer ? 'You' : guestName
-        : mine ? 'You' : !guestViewer && name ? firstName(name) : context.organization_name
+      const actor = conversationEventActor(message, { userId, primaryGuestId: conversation.user_id, buyer: guestViewer, name, guestName, organizationName: context.organization_name, locale })
       items.push({ type: 'event', id: message.id, sequence: message.sequence, sent_at: message.occurred_at,
-        text: eventText(message, actor, guestName, guestViewer, Boolean(airbnb), mine ? undefined : { userId, booker: guestViewer && conversation.user_id === userId }),
+        text: conversationEventText(message, actor, guestName, guestViewer, Boolean(airbnb), locale, context.product_kind, context.vertical, context.order_number, mine ? undefined : { userId, booker: guestViewer && conversation.user_id === userId }),
         ...(message.event_name === 'agreement.sent' ? { agreement: true as const } : {}) })
       continue
     }
@@ -182,11 +147,11 @@ function presentEntries(
     const providerName = mirrored ? channelSenderName(payload) : null
     const side = authorKind === 'guest' || opening || support ? 'guest' : 'business'
     const authorUserId = guestViewer && (!mine || authorKind !== 'guest') ? null : message.author_user_id
-    const author = support ? providerName || 'Airbnb Support'
-      : side === 'guest' ? guestViewer && (mine || opening) ? 'You' : providerName || (message.author_user_id !== conversation.user_id && name && (conversation.kind === 'session' && guestViewer ? firstName(name) : name)) || guestName
+    const author = support ? providerName || platformText(locale, 'cms.airbnb_support')
+      : side === 'guest' ? guestViewer && (mine || opening) ? platformText(locale, 'cms.you_08b041') : providerName || (message.author_user_id !== conversation.user_id && name && (conversation.kind === 'session' && guestViewer ? firstName(name) : name)) || guestName
         : guestViewer ? context.organization_name
-          : scheduled ? 'Automatic'
-            : mine ? 'You' : mirrored ? providerName || context.organization_name : name ? (conversation.kind === 'team' ? name : firstName(name)) : isPlatformMessageAuthor(message.author_kind) ? 'Sent automatically' : 'Deleted account'
+          : scheduled ? platformText(locale, 'cms_metadata.messages.automatic')
+            : mine ? platformText(locale, 'cms.you_08b041') : mirrored ? providerName || context.organization_name : name ? (conversation.kind === 'team' ? name : firstName(name)) : isPlatformMessageAuthor(message.author_kind) ? platformText(locale, 'cms_metadata.messages.sent_automatically') : platformText(locale, 'cms_metadata.messages.deleted_account')
     const photos = history.photos.get(message.id)?.length ?? 0
     const links = mirrored && Array.isArray(payload.attachments) ? payload.attachments.length : 0
     const unshownFiles = Math.max(links - photos, 0) + (Array.isArray(payload.unshownFiles) ? payload.unshownFiles.length : 0)
@@ -196,7 +161,7 @@ function presentEntries(
     if (!entryText(body) && !photos && !unshownFiles) continue
     const sentAt = mirrored && typeof payload.provider_inserted_at === 'string' ? providerInstant(payload.provider_inserted_at) : message.occurred_at
     const projected = presentMessage(message, history, { author, viewerRole: role, guestName, authorUserId, side, sentAt, body,
-      automatic, showAlerts: conversation.kind === 'team', unshownFiles })
+      automatic, showAlerts: conversation.kind === 'team', unshownFiles }, locale)
     projected.job = isPlatformMessageAuthor(message.author_kind) && typeof payload.key === 'string' && payload.key.startsWith('job:')
     if (projected.job) {
       projected.job_status = message.job_status ?? null
@@ -209,12 +174,12 @@ function presentEntries(
       projected.checklist = checklist
     }
     if (side === 'business') {
-      if (newestBusiness && newestBusiness.receipt !== 'Not delivered') newestBusiness.receipt = null
+      if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null
       newestBusiness = projected
     }
     items.push(projected)
   }
-  return groupConversationEntries(items, context.timezone, now)
+  return groupConversationEntries(items, context.timezone, now, locale)
 }
 
 /** One authorization snapshot, indexed window and roster for web, native and MCP. */
@@ -222,7 +187,7 @@ export async function loadConversationPage(db: DbClient, env: MediaLinkEnv, view
 export async function loadConversationPage(db: DbClient, env: MediaLinkEnv, viewer: TranscriptViewer, window: ConversationWindow & { before: number }, now?: Date): Promise<ConversationEntriesPage>
 export async function loadConversationPage(db: DbClient, env: MediaLinkEnv, viewer: TranscriptViewer, window: ConversationWindow, now?: Date): Promise<ConversationPage | ConversationEntriesPage>
 export async function loadConversationPage(
-  db: DbClient, env: MediaLinkEnv, { conversationId, userId, organizationId }: TranscriptViewer, window: ConversationWindow, now = new Date(),
+  db: DbClient, env: MediaLinkEnv, { conversationId, userId, organizationId, locale = 'en' }: TranscriptViewer, window: ConversationWindow, now = new Date(),
 ): Promise<ConversationPage | ConversationEntriesPage> {
   const head = window.before === null
   const access = conversationAccessQuery(userId, conversationId, organizationId)
@@ -233,7 +198,7 @@ export async function loadConversationPage(
   }, true)
   const [headerRows, messageRows] = await executeBatch(db, [{
     query: `WITH authorized AS MATERIALIZED (${access.query})
-      SELECT c.*, o.name AS organization_name, COALESCE(l.timezone, o.timezone) AS timezone,
+      SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, COALESCE(l.timezone, o.timezone) AS timezone,
         CASE WHEN c.viewer_role = 'member' THEN ${SUPPORT_CONVERSATION_SQL('c')} ELSE 0 END AS support,
         -- The order a buyer's conversation is about, for the people who send it.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'contact' THEN (SELECT ord.id FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) END` : 'NULL'} AS order_id,
@@ -245,7 +210,7 @@ export async function loadConversationPage(
         ${head ? `(c.viewer_role = 'member' AND EXISTS (SELECT 1 FROM product_booking_configs cfg
           WHERE cfg.organization_id = b.organization_id AND cfg.product_id = b.product_id AND ${assignedMemberSql('cfg')}))` : '0'} AS booking_assigned,
         ${head ? `(SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'image', p.image, 'role', p.role, 'title', p.title, 'invitation_id', p.invitation_id))
-          FROM (${conversationParticipantsSql('c', 'c.viewer_role')}) p)` : 'NULL'} AS roster,
+          FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale)}) p)` : 'NULL'} AS roster,
         -- What a conversation about a listing is titled by, as Airbnb heads it and its row in the list reads:
         -- the host's name for the home, the guest the listing's own.
         ${head ? `(SELECT CASE WHEN c.viewer_role = 'guest' THEN p.name ELSE COALESCE(sc.internal_name, p.name) END FROM products p
@@ -313,7 +278,7 @@ export async function loadConversationPage(
   const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
   const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
   const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
-  const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? 'Guest' : context.organization_name
+  const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
   const sessionGuests = context.session_guests === null ? [] : JSON.parse(context.session_guests) as { booking_id: string; user_id: string | null; name: string | null }[]
   const sessionGuestName = (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => {
     if (conversation.kind !== 'session' || message.author_kind !== 'guest') return null
@@ -321,11 +286,11 @@ export async function loadConversationPage(
     return (sessionGuests.find(guest => guest.booking_id === booking) ?? sessionGuests.find(guest => guest.user_id !== null && guest.user_id === message.author_user_id))?.name ?? null
   }
   const contactAnswers = thread?.kind === 'contact' && history.entries.some(entry => entry.event_name === SUBMISSION_EVENT)
-    ? thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: 'Yes', no: 'No' })}`) : []
+    ? thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: platformText(locale, 'cms.yes'), no: platformText(locale, 'cms.no') })}`) : []
   // A submitted checklist's reference photos are linked for this reader as the page is read.
   const references = await submittedReferencePhotos(db, env, conversation.organization_id, history.entries.map(entry => parseMessagePayload(entry).checklist))
   const result = {
-    entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now),
+    entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now, locale),
     page: { ...history.page, read_through: readThrough },
   }
   if (!head) return { conversation_id: conversation.id, ...result }
@@ -347,7 +312,7 @@ export async function loadConversationPage(
   // A team chat keeps the name it was given; a guest conversation is headed by its listing, as Airbnb's are.
   const title = (conversation.kind === 'team' ? conversation.name || context.record_title : context.record_title || conversation.name)
     || (role === 'guest' ? context.organization_name : conversation.kind === 'team' ? null : guestName)
-    || roster.filter(person => person.id !== userId).map(person => person.name).join(', ') || 'You'
+    || roster.filter(person => person.id !== userId).map(person => person.name).join(', ') || platformText(locale, 'cms.you_08b041')
   return {
     conversation: {
       id: conversation.id, organization_id: conversation.organization_id, title, kind: conversation.kind === 'team' ? 'team' : context.support ? 'support' : 'guest',
@@ -356,14 +321,14 @@ export async function loadConversationPage(
       booking_id: canReadBooking ? conversation.booking_id : null,
       order_id: canReadOrder ? context.order_id : null,
       activity_path: activityPath,
-      reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now) : undefined,
+      reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now, locale) : undefined,
       participants: roster.map(({ invitation_id, ...person }) => {
         const can_remove = managesBookingGuests && person.role === 'guest' && (invitation_id !== null
           || (role === 'member' && person.id !== null && person.id !== conversation.user_id))
         return { ...person, can_remove, ...(can_remove && invitation_id !== null ? { invitation_id } : {}) }
       }),
       composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : 'email' },
-      session: sessionInThread(context.session),
+      session: sessionInThread(context.session, locale),
     },
     ...result, viewer_role: role,
     capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },

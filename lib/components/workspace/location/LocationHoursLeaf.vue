@@ -2,7 +2,7 @@
   <!-- One concern of the hours index: the timezone, or one weekday. -->
   <DashboardLeafPanel
     :id="`hours-${concern}`"
-    :title="day ? day.label : 'Timezone'"
+    :title="day ? day.label : $t('cms.timezone')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :save-label="editor.saveLabel.value"
@@ -20,6 +20,8 @@ import type { useLocationEditor } from '~/lib/components/workspace/settings/Loca
 import LocationHoursDay from './LocationHoursDay.vue'
 import LocationTimezoneField from './LocationTimezoneField.vue'
 import { WEEK_ROWS } from './hours'
+const { t } = useI18n()
+
 
 const props = defineProps<{
   editor: Awaited<ReturnType<typeof useLocationEditor>>
@@ -33,6 +35,6 @@ const day = computed(() => WEEK_ROWS.find(row => row.slug === props.concern) ?? 
 
 // Anything else under Hours is not a page (DESIGN.md).
 watchEffect(() => {
-  if (props.concern !== 'timezone' && !day.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (props.concern !== 'timezone' && !day.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 </script>

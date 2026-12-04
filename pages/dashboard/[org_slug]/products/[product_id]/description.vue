@@ -1,5 +1,5 @@
 <template>
-  <DashboardIndexPanel v-if="isStay" id="product-description" title="Description" column="leaf">
+  <DashboardIndexPanel v-if="isStay" id="product-description" :title="$t('cms.description')" column="leaf">
     <template v-if="level.child.value" #leading>
       <DashboardNavbarLeading :to="router.resolve({ path: level.path.value, query: route.query }).fullPath" :disabled="p.saving.value" />
     </template>
@@ -24,10 +24,10 @@
     @save="p.save"
   >
     <template v-if="p.isNew.value || p.product.value">
-      <UButton v-if="p.saveError.value" label="Use saved details" color="neutral" variant="outline" :disabled="p.saving.value" class="mb-5" @click="p.revert()" />
-      <p class="mb-2 text-sm font-semibold text-muted">{{ charactersRemaining }}/{{ PRODUCT_LIMITS.description }} available</p>
+      <UButton v-if="p.saveError.value" :label="$t('cms.use_saved_details')" color="neutral" variant="outline" :disabled="p.saving.value" class="mb-5" @click="p.revert()" />
+      <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_value_2_available', { value_1: charactersRemaining, value_2: PRODUCT_LIMITS.description }) }}</p>
       <UTextarea ref="descriptionTextarea" v-model="p.form.description" :aria-label="p.sectionLabels.description" variant="none" :rows="1" :maxlength="PRODUCT_LIMITS.description" :ui="{ base: 'resize-none' }" autofocus class="w-full" />
-      <UFormField v-if="introduction" label="Short introduction" hint="Optional" class="mt-8">
+      <UFormField v-if="introduction" :label="$t('cms.short_introduction')" :hint="$t('cms.optional')" class="mt-8">
         <UInput :model-value="p.textValue(introduction)" class="w-full" @update:model-value="p.setDetail(introduction, $event)" />
       </UFormField>
     </template>
@@ -40,6 +40,10 @@ import EditorNavigationList, { type EditorNavigationGroup } from '~/components/d
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -52,12 +56,12 @@ const charactersRemaining = computed(() => PRODUCT_LIMITS.description - p.form.d
 const descriptionTextarea = useTemplateRef('descriptionTextarea')
 useTextareaAutosize({ element: computed(() => descriptionTextarea.value?.textareaRef), input: computed(() => p.form.description) })
 const introduction = computed(() => p.definitions.value.find(field => field.key === 'tagline'))
-const descriptionFields = productDetailFields('stay').filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key))
+const descriptionFields = computed(() => (productDetailFields('stay', registryLocale.value).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key))))
 const groups = computed<EditorNavigationGroup[]>(() => [{
   id: 'description',
   items: [
-    { id: 'listing-description', label: 'Listing description', summary: p.product.value?.description || undefined, to: p.sectionPath('description/listing-description') },
-    ...descriptionFields.map(field => {
+    { id: 'listing-description', get label() { return t('cms.listing_description') }, summary: p.product.value?.description || undefined, to: p.sectionPath('description/listing-description') },
+    ...descriptionFields.value.map(field => {
       const value = p.product.value?.details[field.key]
       return { id: field.key, label: field.name, summary: typeof value === 'string' ? value : undefined, to: p.sectionPath(`description/${field.key}`) }
     }),
@@ -65,7 +69,7 @@ const groups = computed<EditorNavigationGroup[]>(() => [{
 }])
 
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && !isStay.value && level.child.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (p.product.value && !p.loadError.value && !isStay.value && level.child.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 
 onBeforeRouteLeave(() => { if (isStay.value) p.revert() })

@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="location-contact"
-    title="Contact"
+    :title="$t('cms.contact')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? ''"
@@ -9,8 +9,8 @@
     @save="editor.save"
   >
     <div class="space-y-6">
-      <UFormField label="Phone"><PhoneInput id="location-phone" autofocus v-model="editor.detailsForm.phone" :default-country="getPhoneCountry(editor.detailsForm.regionCode)?.code" /></UFormField>
-      <UFormField label="Email"><UInput v-model="editor.detailsForm.email" type="email" class="w-full" /></UFormField>
+      <UFormField :label="$t('cms.phone')"><PhoneInput id="location-phone" autofocus v-model="editor.detailsForm.phone" :default-country="getPhoneCountry(editor.detailsForm.regionCode)?.code" /></UFormField>
+      <UFormField :label="$t('cms.email')"><UInput v-model="editor.detailsForm.email" type="email" class="w-full" /></UFormField>
     </div>
     <UAlert v-if="editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />
   </DashboardLeafPanel>

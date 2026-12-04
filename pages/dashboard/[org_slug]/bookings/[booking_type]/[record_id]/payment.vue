@@ -2,27 +2,27 @@
   <!-- Money the host received or refunded outside Blawby, recorded on the stay. Nothing moves. -->
   <DashboardLeafPanel
     id="booking-payment"
-    title="Record a payment"
-    lead="Money you received or refunded outside Blawby. Recording it moves no money."
+    :title="$t('cms.record_a_payment')"
+    :lead="$t('cms.money_you_received_or_refunded_outside_blawby_recording_it_moves_no_money')"
     :saving="saving"
     :disabled="!draft.amount.trim() || !draft.paid_on || (months !== null && !draft.period_start)"
-    save-label="Record payment"
+    :save-label="$t('cms.record_payment')"
     :error="failure"
     @save="record"
   >
-    <UFormField v-if="months" label="For" required>
+    <UFormField v-if="months" :label="$t('cms.for')" required>
       <USelect v-model="draft.period_start" :items="months" class="w-full" @update:model-value="fillOutstanding" />
     </UFormField>
-    <UFormField :label="`Amount (${b.stayPayment.currency.value ?? ''})`" description="Negative for a refund." required>
+    <UFormField :label="$t('cms.amount_value_1', { value_1: b.stayPayment.currency.value ?? '' })" :description="$t('cms.negative_for_a_refund')" required>
       <UInput v-model="draft.amount" inputmode="decimal" class="w-full" />
     </UFormField>
-    <UFormField label="Method" required>
+    <UFormField :label="$t('cms.method')" required>
       <USelect v-model="draft.method" :items="methods" class="w-full" />
     </UFormField>
-    <UFormField label="Date" required>
+    <UFormField :label="$t('cms.date')" required>
       <UInput v-model="draft.paid_on" type="date" class="w-full" />
     </UFormField>
-    <UFormField label="Reference">
+    <UFormField :label="$t('cms.reference')">
       <UInput v-model="draft.reference" class="w-full" />
     </UFormField>
   </DashboardLeafPanel>
@@ -30,17 +30,19 @@
 
 <script setup lang="ts">
 import { bookingEditorKey } from '~/components/dashboard/BookingDetails.vue'
-import { STAY_PAYMENT_METHOD_LABELS, type StayPaymentMethod } from '~/shared/bookings'
+import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { getErrorMessage } from '~/utils/errors'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { formatCalendarDate } from '~/utils/timezone'
+const { t, locale: interfaceLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
 const b = inject(bookingEditorKey)!
 const level = useRouteLevel()
-const methods = Object.entries(STAY_PAYMENT_METHOD_LABELS).map(([value, label]) => ({ value, label }))
+const methods = computed(() => Object.entries(stayPaymentMethodLabels(interfaceLocale.value)).map(([value, label]) => ({ value, label })))
 const draft = reactive({ amount: '', method: 'cash' as StayPaymentMethod, paid_on: b.stayPayment.today(), reference: '', period_start: '', idempotency_key: crypto.randomUUID() })
 const currency = computed(() => {
   const code = b.stayPayment.currency.value
@@ -49,13 +51,14 @@ const currency = computed(() => {
 /** A stay paid monthly: each month with what is left of it; the receipt opens on the first one not paid. */
 const months = computed(() => {
   const periods = b.stayPayment.months.value
-  if (!periods || !currency.value) return null
+  const code = currency.value
+  if (!periods || !code) return null
   return [...periods.map(period => ({
     value: period.period_start,
-    label: `${formatCalendarDate(period.period_start, 'en')} · ${formatMinorAmount(Math.max(period.amount_minor - period.paid_minor, 0), currency.value!)} left`,
+    get label() { return t('cms.value_1_value_2_left', { value_1: formatCalendarDate(period.period_start, interfaceLocale.value), value_2: formatMinorAmount(Math.max(period.amount_minor - period.paid_minor, 0), code, interfaceLocale.value) }) },
   })),
   // One transfer covering several months, as Baselane and Zillow's rent ledgers take it: it pays the oldest months first.
-  { value: WHOLE_STAY, label: `Whole stay, oldest months first · ${formatMinorAmount(outstanding(periods), currency.value)} left` }]
+  { value: WHOLE_STAY, get label() { return t('cms.whole_stay_oldest_months_first_value_1_left', { value_1: formatMinorAmount(outstanding(periods), code, interfaceLocale.value) }) } }]
 })
 const WHOLE_STAY = 'whole-stay'
 const outstanding = (periods: NonNullable<typeof b.stayPayment.months.value>) => periods.reduce((sum, period) => sum + Math.max(period.amount_minor - period.paid_minor, 0), 0)
@@ -83,7 +86,7 @@ async function record() {
     await b.stayPayment.record({ ...draft, period_start: draft.period_start === WHOLE_STAY ? '' : draft.period_start })
     await navigateTo(level.to.value ?? level.path.value)
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'The payment could not be recorded')
+    failure.value = getErrorMessage(cause, t('cms.the_payment_could_not_be_recorded'))
   } finally {
     saving.value = false
   }

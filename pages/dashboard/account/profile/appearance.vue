@@ -1,6 +1,6 @@
 <template>
-  <DashboardLeafPanel id="account-appearance" title="Appearance" :disabled="account.saveDisabled.value" @cancel="account.revert" @save="account.save">
-    <URadioGroup v-model="account.themeInput.value" legend="Theme" :items="account.themeOptions" value-key="value" variant="card" />
+  <DashboardLeafPanel id="account-appearance" :title="$t('cms.appearance')" :disabled="account.saveDisabled.value" @cancel="account.revert" @save="account.save">
+    <URadioGroup v-model="account.themeInput.value" :legend="$t('cms.theme')" :items="account.themeOptions" value-key="value" variant="card" />
   </DashboardLeafPanel>
 </template>
 

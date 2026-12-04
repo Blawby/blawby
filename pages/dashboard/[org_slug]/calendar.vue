@@ -1,8 +1,8 @@
 <template>
   <UDashboardPanel v-if="scopeError || scopePending" id="calendar-scope">
-    <template #header><UDashboardNavbar title="Calendar" /></template>
-    <UAlert v-if="scopeError" class="m-6" color="error" variant="soft" title="The calendar could not be loaded" :description="scopeError" />
-    <DashboardContentLoading v-else label="Loading calendar" />
+    <template #header><UDashboardNavbar :title="$t('cms.calendar')" /></template>
+    <UAlert v-if="scopeError" class="m-6" color="error" variant="soft" :title="$t('cms.the_calendar_could_not_be_loaded')" :description="scopeError" />
+    <DashboardContentLoading v-else :label="$t('cms.loading_calendar')" />
   </UDashboardPanel>
   <StayNightCalendar
     v-else-if="stayScope"
@@ -10,7 +10,7 @@
     :product-id="productId!"
     :homes="homes?.homes ?? []"
     :manage="homes?.manage ?? false"
-    :home-error="homesError ? getErrorMessage(homesError, 'The places to stay could not be loaded') : ''"
+    :home-error="homesError ? getErrorMessage(homesError, $t('cms.the_places_to_stay_could_not_be_loaded')) : ''"
     :offerings-error="offeringsError"
   />
   <CalendarPage v-else :key="productId ?? 'agenda'" :session-product="scoped?.product" :session-locations="scoped?.locations ?? []" :offerings-error="offeringsError" :can-create-stay="places?.calendar.can_create_stay === true" :has-homes="Boolean(homes?.homes.length)" :has-places="places?.has_places === true" :capabilities="places?.calendar" />
@@ -27,6 +27,8 @@ import { authClient } from '~/lib/auth-client'
 import type { organizationRoles } from '~/utils/organization-access'
 import { getErrorMessage } from '~/utils/errors'
 import { isValidTimezone } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', tab: 'calendar' })
 
@@ -63,17 +65,17 @@ const { data: scoped, error: productError, pending } = await useAsyncData(
     const response = await api(`/api/editor/organizations/${organizationId}/products/${productId.value}`, { query: { editor: '1' }, validate: (value): value is { product: Product; locations: DashboardLocation[] } => isRecord(value) && isProduct(value.product) && Array.isArray(value.locations) })
     const product = response.product
     if (product.kind === 'stay') return { product, locations: [] as DashboardLocation[] }
-    if (!['experience', 'service'].includes(product.kind) || !product.booking) throw new Error('This offering has no session availability. Choose a configured experience or legal consultation.')
+    if (!['experience', 'service'].includes(product.kind) || !product.booking) throw new Error(t('cms.this_offering_has_no_session_availability_choose_a_configured_experience_or_legal'))
     return { product, locations: response.locations }
   },
 )
 const scopePending = computed(() => hasProductScope.value && pending.value)
 const scopeError = computed(() => {
-  if (hasProductScope.value && !productId.value) return 'Choose one offering with a non-empty product_id.'
-  if (productId.value && !knownHome.value && !canReadSessions.value) return 'That offering is not available in this organization.'
-  if (Object.hasOwn(route.query, 'location_id') && (typeof route.query.location_id !== 'string' || !route.query.location_id.trim())) return 'Choose one location with a non-empty location_id.'
-  return productError.value ? getErrorMessage(productError.value, 'The offering could not be loaded') : ''
+  if (hasProductScope.value && !productId.value) return t('cms.choose_one_offering_with_a_non_empty_product_id')
+  if (productId.value && !knownHome.value && !canReadSessions.value) return t('cms.that_offering_is_not_available_in_this_organization')
+  if (Object.hasOwn(route.query, 'location_id') && (typeof route.query.location_id !== 'string' || !route.query.location_id.trim())) return t('cms.choose_one_location_with_a_non_empty_location_id')
+  return productError.value ? getErrorMessage(productError.value, t('cms.the_offering_could_not_be_loaded')) : ''
 })
 const stayScope = computed(() => Boolean(knownHome.value || scoped.value?.product.kind === 'stay'))
-const offeringsError = computed(() => homesError.value ? getErrorMessage(homesError.value, 'The places to stay could not be loaded') : placesError.value ? getErrorMessage(placesError.value, 'The places could not be loaded') : '')
+const offeringsError = computed(() => homesError.value ? getErrorMessage(homesError.value, t('cms.the_places_to_stay_could_not_be_loaded')) : placesError.value ? getErrorMessage(placesError.value, t('cms.the_places_could_not_be_loaded')) : '')
 </script>

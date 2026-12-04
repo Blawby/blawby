@@ -1,3 +1,5 @@
+import { platformText } from '~/shared/platform-locales'
+import { conversationDeliveryFailed } from '~/shared/messages-contract'
 import { executeBatch, type DbClient } from '~/server/db'
 import type { ConversationDetails, ConversationViewerRole } from '~/shared/messages-contract'
 import { messagePhotoLinks, messagePhotoRowsSql, type MessagePhotoRow } from './attachments'
@@ -17,20 +19,25 @@ export function conversationGuestName(thread: GuestRequest, support: boolean, ai
 
 const RECEIPT_RANK = ['pending', 'sending', 'accepted', 'sent', 'delivered', 'read'] as const
 
-/** What became of a reply, said once under the newest one as Airbnb says it. */
-export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDelivery, 'purpose' | 'provider' | 'status'>[], guestName: string): string | null {
+/** Reply delivery facts already recorded for the message, preferring real providers over local logs. */
+export function conversationReplyDeliveries<T extends Pick<HistoryDelivery, 'purpose' | 'provider' | 'status'>>(deliveries: readonly T[]): T[] {
   const attempts = deliveries.filter(delivery => delivery.purpose === 'member_reply' || delivery.purpose === 'scheduled_message')
   const providerReplies = attempts.filter(delivery => delivery.provider !== 'log_only')
-  const replies = providerReplies.length ? providerReplies : attempts
+  return providerReplies.length ? providerReplies : attempts
+}
+
+/** What became of a reply, said once under the newest one as Airbnb says it. */
+export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDelivery, 'purpose' | 'provider' | 'status'>[], guestName: string, locale: string = 'en'): string | null {
+  const replies = conversationReplyDeliveries(deliveries)
   if (!replies.length) return null
-  if (replies.every(delivery => delivery.status === 'failed' || delivery.status === 'skipped')) return 'Not delivered'
+  if (conversationDeliveryFailed(replies)) return platformText(locale, 'cms_metadata.messages.not_delivered')
   const best = replies.reduce((top, delivery) => RECEIPT_RANK.indexOf(delivery.status as typeof RECEIPT_RANK[number]) > RECEIPT_RANK.indexOf(top.status as typeof RECEIPT_RANK[number]) ? delivery : top)
-  if (best.provider === 'log_only') return 'Recorded locally'
+  if (best.provider === 'log_only') return platformText(locale, 'cms_metadata.messages.recorded_locally')
   switch (best.status) {
-    case 'read': return `Read by ${guestName}`
-    case 'delivered': return 'Delivered'
-    case 'accepted': case 'sent': return 'Sent'
-    default: return 'Sending'
+    case 'read': return platformText(locale, 'cms_metadata.messages.read_by_guest', { guest: guestName })
+    case 'delivered': return platformText(locale, 'cms_metadata.messages.delivered')
+    case 'accepted': case 'sent': return platformText(locale, 'cms_metadata.messages.sent')
+    default: return platformText(locale, 'cms_metadata.messages.sending')
   }
 }
 

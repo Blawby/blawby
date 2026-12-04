@@ -2,7 +2,7 @@
   <div class="space-y-6">
     <!-- Which page these questions belong to. A location's questions are its own; only the site's are filed by page. -->
     <div v-if="!locationScope" class="flex justify-end">
-      <USelect v-model="selectedPagePath" :items="pageScopes" class="w-48" aria-label="Q&A page scope" />
+      <USelect v-model="selectedPagePath" :items="pageScopes" class="w-48" :aria-label="$t('cms.q_a_page_scope')" />
     </div>
 
   <DashboardListEditor
@@ -10,10 +10,10 @@
     title="Q&A"
     :items="listItems"
     :loading="status === 'pending'"
-    :error="qaError ? getErrorMessage(qaError, 'Q&A request failed') : null"
-    :empty-title="locationScope ? 'No Q&A yet' : 'No site Q&A yet'"
+    :error="qaError ? getErrorMessage(qaError, $t('cms.q_a_request_failed')) : null"
+    :empty-title="locationScope ? $t('cms.no_q_a_yet') : $t('cms.no_site_q_a_yet')"
     empty-illustration="/images/empty-states/questions.webp"
-    add-label="Add a question"
+    :add-label="$t('cms.add_a_question')"
     reorderable
     :removing-id="removingId"
     @add="openNew"
@@ -23,11 +23,11 @@
     <template #item="{ item }">
       <div class="flex flex-wrap items-center gap-2">
         <UBadge :color="item.row.status === 'published' ? 'success' : 'neutral'" variant="soft">{{ item.row.status }}</UBadge>
-        <UBadge v-if="item.row.source === 'import'" color="neutral" variant="subtle">From Google</UBadge>
-        <span v-if="item.row.upvote_count" class="text-xs text-muted">{{ item.row.upvote_count }} upvotes</span>
+        <UBadge v-if="item.row.source === 'import'" color="neutral" variant="subtle">{{ $t('cms.from_google') }}</UBadge>
+        <span v-if="item.row.upvote_count" class="text-xs text-muted">{{ $t('cms.value_1_upvotes', { value_1: item.row.upvote_count }) }}</span>
       </div>
       <p class="mt-2 text-sm font-medium text-highlighted">{{ item.title }}</p>
-      <p class="mt-1 line-clamp-2 text-sm text-muted" :class="item.row.answer ? '' : 'italic'">{{ item.row.answer || 'No answer yet.' }}</p>
+      <p class="mt-1 line-clamp-2 text-sm text-muted" :class="item.row.answer ? '' : 'italic'">{{ item.row.answer || $t('cms.no_answer_yet') }}</p>
     </template>
   </DashboardListEditor>
   <UAlert v-if="listError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="listError" />
@@ -39,6 +39,8 @@ import DashboardListEditor from '~/components/dashboard/DashboardListEditor.vue'
 import { getErrorMessage } from '~/utils/errors'
 import { websiteSettingsKey, type TenantPageListRow } from '~/composables/useTenantPageDraft'
 import { isQaDeleted, isQaResponse, qaIndexKey, qaRecordKey, type QaRow } from '~/utils/organization-qa'
+const { t } = useI18n()
+
 /** Set when this list is a location's Q&A rather than the site's. */
 // The location the URL scopes this to with `?location_id=`, or none for the whole site.
 const locationScope = useLocationScope()
@@ -54,7 +56,7 @@ const selectedPagePath = computed({
     if (locationScope.value || route.query.page_path === undefined) return 'general'
     const pagePath = route.query.page_path
     if (typeof pagePath !== 'string' || !pagePath.trim() || !pagePath.startsWith('/') || pagePath.startsWith('//')) {
-      throw createError({ statusCode: 400, statusMessage: 'Choose one page for these questions.', fatal: true })
+      throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_one_page_for_these_questions') }, fatal: true })
     }
     return pagePath
   },
@@ -133,7 +135,7 @@ async function removeItem(item: { id: string }) {
     clearNuxtData(key)
     await refresh()
   } catch (error) {
-    listError.value = error instanceof Error ? error.message : 'Failed to remove question'
+    listError.value = error instanceof Error ? error.message : t('cms.failed_to_remove_question')
   } finally {
     removingId.value = null
   }
@@ -153,7 +155,7 @@ async function move(item: { id: string }, direction: -1 | 1) {
         isRecord(value) && typeof value.updated === 'number',
     })
   } catch (error) {
-    listError.value = error instanceof Error ? error.message : 'Failed to move question'
+    listError.value = error instanceof Error ? error.message : t('cms.failed_to_move_question')
   }
   await refresh()
 }

@@ -1,5 +1,6 @@
+import { platformText } from '~/shared/platform-locales'
 import {
-  TENANT_PAGE_BLOCK_REGISTRY,
+  tenantPageBlockRegistry,
   normalizeTenantPageBlocks,
   type TenantPageBlock,
   type TenantPageBlockType,
@@ -15,7 +16,7 @@ type EditorData = Record<string, unknown>
  * never declared.
  */
 export function createTenantPageEditorData(type: TenantPageBlockType): EditorData {
-  const fields = TENANT_PAGE_BLOCK_REGISTRY[type]?.fields ?? {}
+  const fields = tenantPageBlockRegistry()[type]?.fields ?? {}
   const data: EditorData = {}
   for (const [key, field] of Object.entries(fields)) {
     // A block's own column and its media placements are not its data.
@@ -83,17 +84,17 @@ function validateGridItems(errors: string[], data: EditorData, label = 'Item') {
  * no second list of which sources read their rows from elsewhere.
  */
 function authorsOwnItems(block: TenantPageBlock): boolean {
-  const items = TENANT_PAGE_BLOCK_REGISTRY[block.type]?.fields.items
+  const items = tenantPageBlockRegistry()[block.type]?.fields.items
   if (!items) return false
   if (!items.availableWhen) return true
-  const controller = TENANT_PAGE_BLOCK_REGISTRY[block.type]!.fields[items.availableWhen.field]
+  const controller = tenantPageBlockRegistry()[block.type]!.fields[items.availableWhen.field]
   const value = text(block.data[items.availableWhen.field]) || controller?.default || ''
   return items.availableWhen.equals.includes(value)
 }
 
 export function validateTenantPageBlock(block: TenantPageBlock): string[] {
   const errors: string[] = []
-  const definition = TENANT_PAGE_BLOCK_REGISTRY[block.type]
+  const definition = tenantPageBlockRegistry()[block.type]
   if (!definition) return [`${String(block.type)} is not a registered block type.`]
 
   try {
@@ -187,10 +188,10 @@ export function validateTenantPageBlock(block: TenantPageBlock): string[] {
   return errors
 }
 
-export function tenantPageBlockSummary(block: TenantPageBlock): string {
+export function tenantPageBlockSummary(block: TenantPageBlock, locale = 'en'): string {
   const data = block.data
   const summary = [data.title, data.text, data.eyebrow, data.markdown, data.description]
     .find(value => text(value))
   if (summary) return text(summary).slice(0, 120)
-  return TENANT_PAGE_BLOCK_REGISTRY[block.type]?.label ?? 'Block'
+  return tenantPageBlockRegistry(locale)[block.type]?.label ?? platformText(locale, 'cms.block')
 }

@@ -2,7 +2,7 @@ import { APIError } from 'better-auth'
 import { z } from 'zod'
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import {
-  listingCalendarRoles, listingMessagingRoles, listingOperationsRoles, organizationRoleCards, workspaceGuestMessagingRoles,
+  listingCalendarRoles, listingMessagingRoles, listingOperationsRoles, organizationRoleDefinitions, workspaceGuestMessagingRoles,
   roleMatchesSql, rolesForVertical, type OrganizationRole, type StoredListingAccess,
 } from '~/utils/organization-access'
 
@@ -59,7 +59,7 @@ export async function validateInvitationGrants(db: DbClient, organization: { id:
   const parsed = listingGrantsSchema.safeParse(value)
   if (!parsed.success) throw invalid()
   const distinct = new Set(parsed.data.map(grant => grant.listing_id))
-  if (distinct.size !== parsed.data.length || parsed.data.some(grant => !roles.some(role => organizationRoleCards[role].access.includes(grant.access)))) throw invalid()
+  if (distinct.size !== parsed.data.length || parsed.data.some(grant => !roles.some(role => organizationRoleDefinitions()[role].access.includes(grant.access)))) throw invalid()
   if (!distinct.size) return
   const kind = organization.vertical && listingKinds[organization.vertical]
   const rows = await queryAll<{ id: string }>(db, `SELECT id FROM products
@@ -91,7 +91,7 @@ export function listingGrantSql(organization: string, product: string, member: s
 
 export function canGrantListingAccess(role: string, access: StoredListingAccess): boolean {
   return role.split(',').some(value => {
-    const card = organizationRoleCards[value.trim() as OrganizationRole]
+    const card = organizationRoleDefinitions()[value.trim() as OrganizationRole]
     return access === 'messaging' ? [...roles.reply, ...workspaceGuestMessagingRoles].some(role => role === value.trim()) : card?.access.includes(access) === true
   })
 }

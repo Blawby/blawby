@@ -1,20 +1,18 @@
 <template>
   <div>
-    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Reset your password</h1>
-    <p class="mt-2 text-sm text-muted">Enter the email you use for Blawby and we'll send you a secure reset link.</p>
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('cms.reset_your_password') }}</h1>
+    <p class="mt-2 text-sm text-muted">{{ $t('cms.enter_the_email_you_use_for_blawby_and_we_ll_send_you') }}</p>
 
     <UAlert v-if="notice" color="success" variant="soft" :description="notice" class="mt-4" />
     <UAlert v-if="error" color="error" variant="soft" :description="error" class="mt-4" />
 
     <form class="mt-6 space-y-4" @submit.prevent="handleSubmit">
-      <UFormField label="Email" name="email" size="lg">
-        <UInput v-model="email" type="email" placeholder="you@example.com" :disabled="loading" autocomplete="email" size="lg" class="w-full" />
+      <UFormField :label="$t('cms.email')" name="email" size="lg">
+        <UInput v-model="email" type="email" :placeholder="$t('cms.you_example_com')" :disabled="loading" autocomplete="email" size="lg" class="w-full" />
       </UFormField>
-      <UButton type="submit" size="lg" block :loading="loading">
-        Send reset link
-      </UButton>
+      <UButton type="submit" size="lg" block :loading="loading"> {{ $t('cms.send_reset_link') }} </UButton>
       <p class="text-sm">
-        <NuxtLink to="/login" class="text-primary font-medium hover:underline no-underline">Back to sign in</NuxtLink>
+        <NuxtLink to="/login" class="text-primary font-medium hover:underline no-underline">{{ $t('cms.back_to_sign_in') }}</NuxtLink>
       </p>
     </form>
   </div>
@@ -24,12 +22,14 @@
 definePageMeta({ layout: 'access', auth: false })
 
 import { authClient } from '~/lib/auth-client'
+const { t } = useI18n()
+
 
 useSocialMetadata({
   schema: false,
   path: '/forgot-password',
-  title: 'Reset your password',
-  description: 'Request a password reset link for your Blawby account.',
+  get title() { return t('cms.reset_your_password') },
+  get description() { return t('cms.request_a_password_reset_link_for_your_blawby_account') },
   discoverability: 'private',
 })
 
@@ -41,7 +41,7 @@ const notice = ref(null)
 const handleSubmit = async () => {
   const normalizedEmail = email.value.trim()
   if (!normalizedEmail) {
-    error.value = 'Enter your email address to continue.'
+    error.value = t('cms.enter_your_email_address_to_continue')
     return
   }
 
@@ -56,13 +56,13 @@ const handleSubmit = async () => {
     })
 
     if (result?.error) {
-      error.value = result.error.message ?? 'Could not send reset email.'
+      error.value = result.error.message ?? t('cms.could_not_send_reset_email')
       return
     }
 
     notice.value = `If ${normalizedEmail} is registered, a reset link is on the way.`
   } catch (err) {
-    error.value = err?.message ?? 'Could not send reset email.'
+    error.value = err?.message ?? t('cms.could_not_send_reset_email')
   } finally {
     loading.value = false
   }

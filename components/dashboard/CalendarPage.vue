@@ -7,17 +7,17 @@
   -->
   <DashboardIndexPanel
     :id="personalScope ? 'account-calendar' : 'org-calendar'"
-    :title="sessionProduct?.name ?? 'Calendar'"
+    :title="sessionProduct?.name ?? $t('cms.calendar')"
     :fill="gridView"
   >
     <template #right>
       <div class="flex items-center gap-1">
-        <UButton v-if="!personalScope && !sessionProduct && canCreateStay" label="Add stay" icon="i-lucide-plus" :to="`/dashboard/${route.params.org_slug}/bookings/stay/new`" :disabled="Boolean(level.child.value)" />
-        <UButton v-if="sessionProduct && !providerHours && canCreate" label="Add availability" icon="i-lucide-plus" :to="addAvailabilityTo" :disabled="Boolean(level.child.value)" />
-        <UButton v-else-if="providerHours && sessionProduct?.booking" label="Bookable times" icon="i-lucide-clock" :to="sessionProduct.booking.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${sessionProduct.booking.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team`" />
+        <UButton v-if="!personalScope && !sessionProduct && canCreateStay" :label="$t('cms.add_stay')" icon="i-lucide-plus" :to="`/dashboard/${route.params.org_slug}/bookings/stay/new`" :disabled="Boolean(level.child.value)" />
+        <UButton v-if="sessionProduct && !providerHours && canCreate" :label="$t('cms.add_availability')" icon="i-lucide-plus" :to="addAvailabilityTo" :disabled="Boolean(level.child.value)" />
+        <UButton v-else-if="providerHours && sessionProduct?.booking" :label="$t('cms.bookable_times')" icon="i-lucide-clock" :to="sessionProduct.booking.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${sessionProduct.booking.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team`" />
         <UButton
           v-if="!personalScope && !sessionProduct && chosenLocation && !selecting && view === 'month'"
-          label="Select dates"
+          :label="$t('cms.select_dates')"
           color="neutral"
           variant="outline"
           class="mr-1"
@@ -26,7 +26,7 @@
         <AgendaFilters v-if="!personalScope && !sessionProduct && !gridView" :kinds="availableKinds" :organization-id="organizationId" />
         <!-- List, Month, Year behind one icon, as Airbnb's view menu. -->
         <UDropdownMenu :items="viewItems" :content="{ align: 'end' }" :ui="{ content: 'w-44' }">
-          <UButton :icon="VIEWS[view].icon" color="neutral" variant="soft" square :aria-label="`View: ${VIEWS[view].label}`" />
+          <UButton :icon="VIEWS[view].icon" color="neutral" variant="soft" square :aria-label="$t('cms.view_value_1', { value_1: VIEWS[view].label })" />
         </UDropdownMenu>
         <!-- The gear opens this location's availability settings, as Airbnb's opens the listing's. -->
         <UButton
@@ -35,7 +35,7 @@
           color="neutral"
           variant="soft"
           square
-          aria-label="Settings"
+          :aria-label="$t('cms.settings')"
           :to="{ path: `${level.path.value}/settings`, query: route.query }"
         />
       </div>
@@ -43,37 +43,37 @@
 
     <!-- A grid scrolls inside itself, so its day header and home column stay in view; the level fills the panel and pads its own rows. -->
     <div :class="gridView ? ['flex min-h-0 flex-1 flex-col py-4 sm:py-6', dashboardGutterClass] : undefined">
-      <UAlert v-if="offeringsError" class="mb-6" color="error" variant="soft" title="Offerings could not be loaded" :description="offeringsError" />
+      <UAlert v-if="offeringsError" class="mb-6" color="error" variant="soft" :title="$t('cms.offerings_could_not_be_loaded')" :description="offeringsError" />
       <!-- Calendar chooses bookings or one offering's availability; Location narrows that scope. -->
       <div v-if="!personalScope" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
         <!-- One offering's availability goes back to the whole calendar. -->
-        <UButton v-if="sessionProduct" label="Calendar" icon="i-lucide-arrow-left" color="neutral" variant="outline" class="h-10 rounded-full" :to="`/dashboard/${route.params.org_slug}/calendar`" />
+        <UButton v-if="sessionProduct" :label="$t('cms.calendar')" icon="i-lucide-arrow-left" color="neutral" variant="outline" class="h-10 rounded-full" :to="`/dashboard/${route.params.org_slug}/calendar`" />
         <!-- Every home is its own location, so the Homes view narrows by city instead. -->
         <DashboardLocationFilter v-if="!gridView" v-model="filters.locationId" :items="locationItems" :disabled="Boolean(level.child.value)" />
         <!-- One search for every calendar: homes by name or address, places by name and where, bookings by who, what and where. -->
         <UInput :model-value="search" icon="i-lucide-search" :placeholder="searchLabel" :aria-label="searchLabel" :class="gridView ? 'min-w-0 flex-1 sm:w-72 sm:flex-none' : 'w-full sm:w-72'" :ui="{ base: 'rounded-full' }" @update:model-value="setSearch" />
-        <UTooltip v-if="sessionProduct && physicalLocation" text="Repeating times">
-          <UButton icon="i-lucide-settings" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" aria-label="Schedule settings" :to="{ path: `/dashboard/${route.params.org_slug}/products/${sessionProduct.id}/booking/schedule`, query: { location_id: physicalLocation.id } }" />
+        <UTooltip v-if="sessionProduct && physicalLocation" :text="$t('cms.repeating_times')">
+          <UButton icon="i-lucide-settings" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" :aria-label="$t('cms.schedule_settings')" :to="{ path: `/dashboard/${route.params.org_slug}/products/${sessionProduct.id}/booking/schedule`, query: { location_id: physicalLocation.id } }" />
         </UTooltip>
       </div>
       <!-- A booking search reads every date (#2103): a booking found outside this month opens its day, and the calendar moves there. -->
-      <section v-if="bookingSearch" class="mb-6" aria-label="Bookings found" data-testid="calendar-booking-search">
-        <DashboardEmptyState v-if="foundError" :failure="foundError" title="Bookings could not be searched" :description="getErrorMessage(foundError, 'Booking search failed')" />
-        <DashboardContentLoading v-else-if="finding && !foundBookings.length" label="Searching bookings" />
-        <DashboardEmptyState v-else-if="!foundBookings.length" illustration="/images/empty-states/search-empty.webp" :title="`No results for “${bookingSearch}”`" />
+      <section v-if="bookingSearch" class="mb-6" :aria-label="$t('cms.bookings_found')" data-testid="calendar-booking-search">
+        <DashboardEmptyState v-if="foundError" :failure="foundError" :title="$t('cms.bookings_could_not_be_searched')" :description="getErrorMessage(foundError, $t('cms.booking_search_failed'))" />
+        <DashboardContentLoading v-else-if="finding && !foundBookings.length" :label="$t('cms.searching_bookings')" />
+        <DashboardEmptyState v-else-if="!foundBookings.length" illustration="/images/empty-states/search-empty.webp" :title="$t('cms.no_results_for_value_1', { value_1: bookingSearch })" />
         <ul v-else class="divide-y divide-default overflow-hidden rounded-xl ring ring-default">
           <li v-for="booking in foundBookings" :key="booking.booking_id">
             <NuxtLink :to="bookingEditorPath(String(route.params.org_slug), booking.booking_id)" @click="openFoundBooking(booking, $event)" class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-elevated/60" :data-booking-result="booking.booking_id">
               <span class="min-w-0">
                 <span class="block truncate text-sm font-medium text-highlighted">{{ booking.guest_name ?? booking.product_name }}</span>
-                <span class="block truncate text-xs text-muted">{{ [booking.product_name, formatCalendarDate(booking.day, 'en', { month: 'short', day: 'numeric', year: 'numeric' })].join(' · ') }}</span>
+                <span class="block truncate text-xs text-muted">{{ [booking.product_name, formatCalendarDate(booking.day, interfaceLocale, { month: 'short', day: 'numeric', year: 'numeric' })].join(' · ') }}</span>
               </span>
               <span v-if="booking.status !== 'confirmed'" class="shrink-0 text-xs capitalize text-muted">{{ booking.status }}</span>
             </NuxtLink>
           </li>
         </ul>
         <div v-if="foundNext !== null" class="flex justify-center pt-2">
-          <UButton color="neutral" variant="ghost" :loading="finding" @click="findBookings(bookingSearch, foundNext)">More bookings</UButton>
+          <UButton color="neutral" variant="ghost" :loading="finding" @click="findBookings(bookingSearch, foundNext)">{{ $t('cms.more_bookings') }}</UButton>
         </div>
       </section>
       <UAlert
@@ -81,8 +81,8 @@
         class="mb-6"
         color="error"
         variant="soft"
-        title="The location could not be loaded"
-        :description="getErrorMessage(locationError, 'Location request failed')"
+        :title="$t('cms.the_location_could_not_be_loaded')"
+        :description="getErrorMessage(locationError, $t('cms.location_request_failed'))"
       />
       <p v-if="creationUnavailable && !level.child.value" data-testid="calendar-availability-state" class="mb-6 text-sm text-muted">
         {{ creationUnavailable.message }}
@@ -95,22 +95,22 @@
           <time :datetime="view === 'year' ? String(shownYear) : monthKey">{{ periodLabel }}</time>
         </h2>
         <div class="flex items-center gap-1">
-          <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" :aria-label="view === 'year' ? 'Previous year' : 'Previous month'" @click="step(-1)" />
-          <UButton label="Today" color="neutral" variant="ghost" class="hidden h-10 rounded-full px-4 md:inline-flex" @click="goToToday" />
-          <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" :aria-label="view === 'year' ? 'Next year' : 'Next month'" @click="step(1)" />
+          <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" :aria-label="view === 'year' ? $t('cms.previous_year') : $t('cms.previous_month')" @click="step(-1)" />
+          <UButton :label="$t('cms.today')" color="neutral" variant="ghost" class="hidden h-10 rounded-full px-4 md:inline-flex" @click="goToToday" />
+          <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" square class="size-10 justify-center rounded-full" :aria-label="view === 'year' ? $t('cms.next_year') : $t('cms.next_month')" @click="step(1)" />
         </div>
       </header>
 
       <CalendarGrid v-if="view === 'homes' || view === 'places'" :key="view" :view="view" />
       <template v-else-if="view !== 'year'">
-        <DashboardContentLoading v-if="month.status === 'loading'" label="Loading month" />
+        <DashboardContentLoading v-if="month.status === 'loading'" :label="$t('cms.loading_month')" />
         <UAlert
           v-else-if="month.status === 'error'"
           color="error"
           variant="soft"
-          :title="`${periodLabel} could not be loaded`"
-          :description="getErrorMessage(month.cause, 'Calendar request failed')"
-          :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => loadBlock(monthKey) }]"
+          :title="$t('cms.value_1_could_not_be_loaded', { value_1: periodLabel })"
+          :description="getErrorMessage(month.cause, $t('cms.calendar_request_failed'))"
+          :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: () => loadBlock(monthKey) }]"
         />
 
         <!-- Month: Tailwind's grid. Each cell is the day; at desktop width it lists who is coming, on a phone it shows dots. -->
@@ -136,7 +136,7 @@
                   :to="selecting ? undefined : dayTo(day.key)"
                   class="flex size-7 items-center justify-center rounded-full text-sm font-medium hover:bg-elevated"
                   :class="[day.key === todayKey ? 'bg-primary font-semibold text-inverted hover:bg-primary' : '', isUnavailableKey(day.key) ? 'text-muted line-through' : '']"
-                  :aria-label="formatCalendarDate(day.key, 'en', { weekday: 'long', month: 'long', day: 'numeric' })"
+                  :aria-label="formatCalendarDate(day.key, interfaceLocale, { weekday: 'long', month: 'long', day: 'numeric' })"
                   @click="selecting ? extendSelection(day.key) : undefined"
                 >{{ day.number }}</component>
                 <ol v-if="itemsOn(day.key).length" class="mt-2 space-y-0.5">
@@ -147,7 +147,7 @@
                     </component>
                   </li>
                   <li v-if="itemsOn(day.key).length > 2" class="text-muted">
-                    <NuxtLink :to="dayTo(day.key)">+ {{ itemsOn(day.key).length - 2 }} more</NuxtLink>
+                    <NuxtLink :to="dayTo(day.key)">{{ $t('cms.value_1_more', { value_1: itemsOn(day.key).length - 2 }) }}</NuxtLink>
                   </li>
                 </ol>
               </div>
@@ -160,7 +160,7 @@
                 class="group relative flex h-14 flex-col px-3 py-2 focus:z-10"
                 :class="[day.inMonth ? 'bg-default text-highlighted hover:bg-elevated' : 'bg-elevated/60 text-muted', inSelection(day.key) ? 'bg-primary/15' : '', isSelectionEdge(day.key) ? 'ring-2 ring-inset ring-primary' : '', day.key === openDay ? 'ring-2 ring-inset ring-primary' : '']"
                 :data-day="day.key"
-                :aria-label="formatCalendarDate(day.key, 'en', { weekday: 'long', month: 'long', day: 'numeric' })"
+                :aria-label="formatCalendarDate(day.key, interfaceLocale, { weekday: 'long', month: 'long', day: 'numeric' })"
                 @click="selecting ? extendSelection(day.key) : openDayAt(day.key)"
               >
                 <time
@@ -168,7 +168,7 @@
                   class="ml-auto flex size-6 items-center justify-center rounded-full"
                   :class="[day.key === todayKey ? 'bg-primary font-semibold text-inverted' : '', isUnavailableKey(day.key) ? 'line-through' : '']"
                 >{{ day.number }}</time>
-                <span class="sr-only">{{ countFor(day.key) }} {{ sessionProduct ? 'scheduled times' : 'bookings' }}</span>
+                <span class="sr-only">{{ countFor(day.key) }} {{ sessionProduct ? $t('cms.scheduled_times') : $t('cms.bookings') }}</span>
                 <span v-if="itemsOn(day.key).length" class="-mx-0.5 mt-auto flex flex-wrap-reverse">
                   <span v-for="item in itemsOn(day.key)" :key="item.id" class="mx-0.5 mb-1 size-1.5 rounded-full" :class="item.status === 'cancelled' ? 'bg-dimmed' : 'bg-primary'" />
                 </span>
@@ -178,7 +178,7 @@
         </div>
 
         <!-- List: the days of the month that have something, Airbnb's agenda, with the rows the day leaf draws. -->
-        <DashboardEmptyState v-else-if="!scheduledDays.length" illustration="/images/empty-states/calendar.webp" :title="`Nothing scheduled in ${periodLabel}.`" />
+        <DashboardEmptyState v-else-if="!scheduledDays.length" illustration="/images/empty-states/calendar.webp" :title="$t('cms.nothing_scheduled_in_value_1', { value_1: periodLabel })" />
         <div v-else class="divide-y divide-default border-y border-default">
           <div v-for="dayKey in scheduledDays" :key="dayKey" class="grid grid-cols-[3.5rem_1fr] gap-3 py-3" :data-day="dayKey">
             <NuxtLink :to="dayTo(dayKey)" class="pt-1 text-center">
@@ -186,7 +186,7 @@
                 class="mx-auto flex size-7 items-center justify-center rounded-full text-sm font-medium"
                 :class="dayKey === todayKey ? 'bg-primary font-semibold text-inverted' : isUnavailableKey(dayKey) ? 'text-muted line-through' : 'text-highlighted'"
               >{{ Number(dayKey.slice(-2)) }}</span>
-              <span class="block text-xs text-muted">{{ formatCalendarDate(dayKey, 'en', { weekday: 'short' }) }}</span>
+              <span class="block text-xs text-muted">{{ formatCalendarDate(dayKey, interfaceLocale, { weekday: 'short' }) }}</span>
             </NuxtLink>
             <div class="min-w-0">
               <AgendaRow v-for="item in itemsOn(dayKey)" :key="item.id" :item="item" />
@@ -199,14 +199,14 @@
       <div v-else-if="view === 'year'" class="grid grid-cols-1 gap-x-8 gap-y-12 py-4 sm:grid-cols-2 xl:grid-cols-3">
         <section v-for="block in yearMonths" :key="block.key" class="text-center" :data-month="block.key">
           <button type="button" class="text-sm font-semibold text-highlighted hover:text-primary" @click="openMonth(block.key)">{{ block.label }}</button>
-          <DashboardContentLoading v-if="block.status === 'loading'" :label="`Loading ${block.label}`" />
+          <DashboardContentLoading v-if="block.status === 'loading'" :label="$t('cms.loading_value_1', { value_1: block.label })" />
           <UAlert
             v-else-if="block.status === 'error'"
             class="mt-6"
             color="error"
             variant="soft"
-            :description="getErrorMessage(block.cause, 'Calendar request failed')"
-            :actions="[{ label: 'Try again', color: 'neutral', variant: 'soft', onClick: () => loadBlock(block.key) }]"
+            :description="getErrorMessage(block.cause, $t('cms.calendar_request_failed'))"
+            :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: () => loadBlock(block.key) }]"
           />
           <template v-else>
             <div class="mt-6 grid grid-cols-7 text-xs/6 text-muted">
@@ -220,7 +220,7 @@
                 class="relative py-1.5 hover:bg-elevated focus:z-10"
                 :class="day.inMonth ? 'bg-default text-highlighted' : 'bg-elevated/60 text-muted'"
                 :data-day="day.key"
-                :aria-label="formatCalendarDate(day.key, 'en', { weekday: 'long', month: 'long', day: 'numeric' })"
+                :aria-label="formatCalendarDate(day.key, interfaceLocale, { weekday: 'long', month: 'long', day: 'numeric' })"
                 @click="openDayAt(day.key)"
               >
                 <time
@@ -243,9 +243,9 @@
           <p class="text-xs text-muted">{{ selectionHint }}</p>
         </div>
         <div class="flex items-center gap-2">
-          <UButton label="Cancel" color="neutral" variant="ghost" @click="stopSelecting" />
-          <UButton :label="selectionRange ? `Open ${selectionCountLabel}` : 'Open'" color="neutral" variant="soft" :disabled="!selectionRange" :loading="writing === 'open'" @click="writeSelection('open')" />
-          <UButton :label="selectionRange ? `Block ${selectionCountLabel}` : 'Block'" :disabled="!selectionRange" :loading="writing === 'block'" @click="writeSelection('block')" />
+          <UButton :label="$t('cms.cancel')" color="neutral" variant="ghost" @click="stopSelecting" />
+          <UButton :label="$t('cms.open_dates')" color="neutral" variant="soft" :disabled="!selectionRange" :loading="writing === 'open'" @click="writeSelection('open')" />
+          <UButton :label="selectionRange ? $t('cms.block_value_1', { value_1: selectionCountLabel }) : $t('cms.block')" :disabled="!selectionRange" :loading="writing === 'block'" @click="writeSelection('block')" />
         </div>
       </div>
     </template>
@@ -315,8 +315,10 @@ import { getErrorMessage } from '~/utils/errors'
 import { isSessionsResponse, sessionCalendarMonth } from '~/utils/session-contract'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { matchesSearch } from '~/shared/search'
+const { t, locale: interfaceLocale } = useI18n()
 
-useSeoMeta({ title: 'Calendar | Blawby', robots: 'noindex, nofollow' })
+
+useSeoMeta({ title: () => t('cms.calendar_blawby'), robots: 'noindex, nofollow' })
 
 // One calendar for both readers. Personal scope reads the account agenda,
 // has no branch to filter, block or configure, and opens a day the same way.
@@ -340,9 +342,9 @@ const WEEKDAYS = [
   { short: 'W', rest: 'ed', long: 'Wednesday' }, { short: 'T', rest: 'hu', long: 'Thursday' }, { short: 'F', rest: 'ri', long: 'Friday' }, { short: 'S', rest: 'at', long: 'Saturday' },
 ]
 const route = useRoute()
-if (Object.hasOwn(route.query, 'month') && (typeof route.query.month !== 'string' || !/^\d{4}-\d{2}$/.test(route.query.month) || !isValidCalendarDate(`${route.query.month}-01`))) throw createError({ statusCode: 400, statusMessage: 'Choose a valid calendar month.' })
-if (Object.hasOwn(route.query, 'date') && (typeof route.query.date !== 'string' || !isValidCalendarDate(route.query.date))) throw createError({ statusCode: 400, statusMessage: 'Choose a valid calendar date.' })
-if (typeof route.params.day === 'string' && !isValidCalendarDate(route.params.day)) throw createError({ statusCode: 400, statusMessage: 'Choose a valid calendar day.' })
+if (Object.hasOwn(route.query, 'month') && (typeof route.query.month !== 'string' || !/^\d{4}-\d{2}$/.test(route.query.month) || !isValidCalendarDate(`${route.query.month}-01`))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_month') } })
+if (Object.hasOwn(route.query, 'date') && (typeof route.query.date !== 'string' || !isValidCalendarDate(route.query.date))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_date') } })
+if (typeof route.params.day === 'string' && !isValidCalendarDate(route.params.day)) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_day') } })
 const router = useRouter()
 const dashboardApi = props.personalScope ? applicationFetch : useDashboardApi()
 const apiBase = props.personalScope ? '/api/account' : '/api/dashboard'
@@ -359,18 +361,18 @@ const todayKey = todayDate.toString()
 // month, so a reload lands where you were.
 type CalendarView = 'list' | 'month' | 'year' | 'homes' | 'places'
 const VIEWS: Record<CalendarView, { label: string; icon: string }> = {
-  list: { label: 'List', icon: 'i-lucide-list' },
-  month: { label: 'Month', icon: 'i-lucide-layout-grid' },
-  year: { label: 'Year', icon: 'i-lucide-grid-3x3' },
-  homes: { label: 'Homes', icon: 'i-lucide-rows-3' },
-  places: { label: 'Places', icon: 'i-lucide-rows-4' },
+  list: { get label() { return t('cms.list') }, icon: 'i-lucide-list' },
+  month: { get label() { return t('cms.month') }, icon: 'i-lucide-layout-grid' },
+  year: { get label() { return t('cms.year') }, icon: 'i-lucide-grid-3x3' },
+  homes: { get label() { return t('cms.homes') }, icon: 'i-lucide-rows-3' },
+  places: { get label() { return t('cms.places') }, icon: 'i-lucide-rows-4' },
 }
 const homesView = !props.personalScope && !props.sessionProduct && (props.capabilities?.modes.some(mode => mode.id === 'all_homes') ?? props.hasHomes)
 const placesView = computed(() => !props.personalScope && !props.sessionProduct && props.hasPlaces)
 // A business with homes opens on its multi-home grid, as Airbnb's and Hostaway's multi-calendars do; a view in the URL still wins.
 const view = ref<CalendarView>(route.query.view === 'list' || route.query.view === 'year' || (homesView && route.query.view === 'homes') || (placesView.value && route.query.view === 'places') ? route.query.view : props.capabilities?.default_mode === 'all_homes' || !props.capabilities && homesView ? 'homes' : 'month')
 const gridView = computed(() => view.value === 'homes' || view.value === 'places')
-const searchLabel = computed(() => view.value === 'homes' ? 'Search homes' : view.value === 'places' ? 'Search places' : 'Search bookings')
+const searchLabel = computed(() => view.value === 'homes' ? t('cms.search_homes') : view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
 const routeMonth = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : null
 const routeDay = typeof route.params.day === 'string' ? route.params.day : null
 const routeDate = props.sessionProduct && typeof route.query.date === 'string' ? route.query.date : null
@@ -413,15 +415,15 @@ const organizationId = props.personalScope ? null : useDashboardOrganizationId()
 const sessionProduct = computed(() => props.sessionProduct)
 const productLocations = computed(() => (sessionProduct.value?.locations ?? []).map(placement => {
   const location = props.sessionLocations?.find(entry => entry.id === placement.location_id)
-  if (!location) throw createError({ statusCode: 500, statusMessage: 'A saved offering location could not be loaded' })
+  if (!location) throw createError({ statusCode: 500, get statusMessage() { return t('cms.a_saved_offering_location_could_not_be_loaded') } })
   return location
 }))
 const scope = computed(() => filters.locationId === AGENDA_FILTER_ALL ? null : filters.locationId)
 const physicalLocation = computed(() => productLocations.value.find(location => location.id === scope.value) ?? null)
 const scopeError = computed(() => {
   if (!sessionProduct.value || !scope.value) return ''
-  if (scope.value === 'online') return sessionProduct.value.booking?.held_online ? '' : 'This offering does not have online availability.'
-  return physicalLocation.value ? '' : 'This location is not assigned to the offering.'
+  if (scope.value === 'online') return sessionProduct.value.booking?.held_online ? '' : t('cms.this_offering_does_not_have_online_availability')
+  return physicalLocation.value ? '' : t('cms.this_location_is_not_assigned_to_the_offering')
 })
 const canCreate = computed(() => Boolean(sessionProduct.value?.booking && !scopeError.value && (physicalLocation.value ? physicalLocation.value.status === 'active' : scope.value !== 'online' && productLocations.value.some(location => location.status === 'active'))))
 const providerHours = computed(() => Boolean(sessionProduct.value?.booking?.held_online && (scope.value === 'online' || !scope.value && !productLocations.value.some(location => location.status === 'active'))))
@@ -430,8 +432,8 @@ const creationUnavailable = computed(() => {
   if (!product?.booking || canCreate.value || providerHours.value || scopeError.value) return null
   const office = product.kind === 'service'
   return {
-    message: physicalLocation.value ? `${physicalLocation.value.title} is inactive.` : `No active ${office ? 'office' : 'location'} is assigned to this ${office ? 'consultation' : 'experience'}.`,
-    label: office ? 'Edit offices' : 'Edit locations',
+    get message() { return physicalLocation.value ? t('cms.value_1_is_inactive', { value_1: physicalLocation.value.title }) : t('cms.no_active_value_1_is_assigned_to_this_value_2', { value_1: office ? t('cms.office_5cc3f8') : t('cms.location_e6eaea'), value_2: office ? t('cms.consultation') : t('cms.experience') }) },
+    get label() { return office ? t('cms.edit_offices') : t('cms.edit_locations') },
     to: `/dashboard/${route.params.org_slug}/products/${product.id}/locations`,
   }
 })
@@ -471,7 +473,7 @@ function firstOf(key: string): CalendarDate {
 }
 const periodLabel = computed(() => view.value === 'year'
   ? String(shownYear.value)
-  : formatCalendarDate(shownMonth.value.toString(), 'en', { month: 'long', year: 'numeric' }))
+  : formatCalendarDate(shownMonth.value.toString(), interfaceLocale.value, { month: 'long', year: 'numeric' }))
 
 /** Tailwind's 42 cells: the month, padded to whole weeks from Sunday. */
 function cellsOf(first: CalendarDate): Array<{ key: string; number: number; inMonth: boolean }> {
@@ -491,7 +493,7 @@ const yearKeys = computed(() => Array.from({ length: 12 }, (_, index) => `${show
 const yearMonths = computed(() => yearKeys.value.map((key) => {
   const first = firstOf(key)
   const block = calendarData.value.get(key) ?? { ...EMPTY_MONTH, key }
-  return { ...block, label: formatCalendarDate(first.toString(), 'en', { month: 'long' }), days: cellsOf(first) }
+  return { ...block, label: formatCalendarDate(first.toString(), interfaceLocale.value, { month: 'long' }), days: cellsOf(first) }
 }))
 
 const isAgendaItem = (value: unknown): value is AgendaItem =>
@@ -530,12 +532,12 @@ async function loadBlock(key: string, signal?: AbortSignal): Promise<void> {
         const dayKey = range.dayOf(session)
         if (!dayKey || (scope.value === 'online' ? session.location_id !== null : scope.value && session.location_id !== scope.value)) return []
         const location = session.location_id ? props.sessionLocations?.find(entry => entry.id === session.location_id) : null
-        if (session.location_id && !location) throw new Error('A scheduled time’s saved location could not be loaded')
+        if (session.location_id && !location) throw new Error(t('cms.a_scheduled_time_s_saved_location_could_not_be_loaded'))
         return [{
           id: session.id, kind: 'session', day_key: dayKey, session,
           starts_at: session.starts_at, timezone: session.timezone, show_time_zone: true,
           title: product.name,
-          subtitle: `${places(session.claimed)} reserved${session.capacity === null ? '' : ` · ${places(session.capacity)}`}`,
+          get subtitle() { return t('cms.value_1_reserved_value_2', { value_1: places(session.claimed), value_2: session.capacity === null ? '' : ` · ${places(session.capacity)}` }) },
           status: session.status, location_title: location?.title ?? 'Online', guest_image_url: null,
           resource_image_url: mediaStillUrl(product.image),
           to: router.resolve({ path: `${level.path.value}/sessions/${session.id}`, query: { product_id: product.id, location_id: session.location_id ? productLocations.value.some(entry => entry.id === session.location_id) ? session.location_id : undefined : product.booking?.held_online ? 'online' : undefined, date: dayKey, month: key } }).fullPath,
@@ -656,7 +658,7 @@ function countFor(dayKey: string): number {
   return itemsOn(dayKey).filter(item => item.status !== 'cancelled').length
 }
 function timeOf(item: CalendarItem): string {
-  return item.starts_at.includes('T') ? formatTimestamp(item.starts_at, 'en', item.timezone, { hour: 'numeric', minute: '2-digit' }) : 'Time not set'
+  return item.starts_at.includes('T') ? formatTimestamp(item.starts_at, interfaceLocale.value, item.timezone, { hour: 'numeric', minute: '2-digit' }) : 'Time not set'
 }
 
 // The open day is the route below this level, so a reload and a deep link ring
@@ -737,17 +739,17 @@ const selectionDays = computed(() => {
   if (!range) return 0
   return parseDate(range.to).compare(parseDate(range.from)) + 1
 })
-const selectionCountLabel = computed(() => selectionDays.value === 1 ? '1 day' : `${selectionDays.value} days`)
+const selectionCountLabel = computed(() => selectionDays.value === 1 ? t('cms.1_day') : t('cms.value_1_days', { value_1: selectionDays.value }))
 const selectionLabel = computed(() => {
   const range = selectionRange.value
-  if (!range) return 'Choose a start date'
-  const from = formatCalendarDate(range.from, 'en', { month: 'short', day: 'numeric' })
-  if (!selection.end) return `${from} — choose an end date, or block this day`
-  return `${from} – ${formatCalendarDate(range.to, 'en', { month: 'short', day: 'numeric' })}`
+  if (!range) return t('cms.choose_a_start_date')
+  const from = formatCalendarDate(range.from, interfaceLocale.value, { month: 'short', day: 'numeric' })
+  if (!selection.end) return t('cms.value_1_choose_an_end_date_or_block_this_day', { value_1: from })
+  return `${from} – ${formatCalendarDate(range.to, interfaceLocale.value, { month: 'short', day: 'numeric' })}`
 })
 const selectionHint = computed(() => writeError.value
-  ? getErrorMessage(writeError.value, 'The dates were not saved')
-  : selectionRange.value ? `${selectionCountLabel.value} selected` : 'Tap a day to start')
+  ? getErrorMessage(writeError.value, t('cms.the_dates_were_not_saved'))
+  : selectionRange.value ? t('cms.value_1_selected', { value_1: selectionCountLabel.value }) : t('cms.tap_a_day_to_start'))
 
 function inSelection(dayKey: string): boolean {
   const range = selectionRange.value
@@ -784,11 +786,11 @@ async function writeSelection(action: 'block' | 'open'): Promise<void> {
 }
 
 const locationOptions = computed(() => [
-  { label: 'All locations', value: AGENDA_FILTER_ALL, imageUrl: null as string | null },
+  { get label() { return t('cms.all_locations') }, value: AGENDA_FILTER_ALL, imageUrl: null as string | null },
   ...(sessionProduct.value
-    ? productLocations.value.map(location => ({ label: location.status === 'active' ? location.title : `${location.title} · Inactive`, value: location.id, imageUrl: location.picture_url }))
+    ? productLocations.value.map(location => ({ get label() { return location.status === 'active' ? location.title : t('cms.value_1_inactive_60c3bf', { value_1: location.title }) }, value: location.id, imageUrl: location.picture_url }))
     : locations.value.map(location => ({ label: location.title, value: location.id, imageUrl: location.image_url }))),
-  ...(sessionProduct.value?.booking?.held_online ? [{ label: 'Online', value: 'online', imageUrl: null }] : []),
+  ...(sessionProduct.value?.booking?.held_online ? [{ get label() { return t('cms.online') }, value: 'online', imageUrl: null }] : []),
 ])
 
 if (organizationId) provide(calendarSessionsKey, {
@@ -809,7 +811,7 @@ if (organizationId) provide(calendarSessionsKey, {
     await loadBlock(monthKey.value, new AbortController().signal)
     const saved = calendarData.value.get(monthKey.value)
     if (saved?.status === 'error') throw saved.cause
-    if (saved?.status !== 'ready') throw new Error('The saved availability could not be read back')
+    if (saved?.status !== 'ready') throw new Error(t('cms.the_saved_availability_could_not_be_read_back'))
   },
 })
 

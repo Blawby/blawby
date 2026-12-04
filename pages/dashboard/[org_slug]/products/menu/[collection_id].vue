@@ -44,6 +44,8 @@ import EditorNavigationList, { type EditorNavigationGroup } from '~/components/d
 import CollectionProductList from '~/components/dashboard/CollectionProductList.vue'
 import { getErrorMessage } from '~/utils/errors'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -70,14 +72,14 @@ const collection = computed(() => catalog.collections.value.find(row => row.id =
 
 // ── The collection record ───────────────────────────────
 const isNew = computed(() => collectionId.value === 'new')
-const COLLECTION_LABELS = { name: 'Name', description: 'Description', photo: 'Photo' } as const
+const COLLECTION_LABELS = { get name() { return t('cms.name') }, get description() { return t('cms.description') }, get photo() { return t('cms.photo') } } as const
 type CollectionLeaf = keyof typeof COLLECTION_LABELS
 const openKey = computed<CollectionLeaf>(() => 'name')
 
 // A collection being created has one leaf; anything else below it is not a page.
 watchEffect(() => {
   if (isNew.value && level.child.value && level.child.value !== 'name') {
-    showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+    showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
   }
 })
 
@@ -106,14 +108,14 @@ function fieldPath(field: CollectionLeaf) {
 const collectionNavigation = computed<EditorNavigationGroup[]>(() => [{
   id: 'collection',
   items: [
-    { id: 'name', label: 'Name', summary: (isNew.value ? form.name : collection.value?.name)?.trim() || 'Not named yet', placeholder: !(isNew.value ? form.name : collection.value?.name)?.trim(), to: fieldPath('name') },
+    { id: 'name', get label() { return t('cms.name') }, get summary() { return (isNew.value ? form.name : collection.value?.name)?.trim() || t('cms.not_named_yet') }, placeholder: !(isNew.value ? form.name : collection.value?.name)?.trim(), to: fieldPath('name') },
     ...(isNew.value ? [] : [
-      { id: 'description', label: 'Description', summary: collection.value?.description?.trim() || 'Not added', placeholder: !collection.value?.description?.trim(), to: fieldPath('description') },
-      { id: 'photo', label: 'Photo', summary: collection.value?.image ? `${noun.value === 'section' ? 'Section' : 'Collection'} photo` : 'No photo', placeholder: !collection.value?.image, to: fieldPath('photo'), image: mediaStillUrl(collection.value?.image) },
+      { id: 'description', get label() { return t('cms.description') }, get summary() { return collection.value?.description?.trim() || t('cms.not_added') }, placeholder: !collection.value?.description?.trim(), to: fieldPath('description') },
+      { id: 'photo', get label() { return t('cms.photo') }, get summary() { return collection.value?.image ? t('cms.value_1_photo', { value_1: noun.value === 'section' ? t('cms.section') : t('cms.collection') }) : t('cms.no_photo_a13be0') }, placeholder: !collection.value?.image, to: fieldPath('photo'), image: mediaStillUrl(collection.value?.image) },
     ]),
   ],
 }])
-const collectionLocalizationFields = computed(() => [{ key: 'name', label: 'Name', source: collection.value?.name }])
+const collectionLocalizationFields = computed(() => [{ key: 'name', get label() { return t('cms.name') }, source: collection.value?.name }])
 const organizationLocalizationSettingsPath = computed(() => `/dashboard/${route.params.org_slug}/website/preferences/localization`)
 
 const { title: newTitle, firstStep, saveLabel, saveDisabled, save: saveLeaf } = useCreateWalk({
@@ -155,7 +157,7 @@ async function commit() {
     if (createdId) await navigateTo(router.resolve({ path: collectionPath.value.replace(/\/new$/, `/${createdId}`), query: route.query }).fullPath, { replace: true })
     else await level.close()
   } catch (error) {
-    errorMessage.value = `${committed ? `The ${noun.value} was saved, but its editor could not be updated. ` : ''}${getErrorMessage(error, `The ${noun.value} could not be saved`)}`
+    errorMessage.value = `${committed ? t('cms.the_value_1_was_saved_but_its_editor_could_not_be_updated', { value_1: noun.value }) : ''}${getErrorMessage(error, t('cms.the_value_1_could_not_be_saved', { value_1: noun.value }))}`
   } finally {
     saving.value = false
   }
@@ -178,7 +180,7 @@ async function setImage(assetId: string | null) {
     })
     await catalog.refresh()
   } catch (error) {
-    imageError.value = getErrorMessage(error, 'Failed to update the photo')
+    imageError.value = getErrorMessage(error, t('cms.failed_to_update_the_photo'))
   }
 }
 

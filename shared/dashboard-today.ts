@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { z } from 'zod'
 import type { AgendaItem } from '~/server/utils/dashboard-agenda'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
@@ -13,17 +14,18 @@ export const todayFeedSchema = z.object({ cards: z.array(todayCardSchema), resol
 export type TodayFeedPayload = z.infer<typeof todayFeedSchema>
 
 /** A guest account's visit as a Today card. */
-export function agendaToTodayCard(item: AgendaItem, input: { resolved_at: string }): TodayCard {
+export function agendaToTodayCard(item: AgendaItem, input: { resolved_at: string; locale?: string }): TodayCard {
+  const locale = input.locale ?? 'en'
   if (item.kind !== 'booking' && item.kind !== 'stay') throw new Error('Today cards require a booking or stay')
   if (!item.to) throw new Error('A guest visit has no conversation link')
   const referenceDay = localDateAt(new Date(input.resolved_at), item.timezone)
   const distance = Math.round((Date.parse(`${item.day_key}T00:00:00Z`) - Date.parse(`${referenceDay}T00:00:00Z`)) / 86_400_000)
-  const when = distance <= 0 ? 'today' : distance === 1 ? 'tomorrow' : `in ${distance} days`
-  const guests = item.party_size && item.party_size > 0 ? `${item.party_size} ${item.party_size === 1 ? 'guest' : 'guests'}` : ''
+  const when = distance <= 0 ? platformText(locale, 'cms_metadata.today.today') : distance === 1 ? platformText(locale, 'cms_metadata.today.tomorrow') : platformText(locale, 'cms_metadata.today.in_count_days', { count: distance })
+  const guests = item.party_size && item.party_size > 0 ? platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: item.party_size, value: item.party_size }) : ''
   return {
     id: item.id, to: item.to,
-    eyebrow: item.stay_moment === 'current' ? 'Currently hosting' : !item.starts_at.includes('T') ? 'Time not set' : formatTimestamp(item.starts_at, 'en', item.timezone, { hour: 'numeric', minute: '2-digit' }),
-    headline: `${item.title} ${when}${guests ? ` for ${guests}` : ''}`,
+    eyebrow: item.stay_moment === 'current' ? platformText(locale, 'cms_metadata.today.currently_hosting') : !item.starts_at.includes('T') ? platformText(locale, 'cms_metadata.today.time_not_set') : formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' }),
+    headline: guests ? platformText(locale, 'cms_metadata.today.title_when_for_guests', { title: item.title, when, guests }) : platformText(locale, 'cms_metadata.today.title_when', { title: item.title, when }),
     description: [...new Set([item.subtitle, item.location_title].filter((part): part is string => !!part && part !== item.title))].join(' · ') || null,
     image_url: item.resource_image_url, image_icon: item.kind === 'booking' ? 'i-lucide-ticket' : 'i-lucide-house',
   }
@@ -39,10 +41,10 @@ const PRODUCT_TODAY_ICONS: Record<string, TodayIcon> = { stay: 'i-lucide-house',
 export const todayIcon = (kind: string | null): TodayIcon => (kind && PRODUCT_TODAY_ICONS[kind]) || 'i-lucide-calendar-check'
 
 /** Who and how many, as a card names them: "Eva’s group of 4", "Ana", "a group of 2". */
-export function guestGroup(name: string | null, party: number): string {
+export function guestGroup(name: string | null, party: number, locale: string = 'en'): string {
   const first = name?.trim().split(/\s+/)[0] || null
-  if (!first) return party === 1 ? 'a guest' : `a group of ${party}`
-  return party > 1 ? `${first}’s group of ${party}` : first
+  if (!first) return party === 1 ? platformText(locale, 'cms_metadata.today.a_guest') : platformText(locale, 'cms_metadata.today.a_group_of_count', { count: party })
+  return party > 1 ? platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: first, count: party }) : first
 }
 
 /**

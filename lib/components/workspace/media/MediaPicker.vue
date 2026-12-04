@@ -32,9 +32,9 @@
         </div>
         <div class="min-w-0 flex-1">
           <p class="truncate text-xs font-medium text-default">
-            {{ selectedUrl ? (selectedAlt || 'Media selected') : 'Select media' }}
+            {{ selectedUrl ? (selectedAlt || $t('cms.media_selected')) : $t('cms.select_media') }}
           </p>
-          <p class="text-xs text-muted">{{ selectedUrl ? 'Click to change' : 'Click to browse' }}</p>
+          <p class="text-xs text-muted">{{ selectedUrl ? $t('cms.click_to_change') : $t('cms.click_to_browse') }}</p>
         </div>
         <UButton
           v-if="modelValue"
@@ -75,8 +75,8 @@
 
     <template #footer>
       <div class="flex w-full items-center justify-end gap-2">
-        <UButton color="neutral" variant="ghost" @click="isOpen = false">Cancel</UButton>
-        <UButton :disabled="!pendingAsset" @click="confirm">Done</UButton>
+        <UButton color="neutral" variant="ghost" @click="isOpen = false">{{ $t('cms.cancel') }}</UButton>
+        <UButton :disabled="!pendingAsset" @click="confirm">{{ $t('cms.done') }}</UButton>
       </div>
     </template>
   </UModal>
@@ -84,6 +84,8 @@
 
 <script setup lang="ts">
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+const { t } = useI18n()
+
 const dashboardApi = useDashboardApi()
 const props = defineProps<{
   organizationId: string
@@ -238,7 +240,7 @@ watch([() => props.modelValue, () => props.selectedSummary], async ([id]) => {
       : null
   } catch (err) {
     if (controller.signal.aborted || isAbortError(err)) return
-    modelLoadError.value = getErrorMessage(err, 'Failed to load the selected media')
+    modelLoadError.value = getErrorMessage(err, t('cms.failed_to_load_the_selected_media'))
   } finally {
     if (modelLoadController.value === controller) {
       modelLoadController.value = null

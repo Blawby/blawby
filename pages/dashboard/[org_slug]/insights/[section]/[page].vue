@@ -10,8 +10,8 @@
   <div :id="`insights-${pageId.replace('/', '-')}`" class="space-y-8 px-4 pb-12 pt-6 sm:px-8">
     <div class="space-y-4">
       <div class="flex items-center gap-3">
-        <NuxtLink :to="`/dashboard/${route.params.org_slug}/insights`" class="text-sm underline">Performance</NuxtLink>
-        <UButton v-if="page?.index" class="md:hidden" icon="i-lucide-menu" color="neutral" variant="ghost" aria-label="Insights pages" @click="openList()" />
+        <NuxtLink :to="`/dashboard/${route.params.org_slug}/insights`" class="text-sm underline">{{ $t('cms.performance') }}</NuxtLink>
+        <UButton v-if="page?.index" class="md:hidden" icon="i-lucide-menu" color="neutral" variant="ghost" :aria-label="$t('cms.insights_pages')" @click="openList()" />
         <h1 class="text-2xl font-semibold text-highlighted">{{ title }}</h1>
       </div>
       <p v-if="page?.subtitle" class="text-sm text-muted">{{ page.subtitle }}</p>
@@ -31,7 +31,7 @@
       <p v-if="page?.note && !page.action" class="text-sm text-muted">{{ page.note }}</p>
     </div>
 
-    <UAlert v-if="error" color="error" variant="soft" :title="`${title} could not be loaded`" :description="getErrorMessage(error, 'Insights request failed')" />
+    <UAlert v-if="error" color="error" variant="soft" :title="$t('cms.value_1_could_not_be_loaded', { value_1: title })" :description="getErrorMessage(error, $t('cms.insights_request_failed'))" />
     <UAlert v-else-if="page?.action" color="neutral" variant="soft" :description="page.note ?? undefined" :actions="[page.action]" />
     <template v-else-if="page">
       <dl class="flex flex-wrap gap-x-10 gap-y-5" data-testid="insights-metrics">
@@ -46,14 +46,14 @@
 
       <section v-if="selected" class="space-y-5 rounded-2xl bg-muted p-6" data-testid="insights-chart">
         <h2 class="text-xl font-semibold text-highlighted">{{ selected.label }}</h2>
-        <AnalyticsTrendChart :label="`${selected.label} over time`" :dates="page.series.dates" :chart="page.series.charts[selected.key]!" />
+        <AnalyticsTrendChart :label="$t('cms.value_1_over_time', { value_1: selected.label })" :dates="page.series.dates" :chart="page.series.charts[selected.key]!" />
       </section>
 
       <section v-if="page.list?.kind === 'reviews'" class="divide-y divide-default" data-testid="insights-reviews">
         <article v-for="review in page.list.reviews" :id="`review-${review.id}`" :key="review.id" class="py-4" :class="focusedReview === review.id ? 'rounded-lg bg-elevated px-3' : ''" :data-testid="`insights-review-${review.id}`">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span class="font-medium text-highlighted">{{ review.author }}</span>
-            <span class="text-sm text-highlighted" :aria-label="`${review.rating} out of 5`">{{ '★'.repeat(review.rating) }}</span>
+            <span class="text-sm text-highlighted" :aria-label="$t('cms.value_1_out_of_5', { value_1: review.rating })">{{ '★'.repeat(review.rating) }}</span>
             <UBadge v-if="review.status" color="neutral" variant="soft" size="xs" :label="review.status" />
             <span class="text-xs text-muted">{{ review.line }}</span>
           </div>
@@ -61,7 +61,7 @@
           <p v-if="review.title" class="mt-2 font-medium text-highlighted">{{ review.title }}</p>
           <p v-if="review.content" class="mt-1 text-sm text-muted">{{ review.content }}</p>
           <div v-if="review.private_feedback" class="mt-2 rounded-md bg-muted px-3 py-2">
-            <p class="text-xs font-medium text-highlighted">Private feedback</p>
+            <p class="text-xs font-medium text-highlighted">{{ $t('cms.private_feedback') }}</p>
             <p class="mt-1 whitespace-pre-line text-sm text-muted">{{ review.private_feedback }}</p>
           </div>
         </article>
@@ -91,6 +91,8 @@ import AnalyticsTrendChart from '~/components/dashboard/AnalyticsTrendChart.vue'
 import DateRangeFilterPill from '~/components/dashboard/insights/DateRangeFilterPill.vue'
 import type { InsightsPage } from '~/shared/insights'
 import { insightsListKey } from '~/composables/useInsightsRead'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -101,7 +103,7 @@ const page = computed(() => props.document)
 const error = computed(() => props.failure)
 const pageId = computed(() => `${String(route.params.section)}/${String(route.params.page)}`)
 const openList = inject(insightsListKey)!
-const title = computed(() => page.value?.title ?? 'Insights')
+const title = computed(() => page.value?.title ?? t('cms.insights'))
 const selected = computed(() => {
   const chartable = (page.value?.metrics ?? []).filter(metric => metric.chartable)
   return chartable.find(metric => metric.key === route.query.metric) ?? chartable[0] ?? null
@@ -121,5 +123,5 @@ watch([page, focusedReview], ([loaded, reviewId]) => {
   void nextTick(() => document.getElementById(`review-${reviewId}`)?.scrollIntoView({ block: 'center' }))
 }, { immediate: true })
 
-useSeoMeta({ title: () => `${title.value} - Insights`, robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => `${title.value} - ${t('cms.insights')}`, robots: 'noindex, nofollow' })
 </script>

@@ -22,8 +22,8 @@ import { isEditableMediaPlacement, isEditableMediaPlacementOwnerType, uniqueMedi
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
 import { postMediaMutationQueries } from '~/server/utils/post-management'
 import { isStayPhotoRoom, parseStaySleepingArrangements, type StayPhotoRoom } from '~/shared/stay-photos'
-import { isStayAmenity, STAY_AMENITIES, stayCodes } from '~/shared/stay-listing'
-import { isStayHomeAccessibility, isStayHomeAccessibilityFeature, isStayRoomAccessibilityFeature, STAY_HOME_ACCESSIBILITY_FEATURES, stayRoomAccessibilityFeatures, type StayHomeAccessibility } from '~/shared/stay-accessibility'
+import { isStayAmenity, stayAmenities, stayCodes } from '~/shared/stay-listing'
+import { isStayHomeAccessibility, isStayHomeAccessibilityFeature, isStayRoomAccessibilityFeature, stayHomeAccessibilityDefinitions, stayRoomAccessibilityFeatures, type StayHomeAccessibility } from '~/shared/stay-accessibility'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 
@@ -493,7 +493,7 @@ export function prepareStayHomeAccessibility(organizationId: string | { sql: str
   return { queries, read }
 
   function read([saved, evidence]: D1Result[], productIds: string[]) {
-    const features = Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).filter(isStayHomeAccessibilityFeature)
+    const features = Object.keys(stayHomeAccessibilityDefinitions()).filter(isStayHomeAccessibilityFeature)
     const answers = new Map<string, StayHomeAccessibility[]>(productIds.map(id => [id, features.map(feature => ({ feature, available: null, photo_ids: [] }))]))
     for (const row of saved!.results as Array<{ product_id: string; feature_code: unknown; available: number }>) {
       const answer = answers.get(row.product_id)?.find(entry => entry.feature === row.feature_code)
@@ -572,7 +572,7 @@ export function prepareStayPhotoRooms(organizationId: string | { sql: string }, 
       if (!room || !isStayAmenity(row.amenity_code) || row.on_listing !== 1) throw new TypeError(`Room amenity has no canonical listing fact for room ${row.room_id}`)
       room.amenities.push(row.amenity_code)
     }
-    const amenityOrder = stayCodes(STAY_AMENITIES)
+    const amenityOrder = stayCodes(stayAmenities())
     for (const room of byId.values()) room.amenities = amenityOrder.filter(code => room.amenities.includes(code))
     for (const row of accessibility!.results as Array<{ room_id: string; feature_code: unknown; available: number }>) {
       const answer = byId.get(row.room_id)?.accessibility.find(entry => entry.feature === row.feature_code)

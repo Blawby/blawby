@@ -1,33 +1,33 @@
 <template>
   <!-- Airbnb's Payouts: How you get paid — the bank row with Edit, Add payout method, and a Need help card. Every control acts at once at Stripe, so there is nothing to Save. -->
-  <DashboardLeafPanel id="organization-payout-method" title="How you get paid" :lead="connectPending || connectError ? undefined : payout ? 'Your money goes to the bank account on file with Stripe.' : 'Add a payout method with Stripe to receive your earnings.'" :footer="false">
-    <UAlert v-if="failure" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :title="connectError ? 'Payment settings could not be loaded' : countriesError ? 'Business countries could not be loaded' : 'Stripe setup could not continue'" :description="failure" />
+  <DashboardLeafPanel id="organization-payout-method" :title="$t('cms.how_you_get_paid')" :lead="connectPending || connectError ? undefined : payout ? $t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : $t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings')" :footer="false">
+    <UAlert v-if="failure" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :title="connectError ? $t('cms.payment_settings_could_not_be_loaded') : countriesError ? $t('cms.business_countries_could_not_be_loaded') : $t('cms.stripe_setup_could_not_continue')" :description="failure" />
 
-    <DashboardContentLoading v-if="connectPending" label="Loading payout settings" />
+    <DashboardContentLoading v-if="connectPending" :label="$t('cms.loading_payout_settings')" />
 
-    <DashboardContentLoading v-if="needsCountry && !connectError && !connectPending && countriesPending" label="Loading countries" />
-    <UFormField v-else-if="needsCountry && !connectError && !connectPending" label="Business country" description="Where your business is legally established. Only countries supported for Stripe online payment setup are listed.">
-      <CountrySelect v-model="country" :items="countries" class="w-full" placeholder="Choose a country" />
+    <DashboardContentLoading v-if="needsCountry && !connectError && !connectPending && countriesPending" :label="$t('cms.loading_countries')" />
+    <UFormField v-else-if="needsCountry && !connectError && !connectPending" :label="$t('cms.business_country')" :description="$t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online')">
+      <CountrySelect v-model="country" :items="countries" class="w-full" :placeholder="$t('cms.choose_a_country')" />
     </UFormField>
 
-    <UButton v-if="!account && !connectError && !connectPending" class="mt-6" size="xl" :loading="starting" :disabled="needsCountry && !country" label="Add payout method" @click="startOnboarding" />
+    <UButton v-if="!account && !connectError && !connectPending" class="mt-6" size="xl" :loading="starting" :disabled="needsCountry && !country" :label="$t('cms.add_payout_method')" @click="startOnboarding" />
 
     <template v-else-if="account && !connectError && !connectPending">
       <div v-if="payout" class="flex items-center gap-4 py-4">
         <UIcon name="i-lucide-landmark" class="size-8 shrink-0 text-highlighted" />
         <div class="min-w-0 flex-1">
-          <p class="flex items-center gap-2 text-base font-medium text-highlighted">Bank account <UBadge color="neutral" variant="subtle" size="sm" label="DEFAULT" /></p>
-          <p class="mt-0.5 text-sm text-muted">{{ payout.bank_name ?? 'Bank account' }}, ••••{{ payout.last4 }} ({{ payout.currency }})</p>
+          <p class="flex items-center gap-2 text-base font-medium text-highlighted">{{ $t('cms.bank_account') }} <UBadge color="neutral" variant="subtle" size="sm" :label="$t('cms.default')" /></p>
+          <p class="mt-0.5 text-sm text-muted">{{ payout.bank_name ?? $t('cms.bank_account') }}, ••••{{ payout.last4 }} ({{ payout.currency }})</p>
         </div>
-        <UButton label="Edit" color="neutral" variant="outline" :loading="openingDashboard" @click="openDashboard" />
+        <UButton :label="$t('cms.edit')" color="neutral" variant="outline" :loading="openingDashboard" @click="openDashboard" />
       </div>
       <p v-if="payout" class="text-sm text-muted">{{ scheduleLabel }}.</p>
 
-      <UAlert v-if="account.requirements.length" class="mt-6" color="warning" variant="soft" icon="i-lucide-list-checks" title="Stripe needs more information" :description="status.description" />
+      <UAlert v-if="account.requirements.length" class="mt-6" color="warning" variant="soft" icon="i-lucide-list-checks" :title="$t('cms.stripe_needs_more_information')" :description="status.description" />
       <p v-else-if="account.status !== 'ready'" class="mt-6 text-base text-muted">{{ status.description }}</p>
 
-      <UButton v-if="canContinueOnboarding" class="mt-6" size="xl" :loading="starting" :disabled="needsCountry && !country" :label="account.status === 'creation_failed' ? 'Retry Stripe setup' : 'Continue Stripe setup'" @click="startOnboarding" />
-      <UButton v-else-if="!payout" class="mt-6" size="xl" label="Add payout method" :loading="openingDashboard" @click="openDashboard" />
+      <UButton v-if="canContinueOnboarding" class="mt-6" size="xl" :loading="starting" :disabled="needsCountry && !country" :label="account.status === 'creation_failed' ? $t('cms.retry_stripe_setup') : $t('cms.continue_stripe_setup')" @click="startOnboarding" />
+      <UButton v-else-if="!payout" class="mt-6" size="xl" :label="$t('cms.add_payout_method')" :loading="openingDashboard" @click="openDashboard" />
     </template>
 
     <PaymentsHelp class="mt-10" />
@@ -35,11 +35,16 @@
 </template>
 
 <script setup lang="ts">
+
+
 import PaymentsHelp from '~/components/dashboard/PaymentsHelp.vue'
 import { connectStatusPresentation, isConnectedAccount, useConnectAccount, type ConnectedAccount } from '~/composables/usePaymentsSettings'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
-useSeoMeta({ title: 'How you get paid | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.how_you_get_paid_blawby'), robots: 'noindex, nofollow' })
 
 const dashboardApi = useDashboardApi()
 const route = useRoute()
@@ -70,24 +75,24 @@ const countries = computed(() => {
 const scheduleLabel = computed(() => {
   const schedule = payout.value?.schedule
   if (!schedule) return ''
-  return schedule.interval === 'daily' ? 'Available funds sent daily' : schedule.interval === 'weekly' ? 'Available funds sent weekly' : schedule.interval === 'monthly' ? 'Available funds sent monthly' : 'Available funds sent when you ask'
+  return schedule.interval === 'daily' ? t('cms.available_funds_sent_daily') : schedule.interval === 'weekly' ? t('cms.available_funds_sent_weekly') : schedule.interval === 'monthly' ? t('cms.available_funds_sent_monthly') : t('cms.available_funds_sent_when_you_ask')
 })
 const starting = ref(false)
 const openingDashboard = ref(false)
 const errorMessage = ref<string | null>(null)
-const failure = computed(() => (connectError.value ? getErrorMessage(connectError.value, 'Stripe Connect status could not be loaded') : countriesError.value ? getErrorMessage(countriesError.value, 'Stripe’s countries could not be loaded') : errorMessage.value))
+const failure = computed(() => (connectError.value ? getErrorMessage(connectError.value, t('cms.stripe_connect_status_could_not_be_loaded')) : countriesError.value ? getErrorMessage(countriesError.value, t('cms.stripe_s_countries_could_not_be_loaded')) : errorMessage.value))
 const canContinueOnboarding = computed(() => account.value !== null && account.value.status !== 'ready')
-const status = computed(() => connectStatusPresentation(account.value?.status))
+const status = computed(() => connectStatusPresentation(account.value?.status, presentationLocale.value))
 const isAccountReply = (value: unknown): value is { success: true; account: ConnectedAccount } => isRecord(value) && value.success === true && isConnectedAccount(value.account)
 
 async function openDashboard() {
   openingDashboard.value = true
   try {
-    if (connectPending.value || connectError.value || !connect.value) throw new Error('Load payment settings before opening Stripe.')
+    if (connectPending.value || connectError.value || !connect.value) throw new Error(t('cms.load_payment_settings_before_opening_stripe'))
     const result = await dashboardApi<{ url: string }>('/api/dashboard/connect/dashboard', { method: 'POST', validate: (value): value is { url: string } => isRecord(value) && typeof value.url === 'string' })
     await navigateTo(result.url, { external: true })
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, 'Stripe Dashboard could not be opened')
+    errorMessage.value = getErrorMessage(error, t('cms.stripe_dashboard_could_not_be_opened'))
   } finally {
     openingDashboard.value = false
   }
@@ -97,7 +102,7 @@ async function startOnboarding() {
   starting.value = true
   errorMessage.value = null
   try {
-    if (connectPending.value || connectError.value || !connect.value) throw new Error('Load payment settings before starting Stripe setup.')
+    if (connectPending.value || connectError.value || !connect.value) throw new Error(t('cms.load_payment_settings_before_starting_stripe_setup'))
     const response = await dashboardApi<{ success: true; account: ConnectedAccount; onboarding_url: string }>('/api/dashboard/connect', {
       method: 'POST', body: { country: country.value },
       validate: (value): value is { success: true; account: ConnectedAccount; onboarding_url: string } => isAccountReply(value) && typeof (value as { onboarding_url?: unknown }).onboarding_url === 'string',
@@ -105,7 +110,7 @@ async function startOnboarding() {
     setAccount(response.account)
     await navigateTo(response.onboarding_url, { external: true })
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, 'Stripe onboarding could not be started')
+    errorMessage.value = getErrorMessage(error, t('cms.stripe_onboarding_could_not_be_started'))
   } finally {
     starting.value = false
   }
@@ -121,7 +126,7 @@ async function refreshStatus() {
     if (connectError.value) throw connectError.value
     return true
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, 'Stripe Connect status could not be refreshed')
+    errorMessage.value = getErrorMessage(error, t('cms.stripe_connect_status_could_not_be_refreshed'))
     return false
   }
 }

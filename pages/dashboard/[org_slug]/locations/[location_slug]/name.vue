@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="location-name"
-    title="Name"
+    :title="$t('cms.name')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :save-label="editor.saveLabel.value"
@@ -9,7 +9,7 @@
     @cancel="editor.revert"
     @save="editor.save"
   >
-    <UFormField label="Name" required>
+    <UFormField :label="$t('cms.name')" required>
       <UInput v-model="editor.detailsForm.title" autofocus class="w-full" @blur="touched = true" />
     </UFormField>
     <UAlert v-if="touched && editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />

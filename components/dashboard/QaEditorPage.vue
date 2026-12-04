@@ -1,6 +1,6 @@
 <template>
   <!-- A question: its rows are the three things it holds, each a leaf below. -->
-  <DashboardIndexPanel id="organization-qa-record" :title="isNew ? newTitle : form.question || 'Question'" :auto-open="navigationGroups[0]?.items.find(item => item.to)?.to ?? null" :create="firstStep">
+  <DashboardIndexPanel id="organization-qa-record" :title="isNew ? newTitle : form.question || $t('cms.question')" :auto-open="navigationGroups[0]?.items.find(item => item.to)?.to ?? null" :create="firstStep">
     <template v-if="!isNew" #right>
       <DashboardResourceLocalization
         :organization-id="organizationId"
@@ -18,8 +18,8 @@
       color="error"
       variant="soft"
       icon="i-lucide-triangle-alert"
-      title="Question could not be loaded"
-      :description="getErrorMessage(loadError, 'Q&A request failed')"
+      :title="$t('cms.question_could_not_be_loaded')"
+      :description="getErrorMessage(loadError, $t('cms.q_a_request_failed'))"
     />
     <UAlert
       v-if="errorMessage"
@@ -59,6 +59,8 @@ import DashboardResourceLocalization from '~/components/dashboard/DashboardResou
 import { getErrorMessage } from '~/utils/errors'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { isQaResponse, isQaCreated, isQaUpdated, qaCreateBlockers, qaIndexKey, qaRecordKey, type QaRow } from '~/utils/organization-qa'
+const { t } = useI18n()
+
 
 // The location the URL scopes this to with `?location_id=`, or none for the whole site.
 const locationScope = useLocationScope()
@@ -110,7 +112,7 @@ const { data, error: loadError } = await useWebsiteIndexData(recordKey, async ()
 const record = computed(() => data.value?.qa.find(row => row.id === qaId.value) ?? null)
 // A question that is not there is not a page, so it 404s rather than rendering an empty editor for it.
 watchEffect(() => {
-  if (!isNew.value && data.value && !record.value) showError(createError({ statusCode: 404, statusMessage: 'Question not found' }))
+  if (!isNew.value && data.value && !record.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.question_not_found') } }))
 })
 
 function loadForm(row: QaRow) {
@@ -123,8 +125,8 @@ watch(record, (row) => { if (row) loadForm(row) }, { immediate: true })
 const blockers = computed(() => qaCreateBlockers(form))
 
 const qaLocalizationFields = computed(() => [
-  { key: 'title', label: 'Question', source: record.value?.question },
-  { key: 'summary', label: 'Answer', source: record.value?.answer, multiline: true, rows: 4 },
+  { key: 'title', get label() { return t('cms.question') }, source: record.value?.question },
+  { key: 'summary', get label() { return t('cms.answer') }, source: record.value?.answer, multiline: true, rows: 4 },
 ])
 const organizationLocalizationSettingsPath = computed(() => `/dashboard/${route.params.org_slug}/website/preferences/localization`)
 
@@ -132,9 +134,9 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => [
   {
     id: 'question',
     items: [
-      { id: 'question', label: 'Question', summary: form.question.trim() || 'Not written yet', to: sectionUrl('question') },
-      { id: 'answer', label: 'Answer', summary: form.answer.trim() || 'No answer yet', to: sectionUrl('answer') },
-      { id: 'visibility', label: 'Status', summary: form.published ? 'Published' : 'Draft', to: sectionUrl('visibility') },
+      { id: 'question', get label() { return t('cms.question') }, get summary() { return form.question.trim() || t('cms.not_written_yet') }, to: sectionUrl('question') },
+      { id: 'answer', get label() { return t('cms.answer') }, get summary() { return form.answer.trim() || t('cms.no_answer_yet_405cf3') }, to: sectionUrl('answer') },
+      { id: 'visibility', get label() { return t('cms.status') }, get summary() { return form.published ? t('cms.published') : t('cms.draft') }, to: sectionUrl('visibility') },
     ],
   },
 ])
@@ -169,7 +171,7 @@ async function commit() {
   // from. With no row — a load that failed — it holds its own blank defaults,
   // and saving would write those over the stored question.
   if (!isNew.value && !record.value) {
-    errorMessage.value = 'This question could not be loaded, so it cannot be saved.'
+    errorMessage.value = t('cms.this_question_could_not_be_loaded_so_it_cannot_be_saved')
     return
   }
   saving.value = true
@@ -177,7 +179,7 @@ async function commit() {
   try {
     const pagePath = route.query.page_path
     if (!locationScope.value && isNew.value && pagePath !== undefined && (typeof pagePath !== 'string' || !pagePath.trim() || !pagePath.startsWith('/') || pagePath.startsWith('//'))) {
-      throw new Error('Choose one page for this question before creating it.')
+      throw new Error(t('cms.choose_one_page_for_this_question_before_creating_it'))
     }
     const body = {
       // A site question is filed under the page the list was showing, and an
@@ -203,7 +205,7 @@ async function commit() {
     data.value = { qa: [qa] }
     await level.close()
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, 'Failed to save question')
+    errorMessage.value = getErrorMessage(error, t('cms.failed_to_save_question'))
   } finally {
     saving.value = false
   }
@@ -216,5 +218,5 @@ function revert() {
 
 provide(qaEditorKey, { form, saving, saveDisabled, saveLabel, errorMessage, revert, save: saveOpenSection })
 
-useSeoMeta({ title: 'Question | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.question_blawby_dashboard'), robots: 'noindex, nofollow' })
 </script>

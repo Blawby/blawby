@@ -30,12 +30,11 @@ const props = withDefaults(defineProps<{
   label?: string
   ariaLabel?: string
   variant?: 'platform' | 'tenant'
-}>(), {
-  compact: false,
-  label: 'Search',
-  ariaLabel: 'Open search',
-  variant: 'platform',
-})
+}>(), {compact: false, variant: 'platform'})
+const { t } = useI18n()
+const label = computed(() => props.label === undefined ? t('cms.search') : props.label)
+const ariaLabel = computed(() => props.ariaLabel === undefined ? t('cms.default_open_search') : props.ariaLabel)
+
 
 const { open } = usePlatformSearchPalette(props.surface)
 const themeClass = 'border-default bg-default/80 hover:border-muted hover:bg-elevated'

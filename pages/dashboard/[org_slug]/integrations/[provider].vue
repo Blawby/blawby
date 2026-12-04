@@ -4,7 +4,7 @@
     :icon="definition.logo"
     :title="definition.name"
     :back-to="managedAdsPath"
-    :lead="managedAdsPath ? 'Choose the account billed in USD that you want Chris to manage.' : definition.purpose"
+    :lead="managedAdsPath ? $t('cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage') : definition.purpose"
     :saving="saving"
     :disabled="!chosen"
     :error="failure || oauth?.error.value || integrations.failure.value || ''"
@@ -15,10 +15,10 @@
     <!-- Vrbo: each home is authorised on its own in Channex's page, shown here until the host is done with it. -->
     <template v-if="homes">
       <IntegrationPlanLock v-if="homesData?.entitled === false" :name="definition.name" :plan="BUSINESS_PLAN_ID" />
-      <p v-else-if="homesData && !homesData.homes.length">Add a home in Catalog, then return here to connect it to Vrbo.</p>
+      <p v-else-if="homesData && !homesData.homes.length">{{ $t('cms.add_a_home_in_catalog_then_return_here_to_connect_it_to') }}</p>
       <div v-else-if="setupUrl" class="space-y-4">
-        <UButton color="neutral" variant="soft" :loading="closing" @click="closeSetup">Done with Channex</UButton>
-        <iframe :src="setupUrl" class="min-h-[640px] w-full rounded-lg" title="Channex Vrbo setup" referrerpolicy="no-referrer" />
+        <UButton color="neutral" variant="soft" :loading="closing" @click="closeSetup">{{ $t('cms.done_with_channex') }}</UButton>
+        <iframe :src="setupUrl" class="min-h-[640px] w-full rounded-lg" :title="$t('cms.channex_vrbo_setup')" referrerpolicy="no-referrer" />
       </div>
       <IntegrationLeaf
         v-else-if="homesData"
@@ -26,7 +26,7 @@
         :state="homesState"
         :connect-label="null"
         :items="homeRows"
-        items-title="Homes"
+        :items-title="$t('cms.homes')"
         :items-status="homesStatus"
         :selectable="false"
         :busy-item="opening"
@@ -50,7 +50,7 @@
         :items="rows"
         :items-loading="canConfigure && listPending"
         :items-error="listFailure"
-        :items-empty="`This account has no ${definition.items!.plural} to choose from.`"
+        :items-empty="$t('cms.this_account_has_no_value_1_to_choose_from', { value_1: definition.items!.plural })"
         :changeable="canConfigure && (state === 'choosing' || changeable)"
         :applying="saving"
         @connect="oauth!.connect(connector!.oauth.params)"
@@ -61,6 +61,8 @@
 </template>
 
 <script setup lang="ts">
+
+
 import IntegrationLeaf, { type IntegrationLeafConnection, type IntegrationLeafItem, type IntegrationLeafItemsStatus, type IntegrationLeafState } from '~/components/dashboard/IntegrationLeaf.vue'
 import IntegrationPlanLock from '~/components/dashboard/IntegrationPlanLock.vue'
 import { authClient } from '~/lib/auth-client'
@@ -68,12 +70,15 @@ import { INTEGRATION_ADAPTERS, type IntegrationContext, type VrboHome } from '~/
 import { BUSINESS_PLAN_ID } from '~/shared/billing-model'
 import { integrationDefinition, itemsCount, type IntegrationKey } from '~/shared/integrations'
 import { integrationsKey } from '../integrations.vue'
+const { locale: presentationLocale } = useI18n()
+const { t } = useI18n()
+
 
 /*
   One leaf for every connection made through a linked account and one chosen
   item (Facebook, Instagram, Discord, Google Analytics, Search Console, Google
   Ads, Meta Ads) and for Vrbo's homes. What differs per provider is its
-  adapter; what the host reads is its definition. A provider with no adapter
+  adapter; what the host reads is its definition.value. A provider with no adapter
   is not a page here.
 */
 definePageMeta({
@@ -84,10 +89,10 @@ definePageMeta({
 const route = useRoute()
 const key = String(route.params.provider) as IntegrationKey
 const adapter = INTEGRATION_ADAPTERS[key]!
-const definition = integrationDefinition(key)
+const definition = computed(() => integrationDefinition(key, presentationLocale.value))
 const integrations = inject(integrationsKey)!
 const lockedPlan = computed(() => integrations.lockedPlan(key))
-const canConfigure = computed(() => !definition.entitlement || Boolean(integrations.summary.value && !lockedPlan.value))
+const canConfigure = computed(() => !definition.value.entitlement || Boolean(integrations.summary.value && !lockedPlan.value))
 const dashboardApi = useDashboardApi()
 const context = { organization_id: integrations.organizationId, api: `/api/organizations/${encodeURIComponent(integrations.organizationId)}/integrations/${key}`, fetch: dashboardApi }
 const failure = ref('')
@@ -126,8 +131,8 @@ const { data: problems, error: problemsError } = await useAsyncData(
   () => `integration-${key}-problems:${integrations.organizationId}:${connected.value?.target_id ?? ''}`,
   async () => connector?.problems && connected.value ? await connector.problems({ ...context, account_id: null, managed: false }) : null,
 )
-const listFailure = computed(() => canConfigure.value && listError.value ? getErrorMessage(listError.value, `Could not load ${definition.name}.`)
-  : problemsError.value ? getErrorMessage(problemsError.value, `Could not check the ${definition.name} connection.`)
+const listFailure = computed(() => canConfigure.value && listError.value ? getErrorMessage(listError.value, t('cms.could_not_load_value_1', { value_1: definition.value.name }))
+  : problemsError.value ? getErrorMessage(problemsError.value, t('cms.could_not_check_the_value_1_connection', { value_1: definition.value.name }))
     : canConfigure.value ? list.value?.error ?? null : null)
 
 const selected = ref<string[]>([])
@@ -175,7 +180,7 @@ const chosen = computed(() => list.value?.choices.find(choice => choice.id === s
 const saveLabel = computed(() => {
   if (!canConfigure.value || !connector || !list.value?.choices.length || list.value.error) return null
   if (state.value === 'connected' && (!changeable.value || selected.value[0] === connected.value?.target_id)) return null
-  return managed.value ? 'Use this account' : `Connect this ${definition.items!.noun}`
+  return managed.value ? t('cms.use_this_account') : t('cms.connect_this_value_1', { value_1: definition.value.items!.noun })
 })
 
 async function save() {
@@ -193,7 +198,7 @@ async function save() {
       await navigateTo(managedAdsPath.value, { replace: true })
     }
   } catch (cause) {
-    failure.value = getErrorMessage(cause, `Could not connect that ${definition.items!.noun}.`)
+    failure.value = getErrorMessage(cause, t('cms.could_not_connect_that_value_1', { value_1: definition.value.items!.noun }))
     // A refused change may be a stale revision: read the connection shown again.
     await integrations.refresh()
   } finally {
@@ -213,7 +218,7 @@ async function disconnect() {
     await oauth.clear()
     await integrations.refresh()
   } catch (cause) {
-    failure.value = getErrorMessage(cause, `Could not disconnect ${definition.name}.`)
+    failure.value = getErrorMessage(cause, t('cms.could_not_disconnect_value_1', { value_1: definition.value.name }))
     // A revision conflict means the connection changed: show the one there now.
     await integrations.refresh()
   } finally {
@@ -227,7 +232,7 @@ const { data: homesData, refresh: refreshHomes, error: homesError } = await useA
   () => `integration-${key}-homes:${integrations.organizationId}`,
   async () => homes ? await homes.homes(context) : null,
 )
-watch(homesError, (cause) => { if (cause) failure.value = getErrorMessage(cause, `Could not load ${definition.name}.`) }, { immediate: true })
+watch(homesError, (cause) => { if (cause) failure.value = getErrorMessage(cause, t('cms.could_not_load_value_1', { value_1: definition.value.name })) }, { immediate: true })
 const homesState = computed<IntegrationLeafState>(() => homesData.value?.homes.some(home => home.status !== 'not_connected') ? 'connected' : 'not_connected')
 const homeRows = computed<IntegrationLeafItem[]>(() => (homesData.value?.homes ?? []).map((home: VrboHome) => ({
   id: home.product_id,
@@ -235,14 +240,14 @@ const homeRows = computed<IntegrationLeafItem[]>(() => (homesData.value?.homes ?
   image: home.image,
   status: home.status === 'connected' ? 'syncing' : home.status === 'needs_review' ? 'attention' : 'not_syncing',
   note: home.status === 'needs_review' ? 'Vrbo asked you to review this home in Channex.' : null,
-  actions: [home.status === 'not_connected' ? 'Connect Vrbo' : 'Manage in Channex'],
+  actions: [{ id: home.status === 'not_connected' ? 'connect_vrbo' : 'manage_in_channex', label: t(home.status === 'not_connected' ? 'cms_semantics.connect_vrbo' : 'cms_semantics.manage_in_channex') }],
 })))
 const homesStatus = computed<IntegrationLeafItemsStatus | null>(() => {
   const list = homesData.value?.homes ?? []
   const review = list.filter(home => home.status === 'needs_review').length
-  if (review) return { text: `${itemsCount(definition.items!, review)} ${review === 1 ? 'needs' : 'need'} review`, tone: 'warning' }
+  if (review) return { get text() { return t('cms.value_1_value_2_review', { value_1: itemsCount(definition.value.items!, review, presentationLocale.value), value_2: review === 1 ? t('cms.needs') : t('cms.need') }) }, tone: 'warning' }
   const linked = list.filter(home => home.status === 'connected').length
-  return linked ? { text: `${linked} of ${itemsCount(definition.items!, list.length)} connected` } : null
+  return linked ? { get text() { return t('cms.value_1_of_value_2_connected', { value_1: linked, value_2: itemsCount(definition.value.items!, list.length, presentationLocale.value) }) } } : null
 })
 
 const opening = ref<string | null>(null)
@@ -266,7 +271,7 @@ async function start(productId: string) {
     }
     failure.value = 'Channex is still confirming the calendar. Try again to continue setup.'
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'Could not open Channex setup.')
+    failure.value = getErrorMessage(cause, t('cms.could_not_open_channex_setup'))
   } finally {
     opening.value = null
   }
@@ -282,7 +287,7 @@ async function closeSetup() {
     setupHome.value = null
     await refreshHomes()
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'Could not verify the updated Channex connection.')
+    failure.value = getErrorMessage(cause, t('cms.could_not_verify_the_updated_channex_connection'))
   } finally {
     closing.value = false
   }

@@ -7,7 +7,7 @@
           <slot name="actions" />
           <UButton
             v-if="items.length"
-            :label="manageLabel ?? 'Manage'"
+            :label="manageLabel ?? $t('cms.manage')"
             color="neutral"
             variant="soft"
             data-testid="grid-editor-manage"
@@ -36,7 +36,7 @@
     <DashboardEmptyState
       v-if="error && !selecting"
       :failure="error"
-      :title="`${title || 'This list'} could not be loaded`"
+      :title="$t('cms.value_1_could_not_be_loaded', { value_1: title || $t('cms.this_list') })"
       :description="error"
     />
 
@@ -54,7 +54,7 @@
           raw
           :to="item.to"
           class="group relative block aspect-square overflow-hidden rounded-lg bg-elevated border-2 border-transparent text-left"
-          :aria-label="`Open ${item.title}`"
+          :aria-label="$t('cms.open_value_1', { value_1: item.title })"
           @click="!item.to && $emit('open', item)"
         >
           <slot name="tile" :item="item" />
@@ -82,14 +82,14 @@
         -->
         <template v-if="selectedIds.length">
           <div class="justify-self-start">
-            <UButton label="Deselect" color="neutral" variant="ghost" size="sm" @click="selectedIds = []" />
+            <UButton :label="$t('cms.deselect')" color="neutral" variant="ghost" size="sm" @click="selectedIds = []" />
           </div>
-          <h2 class="truncate text-center text-base font-semibold text-highlighted">{{ selectedIds.length }} selected</h2>
+          <h2 class="truncate text-center text-base font-semibold text-highlighted">{{ $t('cms.value_1_selected', { value_1: selectedIds.length }) }}</h2>
           <div class="flex items-center justify-end gap-1">
             <slot name="bulk-actions" :ids="selectedIds" />
             <UButton
               icon="i-lucide-trash-2"
-              :aria-label="removeLabel ?? `Delete ${selectedIds.length} selected`"
+              :aria-label="removeLabel ?? $t('cms.delete_value_1_selected', { value_1: selectedIds.length })"
               color="error"
               variant="ghost"
               size="sm"
@@ -105,7 +105,7 @@
           <div class="justify-self-start">
             <UButton
               icon="i-lucide-x"
-              :aria-label="`Close ${selectionTitle}`"
+              :aria-label="$t('cms.close_value_1', { value_1: selectionTitle })"
               color="neutral"
               variant="ghost"
               size="sm"
@@ -124,7 +124,7 @@
           v-if="error"
           color="error"
           variant="soft"
-          :title="`${title || 'This list'} could not be loaded`"
+          :title="$t('cms.value_1_could_not_be_loaded', { value_1: title || $t('cms.this_list') })"
           :description="error"
           class="mb-4"
         />
@@ -136,7 +136,7 @@
             class="group relative aspect-square overflow-hidden rounded-lg border-2 text-left transition-colors"
             :class="selectedIds.includes(item.id) ? 'border-primary' : 'border-transparent'"
             :aria-pressed="selectedIds.includes(item.id)"
-            :aria-label="`Select ${item.title}`"
+            :aria-label="$t('cms.select_value_1', { value_1: item.title })"
             @click="toggle(item.id)"
           >
             <slot name="tile" :item="item" />

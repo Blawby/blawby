@@ -10,6 +10,7 @@ import vietnameseMessages from '../i18n/catalogs/vi.json' with { type: 'json' }
 import simplifiedChineseMessages from '../i18n/catalogs/zh-Hans.json' with { type: 'json' }
 import traditionalChineseMessages from '../i18n/catalogs/zh-Hant.json' with { type: 'json' }
 import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
+import { createI18n } from 'vue-i18n'
 
 export interface PlatformLocale {
   locale: string
@@ -34,23 +35,60 @@ const CATALOGS: Record<string, unknown> = {
   'zh-Hant': traditionalChineseMessages,
 }
 
-const englishMessages = Object.freeze(flattenLocaleManifest(englishManifest))
-
 function nativeLabel(locale: string): string {
   const label = new Intl.DisplayNames(locale, { type: 'language' }).of(locale)
   if (!label) throw new Error(`No language name for platform locale ${locale}`)
   return label
 }
 
+// Validating a catalog walks every key and naming a language builds an
+// Intl.DisplayNames, so both happen the first time that language is read rather than for all eleven at Worker startup,
+// which Cloudflare caps in CPU time.
+function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>): PlatformLocale {
+  let messages: Readonly<Record<string, string>> | undefined
+  let label: string | undefined
+  return Object.freeze({
+    locale, direction: 'ltr' as const,
+    get label() { return label ??= nativeLabel(locale) },
+    get messages() { return messages ??= read() },
+  })
+}
+
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
-  { locale: 'en', label: nativeLabel('en'), direction: 'ltr', messages: englishMessages },
-  ...Object.entries(CATALOGS).map(([locale, catalog]): PlatformLocale => {
-    const validation = validateLocaleCatalog(englishMessages, catalog, { complete: true })
+  lazyLocale('en', () => Object.freeze(flattenLocaleManifest(englishManifest))),
+  ...Object.entries(CATALOGS).map(([locale, catalog]) => lazyLocale(locale, () => {
+    const validation = validateLocaleCatalog(platformLocale('en')!.messages, catalog, { complete: true })
     if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
-    return { locale, label: nativeLabel(locale), direction: 'ltr', messages: Object.freeze(validation.messages) }
-  }),
+    return Object.freeze(validation.messages)
+  })),
 ])
 
 export function platformLocale(locale: string): PlatformLocale | null {
   return PLATFORM_LOCALES.find(candidate => candidate.locale === locale) ?? null
+}
+
+/** One provider configuration for component and shared-domain wording. Each instance owns its locale. */
+export function createPlatformI18n(locale: string) {
+  const catalog = platformLocale(locale)
+  if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
+  return createI18n({
+    legacy: false,
+    globalInjection: true,
+    flatJson: true,
+    locale,
+    fallbackLocale: false,
+    messages: { [locale]: { ...catalog.messages } },
+  })
+}
+
+// These composers only read bundled catalogs. No request can change their locale or messages.
+const translators = new Map<string, ReturnType<typeof createPlatformI18n>['global']['t']>()
+
+export function platformText(locale: string, key: string, values: Record<string, string | number> = {}): string {
+  const catalog = platformLocale(locale)
+  if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
+  if (!Object.hasOwn(catalog.messages, key)) throw new Error(`Platform locale ${locale} is missing ${key}`)
+  let translate = translators.get(locale)
+  if (!translate) translators.set(locale, translate = createPlatformI18n(locale).global.t)
+  return translate(key, values)
 }

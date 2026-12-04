@@ -57,7 +57,8 @@ const ADDRESS_FIELDS = { addressLines: 'string_array', locality: 'text',
 
 export const RESOURCE_LOCALIZATION_REGISTRY: Readonly<Record<LocalizedResourceType, ResourceLocalizationDefinition>> = Object.freeze({
   organization: { table: 'organization', tenantScope: 'self', fields: { name: 'text', brand_description: 'text', seo_title: 'text', seo_description: 'text',
-    compliance: { service_area: 'text', disclaimer: 'text', footer_disclaimer: 'text' }, consultation: { cta_label: 'text' }, inquiry_questions: 'form_questions', navigation: 'text_map' }, route: 'none',
+    compliance: { service_area: 'text', disclaimer: 'text', footer_disclaimer: 'text' }, consultation: { cta_label: 'text' }, inquiry_questions: 'form_questions', navigation: 'text_map',
+    announcement: { headline: 'text', description: 'text', cta_label: 'text' } }, route: 'none',
     publishedLegalPracticeFields: ['name', 'consultation.cta_label'] },
   business_location: { table: 'business_locations', tenantScope: 'organization_column', fields: { title: 'text', address: ADDRESS_FIELDS,
     description: 'text', short_description: 'text', seo_title: 'text', seo_description: 'text' }, route: 'stored' },

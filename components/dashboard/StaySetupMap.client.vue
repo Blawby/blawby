@@ -10,7 +10,7 @@
       <span class="size-28 rounded-full border border-primary/50 bg-primary/15" />
     </div>
     <p v-if="error" role="alert" class="absolute inset-x-4 top-4 rounded-lg bg-default p-3 text-sm">{{ error }}</p>
-    <DashboardContentLoading v-else-if="!ready" label="Loading map" class="absolute inset-x-0 top-1/2 -translate-y-1/2" />
+    <DashboardContentLoading v-else-if="!ready" :label="$t('cms.loading_map')" class="absolute inset-x-0 top-1/2 -translate-y-1/2" />
     <p v-else-if="nearbyError" role="alert" class="absolute inset-x-4 bottom-9 rounded-lg bg-default p-3 text-sm">{{ nearbyError }}</p>
   </div>
 </template>
@@ -18,6 +18,8 @@
 <script setup lang="ts">
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+const { t } = useI18n()
+
 
 type Pin = { latitude: number; longitude: number }
 
@@ -45,13 +47,13 @@ async function findCity(): Promise<[number, number] | undefined> {
   const url = new URL('https://photon.komoot.io/api/')
   url.search = new URLSearchParams({ q: [props.city, props.region].filter(Boolean).join(', '), countrycode: props.country, limit: '1' }).toString()
   const result = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4500)]) })
-  if (!result.ok) throw new Error(`The town lookup returned HTTP ${result.status}.`)
+  if (!result.ok) throw new Error(t('cms.the_town_lookup_returned_http_value_1', { value_1: result.status }))
   const { features } = await result.json() as { features?: { geometry?: { coordinates?: unknown[] } }[] }
-  if (!Array.isArray(features)) throw new Error('The town lookup returned invalid results.')
+  if (!Array.isArray(features)) throw new Error(t('cms.the_town_lookup_returned_invalid_results'))
   if (!features.length) return
   const coordinates = features[0]?.geometry?.coordinates
   if (typeof coordinates?.[0] === 'number' && typeof coordinates[1] === 'number') return [coordinates[0], coordinates[1]]
-  throw new Error('The town lookup returned invalid coordinates.')
+  throw new Error(t('cms.the_town_lookup_returned_invalid_coordinates'))
 }
 
 onMounted(async () => {
@@ -83,7 +85,7 @@ onMounted(async () => {
       error.value = ''
     })
     instance.on('error', () => {
-      if (!ready.value) error.value = 'The map could not load.'
+      if (!ready.value) error.value = t('cms.the_map_could_not_load')
     })
     if (props.interactive) {
       instance.addControl(new NavigationControl({ showCompass: false }))
@@ -103,12 +105,12 @@ onMounted(async () => {
         if (nearby && !controller.signal.aborted && instance.getZoom() === 2) instance.jumpTo({ center: nearby, zoom: 13 })
       } catch {
         if (!controller.signal.aborted) nearbyError.value = props.interactive
-          ? 'Could not locate the town. Zoom in and move the map to place your pin.'
-          : 'Could not locate the town.'
+          ? t('cms.could_not_locate_the_town_zoom_in_and_move_the_map_to')
+          : t('cms.could_not_locate_the_town')
       }
     }
   } catch {
-    if (!controller.signal.aborted) error.value = 'The map could not load.'
+    if (!controller.signal.aborted) error.value = t('cms.the_map_could_not_load')
   }
 })
 

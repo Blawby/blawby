@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { HTTPError } from 'nitro'
 import { AGREEMENT_EVENTS } from '~/shared/agreements'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -71,7 +72,7 @@ export function conversationGuestUsersQuery(organizationId: string, conversation
 }
 
 /** Only the live roster is shown. Guests never receive internal account or member IDs. */
-export function conversationParticipantsSql(conversation: string, viewerRole: string): string {
+export function conversationParticipantsSql(conversation: string, viewerRole: string, locale: string = 'en'): string {
   return `SELECT CASE WHEN ${viewerRole} = 'member' OR seat.user_id = ? THEN u.id END AS id,
            -- A conversation's own guest (a booking's booker, an order's buyer) is named by what they typed, whichever browser account holds the seat.
            CASE WHEN ${conversation}.kind IN ('booking', 'contact') AND seat.role = 'guest' AND seat.user_id = ${conversation}.user_id
@@ -86,8 +87,8 @@ export function conversationParticipantsSql(conversation: string, viewerRole: st
              SELECT min(invite.id) FROM conversation_guest_invites invite WHERE invite.conversation_id = seat.conversation_id
                AND invite.organization_id = seat.organization_id AND invite.accepted_user_id = seat.user_id
            ) END AS invitation_id,
-           CASE WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = seat.user_id THEN 'Booker'
-             WHEN seat.role = 'guest' THEN 'Guest' WHEN m.role = 'owner' THEN 'Host' WHEN m.role = 'admin' THEN 'Co-host' ELSE 'Team' END AS title
+           CASE WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = seat.user_id THEN '${platformText(locale, 'cms_metadata.messages.booker').replaceAll("'", "''")}'
+             WHEN seat.role = 'guest' THEN '${platformText(locale, 'cms.guest').replaceAll("'", "''")}' WHEN m.role = 'owner' THEN '${platformText(locale, 'cms_metadata.messages.host').replaceAll("'", "''")}' WHEN m.role = 'admin' THEN '${platformText(locale, 'cms.co_host').replaceAll("'", "''")}' ELSE '${platformText(locale, 'cms.team').replaceAll("'", "''")}' END AS title
       FROM (SELECT own.conversation_id, own.organization_id, own.user_id, own.role, own.created_at, NULL AS booker_name
           FROM conversation_participants own WHERE own.organization_id = ${conversation}.organization_id AND own.conversation_id = ${conversation}.id
             AND (own.role = 'member' OR (own.role = 'guest' AND ${conversation}.kind <> 'session'))

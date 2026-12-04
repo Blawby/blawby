@@ -15,6 +15,7 @@ const props = defineProps<{
   content?: string | null
   unstyled?: boolean
 }>()
+const { locale, localePath } = useI18n()
 
 type HtmlSanitizer = { sanitize: (_html: string) => string }
 const clientSanitizer = shallowRef<HtmlSanitizer | null>(null)
@@ -25,12 +26,12 @@ function normalizeTextEntities(html: string) {
 }
 
 const sanitizeContent = (content?: string | null) => {
-  const rendered = normalizeTextEntities(renderMarkdownToHtml(content || ''))
+  const rendered = normalizeTextEntities(renderMarkdownToHtml(content || '', undefined, localePath))
   return (clientSanitizer.value || { sanitize: sanitizeHtmlForSsr }).sanitize(rendered)
 }
 
 const html = ref(sanitizeContent(props.content))
-watch(() => props.content, content => { html.value = sanitizeContent(content) })
+watch([() => props.content, locale], ([content]) => { html.value = sanitizeContent(content) })
 
 onMounted(async () => {
   clientSanitizer.value = await loadDomPurify()

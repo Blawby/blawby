@@ -24,7 +24,7 @@
     <template v-if="nextLabel && total" #footer>
       <div class="shrink-0 bg-default">
         <div class="grid h-1 gap-1" :style="{ gridTemplateColumns: 'repeat(' + total + ', 1fr)' }"
-          role="progressbar" aria-label="Setup progress" :aria-valuemin="0" :aria-valuemax="total" :aria-valuenow="position + 1">
+          role="progressbar" :aria-label="$t('cms.setup_progress')" :aria-valuemin="0" :aria-valuemax="total" :aria-valuenow="position + 1">
           <span v-for="index in total" :key="index" :class="index <= position + 1 ? 'bg-inverted' : 'bg-elevated'" />
         </div>
         <div class="flex items-center justify-between px-6 py-4 sm:px-10">

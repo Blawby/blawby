@@ -1,14 +1,14 @@
 <template>
   <!-- The article is the writing canvas; its metadata opens from its header. -->
-  <DashboardIndexPanel :id="panelId" :title="newArticle ? 'New article' : 'Article'">
+  <DashboardIndexPanel :id="panelId" :title="newArticle ? $t('cms.new_article') : $t('cms.article')">
     <template #right>
-      <UButton :label="newArticle ? 'Save draft' : 'Save'" :variant="newArticle ? 'ghost' : 'solid'" :loading="saveState === 'saving' && !publishing" :disabled="saving || (!contentDirty && !newArticle) || !form.title.trim() || saveState === 'conflict'" @click="saveDraft" />
-      <UButton v-if="newArticle" label="Publish" :loading="publishing" :disabled="saving || !isArticleValid() || !form.category_id || !!categoriesError || saveState === 'conflict'" @click="publish" />
-      <UTooltip v-if="post" text="Preview">
-        <UButton ref="previewButton" color="neutral" variant="ghost" icon="i-lucide-eye" aria-label="Preview" :to="previewPath" :disabled="saving || !previewUrl" class="size-10 rounded-full" data-testid="article-preview" />
+      <UButton :label="newArticle ? $t('cms.save_draft') : $t('cms.save')" :variant="newArticle ? 'ghost' : 'solid'" :loading="saveState === 'saving' && !publishing" :disabled="saving || (!contentDirty && !newArticle) || !form.title.trim() || saveState === 'conflict'" @click="saveDraft" />
+      <UButton v-if="newArticle" :label="$t('cms.publish')" :loading="publishing" :disabled="saving || !isArticleValid() || !form.category_id || !!categoriesError || saveState === 'conflict'" @click="publish" />
+      <UTooltip v-if="post" :text="$t('cms.preview')">
+        <UButton ref="previewButton" color="neutral" variant="ghost" icon="i-lucide-eye" :aria-label="$t('cms.preview')" :to="previewPath" :disabled="saving || !previewUrl" class="size-10 rounded-full" data-testid="article-preview" />
       </UTooltip>
       <UDropdownMenu v-if="!newArticle" :items="settingsActions" :disabled="saving">
-        <UButton color="neutral" variant="ghost" icon="i-lucide-ellipsis" aria-label="Article settings" :disabled="saving" class="size-10 rounded-full" />
+        <UButton color="neutral" variant="ghost" icon="i-lucide-ellipsis" :aria-label="$t('cms.article_settings')" :disabled="saving" class="size-10 rounded-full" />
       </UDropdownMenu>
       <slot v-if="post" name="actions" :post="post" :saving="saving" />
     </template>
@@ -16,21 +16,21 @@
     <!-- Inert while a write is in flight: the ids that come back are matched to the blocks that were sent. -->
     <div class="space-y-8" :inert="saving">
       <p v-if="actionError" role="alert" class="rounded-lg border border-error/30 bg-error/10 px-4 py-2 text-sm text-error">{{ actionError }}</p>
-      <UAlert v-if="unconfirmedCreation && !saving" color="warning" title="Confirm this draft before editing" description="The last save has not been confirmed. Retry Save draft to recover the same article." />
+      <UAlert v-if="unconfirmedCreation && !saving" color="warning" :title="$t('cms.confirm_this_draft_before_editing')" :description="$t('cms.the_last_save_has_not_been_confirmed_retry_save_draft_to_recover')" />
 
       <UAlert v-if="loadError" color="error" variant="soft" :description="loadError" />
       <template v-else>
       <p class="text-xs" :class="saveState === 'failed' || saveState === 'conflict' ? 'text-error' : 'text-muted'" role="status">{{ saveLabel }}</p>
-      <UFormField v-if="newArticle" label="Collection">
+      <UFormField v-if="newArticle" :label="$t('cms.collection')">
         <USelect v-model="form.collection" :items="collectionOptions" :disabled="saving || unconfirmedCreation" class="w-full" />
       </UFormField>
-      <UFormField v-if="newArticle" label="Category" description="Choose a category before publishing.">
-        <USelect v-model="form.category_id" :items="categoryOptions" :disabled="saving || unconfirmedCreation || !!categoriesError" :placeholder="categories?.length === 0 ? 'No categories yet' : 'Choose a category'" class="w-full" />
-        <template #hint><ULink :to="{ path: categoriesPath, query: { collection: form.collection } }" target="_blank" aria-label="Manage categories (opens in a new tab)" class="inline-flex items-center gap-1 text-sm">Manage categories <UIcon name="i-lucide-external-link" class="size-3" /></ULink></template>
-        <p v-if="categoriesError" role="alert" class="mt-2 text-sm text-error">{{ getErrorMessage(categoriesError, 'Categories could not be loaded') }}</p>
+      <UFormField v-if="newArticle" :label="$t('cms.category')" :description="$t('cms.choose_a_category_before_publishing')">
+        <USelect v-model="form.category_id" :items="categoryOptions" :disabled="saving || unconfirmedCreation || !!categoriesError" :placeholder="categories?.length === 0 ? $t('cms.no_categories_yet') : $t('cms.choose_a_category')" class="w-full" />
+        <template #hint><ULink :to="{ path: categoriesPath, query: { collection: form.collection } }" target="_blank" :aria-label="$t('cms.manage_categories_opens_in_a_new_tab')" class="inline-flex items-center gap-1 text-sm"><i18n-t keypath="cms.manage_categories_content_1" scope="global"><template #content_1><UIcon name="i-lucide-external-link" class="size-3" /></template></i18n-t></ULink></template>
+        <p v-if="categoriesError" role="alert" class="mt-2 text-sm text-error">{{ getErrorMessage(categoriesError, $t('cms.categories_could_not_be_loaded')) }}</p>
       </UFormField>
-      <UFormField v-if="newArticle" label="SEO keywords" name="seo_keywords">
-        <UInput v-model="form.seo_keywords" aria-label="SEO keywords" :maxlength="500" :disabled="saving || unconfirmedCreation" class="w-full" />
+      <UFormField v-if="newArticle" :label="$t('cms.seo_keywords')" name="seo_keywords">
+        <UInput v-model="form.seo_keywords" :aria-label="$t('cms.seo_keywords')" :maxlength="500" :disabled="saving || unconfirmedCreation" class="w-full" />
       </UFormField>
       <div class="overflow-hidden rounded-lg bg-[var(--editor-canvas,#fff)] text-[var(--editor-ink,#1f2937)]" :style="editorCanvasStyle" :inert="unconfirmedCreation || undefined">
         <div class="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
@@ -50,9 +50,7 @@
           >
             <template #cover-empty>
               <button type="button" class="mb-8 flex aspect-video w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-current/30 text-sm opacity-70 transition hover:border-current/60 hover:opacity-100" @click="addCover">
-                <UIcon name="i-lucide-image-plus" class="size-4" />
-                Add a cover photo
-              </button>
+                <i18n-t keypath="cms.content_1_add_a_cover_photo" scope="global"><template #content_1><UIcon name="i-lucide-image-plus" class="size-4" /></template></i18n-t> </button>
             </template>
             <template #image-editor="{ block, index }">
               <component
@@ -67,14 +65,14 @@
                 belongs to the media asset and is edited once in the media
                 library — not re-entered at every place the asset is used.
               -->
-              <UInput class="mt-2 w-full" :model-value="String(block.data.caption || '')" placeholder="Caption" @update:model-value="value => setBlockData(index, 'caption', value)" />
+              <UInput class="mt-2 w-full" :model-value="String(block.data.caption || '')" :placeholder="$t('cms.caption')" @update:model-value="value => setBlockData(index, 'caption', value)" />
             </template>
             <template #video-editor="{ block, index }">
               <template v-if="youTubeVideoId(block.data.url)">
-                <UButton v-if="youtubeVideos.get(youTubeVideoId(block.data.url)!)" icon="i-lucide-youtube" color="neutral" variant="soft" size="sm" @click="fillFromYouTube(index)">Fill from YouTube</UButton>
+                <UButton v-if="youtubeVideos.get(youTubeVideoId(block.data.url)!)" icon="i-lucide-youtube" color="neutral" variant="soft" size="sm" @click="fillFromYouTube(index)">{{ $t('cms.fill_from_youtube') }}</UButton>
                 <div v-else-if="youtubeFailures.has(youTubeVideoId(block.data.url)!)" class="flex flex-wrap items-center gap-2">
                   <p role="alert" class="text-sm text-error">{{ youtubeFailures.get(youTubeVideoId(block.data.url)!) }}</p>
-                  <UButton color="neutral" variant="ghost" size="xs" @click="retryChannelVideo(youTubeVideoId(block.data.url)!)">Try again</UButton>
+                  <UButton color="neutral" variant="ghost" size="xs" @click="retryChannelVideo(youTubeVideoId(block.data.url)!)">{{ $t('cms.try_again') }}</UButton>
                 </div>
               </template>
             </template>
@@ -85,7 +83,7 @@
       </template>
     </div>
   </DashboardIndexPanel>
-  <DashboardContentPreview v-model:open="previewOpen" title="Article preview" :content-title="post?.title ?? ''" :src="previewUrl" :public-url="publicUrl" :viewport="previewViewport" :error="previewFailure" @update:viewport="changePreviewViewport" @after:leave="restorePreviewFocus" />
+  <DashboardContentPreview v-model:open="previewOpen" :title="$t('cms.article_preview')" :content-title="post?.title ?? ''" :src="previewUrl" :public-url="publicUrl" :viewport="previewViewport" :error="previewFailure" @update:viewport="changePreviewViewport" @after:leave="restorePreviewFocus" />
 </template>
 
 <script lang="ts">
@@ -126,6 +124,8 @@ import { cloneEditorBlocks, generatedExcerpt, initialBlogEditorBlocks } from '~/
 import { getErrorMessage } from '~/utils/errors'
 import { isNavigationFailure, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
+const { t } = useI18n()
+
 
 const props = withDefaults(defineProps<{ repository: BlogPostRepository; initialPost: BlogPost | null; organizationId: string; panelId?: string; mediaPickerComponent: Component }>(), {
   panelId: 'blog-post-editor',
@@ -137,7 +137,7 @@ const postId = computed(() => String(route.params.post_id || ''))
 const newArticle = postId.value === 'new'
 const post = ref<BlogPost | null>(null)
 const persistedPostId = computed(() => post.value?.id || postId.value)
-if (newArticle && route.query.collection !== undefined && !isArticleCollection(route.query.collection)) throw createError({ statusCode: 400, statusMessage: 'Choose an article collection' })
+if (newArticle && route.query.collection !== undefined && !isArticleCollection(route.query.collection)) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_an_article_collection') } })
 const initialCollection = isArticleCollection(route.query.collection) ? route.query.collection : 'blog'
 const draftKey = `blog-create:${props.organizationId}:${initialCollection}`
 const blankDraft = () => ({
@@ -178,16 +178,16 @@ const saveDisabled = computed(() => saving.value || Boolean(loadError.value) || 
   || (!contentDirty.value && !(section.value === 'publishing' && post.value?.status !== 'published')))
 const siteSurface = computed(() => post.value?.editor_surface || 'tenant')
 const collectionOptions = ARTICLE_COLLECTION_SLUGS.map(slug => ({ label: ARTICLE_COLLECTIONS[slug].label, value: slug }))
-if (!props.organizationId) throw new Error('The blog editor needs the organization it edits')
+if (!props.organizationId) throw new Error(t('cms.the_blog_editor_needs_the_organization_it_edits'))
 // The page awaits the post before this editor exists; the draft is seeded from it
 // before its collection's categories are read.
 watch(() => props.initialPost, (loaded) => {
   try {
     if (loaded) applyLoadedPost(loaded)
-    else if (!newArticle) throw new Error('The article is missing.')
+    else if (!newArticle) throw new Error(t('cms.the_article_is_missing'))
     loadError.value = ''
   } catch (error) {
-    loadError.value = getErrorMessage(error, 'Failed to load article.')
+    loadError.value = getErrorMessage(error, t('cms.failed_to_load_article'))
   }
 }, { immediate: true })
 watch(post, row => { if (row) emit('saved', row) }, { flush: 'sync' })
@@ -222,10 +222,10 @@ const editorCanvasStyle = computed(() => {
 })
 const resolvedExcerpt = computed(() => generatedExcerpt(blocks.value))
 const settingsActions = computed(() => [
-  { label: `Category · ${post.value?.category?.name ?? 'Not set'}`, icon: 'i-lucide-folder', to: `${postPath.value}/category` },
-  { label: 'Excerpt', icon: 'i-lucide-text', to: `${postPath.value}/excerpt` },
-  { label: 'SEO keywords', icon: 'i-lucide-search', to: `${postPath.value}/seo-keywords` },
-  { label: `Visibility · ${post.value?.status === 'published' ? form.visibility === 'listed' ? 'Published' : 'Unlisted' : 'Draft'}`, icon: 'i-lucide-eye', to: `${postPath.value}/publishing` },
+  { get label() { return t('cms.category_value_1', { value_1: post.value?.category?.name ?? t('cms.not_set') }) }, icon: 'i-lucide-folder', to: `${postPath.value}/category` },
+  { get label() { return t('cms.excerpt') }, icon: 'i-lucide-text', to: `${postPath.value}/excerpt` },
+  { get label() { return t('cms.seo_keywords') }, icon: 'i-lucide-search', to: `${postPath.value}/seo-keywords` },
+  { get label() { return t('cms.visibility_value_1', { value_1: post.value?.status === 'published' ? form.visibility === 'listed' ? t('cms.published') : t('cms.unlisted') : t('cms.draft') }) }, icon: 'i-lucide-eye', to: `${postPath.value}/publishing` },
 ])
 const dashboard = useDashboardOrganization()
 const publicUrl = computed(() => post.value?.public_url && dashboard.organization.value?.public_url
@@ -236,12 +236,12 @@ const { previewButton, previewPath, previewOpen, previewViewport, previewFailure
   computed(() => loadError.value || (!previewUrl.value ? 'The saved article could not be loaded for preview.' : '')),
 )
 const saveLabel = computed(() => {
-  if (saveState.value === 'saving') return 'Saving…'
-  if (saveState.value === 'failed') return 'Save failed'
-  if (saveState.value === 'conflict') return 'Conflict — reload to reconcile'
-  if (!post.value) return 'Draft not saved'
+  if (saveState.value === 'saving') return t('cms.saving')
+  if (saveState.value === 'failed') return t('cms.save_failed')
+  if (saveState.value === 'conflict') return t('cms.conflict_reload_to_reconcile')
+  if (!post.value) return t('cms.draft_not_saved')
   // Pending media remains on the canvas, outside the saved document.
-  return contentDirty.value || blocks.value.some(block => !isSavable(block)) ? 'Unsaved changes' : 'Saved'
+  return contentDirty.value || blocks.value.some(block => !isSavable(block)) ? t('cms.unsaved_changes') : t('cms.saved')
 })
 type InserterBlockType = 'image' | 'video' | 'faq' | 'how_to' | 'cta' | 'subscribe' | 'divider' | 'transcript'
 
@@ -265,7 +265,7 @@ async function saveArticle(): Promise<BlogPost | null> {
       : await props.repository.create({ ...payload, title: form.title.trim(), content_blocks: payload.content_blocks ?? [], idempotency_key: draft.value.idempotency_key })
     syncServerVersion(updated)
     post.value = updated
-    if (!updated.content_document) throw new Error('The saved article content document is missing.')
+    if (!updated.content_document) throw new Error(t('cms.the_saved_article_content_document_is_missing'))
     adoptServerBlockIds(payload.content_blocks ?? [], updated.content_document.blocks)
     savedSignature.value = JSON.stringify(payload)
     saveState.value = 'saved'
@@ -276,7 +276,7 @@ async function saveArticle(): Promise<BlogPost | null> {
     if (!post.value && isRecord(details) && details.mutation_applied === false) draft.value.submitted = false
     const status = Number((error as { statusCode?: number; status?: number })?.statusCode ?? (error as { status?: number })?.status)
     saveState.value = status === 409 ? 'conflict' : 'failed'
-    actionError.value = getErrorMessage(error, 'Failed to save the article.')
+    actionError.value = getErrorMessage(error, t('cms.failed_to_save_the_article'))
     return null
   }
 }
@@ -292,7 +292,7 @@ async function saveDraft() {
   try {
     await finishCreation()
   } catch (error) {
-    actionError.value = getErrorMessage(error, 'The saved article could not be opened.')
+    actionError.value = getErrorMessage(error, t('cms.the_saved_article_could_not_be_opened'))
   }
 }
 
@@ -305,11 +305,11 @@ async function saveDraft() {
  * waiting for its picture, a video for its link) are left exactly as they are.
  */
 function adoptServerBlockIds(sent: BlogEditorBlock[], saved: BlogEditorBlock[]) {
-  if (sent.length !== saved.length) throw new Error('The saved article blocks do not match the submitted article.')
+  if (sent.length !== saved.length) throw new Error(t('cms.the_saved_article_blocks_do_not_match_the_submitted_article'))
   const unsentIds = new Map<number, string>()
   for (const [index, block] of sent.entries()) {
     const id = saved[index]?.id
-    if (!id || (block.id && block.id !== id)) throw new Error('The saved article block identity does not match the submitted article.')
+    if (!id || (block.id && block.id !== id)) throw new Error(t('cms.the_saved_article_block_identity_does_not_match_the_submitted_article'))
     if (!block.id) {
       block.id = id
       unsentIds.set(index, id)
@@ -326,7 +326,7 @@ function adoptServerBlockIds(sent: BlogEditorBlock[], saved: BlogEditorBlock[]) 
 }
 
 function applyLoadedPost(loaded: BlogPost) {
-  if (!loaded.content_document) throw new Error('Blog content document is missing')
+  if (!loaded.content_document) throw new Error(t('cms.blog_content_document_is_missing'))
   syncServerVersion(loaded)
   post.value = loaded
   Object.assign(form, { title: loaded.title, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', excerpt: loaded.excerpt || '', seo_keywords: loaded.seo_keywords ?? '', visibility: loaded.visibility || 'listed' })
@@ -361,13 +361,13 @@ function buildSavePayload(): BlogPostUpdateInput {
   return { title: form.title, collection: form.collection, category_id: form.category_id || undefined, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks() }
 }
 function lifecycleVersionInput() {
-  if (!serverPostUpdatedAt) throw new Error('Blog lifecycle version is unavailable. Reload the editor.')
+  if (!serverPostUpdatedAt) throw new Error(t('cms.blog_lifecycle_version_is_unavailable_reload_the_editor'))
   return { updated_at: serverPostUpdatedAt }
 }
 function recordLifecycleError(error: unknown) {
   const status = Number((error as { statusCode?: number; status?: number })?.statusCode ?? (error as { status?: number })?.status)
   saveState.value = status === 409 ? 'conflict' : 'failed'
-  actionError.value = getErrorMessage(error, 'Failed to change publishing status.')
+  actionError.value = getErrorMessage(error, t('cms.failed_to_change_publishing_status'))
 }
 async function saveSection() {
   if (!post.value || !persistedPostId.value) return
@@ -384,7 +384,7 @@ async function saveSection() {
     }
     await level.close()
   } catch (error: unknown) {
-    actionError.value = getErrorMessage(error, 'Failed to save.')
+    actionError.value = getErrorMessage(error, t('cms.failed_to_save'))
   } finally {
     savingExplicitly.value = false
   }
@@ -393,7 +393,7 @@ async function publish() {
   actionError.value = ''
   publishing.value = true
   try {
-    if (!isArticleValid()) throw new Error('Complete the title and article body before publishing.')
+    if (!isArticleValid()) throw new Error(t('cms.complete_the_title_and_article_body_before_publishing'))
     assertVideosComplete()
     // Publish what is on the canvas: an unsaved article is written first, so
     // the lifecycle token it hands over is the one the save produced.
@@ -426,7 +426,7 @@ async function readChannelVideo(videoId: string) {
     })
     youtubeVideos.set(videoId, video)
   } catch (cause) {
-    youtubeFailures.set(videoId, getErrorMessage(cause, 'Could not read this video from YouTube.'))
+    youtubeFailures.set(videoId, getErrorMessage(cause, t('cms.could_not_read_this_video_from_youtube')))
   }
 }
 function retryChannelVideo(videoId: string) {

@@ -84,17 +84,20 @@ export function isAccountNightBooking(value: unknown): value is AccountNightBook
 const RESERVATION_HOLD_MS = 30_000
 
 function useDashboardReservationReads(scope: DashboardRequestScope) {
+  // Route middleware reads reservations too, where no component owns useI18n.
+  const locale = useNuxtApp().$appLocale
   const session = authClient.useSession()
   const realtime = useDashboardInvalidations()
   const reader = () => session.value.data?.user.id
-  const key = (bookingId: string) => `reservation:${reader()}:${scope.orgSlug}:${bookingId}`
+  const key = (bookingId: string) => `reservation:${reader()}:${scope.orgSlug}:${bookingId}:${locale.value}`
 
   const get = (bookingId: string, opened = false) => reader()
     ? realtime.held.get(key(bookingId), opened ? Date.now() + RESERVATION_HOLD_MS : undefined)
     : undefined
 
   async function read(bookingId: string, signal?: AbortSignal): Promise<DashboardBooking> {
-    const fetchBooking = () => dashboardFetch(dashboardBookingPath(bookingId), scope, { signal, validate: isDashboardBooking })
+    const language = locale.value
+    const fetchBooking = () => dashboardFetch(dashboardBookingPath(bookingId), scope, { signal, query: { locale: language }, validate: isDashboardBooking })
     if (!reader() || realtime.status.value !== 'open') return fetchBooking()
     const cacheKey = key(bookingId)
     const pending = realtime.held.pending(cacheKey)
@@ -144,6 +147,7 @@ export function useDashboardReservationPrefetch() {
 }
 
 export function useDashboardReservation(scope: DashboardRequestScope, bookingId: string) {
+  const locale = useNuxtApp().$appLocale
   const reads = import.meta.client ? useDashboardReservationReads(scope) : undefined
   const request = useAsyncData(dashboardBookingKey(scope.orgSlug, bookingId), async (_app, { signal }) => {
     if (import.meta.server) {
@@ -156,6 +160,7 @@ export function useDashboardReservation(scope: DashboardRequestScope, bookingId:
     }
     return reads!.read(bookingId, signal)
   }, {
+    watch: [locale],
     getCachedData(key, app, ctx) {
       if (import.meta.server || app.isHydrating) {
         const payload: unknown = app.payload.data[key]

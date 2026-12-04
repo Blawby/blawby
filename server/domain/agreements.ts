@@ -143,7 +143,7 @@ export function agreementQueries(target: AgreementTarget, withSigners = false): 
 type SignerRow = { user_id: string; name: string | null; anonymous: number; email: string | null; booked_name: string | null; booked_email: string | null }
 
 /** The batch results of `agreementQueries`, in their order. */
-export function agreementFromResults(results: { results: unknown[] }[]) {
+export function agreementFromResults(results: { results: unknown[] }[], locale = 'en') {
   const [bookingRows, records, listing, deposit, signers] = results
   const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; ends_at: string; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found', data: { code: 'BOOKING_NOT_FOUND', field: 'booking_id' } })
@@ -156,7 +156,7 @@ export function agreementFromResults(results: { results: unknown[] }[]) {
     records: records!.results as AgreementRecord[],
     listing: (listing!.results[0] as ListingDocument | undefined) ?? null,
     signerRows: signers ? signers.results as SignerRow[] : null,
-    deposit: presentDeposit(deposit!.results[0]),
+    deposit: presentDeposit(deposit!.results[0], locale),
     hasTemplate: row.has_template === 1,
   }
 }
@@ -167,8 +167,8 @@ function conversationTarget(conversation: Pick<ConversationRow, 'organization_id
 }
 
 /** One D1 round trip for the agreement and its booking, for a write or a document read. */
-async function readAgreement(db: DbClient, conversation: Pick<ConversationRow, 'organization_id' | 'booking_id' | 'kind'>, withSigners = false) {
-  return agreementFromResults(await executeBatch(db, agreementQueries(conversationTarget(conversation), withSigners), { operation: 'Read booking agreement' }))
+async function readAgreement(db: DbClient, conversation: Pick<ConversationRow, 'organization_id' | 'booking_id' | 'kind'>, withSigners = false, locale = 'en') {
+  return agreementFromResults(await executeBatch(db, agreementQueries(conversationTarget(conversation), withSigners), { operation: 'Read booking agreement' }), locale)
 }
 
 function payload(record: Pick<MessageRow, 'payload_json'>): unknown {
@@ -230,14 +230,14 @@ async function documentLink(env: AgreementLinkEnv, document: { asset_id: string 
   return (await mediaLinks(env, { id: document.asset_id, kind: document.kind, provider: document.provider, cloudflare_image_id: null, public_url: document.public_url ?? null, thumbnail_url: null }, placement)).url
 }
 
-async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, booking: AgreementBooking, viewer: AgreementViewer | null, signersRows?: SignerRow[] | null): Promise<BookingAgreement> {
+async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, booking: AgreementBooking, viewer: AgreementViewer | null, signersRows?: SignerRow[] | null, locale = 'en'): Promise<BookingAgreement> {
   const signers: AgreementSigner[] = state.signers.map(signer => ({ key: signer.key, name: signer.name, role: signer.role, signed_at: signer.signature?.occurred_at ?? null,
     signed_name: signer.signature ? signedSchema.parse(payload(signer.signature)).typed_name : null }))
   const complete = signers.length > 0 && signers.every(signer => signer.signed_at !== null)
   const own = state.signers.find(signer => viewerSigns(signer, viewer, signersRows, booking.bookingUserId)) ?? null
   const guestsSigned = signers.every(signer => signer.role === 'host' || signer.signed_at !== null)
   const document = state.request ?? state.listingSignature
-  const base = { label: agreementLabel(booking.productKind), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
+  const base = { label: agreementLabel(booking.productKind, false, locale), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
     document_id: document?.id ?? state.listing!.asset_id }
   if (state.request?.event_name === 'agreement.stored') {
     const url = await documentLink(env, state.request, MESSAGE_DOCUMENT)
@@ -264,29 +264,29 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
 }
 
 /** The booking's agreement as this viewer reads it, from `agreementFromResults`, or null when it has none. */
-export async function presentBookingAgreement(env: AgreementLinkEnv, read: Pick<ReturnType<typeof agreementFromResults>, 'booking' | 'records' | 'listing' | 'signerRows'>, viewer: AgreementViewer | null): Promise<BookingAgreement | null> {
+export async function presentBookingAgreement(env: AgreementLinkEnv, read: Pick<ReturnType<typeof agreementFromResults>, 'booking' | 'records' | 'listing' | 'signerRows'>, viewer: AgreementViewer | null, locale = 'en'): Promise<BookingAgreement | null> {
   // A booking's documents are read by its guests and by the business that may change them, not by a member who only works the booking.
   if (!viewer || (!viewer.guest && !viewer.canManage && read.booking.bookingUserId !== viewer.userId)) return null
   const state = agreementState(read.records, read.listing, read.booking, new Date().toISOString())
-  return state ? await presentAgreement(env, state, read.booking, viewer, read.signerRows) : null
+  return state ? await presentAgreement(env, state, read.booking, viewer, read.signerRows, locale) : null
 }
 
 /** The agreement as a booking read presents it, from the rows its batch read with `agreementQueries`. */
-export async function bookingAgreementFromRows(env: AgreementLinkEnv, rows: { results: unknown[] }[], reader: AgreementViewer, actor: AgreementActor | null) {
-  const read = agreementFromResults(rows)
+export async function bookingAgreementFromRows(env: AgreementLinkEnv, rows: { results: unknown[] }[], reader: AgreementViewer, actor: AgreementActor | null, locale = 'en') {
+  const read = agreementFromResults(rows, locale)
   // The person who booked is the guest on their own booking, whatever they are in the business: they sign it, they do not send it.
   const viewer = { ...reader, canManage: reader.canManage && read.booking.bookingUserId !== reader.userId }
   return {
-    agreement: await presentBookingAgreement(env, read, viewer),
+    agreement: await presentBookingAgreement(env, read, viewer, locale),
     deposit: read.deposit,
     ...(viewer.canManage && read.signerRows && actor ? { agreement_signers: availableSigners(read.signerRows, actor), agreement_template: read.hasTemplate } : {}),
   }
 }
 
 /** The agreement, and for the business who it may ask to sign, in one D1 round trip. */
-export async function readBookingAgreement(env: AgreementLinkEnv & { DB: DbClient }, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'booking_id' | 'kind'>, viewer: AgreementViewer, actor: AgreementActor) {
-  const read = await readAgreement(env.DB, conversation, viewer.canManage)
-  return { agreement: await presentBookingAgreement(env, read, viewer), deposit: read.deposit, available_signers: read.signerRows ? availableSigners(read.signerRows, actor) : null }
+export async function readBookingAgreement(env: AgreementLinkEnv & { DB: DbClient }, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'booking_id' | 'kind'>, viewer: AgreementViewer, actor: AgreementActor, locale = 'en') {
+  const read = await readAgreement(env.DB, conversation, viewer.canManage, locale)
+  return { agreement: await presentBookingAgreement(env, read, viewer, locale), deposit: read.deposit, available_signers: read.signerRows ? availableSigners(read.signerRows, actor) : null }
 }
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {

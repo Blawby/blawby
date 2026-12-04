@@ -1,22 +1,22 @@
 <template>
   <DashboardListEditor
     read-only
-    title="Reviews"
+    :title="$t('cms.reviews')"
     :items="listItems"
     :loading="status === 'pending'"
-    :error="error ? getErrorMessage(error, 'Reviews request failed') : null"
-    empty-title="No reviews yet"
+    :error="error ? getErrorMessage(error, $t('cms.reviews_request_failed')) : null"
+    :empty-title="$t('cms.no_reviews_yet')"
     empty-illustration="/images/empty-states/reviews.webp"
   >
     <template #item="{ item }">
       <div class="flex flex-wrap items-center gap-2">
         <strong class="text-sm text-highlighted">{{ item.row.author_name }}</strong>
-        <UBadge color="warning" variant="soft">{{ item.row.rating }} stars</UBadge>
+        <UBadge color="warning" variant="soft">{{ $t('cms.value_1_stars', { value_1: item.row.rating }) }}</UBadge>
         <UBadge :color="STATUS_COLORS[item.row.status]" variant="soft">{{ REVIEW_STATUS_LABELS[item.row.status] }}</UBadge>
         <UBadge v-if="item.row.collection_method !== null && item.row.collection_method !== 'migration'" color="neutral" variant="subtle">{{ COLLECTION_METHOD_LABELS[item.row.collection_method] }}</UBadge>
       </div>
       <p v-if="item.row.title" class="mt-2 text-sm font-semibold text-highlighted">{{ item.row.title }}</p>
-      <p class="mt-1 line-clamp-2 text-sm text-muted">{{ item.row.content ?? (item.row.private_feedback ? 'Private feedback' : 'Rating only') }}</p>
+      <p class="mt-1 line-clamp-2 text-sm text-muted">{{ item.row.content ?? (item.row.private_feedback ? $t('cms.private_feedback') : $t('cms.rating_only')) }}</p>
     </template>
   </DashboardListEditor>
 </template>

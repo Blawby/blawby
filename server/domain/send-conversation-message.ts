@@ -36,6 +36,7 @@ type MessageSend = {
   body: string
   photos: MessagePhotoInput
   idempotencyKey: string
+  locale?: string
 }
 
 type ProviderReply = MessageSend & { role: 'member'; providerReply: true }
@@ -209,5 +210,5 @@ export async function sendConversationMessage(env: CloudflareEnv, input: Message
     if (error instanceof MessageStateConflictError) conversationAccessDenied()
     throw error
   }
-  if (!providerReply) return projectSentConversationMessage(db, env, { message, userId, role, conversation }, senderName)
+  if (!providerReply) return projectSentConversationMessage(db, env, { message, userId, role, conversation }, senderName, input.locale ?? 'en')
 }

@@ -12,15 +12,15 @@
     </div>
   </section>
 
-  <section v-else class="kc-pricing-plans" aria-label="Plans" data-parity-section="plans">
+  <section v-else class="kc-pricing-plans" :aria-label="$t('cms.plans')" data-parity-section="plans">
     <div class="kc-pricing-plans__rail">
       <BillingPlanCard v-for="(plan, index) in plans" :key="plan.id" :plan="plan" photo :front-image="frontImage(plan.id)" :sequence="index" />
     </div>
-    <p class="kc-pricing-plans__hint">Prices in USD. Paid subscription billed monthly. <span data-pricing-notice>{{ notice }}</span></p>
+    <p class="kc-pricing-plans__hint"><i18n-t keypath="cms.prices_in_usd_paid_subscription_billed_monthly_content_1" scope="global"><template #content_1><span data-pricing-notice>{{ notice }}</span></template></i18n-t></p>
     <!-- The services, offered under the plans they are added to; each starts only in Plan and billing. -->
     <div class="kc-pricing-addons" data-parity-section="add-ons">
-      <h3 class="kc-pricing-addons__title">Add-ons</h3>
-      <p class="kc-pricing-addons__lede">Services from Blawby's own people, added to a paid plan from Plan and billing.</p>
+      <h3 class="kc-pricing-addons__title">{{ $t('cms.add_ons') }}</h3>
+      <p class="kc-pricing-addons__lede">{{ $t('cms.services_from_blawby_s_own_people_added_to_a_paid_plan_from') }}</p>
       <ul class="kc-pricing-addons__list">
         <li v-for="service in services" :key="service.name" class="kc-pricing-addon">
           <h4>{{ service.name }}</h4>
@@ -39,7 +39,9 @@ import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockTextOrNull, blockMedia } from '~/utils/tenant-page-block-data'
 import { useSchemaOrg } from '#imports'
 import type { Plan } from '~/composables/usePlans'
-import { STARTER_PLAN_ID, NEW_SALE_PAID_PLAN_IDS, pricingNotice, SERVICES, SERVICE_PRICES } from '~/shared/billing-model'
+import { STARTER_PLAN_ID, NEW_SALE_PAID_PLAN_IDS, pricingNotice, services as servicesRegistry, SERVICE_PRICES } from '~/shared/billing-model'
+const { locale: registryLocale } = useI18n()
+
 
 /**
  * Blawby's plans, published on Blawby's own pages.
@@ -63,7 +65,7 @@ function frontImage(planId: string): string | undefined {
   return index >= 0 ? blockMedia(props.block, `items.${index}.image`)[0]?.public_url ?? undefined : undefined
 }
 
-const services = [SERVICES.managed_ads, SERVICES.strategy]
+const services = computed(() => ([servicesRegistry(registryLocale.value).managed_ads, servicesRegistry(registryLocale.value).strategy]))
 const eyebrow = computed(() => blockTextOrNull(props.block.data.eyebrow))
 const title = computed(() => blockTextOrNull(props.block.data.title))
 const description = computed(() => blockTextOrNull(props.block.data.description))
@@ -98,7 +100,7 @@ useSchemaOrg(computed(() => {
   const offers = plans.value.map(offerFor).filter((offer): offer is NonNullable<ReturnType<typeof offerFor>> => offer !== null)
   if (!offers.length) return []
   // The strategy service has a fixed monthly price; managed ads is a share of spend, which an Offer cannot state.
-  offers.push({ '@type': 'Offer', name: SERVICES.strategy.name, priceCurrency: 'USD', description: SERVICES.strategy.description,
+  offers.push({ '@type': 'Offer', name: servicesRegistry(registryLocale.value).strategy.name, priceCurrency: 'USD', description: servicesRegistry(registryLocale.value).strategy.description,
     priceSpecification: [{ '@type': 'UnitPriceSpecification', price: String(SERVICE_PRICES.strategy.monthly / 100), priceCurrency: 'USD', billingDuration: 'P1M' }] })
   return {
     '@type': 'OfferCatalog',

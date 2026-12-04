@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="location-product-category-name"
-    title="Name"
+    :title="$t('cms.name')"
     :saving="c.saving.value"
     :disabled="c.saveDisabled.value"
     :save-label="c.saveLabel.value"
@@ -9,8 +9,8 @@
     @cancel="c.revert"
     @save="c.save"
   >
-    <p class="mb-2 text-sm font-semibold text-muted">{{ charactersRemaining }}/120 available</p>
-    <UInput v-model="c.form.name" aria-label="Name" maxlength="120" autofocus class="w-full" />
+    <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_120_available', { value_1: charactersRemaining }) }}</p>
+    <UInput v-model="c.form.name" :aria-label="$t('cms.name')" maxlength="120" autofocus class="w-full" />
     <DashboardResourceLocalization
       v-if="!c.isNew.value && c.hasRecord.value"
       class="mt-6"

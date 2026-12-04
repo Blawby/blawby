@@ -183,6 +183,8 @@ is reported as that failure, not as success.
 
 ## Evidence
 
+Embed screenshots showing the result directly in every pull request description. After publishing or updating the PR, check the rendered description on GitHub and confirm the images are visible inline.
+
 A claim about data comes from querying the data.
 
 A claim about a surface comes from loading the surface.

@@ -400,7 +400,7 @@ test('the host sets nights apart from the defaults and resets them', { timeout: 
     assert(before.nights[1]!.booking_id)
     for (const patch of [{ closed: false }, { price_minor: 21_000 }, { reset: true }]) {
       await assert.rejects(setStayNights(db, env, manager, { ...selected, ...patch }, { requireUnbooked: true }),
-        { status: 409, data: { code: 'STAY_NIGHTS_UNAVAILABLE' } })
+        { status: 409, data: { code: 'STAY_NIGHTS_UNAVAILABLE', field: 'from' } })
     }
     assert.deepEqual(await readSelection(), before)
     await setStayNights(db, env, manager, { ...selected, weekdays: [1], price_minor: 21_000 }, { requireUnbooked: true })

@@ -283,11 +283,24 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const cabinInventory = opening.payload.homes.find(row => row.home.product_id === cabin.id)
     if (!cabinInventory?.night_editor) throw new Error('The signed calendar did not authorize editing Cabin 64')
     const cabinToday = localDateAt(new Date(), cabinInventory.home.timezone)
+    const pastRange = { from: addLocalDays(cabinToday, -1), to: cabinToday }
+    const readback = cabinInventory.night_editor.readback
+    async function readPastNight() {
+      const response = await page.request.get(readback, { params: pastRange })
+      expect(response.status()).toBe(200)
+      const inventory = homeCalendarWindowSchema.parse(await response.json())
+      expect(inventory.homes.map(row => row.home.product_id)).toEqual([cabin.id])
+      const night = inventory.homes[0]?.nights.find(night => night.date === pastRange.from)
+      if (!night) throw new Error('The signed calendar did not return the past night')
+      return { available: night.available, closed: night.closed, price_minor: night.price_minor }
+    }
+    const beforeRejectedWrite = await readPastNight()
     const staleWrite = await page.request.put(cabinInventory.night_editor.path, {
-      data: { from: addLocalDays(cabinToday, -1), to: cabinToday, closed: true },
+      data: { ...pastRange, closed: !beforeRejectedWrite.closed },
     })
     expect(staleWrite.status(), await staleWrite.text()).toBe(422)
     expect((await staleWrite.json()).data.code).toBe('STAY_NIGHT_IN_PAST')
+    expect(await readPastNight()).toEqual(beforeRejectedWrite)
 
     const search = page.getByRole('textbox', { name: 'Search', exact: true })
     await search.fill('June Park')
@@ -305,10 +318,18 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     await expect(vertical.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     await expect(page.getByRole('button', { name: 'View: Homes', exact: true })).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('calendar-shared-header-compact.png') })
+    const currentMonth = june.check_in_date.slice(0, 7)
+    const nextMonth = addLocalDays(currentMonth + '-01', 31).slice(0, 7)
+    const monthLabel = (month: string, monthStyle: 'short' | 'long', year?: 'numeric') =>
+      new Intl.DateTimeFormat('en', { month: monthStyle, year, timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'))
+    await page.getByRole('button', { name: monthLabel(currentMonth, 'long', 'numeric'), exact: true }).click()
+    if (nextMonth.slice(0, 4) !== currentMonth.slice(0, 4)) await page.getByRole('button', { name: 'Next year', exact: true }).click()
+    await page.getByRole('button', { name: monthLabel(nextMonth, 'short'), exact: true }).click()
+    await expect(page.getByRole('button', { name: monthLabel(nextMonth, 'long', 'numeric'), exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'View', exact: true }).click()
     await expect(page.getByRole('button', { name: 'All homes', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Bookings', exact: true }).click()
-    await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'list')
+    await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'list' && url.searchParams.get('month') === nextMonth)
     expect(errors).toEqual([])
   } finally {
     await testInfo.attach('calendar-viewport-reads.json', {

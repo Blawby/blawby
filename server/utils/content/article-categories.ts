@@ -2,6 +2,8 @@ import { getSourceLocale } from '~/server/utils/organization-locales'
 import { HTTPError } from 'nitro'
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
+import { collectionCategoryPath } from '~/utils/article-collections'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { slugifyTitle } from '~/utils/post-slugs'
 import { loadExactPublicLocalizations, type ExactPublicLocalization } from '~/server/utils/public-localization'
@@ -196,15 +198,36 @@ export async function createArticleCategory(db: DbClient, input: {
 }
 
 export async function updateArticleCategory(db: DbClient, input: {
-  organizationId: string; categoryId: string; name?: unknown; description?: unknown; parentId?: unknown; actorId: string
+  organizationId: string; categoryId: string; name?: unknown; slug?: unknown; description?: unknown; parentId?: unknown; actorId: string
 }): Promise<ArticleCategory> {
   const existing = await getArticleCategory(db, input.organizationId, input.categoryId)
-  if (input.name === undefined && input.description === undefined && input.parentId === undefined) badRequest('Provide name, description or parent_id')
+  if (input.name === undefined && input.slug === undefined && input.description === undefined && input.parentId === undefined) badRequest('Provide name, slug, description or parent_id')
   const name = input.name === undefined ? existing.name : requireName(input.name)
+  const slug = input.slug === undefined ? undefined : (() => {
+    if (typeof input.slug !== 'string') badRequest('slug must be a string')
+    const normalized = slugifyTitle(input.slug)
+    if (!normalized) badRequest('slug must contain at least one letter or digit')
+    return normalized
+  })()
+  const slugChanged = slug !== undefined && slug !== existing.slug
   const parentId = input.parentId === undefined ? existing.parent_id
     : requireParent(await listArticleCategories(db, input.organizationId, existing.collection), input.parentId, existing)
   const moved = parentId !== existing.parent_id
-  // The slug is the category page's address; renaming or moving does not move the page.
+  const now = new Date().toISOString()
+  const redirectQueries: BatchQuery[] = []
+  if (slugChanged) {
+    const locales = await queryAll<{ locale: string; is_source: number }>(db,
+      "SELECT locale, is_source FROM organization_locales WHERE organization_id = ? AND status = 'published'",
+      [input.organizationId])
+    const oldPath = collectionCategoryPath(existing.collection, existing.slug)
+    const newPath = collectionCategoryPath(existing.collection, slug)
+    const pairs: SlugRenamePair[] = locales.map(row => ({
+      locale: row.locale,
+      oldPath: row.is_source ? oldPath : `/${row.locale}${oldPath}`,
+      newPath: row.is_source ? newPath : `/${row.locale}${newPath}`,
+    }))
+    redirectQueries.push(...prepareSlugRenameRedirects({ organizationId: input.organizationId, pairs, now }))
+  }
   // A category moved under another parent goes last among its new siblings.
   try {
     const [updated] = await executeBatch(db, [{
@@ -221,20 +244,26 @@ export async function updateArticleCategory(db: DbClient, input: {
                   UNION ALL
                   SELECT c.id, s.height + 1 FROM collection_categories c JOIN subtree s ON c.parent_id = s.id WHERE s.height <= ?
                 )
-              UPDATE article_categories SET name = ?, description = ?, parent_id = ?,
+              UPDATE article_categories SET name = ?,${slugChanged ? ' slug = ?,' : ''} description = ?, parent_id = ?,
                 sort_order = CASE WHEN ? THEN (SELECT COALESCE(MAX(s.sort_order) + 1, 0) FROM article_categories s WHERE s.organization_id = ? AND s.collection = ? AND s.parent_id IS ? AND s.id <> ?) ELSE sort_order END,
-                updated_at = ?, updated_by = ? WHERE organization_id = ? AND id = ? AND parent_id IS ?
+                updated_at = ?, updated_by = ? WHERE organization_id = ? AND id = ? AND parent_id IS ?${slugChanged ? ' AND slug = ?' : ''}
                 AND (? IS NULL OR (EXISTS (SELECT 1 FROM ancestors WHERE parent_id IS NULL) AND NOT EXISTS (SELECT 1 FROM ancestors WHERE id = ?)))
                 AND (SELECT COALESCE(MAX(depth), 0) FROM ancestors) + (SELECT MAX(height) FROM subtree) <= ?`,
       params: [input.organizationId, existing.collection, parentId, MAX_DEPTH, input.categoryId, MAX_DEPTH,
-        name, input.description === undefined ? existing.description : optionalDescription(input.description), parentId,
+        name, ...(slugChanged ? [slug] : []), input.description === undefined ? existing.description : optionalDescription(input.description), parentId,
         moved ? 1 : 0, input.organizationId, existing.collection, parentId, input.categoryId,
-        new Date().toISOString(), input.actorId, input.organizationId, input.categoryId, existing.parent_id,
+        now, input.actorId, input.organizationId, input.categoryId, existing.parent_id, ...(slugChanged ? [existing.slug] : []),
         parentId, input.categoryId, MAX_DEPTH],
-    }, publicResourceCacheInvalidationQuery(input.organizationId, 'article_category_updated')], { operation: 'Update article category' })
+    }, ...(redirectQueries.length ? [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'CATEGORY_CONFLICT') END" }, ...redirectQueries] : []), publicResourceCacheInvalidationQuery(input.organizationId, 'article_category_updated')], { operation: 'Update article category' })
     if (updated?.meta.changes !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'The category hierarchy changed. Reload and try again.' })
   } catch (error) {
-    if (isCategoryUniquenessConflict(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'A category with this name already exists. Reload and try again.', cause: error })
+    if (error instanceof Error && error.message.includes('CATEGORY_CONFLICT')) {
+      throw new HTTPError({ statusCode: 409, statusMessage: 'The category changed while saving. Reload and try again.', cause: error })
+    }
+    if (isCategoryUniquenessConflict(error)) {
+      const msg = error instanceof Error ? error.message : String(error)
+      throw new HTTPError({ statusCode: 409, statusMessage: msg.includes('article_categories.slug') ? 'A category with this slug already exists. Reload and try again.' : 'A category with this name already exists. Reload and try again.', cause: error })
+    }
     throw error
   }
   return getArticleCategory(db, input.organizationId, input.categoryId)

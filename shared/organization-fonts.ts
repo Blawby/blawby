@@ -20,8 +20,23 @@ export const organizationFontOptions = useMemoize((locale: string = 'en') => ([
   { value: 'marcellus', label: platformText(locale, 'cms_metadata.registry.marcellus_with_inter_6e4340') },
 ] as const), { getKey: (locale: string = 'en') => locale })
 
-export type OrganizationFontPreset = ReturnType<typeof organizationFontOptions>[number]['value']
-export const ORGANIZATION_FONT_PRESETS = organizationFontOptions().map(option => option.value)
+export const ORGANIZATION_FONT_PRESETS = [
+  'default',
+  'mali',
+  'sarabun',
+  'prompt',
+  'kanit',
+  'ibm-plex-sans-thai',
+  'noto-serif-thai',
+  'inter',
+  'dm-sans',
+  'montserrat',
+  'lora',
+  'playfair-display',
+  'cormorant-garamond',
+  'marcellus',
+] as const
+export type OrganizationFontPreset = (typeof ORGANIZATION_FONT_PRESETS)[number]
 
 export function isOrganizationFontPreset(value: unknown): value is OrganizationFontPreset {
   return ORGANIZATION_FONT_PRESETS.includes(value as OrganizationFontPreset)

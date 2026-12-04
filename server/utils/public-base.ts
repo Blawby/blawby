@@ -21,7 +21,6 @@ export interface PublicBase {
     theme_id: string
     seo_title: string | null
     seo_description: string | null
-    canonical_url: string | null
     search_console_verification: string | null
     has_compliance: number
   }
@@ -29,7 +28,7 @@ export interface PublicBase {
 
 export function publicBaseColumns(alias: string) {
   return `${alias}.id, ${alias}.default_currency, ${alias}.contact_email, ${alias}.contact_phone, ${alias}.name,${alias}.vertical,
-    ${alias}.theme_id, ${alias}.brand_description, ${alias}.seo_title, ${alias}.seo_description, ${alias}.canonical_url,
+    ${alias}.theme_id, ${alias}.brand_description, ${alias}.seo_title, ${alias}.seo_description,
     CASE WHEN json_type(${alias}.settings_json, '$.compliance') = 'object' THEN 1 ELSE 0 END AS has_compliance,
     (SELECT i.verification_token FROM organization_integrations i WHERE i.organization_id = ${alias}.id AND i.provider = 'google_search_console') AS search_console_verification`
 }

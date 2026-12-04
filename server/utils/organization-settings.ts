@@ -61,7 +61,6 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
   contact_email: string | null
   seo_title: string | null
   seo_description: string | null
-  canonical_url: string | null
   consultation_mode: 'native' | 'external_url' | 'native_disabled' | null
   reviews_count: number | null
   average_rating: number | null
@@ -178,7 +177,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
            json_extract(o.settings_json, '$.compliance.address_visibility') AS address_visibility,
            CASE WHEN json_type(o.consultation_settings_json) = 'object' THEN o.consultation_settings_json END AS consultation_settings_json,
            contact_email,
-           seo_title, seo_description, canonical_url,
+           seo_title, seo_description,
            CASE WHEN json_type(o.consultation_settings_json) = 'object' THEN json_extract(o.consultation_settings_json, '$.mode') END AS consultation_mode,
            strftime('%Y-%m-%dT%H:%M:%fZ', o."createdAt", 'unixepoch') AS created_at, o.updated_at,
            vertical, theme_id,
@@ -244,7 +243,6 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       contact_email: updatedOrganization.contact_email,
       seo_title: updatedOrganization.seo_title,
       seo_description: updatedOrganization.seo_description,
-      canonical_url: updatedOrganization.canonical_url,
       // The website's booking switch exists only where consultation settings do.
       consultation_mode: updatedOrganization.consultation_mode,
       consultation_choices,
@@ -510,10 +508,6 @@ async function attemptOrganizationUpdate(
   if (updates.seo_description !== undefined) {
     setParts.push('seo_description = ?')
     params.push(updates.seo_description ?? null)
-  }
-  if (updates.canonical_url !== undefined) {
-    setParts.push('canonical_url = ?')
-    params.push(updates.canonical_url ?? null)
   }
   if (setParts.length === 0 && organizationMedia === undefined) {
     const settings = await loadSettingsPayload(db, env, organizationId)

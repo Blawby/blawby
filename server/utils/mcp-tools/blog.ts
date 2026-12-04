@@ -121,8 +121,9 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         category_id: { type: 'string', description: "The article's category: the id of one of its collection's categories (list_article_categories). Required before publish_blog_post. To use a category that does not exist yet, create it with create_article_category first." },
         content_blocks: { type: 'array', minItems: 1, description: 'The whole article, in order, replacing every block. Blocks read back keep their id. The first block, when it is an image, is the cover.', items: blogContentBlockSchema },
         updated_at: { type: 'string', description: 'Required with content_blocks. Use updated_at returned by get_blog_post; stale tokens are rejected with a conflict.' },
+        slug: { type: 'string', description: 'URL slug for the article. Changing it on a published article automatically creates a 301 redirect from the old URL.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
-        anyOf: ['title', 'excerpt', 'seo_keywords', 'collection', 'category_id', 'content_blocks', 'visibility'].map(field => ({ required: [field] })),
+        anyOf: ['title', 'excerpt', 'seo_keywords', 'collection', 'category_id', 'slug', 'content_blocks', 'visibility'].map(field => ({ required: [field] })),
         allOf: [{ if: { required: ['content_blocks'] }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],
@@ -225,13 +226,14 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_article_category',
-      description: "Rename a category, change its description, or move it under another category (parent_id; null moves it to the top level, where it goes last). Its page's address (slug) stays the same. Omitted fields stay unchanged; returns the updated category without moving its articles.",
+      description: "Rename a category, change its slug or description, or move it under another category (parent_id; null moves it to the top level, where it goes last). Changing slug automatically creates 301 redirects from the old category URL. Omitted fields stay unchanged.",
       domain: 'blog', minimumRole: 'admin', inputSchema: {
         category_id: { type: 'string' },
         parent_id: { type: ['string', 'null'], description: 'Omit to retain the current parent; null moves the category to the top level. A supplied parent must be in the same collection. Categories nest at most 3 levels deep.' },
         name: { type: 'string', minLength: 1, maxLength: 100 },
+        slug: { type: 'string', minLength: 1, maxLength: 100, description: 'Optional new URL slug for the category page. Automatically creates 301 redirects from the old URL.' },
         description: { type: ['string', 'null'], maxLength: 500 },
-        anyOf: ['parent_id', 'name', 'description'].map(field => ({ required: [field] })),
+        anyOf: ['parent_id', 'name', 'slug', 'description'].map(field => ({ required: [field] })),
       },
       required: ['category_id'],
       outputSchema: articleCategoryResult,
@@ -531,7 +533,7 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
     }
     case "update_article_category": {
       const category = await updateArticleCategory(organization.db, { organizationId: organization.organizationId,
-        categoryId: requiredString(args, 'category_id'), name: args.name, description: args.description, parentId: args.parent_id, actorId: organization.userId })
+        categoryId: requiredString(args, 'category_id'), name: args.name, slug: args.slug, description: args.description, parentId: args.parent_id, actorId: organization.userId })
       return renderStructuredResponse({ category: toArticleCategory(category) }, `Saved category "${category.name}".`)
     }
     case "delete_article_category": {

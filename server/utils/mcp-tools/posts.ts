@@ -16,7 +16,8 @@ import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { absolutizeOrganizationUrl, attachViewUrlToRecord, NOT_HANDLED, mutationContextPayload, omit, optionalString, requiredString } from './execution'
 
-const { media: postMediaSchema, slug: postSlugSchema, ...postUpdateProperties } = postMutationJsonSchema.properties
+const { media: postMediaSchema, ...postUpdateProperties } = postMutationJsonSchema.properties
+const postSlugSchema = postMutationJsonSchema.properties.slug
 
 const publishTargetSchema = {
   anyOf: [

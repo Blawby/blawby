@@ -45,10 +45,9 @@ test('deleting a tenant page takes its translations, placements and redirects', 
         id, organizationId: 'org', ownerType: 'content_document', ownerId: owner, slot: 'cover', assetId: 'asset', sortOrder: 0,
       })])
     }
-    await db.prepare(`INSERT INTO organization_redirects (id,organization_id,locale,from_path,to_path,owner_type,owner_id)
-      VALUES ('r-story','org','en','/old-story','/our-story','content_document','story'),
-             ('r-th','org','th','/old-story-th','/our-story','content_document','story-th'),
-             ('r-keeper','org','en','/old-kept','/kept','content_document','keeper')`).run()
+    await db.prepare(`INSERT INTO organization_redirects (id,organization_id,locale,from_path,to_path)
+      VALUES ('r-story','org','en','/old-story','/our-story'),
+             ('r-keeper','org','en','/old-kept','/kept')`).run()
 
     const now = await db.prepare("SELECT updated_at FROM content_documents WHERE id = 'story'").first<string>('updated_at')
     const scope = { organizationId: 'org' }
@@ -73,7 +72,13 @@ test('deleting a tenant page takes its translations, placements and redirects', 
       'a stale batch aborts before any document, placement or redirect is removed',
     )
     assert.equal(await db.prepare('SELECT count(*) AS count FROM media_placements').first('count'), 3)
-    assert.equal(await db.prepare('SELECT count(*) AS count FROM organization_redirects').first('count'), 3)
+    assert.equal(await db.prepare('SELECT count(*) AS count FROM organization_redirects').first('count'), 2)
+
+    await assert.rejects(
+      deleteTenantPage(db, 'story', { scope, expectedUpdatedAt: now!, env }),
+      /another redirect points to it/,
+    )
+    await db.prepare("DELETE FROM organization_redirects WHERE id = 'r-story'").run()
 
     const result = await deleteTenantPage(db, 'story', { scope, expectedUpdatedAt: now!, env })
     assert.deepEqual(result.deleted.removed_locales, ['th'], 'the response names the translations going with the source')

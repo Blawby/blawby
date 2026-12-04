@@ -244,10 +244,6 @@ export function prepareContentDocumentDeletion(input: { organizationId: string }
     // Deleting a location removes every document scoped to it, so one
     // document's timestamp says nothing about the set; the union above is what
     // keeps a caller from passing one there and believing it was honoured.
-    { query: `DELETE FROM organization_redirects WHERE owner_type = 'content_document' AND owner_id IN (${owned})`, params },
-    { query: `DELETE FROM organization_redirects WHERE owner_type = 'content_block' AND owner_id IN (
-      SELECT id FROM content_blocks WHERE document_id IN (${owned})
-    )`, params },
     { query: `DELETE FROM media_placements WHERE owner_type = 'content_document' AND owner_id IN (${owned})`, params },
     { query: `DELETE FROM media_placements WHERE owner_type = 'content_block' AND owner_id IN (
       SELECT id FROM content_blocks WHERE document_id IN (${owned})
@@ -270,7 +266,7 @@ export async function getContentDocumentById(db: DbClient, documentId: string) {
   `, [documentId])
 }
 
-function assertRepresentationCountQuery(rootId: string, now: string, expectedCount: number): BatchQuery {
+export function assertRepresentationCountQuery(rootId: string, now: string, expectedCount: number): BatchQuery {
   return {
     query: `INSERT INTO content_blocks (id, document_id, parent_block_id, type, position, level, data_json, created_at, updated_at)
       SELECT NULL, ?, NULL, 'markdown', 0, NULL, '{}', ?, ?

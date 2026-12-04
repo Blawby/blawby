@@ -95,7 +95,7 @@ type SettingsSection = typeof SETTINGS_SECTIONS[number]
 
 /** The post's draft and what its leaves show beside their one field. */
 export interface BlogEditor {
-  form: Reactive<{ title: string; collection: ArticleCollection; category_id: string; excerpt: string; seo_keywords: string; visibility: 'listed' | 'unlisted' }>
+  form: Reactive<{ title: string; slug: string; collection: ArticleCollection; category_id: string; excerpt: string; seo_keywords: string; visibility: 'listed' | 'unlisted' }>
   post: Ref<BlogPost | null>
   loadError: Ref<string>
   actionError: Ref<string>
@@ -141,7 +141,7 @@ if (newArticle && route.query.collection !== undefined && !isArticleCollection(r
 const initialCollection = isArticleCollection(route.query.collection) ? route.query.collection : 'blog'
 const draftKey = `blog-create:${props.organizationId}:${initialCollection}`
 const blankDraft = () => ({
-  form: { title: '', collection: initialCollection as ArticleCollection, category_id: '', excerpt: '', seo_keywords: '', visibility: 'listed' as 'listed' | 'unlisted' },
+  form: { title: '', slug: '', collection: initialCollection as ArticleCollection, category_id: '', excerpt: '', seo_keywords: '', visibility: 'listed' as 'listed' | 'unlisted' },
   blocks: initialBlogEditorBlocks() as BlogEditorBlock[],
   idempotency_key: crypto.randomUUID(),
     submitted: false,
@@ -329,7 +329,7 @@ function applyLoadedPost(loaded: BlogPost) {
   if (!loaded.content_document) throw new Error(t('cms.blog_content_document_is_missing'))
   syncServerVersion(loaded)
   post.value = loaded
-  Object.assign(form, { title: loaded.title, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', excerpt: loaded.excerpt || '', seo_keywords: loaded.seo_keywords ?? '', visibility: loaded.visibility || 'listed' })
+  Object.assign(form, { title: loaded.title, slug: loaded.slug, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', excerpt: loaded.excerpt || '', seo_keywords: loaded.seo_keywords ?? '', visibility: loaded.visibility || 'listed' })
   blocks.value = cloneEditorBlocks(loaded.content_document.blocks || [])
   ensureTrailingTextBlock()
   savedSignature.value = JSON.stringify(buildSavePayload())
@@ -358,7 +358,7 @@ function savedBlocks() {
   return cloneEditorBlocks(blocks.value).filter(isSavable)
 }
 function buildSavePayload(): BlogPostUpdateInput {
-  return { title: form.title, collection: form.collection, category_id: form.category_id || undefined, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks() }
+  return { title: form.title, ...(post.value ? { slug: form.slug } : {}), collection: form.collection, category_id: form.category_id || undefined, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks() }
 }
 function lifecycleVersionInput() {
   if (!serverPostUpdatedAt) throw new Error(t('cms.blog_lifecycle_version_is_unavailable_reload_the_editor'))

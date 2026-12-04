@@ -10,6 +10,7 @@ test('a published Careers role accepts a role-linked application in the existing
   const baseURL = testBaseUrl()
   const slug = `careers-${Date.now()}`
   const title = 'E2E Staff Attorney'
+  const updatedDescription = 'Represent clients and work with the legal team. Support the practice as it grows.'
   const owner = await browser.newContext()
   try {
     await loginAs(owner.request, baseURL, 'user-e2e-ncls-owner')
@@ -22,11 +23,34 @@ test('a published Careers role accepts a role-linked application in the existing
     await dashboard.getByLabel('Location').fill('Raleigh, NC')
     await dashboard.getByLabel('Job description').fill('Represent clients and work with the legal team.')
     await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
+    await dashboard.waitForURL(url => /\/website\/careers\/[a-f0-9-]{36}$/.test(url.pathname))
+    await expect(dashboard.getByRole('button', { name: 'Save changes', exact: true })).toBeVisible()
+    await expect(dashboard.getByLabel('Job description')).toHaveValue('Represent clients and work with the legal team.')
+    await dashboard.getByLabel('Job description').fill(updatedDescription)
     await dashboard.getByRole('button', { name: 'Publish listing', exact: true }).click()
+    await expect(dashboard.getByLabel('Job description')).toHaveValue(updatedDescription)
+    await dashboard.getByRole('button', { name: 'Save changes', exact: true }).click()
     await expect(dashboard.getByRole('button', { name: 'Close listing', exact: true })).toBeVisible()
 
     await openTenantPage(page, `${seededSiteURL('legal')}/careers/${slug}`, seededSiteHeaders('legal'))
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
+    const malformedApplication = await page.evaluate(async () => {
+      const response = await fetch('/api/public/contact', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Careers Applicant',
+          email: 'careers-malformed@playwright.example',
+          message: 'This request has an invalid role identifier.',
+          consent: true,
+          career_job_slug: { invalid: true },
+        }),
+      })
+      const body = await response.json() as { code?: string }
+      return { status: response.status, code: body.code }
+    })
+    expect(malformedApplication).toEqual({ status: 400, code: 'CAREER_JOB_SLUG_INVALID' })
     await page.getByLabel(/your name/i).fill('Careers Applicant')
     await page.getByLabel(/email/i).fill(`careers-${Date.now()}@playwright.example`)
     await page.locator('[data-testid="inquiry-form"] textarea').fill('I am interested in applying for this position.')

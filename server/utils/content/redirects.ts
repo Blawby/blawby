@@ -4,6 +4,7 @@ import { executeBatch, queryAll, type DbClient } from '~/server/db'
 import { badRequest } from '~/server/utils/api-response'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { isCareerJobPath } from '~/shared/career-jobs'
 import { isClaimedPublicPath } from '~/shared/tenant-page-paths'
 import { ARTICLE_COLLECTIONS } from '~/utils/article-collections'
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
@@ -110,6 +111,7 @@ export async function createRedirects(db: DbClient, input: {
     if (storedFrom.has(row.from_path)) conflict(`${label}.from_path ${row.from_path} already has a redirect`)
     const page = pages.find(candidate => candidate.path === row.from_path)
     if (page) conflict(`${label}.from_path ${row.from_path} is the page "${page.title}"; a redirect there would never run`)
+    if (isCareerJobPath(row.from_path)) conflict(`${label}.from_path ${row.from_path} is reserved for Careers listings`)
     const article = articles.find(candidate => `${ARTICLE_COLLECTIONS[(candidate.collection ?? 'blog') as keyof typeof ARTICLE_COLLECTIONS]?.pathPrefix}/${candidate.slug}` === row.from_path)
     if (article) conflict(`${label}.from_path ${row.from_path} is the published article "${article.title}"`)
     if (isClaimedPublicPath(input.claims, row.from_path)) conflict(`${label}.from_path ${row.from_path} is served by a built-in page of the site`)

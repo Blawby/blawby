@@ -64,14 +64,16 @@ const isJobResponse = (value: unknown): value is { success: true; job: CareerJob
 const { data, error: loadFailure } = await useAsyncData(jobDataKey, () =>
   jobId.value ? api(`/api/dashboard/career-jobs/${encodeURIComponent(jobId.value)}`, { validate: isJobResponse }) : Promise.resolve(null),
   { dedupe: 'defer' })
-const job = ref<CareerJob | null>(data.value?.job ?? null)
+const job = ref<CareerJob | null>(null)
 const loadError = computed(() => loadFailure.value ? getErrorMessage(loadFailure.value, 'Job could not be loaded') : null)
 const saving = ref(false)
 const saveError = ref('')
-const form = reactive<CareerJobDraft>({
+const emptyJobDraft: CareerJobDraft = {
   slug: '', title: '', summary: '', location: '',
   employment_type: 'full_time', workplace_type: 'on_site', description: '',
-})
+}
+const form = reactive<CareerJobDraft>({ ...emptyJobDraft })
+const formJobId = ref<string | null>(null)
 const employmentTypes = [
   { label: 'Full time', value: 'full_time' }, { label: 'Part time', value: 'part_time' },
   { label: 'Contract', value: 'contract' }, { label: 'Temporary', value: 'temporary' },
@@ -82,14 +84,21 @@ const workplaceTypes = [
 ]
 
 watch(data, (value) => {
-  job.value = value?.job ?? null
-}, { immediate: true })
-
-watch(job, (value) => {
-  if (!value) return
+  const loadedJob = value?.job ?? null
+  if (!loadedJob) {
+    if (!jobId.value) {
+      job.value = null
+      formJobId.value = null
+      Object.assign(form, emptyJobDraft)
+    }
+    return
+  }
+  job.value = loadedJob
+  if (loadedJob.id === formJobId.value) return
+  formJobId.value = loadedJob.id
   Object.assign(form, {
-    slug: value.slug, title: value.title, summary: value.summary ?? '', location: value.location ?? '',
-    employment_type: value.employment_type, workplace_type: value.workplace_type, description: value.description,
+    slug: loadedJob.slug, title: loadedJob.title, summary: loadedJob.summary ?? '', location: loadedJob.location ?? '',
+    employment_type: loadedJob.employment_type, workplace_type: loadedJob.workplace_type, description: loadedJob.description,
   })
 }, { immediate: true })
 

@@ -550,6 +550,30 @@ export default {
     "load_failed": "More updates could not be loaded. Try again."
   },
   "site": {
+    "careers": {
+      "title": "Join our team",
+      "intro": "Explore our open positions and apply to the role that fits you.",
+      "no_openings": "There are no open positions right now.",
+      "view_position": "View position",
+      "all_openings": "All open positions",
+      "apply_title": "Apply for this position",
+      "apply_instructions": "Send your application to the team. We’ll follow up using the contact details you provide.",
+      "employment": {
+        "full_time": "Full time",
+        "part_time": "Part time",
+        "contract": "Contract",
+        "temporary": "Temporary",
+        "internship": "Internship"
+      },
+      "workplace": {
+        "on_site": "On-site",
+        "hybrid": "Hybrid",
+        "remote": "Remote"
+      },
+      "seo_index_description": "Explore open positions with our team.",
+      "seo_job_title": "{title} | Careers",
+      "seo_job_description": "Apply for {title} and join our team."
+    },
     "hero": {
       "view_menu": "View Menu"
     },

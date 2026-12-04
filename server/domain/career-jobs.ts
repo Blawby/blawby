@@ -111,9 +111,10 @@ export async function updateCareerJob(db: DbClient, input: {
   await assertCareerPathAvailable(db, input.organizationId, job.slug, input.jobId)
   const now = new Date().toISOString()
   try {
-    const result = await execute(db, `UPDATE career_jobs SET slug = ?, title = ?, summary = ?, location = ?, employment_type = ?, workplace_type = ?, description = ?, updated_at = ?
+    const result = await execute(db, `UPDATE career_jobs SET slug = ?, title = ?, summary = ?, location = ?, employment_type = ?, workplace_type = ?,
+        description = ?, updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
       WHERE organization_id = ? AND id = ? AND updated_at = ?`,
-    [job.slug, job.title, job.summary, job.location, job.employment_type, job.workplace_type, job.description, now, input.organizationId, input.jobId, input.updatedAt])
+    [job.slug, job.title, job.summary, job.location, job.employment_type, job.workplace_type, job.description, now, now, input.organizationId, input.jobId, input.updatedAt])
     if (result.meta.changes !== 1) conflict('This job changed while it was being saved')
   } catch (error) {
     if (error instanceof HTTPError) throw error
@@ -145,9 +146,9 @@ export async function setCareerJobStatus(db: DbClient, input: {
   const result = await execute(db, `UPDATE career_jobs SET status = ?,
       published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, ?) ELSE published_at END,
       closed_at = CASE WHEN ? = 'closed' THEN ? ELSE NULL END,
-      updated_at = ?
+      updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
     WHERE organization_id = ? AND id = ? AND updated_at = ?`,
-  [input.status, input.status, now, input.status, now, now, input.organizationId, input.jobId, input.updatedAt])
+  [input.status, input.status, now, input.status, now, now, now, input.organizationId, input.jobId, input.updatedAt])
   if (result.meta.changes !== 1) conflict('This job changed while its status was being updated')
   const updated = await getCareerJob(db, { organizationId: input.organizationId, jobId: input.jobId })
   if (!updated) throw new Error('Updated job could not be read back')

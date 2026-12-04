@@ -56,6 +56,7 @@ test('career jobs are tenant-scoped and move through draft, published and closed
       job: { ...jobInput, title: 'Senior Staff Attorney' },
     })
     assert.equal(edited.title, 'Senior Staff Attorney')
+    assert.equal((await getCareerJob(db, { organizationId: 'one', jobId: draft.id }))?.title, 'Senior Staff Attorney')
     await assert.rejects(updateCareerJob(db, {
       organizationId: 'one',
       jobId: draft.id,
@@ -85,6 +86,29 @@ test('career jobs are tenant-scoped and move through draft, published and closed
     })
     assert.equal(reopened.closed_at, null)
     assert.equal(reopened.published_at, published.published_at)
+    const persistedReopened = await getPublishedCareerJob(db, { organizationId: 'one', slug: jobInput.slug })
+    assert.equal(persistedReopened?.id, draft.id)
+    assert.equal(persistedReopened?.closed_at, null)
+    assert.equal(persistedReopened?.published_at, published.published_at)
+
+    await db.prepare('UPDATE career_jobs SET updated_at = ? WHERE organization_id = ? AND id = ?')
+      .bind('2099-12-31T23:59:59.999Z', 'one', draft.id).run()
+    const futureDated = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })
+    assert.ok(futureDated)
+    const monotonicEdit = await updateCareerJob(db, {
+      organizationId: 'one',
+      jobId: draft.id,
+      updatedAt: futureDated.updated_at,
+      job: { ...jobInput, title: 'Monotonic Staff Attorney' },
+    })
+    assert.equal(monotonicEdit.updated_at, '2100-01-01T00:00:00.000Z')
+    await assert.rejects(setCareerJobStatus(db, {
+      organizationId: 'one', jobId: draft.id, updatedAt: futureDated.updated_at, status: 'closed',
+    }), (error: unknown) => error instanceof HTTPError && error.statusCode === 409)
+    const monotonicClose = await setCareerJobStatus(db, {
+      organizationId: 'one', jobId: draft.id, updatedAt: monotonicEdit.updated_at, status: 'closed',
+    })
+    assert.equal(monotonicClose.updated_at, '2100-01-01T00:00:00.001Z')
   } finally {
     await miniflare.dispose()
   }

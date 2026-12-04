@@ -72,6 +72,9 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   const phone = enteredPhone ? toE164(enteredPhone) : null
   const message = cleanString(body.message, 2000)
   const subject = cleanString(body.subject, 30)
+  if (body.career_job_slug !== undefined && body.career_job_slug !== null && typeof body.career_job_slug !== 'string') {
+    return result({ error: 'career_job_slug must be a string.', code: 'CAREER_JOB_SLUG_INVALID', field: 'career_job_slug' }, 400)
+  }
   const careerJobSlug = cleanString(body.career_job_slug, 120)
   // Free-text context the Blawby contact form and support escalations attach.
   const topic = cleanString(body.topic, 200)

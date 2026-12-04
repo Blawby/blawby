@@ -2,46 +2,48 @@
   <DashboardEmptyState v-if="loadError" :failure="loadError" title="Job could not be loaded" :description="loadError" />
   <form v-else class="space-y-5" @submit.prevent="save">
     <UAlert v-if="saveError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="saveError" />
-    <p class="text-sm leading-6 text-muted">Create a clear role listing. Applicants will contact your team through the existing inbox.</p>
-    <label class="block space-y-1.5">
-      <span class="text-sm font-medium text-highlighted">Job title</span>
-      <UInput v-model.trim="form.title" required maxlength="150" placeholder="Associate Attorney" class="w-full" />
-    </label>
-    <label class="block space-y-1.5">
-      <span class="text-sm font-medium text-highlighted">URL slug</span>
-      <UInput v-model.trim="form.slug" required maxlength="120" placeholder="associate-attorney" class="w-full" />
-      <span class="text-xs text-muted">Your public listing will be at /careers/{{ form.slug || 'job-title' }}.</span>
-    </label>
-    <label class="block space-y-1.5">
-      <span class="text-sm font-medium text-highlighted">Summary</span>
-      <UTextarea v-model.trim="form.summary" maxlength="500" :rows="3" class="w-full" />
-    </label>
-    <label class="block space-y-1.5">
-      <span class="text-sm font-medium text-highlighted">Location</span>
-      <UInput v-model.trim="form.location" maxlength="200" placeholder="Raleigh, NC" class="w-full" />
-    </label>
-    <div class="grid gap-5 sm:grid-cols-2">
+    <fieldset :disabled="saving && !jobId" class="min-w-0 space-y-5">
+      <p class="text-sm leading-6 text-muted">Create a clear role listing. Applicants will contact your team through the existing inbox.</p>
       <label class="block space-y-1.5">
-        <span class="text-sm font-medium text-highlighted">Employment type</span>
-        <USelect v-model="form.employment_type" :items="employmentTypes" class="w-full" />
+        <span class="text-sm font-medium text-highlighted">Job title</span>
+        <UInput v-model.trim="form.title" required maxlength="150" placeholder="Associate Attorney" class="w-full" />
       </label>
       <label class="block space-y-1.5">
-        <span class="text-sm font-medium text-highlighted">Workplace</span>
-        <USelect v-model="form.workplace_type" :items="workplaceTypes" class="w-full" />
+        <span class="text-sm font-medium text-highlighted">URL slug</span>
+        <UInput v-model.trim="form.slug" required maxlength="120" placeholder="associate-attorney" class="w-full" />
+        <span class="text-xs text-muted">Your public listing will be at /careers/{{ form.slug || 'job-title' }}.</span>
       </label>
-    </div>
-    <label class="block space-y-1.5">
-      <span class="text-sm font-medium text-highlighted">Job description</span>
-      <UTextarea v-model.trim="form.description" required maxlength="30000" :rows="12" class="w-full" />
-    </label>
-    <div class="flex flex-wrap items-center gap-3 border-t border-default pt-5">
-      <UButton type="submit" color="primary" :loading="saving" :disabled="saving">{{ jobId ? 'Save changes' : 'Save draft' }}</UButton>
-      <UButton v-if="job" type="button" color="neutral" variant="soft" :disabled="saving || !job.slug" @click="changeStatus(job.status === 'published' ? 'closed' : 'published')">
-        {{ job.status === 'published' ? 'Close listing' : job.status === 'closed' ? 'Reopen listing' : 'Publish listing' }}
-      </UButton>
-      <UButton v-if="job?.status === 'published'" type="button" color="neutral" variant="outline" :to="localePath(careerJobPath(job.slug))" target="_blank">View public listing</UButton>
-      <span v-if="job" class="text-sm text-muted">Status: {{ job.status }}</span>
-    </div>
+      <label class="block space-y-1.5">
+        <span class="text-sm font-medium text-highlighted">Summary</span>
+        <UTextarea v-model.trim="form.summary" maxlength="500" :rows="3" class="w-full" />
+      </label>
+      <label class="block space-y-1.5">
+        <span class="text-sm font-medium text-highlighted">Location</span>
+        <UInput v-model.trim="form.location" maxlength="200" placeholder="Raleigh, NC" class="w-full" />
+      </label>
+      <div class="grid gap-5 sm:grid-cols-2">
+        <label class="block space-y-1.5">
+          <span class="text-sm font-medium text-highlighted">Employment type</span>
+          <USelect v-model="form.employment_type" :items="employmentTypes" class="w-full" />
+        </label>
+        <label class="block space-y-1.5">
+          <span class="text-sm font-medium text-highlighted">Workplace</span>
+          <USelect v-model="form.workplace_type" :items="workplaceTypes" class="w-full" />
+        </label>
+      </div>
+      <label class="block space-y-1.5">
+        <span class="text-sm font-medium text-highlighted">Job description</span>
+        <UTextarea v-model.trim="form.description" required maxlength="30000" :rows="12" class="w-full" />
+      </label>
+      <div class="flex flex-wrap items-center gap-3 border-t border-default pt-5">
+        <UButton type="submit" color="primary" :loading="saving" :disabled="saving">{{ jobId ? 'Save changes' : 'Save draft' }}</UButton>
+        <UButton v-if="job" type="button" color="neutral" variant="soft" :disabled="saving || !job.slug" @click="changeStatus(job.status === 'published' ? 'closed' : 'published')">
+          {{ job.status === 'published' ? 'Close listing' : job.status === 'closed' ? 'Reopen listing' : 'Publish listing' }}
+        </UButton>
+        <UButton v-if="job?.status === 'published'" type="button" color="neutral" variant="outline" :to="localePath(careerJobPath(job.slug))" target="_blank">View public listing</UButton>
+        <span v-if="job" class="text-sm text-muted">Status: {{ job.status }}</span>
+      </div>
+    </fieldset>
   </form>
 </template>
 

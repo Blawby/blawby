@@ -22,8 +22,31 @@ test('a published Careers role accepts a role-linked application in the existing
     await dashboard.getByLabel('Summary').fill('Join the legal team.')
     await dashboard.getByLabel('Location').fill('Raleigh, NC')
     await dashboard.getByLabel('Job description').fill('Represent clients and work with the legal team.')
-    await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
+    let releaseCreateRequest: () => void = () => undefined
+    let signalCreateRequestStarted: () => void = () => undefined
+    const createRequestStarted = new Promise<void>((resolve) => {
+      signalCreateRequestStarted = resolve
+    })
+    const createRequestGate = new Promise<void>((resolve) => {
+      releaseCreateRequest = resolve
+    })
+    await dashboard.route('**/api/dashboard/career-jobs**', async route => {
+      if (route.request().method() === 'POST') {
+        signalCreateRequestStarted()
+        await createRequestGate
+      }
+      await route.continue()
+    })
+    try {
+      await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
+      await createRequestStarted
+      await expect(dashboard.getByLabel('Job title')).toBeDisabled()
+      await expect(dashboard.getByLabel('Job description')).toBeDisabled()
+    } finally {
+      releaseCreateRequest()
+    }
     await dashboard.waitForURL(url => /\/website\/careers\/[a-f0-9-]{36}$/.test(url.pathname))
+    await dashboard.unroute('**/api/dashboard/career-jobs**')
     await expect(dashboard.getByRole('button', { name: 'Save changes', exact: true })).toBeVisible()
     await expect(dashboard.getByLabel('Job description')).toHaveValue('Represent clients and work with the legal team.')
     await dashboard.getByLabel('Job description').fill(updatedDescription)

@@ -31,6 +31,82 @@ async function open(page: Page, path: string) {
   await waitForNuxtHydration(page)
 }
 
+test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const sheet = page.getByTestId('notification-offer')
+  await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
+  let startClient!: () => void
+  const scripts = new Promise<void>(resolve => { startClient = resolve })
+  await page.route('**/_nuxt/*.js*', async route => { await scripts; await route.continue() })
+  await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'commit' })
+  const title = page.getByTestId('today-title')
+  const serverTitle = await title.elementHandle({ timeout: 10000 }).finally(startClient)
+  await waitForNuxtHydration(page)
+  const add = page.getByTestId('today-add')
+  await add.click()
+  const option = page.getByRole('button', { name: 'Add task', exact: true })
+  await option.focus()
+  await option.press('Escape')
+  await expect(option).toHaveCount(0)
+  await expect(add).toBeFocused()
+  expect(await title.evaluate((current, original) => current === original, serverTitle)).toBe(true)
+  await add.press('Enter')
+  await option.click()
+  const description = page.getByLabel(/^What needs doing/)
+  await description.fill('Keep this unsaved task')
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 503, json: { message: 'Agenda unavailable' } }), { times: 1 })
+  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await refresh
+  await expect(description).toHaveValue('Keep this unsaved task')
+})
+
+test('leaving a saved task during readback keeps the new destination', async ({ page, baseURL }) => {
+  const tenant = seededTenant('agency')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const pagePath = `/dashboard/${tenant.slug}`
+  const tasks = `/api/organizations/${tenant.organizationId}/tasks`
+  const sheet = page.getByTestId('notification-offer')
+  await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
+  await open(page, pagePath)
+  await page.getByRole('button', { name: 'Add task', exact: true }).click()
+  await page.getByLabel(/^What needs doing/).fill('Review outstanding inquiries')
+  let release!: () => void
+  const delay = new Promise<void>(resolve => { release = resolve })
+  const readback = new RegExp(tasks + '/[a-f0-9-]+$')
+  await page.route(readback, async route => {
+    const saved = await route.fetch()
+    await delay
+    await route.fulfill({ response: saved })
+  })
+  const pending = page.waitForRequest(readback)
+  const write = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === tasks)
+  await page.getByTestId('task-create-submit').click()
+  const response = await write
+  expect(response.status()).toBe(201)
+  const { task } = await response.json()
+  try {
+    await pending
+    await page.goBack()
+    await page.getByTestId('today-range-upcoming').click()
+    await expect(page).toHaveURL(/[?&]range=upcoming(?:&|$)/)
+    const destination = page.url()
+    expect(new URL(destination).searchParams.get('range')).toBe('upcoming')
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+    await expect(page).toHaveURL(destination)
+    expect((await page.request.get(`${tasks}/${task.id}`)).status()).toBe(200)
+  } finally {
+    release()
+    const done = await page.request.post(`${tasks}/${task.id}/complete`, { data: {} })
+    expect(done.status()).toBe(200)
+    const completed = await page.request.get(`${tasks}/${task.id}`)
+    expect(completed.status()).toBe(200)
+    await expect(completed.json()).resolves.toMatchObject({ task: { id: task.id, status: 'done' } })
+  }
+})
+
 test('All Homes reads visible dates and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)

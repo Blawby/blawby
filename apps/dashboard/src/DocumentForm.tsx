@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useLayoutEffect, useState, useRef } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, TextInput, View, useColorScheme } from 'react-native'
 import { Picker } from '@react-native-picker/picker'
 import { taskFormSchema, type TaskForm, type TaskFormField } from '../../../shared/task-form'
@@ -48,10 +48,12 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
   const locked = useRef(false)
   const [identifier] = useState(newRequestId)
   const savedId = useRef<string | undefined>(undefined)
+  const activeRead = useRef<AbortSignal | undefined>(undefined)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
-  useEffect(() => {
+  useLayoutEffect(() => {
     const controller = new AbortController()
+    activeRead.current = controller.signal
     host.request(endpoint, 'GET', undefined, controller.signal).then(value => {
       if (controller.signal.aborted) return
       const form = taskFormSchema.parse(value)
@@ -61,7 +63,8 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
     return () => controller.abort()
   }, [host, endpoint])
   async function save() {
-    if (!doc || locked.current) return
+    const signal = activeRead.current
+    if (!doc || locked.current || !signal || signal.aborted) return
     locked.current = true
     setBusy(true)
     setFailure('')
@@ -71,11 +74,17 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
         const saved = await host.request(form.path, form.method, formBody(doc, values, identifier))
         savedId.current = recordId(saved, form.record_key)
       }
-      const read = await host.request(form.readback_path_template.replace('{record_id}', encodeURIComponent(savedId.current)))
+      if (signal.aborted) return
+      const read = await host.request(form.readback_path_template.replace('{record_id}', encodeURIComponent(savedId.current)), 'GET', undefined, signal)
+      if (signal.aborted) return
       if (recordId(read, form.record_key) !== savedId.current) throw new Error(form.error)
       await close(form.return_to, true)
-    } catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)) }
-    finally { locked.current = false; setBusy(false) }
+    } catch (cause) {
+      if (!signal.aborted) setFailure(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      locked.current = false
+      if (!signal.aborted) setBusy(false)
+    }
   }
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const color = ink?.text
@@ -94,7 +103,10 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
           <Text style={{ color }}>{field.label}</Text>
           {field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy || Boolean(savedId.current)}
             value={values[field.key] === 'true'} onValueChange={on => setValues(v => ({ ...v, [field.key]: String(on) }))} />
-            : field.choices ? <Picker accessibilityLabel={field.label} selectedValue={values[field.key]} enabled={!busy && !savedId.current}
+            : field.choices && (busy || savedId.current) ? <Text style={{ color }}>
+              {field.choices.find(choice => choice.value === values[field.key])?.label ?? field.placeholder}
+            </Text>
+            : field.choices ? <Picker accessibilityLabel={field.label} selectedValue={values[field.key]}
               style={{ color }} onValueChange={value => setValues(v => ({ ...v, [field.key]: String(value) }))}>
               {field.placeholder && !field.choices.some(c => c.value === '') && <Picker.Item label={field.placeholder} value="" />}
               {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}

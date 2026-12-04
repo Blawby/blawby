@@ -36,7 +36,8 @@ export function Dashboard(props: DashboardProps) {
 
 function Today({ host, documentPath, route, initialDocument, colorScheme }: DashboardProps) {
   const [path, setPath] = useState(documentPath)
-  const [document, setDocument] = useState<TodayScreenResponse>()
+  const [document, setDocument] = useState<TodayScreenResponse | undefined>(() =>
+    initialDocument === undefined ? undefined : todayScreenResponseSchema.parse(initialDocument))
   const [device, setDevice] = useState<DeviceSnapshot>()
   const [documentError, setDocumentError] = useState('')
   const [deviceError, setDeviceError] = useState('')
@@ -45,7 +46,7 @@ function Today({ host, documentPath, route, initialDocument, colorScheme }: Dash
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const latest = useRef(0)
-  const first = useRef(initialDocument)
+  const seededScope = useRef(initialDocument === undefined ? undefined : { host, path })
   const painted = useRef(false)
   const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
@@ -53,20 +54,24 @@ function Today({ host, documentPath, route, initialDocument, colorScheme }: Dash
   const refresh = useCallback(async () => {
     const read = ++latest.current
     try {
-      const value = first.current === undefined ? await host.request(path) : first.current
-      first.current = undefined
+      const value = await host.request(path)
       const parsed = todayScreenResponseSchema.parse(value)
       if (latest.current === read) { setDocument(parsed); setDocumentError('') }
     } catch (cause) {
       if (latest.current === read) {
-        setDocument(undefined)
+        if (cause instanceof Error && 'statusCode' in cause && (cause.statusCode === 401 || cause.statusCode === 403 || cause.statusCode === 404)) {
+          setDocument(undefined)
+        }
         setDocumentError(cause instanceof Error ? cause.message : String(cause))
       }
     }
   }, [host, path])
   useEffect(() => {
-    setDocument(undefined)
-    void refresh()
+    if (seededScope.current?.host !== host || seededScope.current.path !== path) {
+      seededScope.current = undefined
+      setDocument(undefined)
+      void refresh()
+    }
     const unsubscribe = host.subscribeRefresh(() => void refresh())
     return () => { latest.current++; unsubscribe() }
   }, [host, refresh])
@@ -147,7 +152,7 @@ function Today({ host, documentPath, route, initialDocument, colorScheme }: Dash
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} deviceStates={sheet?.states} device={device}
+      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
       busy={busy} action={perform} deviceAction={deviceAction} />
   }
   function onPaint(_width: number, height: number) {

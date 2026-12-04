@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { Image, Pressable, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import React, { useRef, useState } from 'react'
+import { Image, Platform, Pressable, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Plus, ChevronRight, CircleCheck } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -14,6 +14,7 @@ interface Props {
   styles: DashboardLayout['styles']
   ink: Ink
   origin: string
+  embeddingOrigin?: string
   deviceStates?: NotificationSheet['states']
   device?: DeviceSnapshot
   busy: boolean
@@ -47,7 +48,6 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
 export function Layout(props: Props) {
   const { node, styles, ink, device, deviceStates, busy } = props
   const [width, setWidth] = useState(0)
-  const [menuOpen, setMenuOpen] = useState(false)
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
   const frame = nativeStyle(s, ink)
@@ -81,7 +81,7 @@ export function Layout(props: Props) {
       position: 'absolute', top: 0, left: 0, width: viewport, height: viewport / s.image_ratio,
       transformOrigin: 'top left', transform: [{ scale: width / viewport }],
     } : { width: '100%', height: '100%' }}>
-      <WebsitePreview embeddingOrigin={props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
+      <WebsitePreview embeddingOrigin={props.embeddingOrigin ?? props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
     </View>
     const previewStyle = [frame, { overflow: 'hidden' } as const]
     if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!)}>
@@ -91,8 +91,10 @@ export function Layout(props: Props) {
   }
   if (node.kind === 'grid') {
     const gap = s.gap ?? 0
-    const columns = width < (s.single_column_below ?? 0) ? 1 : Math.max(1, Math.floor((width + gap) / ((s.min_column_width ?? width) + gap)))
-    const cellWidth = columns === 1 ? width : Math.min(s.max_column_width ?? width, (width - (columns - 1) * gap) / columns)
+    const availableWidth = Math.max(0, width - 2 * ((s.padding_x ?? 0) + (s.border_width ?? 0)))
+    const columns = !availableWidth || availableWidth < (s.single_column_below ?? 0) ? 1
+      : Math.max(1, Math.floor((availableWidth + gap) / ((s.min_column_width ?? availableWidth) + gap)))
+    const cellWidth = columns === 1 ? availableWidth : Math.min(s.max_column_width ?? availableWidth, (availableWidth - (columns - 1) * gap) / columns)
     return <View {...aria} onLayout={e => setWidth(e.nativeEvent.layout.width)} style={[frame, { flexDirection: 'row', flexWrap: 'wrap' }]}>
       {node.children?.map(child => <View key={child.id} style={{ width: cellWidth || '100%' }}>{renderChild(child)}</View>)}</View>
   }
@@ -100,14 +102,35 @@ export function Layout(props: Props) {
     ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
     : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
-  if (node.kind === 'menu') return <View style={{ alignItems: 'flex-end' }}>
-    <Pressable {...aria} role="button" accessibilityState={{ expanded: menuOpen }}
-      style={frame} onPress={() => setMenuOpen(value => !value)}>{children}</Pressable>
-    {menuOpen && node.options?.map(option => <Pressable key={option.label} role="menuitem"
-      onPress={() => { setMenuOpen(false); props.action(option.action) }} style={{ padding: 10, backgroundColor: ink.card }}>
-      <Text style={{ color: ink.text }}>{option.label}</Text></Pressable>)}</View>
+  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{children}</ActionDisclosure>
   if (node.action) return <Pressable {...aria} role={node.role ?? 'button'} disabled={busy}
     style={layout} onPress={() => props.action(node.action!)}>{children}</Pressable>
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
   return <View {...aria} style={layout}>{children}</View>
+}
+
+function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'node' | 'ink' | 'action'> & {
+  frame: ViewStyle; children: React.ReactNode
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
+  function dismiss() {
+    setExpanded(false)
+    trigger.current?.focus()
+  }
+  return <View style={{ alignItems: 'flex-end' }} onAccessibilityEscape={dismiss} {...(Platform.OS === 'web' && {
+    onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+      if (expanded && event.nativeEvent.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        dismiss()
+      }
+    },
+  })}>
+    <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button"
+      accessibilityState={{ expanded }} style={frame} onPress={() => setExpanded(value => !value)}>{children}</Pressable>
+    {expanded && node.options?.map(option => <Pressable key={option.label} role="button"
+      onPress={() => { dismiss(); action(option.action) }} style={{ padding: 10, backgroundColor: ink.card }}>
+      <Text style={{ color: ink.text }}>{option.label}</Text></Pressable>)}
+  </View>
 }

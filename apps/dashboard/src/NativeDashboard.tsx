@@ -73,7 +73,7 @@ function connect({ hostId, apiBaseUrl, language, calendarModeSelection }: Native
       const waiter = pending.get(message.id)
       if (!waiter) return
       pending.delete(message.id)
-      if (typeof message.error === 'string') waiter.reject(new Error(message.error))
+      if (typeof message.error === 'string') waiter.reject(Object.assign(new Error(message.error), { statusCode: message.statusCode }))
       else waiter.resolve(message.value)
     })
     return () => {

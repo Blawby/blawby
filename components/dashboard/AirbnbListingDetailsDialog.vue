@@ -15,6 +15,10 @@
       <h3 class="text-base font-semibold text-highlighted">{{ group.title }}</h3>
       <UFormField v-for="field in group.fields" :key="field" :label="DETAIL_FIELD_TITLES[field]">
         <USelectMenu v-if="field === 'timezone'" v-model="values.timezone" :items="timezones" value-key="value" :placeholder="$t('cms.choose')" class="w-full" />
+        <template v-else-if="field === 'assigned_member_id'">
+          <p v-if="membersError" role="alert" class="text-sm text-error">{{ getErrorMessage(membersError, $t('cms.team_members_could_not_be_loaded')) }}</p>
+          <USelect v-else v-model="values.assigned_member_id" :items="memberItems" :loading="!members" :placeholder="members ? $t('cms.choose_a_team_member') : $t('cms.loading_team_members')" class="w-full" />
+        </template>
         <UInput v-else v-model="values[field]" :type="field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'" :autocapitalize="field === 'email' ? 'none' : field === 'country' ? 'characters' : 'words'" class="w-full" />
       </UFormField>
     </section>
@@ -34,6 +38,7 @@
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import { DETAIL_FIELD_TITLES, type DetailField } from '~/shared/airbnb-import'
 import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+import { getErrorMessage } from '~/utils/errors'
 const { t } = useI18n()
 
 
@@ -69,10 +74,17 @@ watch(() => [props.details, props.entered] as const, ([details, entered]) => {
 
 const LOCATION_FIELDS: DetailField[] = ['country', 'state', 'city', 'address', 'zipCode', 'timezone']
 const CONTACT_FIELDS: DetailField[] = ['email', 'phone']
+const TEAM_FIELDS: DetailField[] = ['assigned_member_id']
 const groups = computed(() => [
   { get title() { return t('cms.location') }, fields: LOCATION_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
   { get title() { return t('cms.contact') }, fields: CONTACT_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
+  { get title() { return t('cms.team') }, fields: TEAM_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
 ].filter(group => group.fields.length))
+
+// Airbnb never says who looks after a home, so the host names the member from the business's team.
+const organizationId = useDashboardOrganizationId()
+const { data: members, error: membersError } = useMemberSchedulingList(() => props.details.missing_fields.includes('assigned_member_id') ? organizationId : null, true)
+const memberItems = computed(() => (members.value?.members ?? []).map(member => ({ label: member.name, value: member.id })))
 
 const timezones = TIMEZONE_OPTIONS.map(zone => ({ value: zone, label: timezoneLabel(zone) }))
 

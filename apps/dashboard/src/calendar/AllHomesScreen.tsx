@@ -168,8 +168,8 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
       home={home.internal_name} reserved={labels.held} neutral={colors.secondary} neutralText={colors.background}
       open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
       onBlur={() => blurStay(bar.stay.booking_id)} />)}</View>
-    <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight - StyleSheet.hairlineWidth,
-      backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
+    <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
+      borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
       <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={homeMinimum} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
         <View style={[styles.cover, { backgroundColor: colors.border }]}>

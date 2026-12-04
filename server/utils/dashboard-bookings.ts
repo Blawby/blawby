@@ -429,18 +429,24 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
   const location = !productId && locationId ? calendarLocationQuery(locationId) : null
   const activeHomes = stayCalendarHomeIds({ productId: null })
-  const setup = ids ? null : prepareChannexStatus({ sql: `CASE WHEN
-    ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)}
-    AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ integrations: ['update'] }))}
-    AND (SELECT vertical FROM organization WHERE id = ${BATCH_VIEWER.organization}) = 'lodging'
-    AND NOT EXISTS (${activeHomes.query})
-    THEN ${BATCH_VIEWER.organization} END` })
+  // The setup link uses the stored connection state. Airbnb Integrations verifies the channel.
+  const setup = ids ? null : {
+    query: `SELECT EXISTS (
+      SELECT 1 FROM channex_connections WHERE organization_id = workspace.id AND status <> 'not_connected'
+    ) AS started
+    FROM organization workspace
+    WHERE workspace.id = ${BATCH_VIEWER.organization} AND workspace.vertical = 'lodging'
+      AND ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)}
+      AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ integrations: ['update'] }))}
+      AND NOT EXISTS (${activeHomes.query})`,
+    params: activeHomes.params,
+  }
   const source = preloaded?.slug === slug && !ids && !preloaded.calendar.modes.some(mode => mode.id === 'all_homes')
     ? { ...await getDashboardMemberContext(event, { organizationSlug: slug }), rows: null }
     : await readDashboardMemberResources(event, { slug }, [capabilities.query,
         ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
         ...(location ? [location] : []),
-        ...(setup?.queries ?? []),
+        ...(setup ? [setup] : []),
       ])
   const { env, organization, rows, session } = source
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
@@ -460,9 +466,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const settings = new URLSearchParams({ ...filters, ...(from ? { from } : {}) })
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, `cms.${key}`)
-  const setupRows = setup && rows ? rows.slice(-setup.queries.length) : null
-  const connection = setupRows?.at(-1)?.results.length
-    ? await new ChannexConnection(env.DB, env, organization.id, organization.userId).status(setup!.read(setupRows)) : null
+  const airbnbSetup = (setup ? rows?.at(-1)?.results[0] : undefined) as { started: 0 | 1 } | undefined
   const today = localDateAt(new Date(), timezone)
   const all_homes = {
     organization_id: organization.id,
@@ -474,8 +478,8 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
       empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
       error_label: text('bookings_could_not_be_searched'), more_label: text('more_bookings'),
     },
-    ...(connection ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
-      label: text(connection.status === 'not_connected' ? 'continue_with_airbnb' : 'airbnb_sync') } } : {}),
+    ...(airbnbSetup ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
+      label: text(airbnbSetup.started === 1 ? 'airbnb_sync' : 'continue_with_airbnb') } } : {}),
     viewport: {
       endpoint: BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'nights', view: 'all_homes', ...filters }),
       anchor: from ?? today,

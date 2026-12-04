@@ -113,7 +113,7 @@ jobs:
         with:
           name: dashboard-screenshots
           path: |
-            test-results/**/notification-offer.png
+            test-results/**/inbox-desktop.png
             test-results/**/today-*.png
             test-results/**/calendar-phone.png
           retention-days: 14

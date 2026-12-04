@@ -3,7 +3,7 @@ import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { openTenantPage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
 
-test('a signed-in reader sees an empty inbox until a message arrives and loses workspace inbox access when removed', async ({ browser, playwright, baseURL }) => {
+test('a signed-in reader sees an empty inbox until a message arrives and loses workspace inbox access when removed', async ({ browser, playwright, baseURL }, testInfo) => {
   test.setTimeout(90_000)
   test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates and removes an isolated local workspace')
   const origin = baseURL!
@@ -55,6 +55,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
       const listRow = page.getByTestId(`inbox-open:${conversationId}`)
       await expect(listRow).toContainText(message)
+      await page.screenshot({ path: testInfo.outputPath('inbox-desktop.png') })
       const offlineClosed = socket.waitForEvent('close')
       await page.context().setOffline(true)
       await offlineClosed

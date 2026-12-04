@@ -403,7 +403,13 @@ const allHomesParams = computed(() => {
   return query
 })
 const allHomesPath = computed(() => '/api/dashboard/bookings/calendar?' + allHomesParams.value)
-const allHomesInitial = computed(() => allHomesParams.value.size === 2 ? props.calendarScope : undefined)
+const initialCalendarScope = shallowRef(props.calendarScope)
+watch([allHomesPath, interfaceLocale, view], () => { initialCalendarScope.value = undefined }, { flush: 'sync' })
+const allHomesInitial = computed(() => {
+  const scope = initialCalendarScope.value
+  return allHomesParams.value.size === 2 && isRecord(scope) && isRecord(scope.all_homes)
+    && scope.all_homes.organization_id === organizationId ? scope : undefined
+})
 
 const searchLabel = computed(() => view.value === 'homes' ? t('cms.search_homes') : view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
 const routeMonth = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : null
@@ -884,6 +890,7 @@ watch(openDay, (date) => {
 }, { immediate: true })
 if (realtime) {
   watch(realtime.event, event => {
+    if (event?.type === 'access.changed') initialCalendarScope.value = undefined
     if (event?.type === 'stay.changed' || event?.type === 'nights.changed') void resetMonths()
   })
   watch(realtime.reconnectEpoch, epoch => { if (epoch > 0) void resetMonths() })

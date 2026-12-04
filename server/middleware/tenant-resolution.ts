@@ -558,7 +558,10 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {
       todayPresentation.notificationOffers = !session.session.impersonatedBy
-      await readDashboardTodayDocument(event, slug, () => today.read([viewerResult!, ...panelRows]))
+      await readDashboardTodayDocument(event, slug, {
+        session_id: session.session.id,
+        read: () => today.read([viewerResult!, ...panelRows]),
+      })
     }
     if (connections && (viewer as { organization_wide: number }).organization_wide === 1) {
       await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))

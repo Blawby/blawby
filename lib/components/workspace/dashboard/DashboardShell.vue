@@ -182,7 +182,7 @@ onMounted(() => {
   // Billing resumes signed in: honor the analytics choice made while signed out.
   void reconcileAnalyticsConsent().catch(error => nuxtApp.callHook('vue:error', error, null, 'analytics-consent-reconciliation'))
   // Like the app on launch: a browser already receiving push registers with this session.
-  watch(() => sessionData.value?.session.id, () => void pushSubscription.resume(), { immediate: true })
+  watch(() => sessionData.value?.session.id, () => pushSubscription.resume(), { immediate: true })
 })
 // The dashboard-context middleware has loaded the route's organization context
 // before the route arrives here, so a scope change keeps the previous screen

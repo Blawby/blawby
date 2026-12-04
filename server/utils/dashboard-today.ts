@@ -12,11 +12,19 @@ import { executeBatch, type BatchQuery } from '~/server/db'
 import { membershipBySlugQuery } from '~/server/utils/member-access'
 import { dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 
-export function readDashboardTodayDocument(event: H3Event, orgSlug: string, preloaded?: () => ReturnType<ReturnType<typeof prepareToday>['read']>) {
+type TodayRead = Awaited<ReturnType<ReturnType<typeof prepareToday>['read']>>
+
+function sessionDocument(document: TodayRead['document'], session_id: string) {
+  return document && { ...document, session_id }
+}
+
+export function readDashboardTodayDocument(event: H3Event, orgSlug: string, preloaded?: { session_id: string; read: () => Promise<TodayRead> }) {
   return oncePerRequest(event, `dashboard-today:${orgSlug}:${applicationLocale(event)}`, async () => {
-    const read = preloaded ? await preloaded() : await readDashboardToday(event, orgSlug, true)
-    if (!read.document) throw new Error('The Today page has no screen document')
-    return finalizeRequestMetrics(event, 'dashboard-today', read.document)
+    const document = preloaded
+      ? sessionDocument((await preloaded.read()).document, preloaded.session_id)
+      : (await readDashboardToday(event, orgSlug, true)).document
+    if (!document) throw new Error('The Today page has no screen document')
+    return finalizeRequestMetrics(event, 'dashboard-today', document)
   })
 }
 
@@ -47,5 +55,5 @@ export async function readDashboardToday(event: H3Event, orgSlug?: string, rende
   plan ??= prepare(session.user.id)
   presentation.notificationOffers = !session.session.impersonatedBy
   const today = await plan.read(auth.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read Today' }))
-  return finalizeRequestMetrics(event, 'dashboard-today', today)
+  return finalizeRequestMetrics(event, 'dashboard-today', { ...today, document: sessionDocument(today.document, session.session.id) })
 }

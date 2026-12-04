@@ -11,6 +11,7 @@
 
 <script setup lang="ts">
 import ExpoDashboardHost from './ExpoDashboardHost.client.vue'
+import { z } from 'zod'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '~/shared/today-screen'
 
 const props = defineProps<{ documentPath: string; orgSlug?: string }>()
@@ -18,6 +19,7 @@ const route = useRoute()
 const origin = useRequestURL().origin
 const event = useRequestEvent()
 const requestedPath = props.documentPath
+const initialRoute = route.fullPath
 const key = 'expo-dashboard:' + requestedPath
 // Keep the initial read tied to this URL and this page navigation; history and workspace
 // changes use the authenticated browser host and its current session.
@@ -25,10 +27,9 @@ const { data: initial, error } = await useAsyncData(key, async () => {
   const provider = event?.context.dashboardDocumentProvider as { today(slug: string): Promise<unknown> } | undefined
   const value: unknown = import.meta.server && props.orgSlug && provider ? await provider.today(props.orgSlug)
     : await applicationFetch(requestedPath, { validate: isRecord })
-  return todayScreenResponseSchema.parse(value)
+  return todayScreenResponseSchema.extend({ session_id: z.string().min(1) }).parse(value)
 }, { getCachedData: (id, app) => app.isHydrating ? app.payload.data[id] : undefined })
 if (error.value) throw error.value
-const initialRoute = route.fullPath
 const firstRead = computed(() => props.documentPath === requestedPath && route.fullPath === initialRoute ? initial.value ?? undefined : undefined)
 let markup = ''
 if (import.meta.server && initial.value) {

@@ -52,7 +52,7 @@ const host: DashboardHost = {
   },
   subscribeDevice(fn) { return watch(snapshot, fn) },
   subscribeRefresh(fn) {
-    const stop = watch(invalidations.event, event => { if (event && businessChanged(event)) fn() })
+    const stop = watch(invalidations.event, event => { if (event && event.type !== 'access.changed' && businessChanged(event)) fn() })
     const stopReconnect = watch(invalidations.reconnectEpoch, epoch => { if (epoch > 0) fn() })
     const resume = () => { if (document.visibilityState === 'visible') fn() }
     window.addEventListener('focus', resume)
@@ -63,13 +63,24 @@ const host: DashboardHost = {
 onMounted(() => {
   let initialDocument = props.initialDocument
   const initialPath = props.documentPath
-  const stop = watch(() => [props.screen, props.documentPath, locale.value, session.value.data?.session.id] as const, (_, __, cleanup) => {
-    if (!surface.value || !session.value.data?.session.id) return
+  const initialLocale = locale.value
+  const initialScreen = props.screen
+  const accessRevision = ref(0)
+  function revoke() {
+    initialDocument = undefined
+    accessRevision.value++
+  }
+  watch(invalidations.event, event => { if (event?.type === 'access.changed') revoke() }, { flush: 'sync' })
+  watch(invalidations.accessEnded, revoke, { flush: 'sync' })
+  const activeSession = computed(() => session.value.isPending ? undefined : session.value.data?.session.id)
+  const stop = watch([() => props.screen, () => props.documentPath, locale, activeSession, accessRevision], ([screen, documentPath, language, sessionId], _, cleanup) => {
+    if (!surface.value || !sessionId) return
     const root = createDashboardRoot(surface.value)
-    const first = initialPath === props.documentPath ? initialDocument : undefined
+    const first = initialScreen === screen && initialPath === documentPath && initialLocale === language && isRecord(initialDocument)
+      && initialDocument.session_id === sessionId ? initialDocument : undefined
     initialDocument = undefined
     const stopRender = watchEffect(() => root.render({
-      screen: props.screen, documentPath: props.documentPath, initialDocument: first, host,
+      screen, documentPath, initialDocument: first, host,
       route: route.fullPath, colorScheme: colorMode.value === 'dark' ? 'dark' : 'light',
     }))
     cleanup(() => { stopRender(); root.unmount() })

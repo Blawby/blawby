@@ -415,7 +415,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
         ...(location ? [location] : []),
         ...(setup?.queries ?? []),
       ])
-  const { env, organization, rows } = source
+  const { env, organization, rows, session } = source
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const calendar = rows ? capabilities.read(rows[0]!) : preloaded!.calendar
   if (ids && rows && !rows[1]!.results.length && (!location || !rows[2]!.results.length)) {
@@ -462,5 +462,5 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
     ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
     ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
   } satisfies HomeCalendarViewport
-  return { ...base, all_homes }
+  return { ...base, all_homes, session_id: session.session.id }
 }

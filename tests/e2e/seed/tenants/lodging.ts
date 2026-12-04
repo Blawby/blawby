@@ -1,8 +1,9 @@
 import { E2E_ADMIN_ID } from '../../../../config/development-auth-fixtures.ts'
 import { addLocalDays, localDateAt } from '../../../../utils/timezone.ts'
+import type { SeedClient } from '../client.ts'
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
-import { alwaysOpen, recordProduct, seedLocation, toolFor, type Tool } from './common.ts'
+import { alwaysOpen, recordProduct, seedLocation, seedMedia, toolFor, type Tool } from './common.ts'
 
 export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenant> {
   const { owner, tenant, location_id } = await createTenant({
@@ -27,9 +28,23 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
       })
       recordProduct(tenant, `cabin-${cabin}`, product)
     }
+    await seedLodgingPhotos(owner, tenant)
     await seedLodgingReservations(tool, tenant)
     return tenant
   } finally { await owner.dispose() }
+}
+
+export async function seedLodgingPhotos(owner: SeedClient, tenant: SeedTenant) {
+  const first = tenant.products['cabin-01']!
+  const last = tenant.products['cabin-64']!
+  const room = await seedMedia(owner, tenant, 'cabin-room', 'room.avif', 'Cabin interior')
+  const venue = await seedMedia(owner, tenant, 'cabin-grounds', 'venue.avif', 'Cabin grounds')
+  const tool = toolFor(owner, tenant)
+  await tool('set_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'image' }, asset_id: room.id })
+  await tool('attach_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'gallery' }, asset_id: venue.id })
+  for (const asset of [venue, room]) {
+    await tool('attach_media', { placement: { owner_type: 'product', owner_id: last.id, slot: 'gallery' }, asset_id: asset.id })
+  }
 }
 
 function coveCabinNightlyPrice(cabin: string) {

@@ -16,10 +16,10 @@
         </SiteLogo>
       </NuxtLink>
 
-      <nav data-tenant-critical-nav class="hidden min-w-0 items-center justify-center-safe gap-1 whitespace-nowrap font-semibold uppercase lg:flex" :class="{ 'overflow-x-auto': !hasGroups }" :aria-label="navAriaLabel">
+      <nav data-tenant-critical-nav class="hidden min-w-0 items-center justify-center-safe gap-1 whitespace-nowrap font-semibold tenant-nav-casing lg:flex" :class="{ 'overflow-x-auto': !hasGroups }" :aria-label="navAriaLabel">
         <template v-for="item in navigation.header" :key="item.label">
           <div v-if="isNavigationGroup(item)" class="group relative">
-            <button type="button" class="flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold uppercase text-muted transition hover:bg-muted hover:text-default focus-visible:bg-muted" aria-haspopup="true">
+            <button type="button" class="flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold tenant-nav-casing text-muted transition hover:bg-muted hover:text-default focus-visible:bg-muted" aria-haspopup="true">
               {{ item.label }}
               <UIcon name="i-lucide-chevron-down" class="size-3.5 transition-transform group-hover:rotate-180 group-focus-within:rotate-180" aria-hidden="true" />
             </button>

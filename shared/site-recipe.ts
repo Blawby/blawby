@@ -11,8 +11,10 @@ export const SITE_RECIPE_OPTIONS = {
   button_color: ['action', 'accent'],
   heading_casing: ['uppercase', 'none'],
   heading_weight: ['regular', 'bold'],
+  heading_size: ['large', 'compact'],
   heading_color: ['action', 'text'],
   chrome_tone: ['light', 'dark'],
+  nav_casing: ['uppercase', 'none'],
 } as const
 
 export type SiteRecipeKey = keyof typeof SITE_RECIPE_OPTIONS
@@ -27,8 +29,10 @@ export const SITE_RECIPE_DESCRIPTIONS: Record<SiteRecipeKey, string> = {
   button_color: "Button fill: action (the palette's action color) or accent (the palette's accent color).",
   heading_casing: 'Display heading casing: uppercase or none (natural case).',
   heading_weight: 'Display heading weight: regular (light and open) or bold (heavy and tight).',
+  heading_size: 'Section heading size: large (display-sized) or compact (about half, for dense pages).',
   heading_color: "Heading and name color: action (the palette's action color) or text (the palette's text color).",
   chrome_tone: "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section).",
+  nav_casing: 'Header link casing: uppercase or none (natural case).',
 }
 
 export function isSiteRecipeKey(key: string): key is SiteRecipeKey {
@@ -91,6 +95,14 @@ export function siteRecipeStyle(recipe?: SiteRecipe): Record<string, string> {
   } else if (recipe.heading_weight === 'regular') {
     style['--site-display-weight'] = '400'
   }
+
+  if (recipe.heading_size === 'compact') {
+    style['--site-display-lg-size'] = 'clamp(36px, 4.5vw, 56px)'
+    style['--site-display-md-size'] = 'clamp(26px, 2.8vw, 34px)'
+    style['--site-display-sm-size'] = 'clamp(20px, 2.2vw, 26px)'
+  }
+
+  if (recipe.nav_casing === 'none') style['--site-nav-transform'] = 'none'
 
   // The light-mode heading color; a dark section or dark mode keeps its own text color.
   if (recipe.heading_color === 'text') style['--site-heading-light'] = 'var(--site-text-light)'

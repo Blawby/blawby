@@ -149,7 +149,7 @@
 
 .tenant-display-lg {
   font-family: var(--font-heading);
-  font-size: clamp(56px, 7.5vw, 104px);
+  font-size: var(--site-display-lg-size, clamp(56px, 7.5vw, 104px));
   font-weight: var(--site-display-weight, 400);
   letter-spacing: var(--site-display-tracking, -0.02em);
   line-height: 1.02;
@@ -158,7 +158,7 @@
 
 .tenant-display-md {
   font-family: var(--font-heading);
-  font-size: clamp(40px, 5vw, 64px);
+  font-size: var(--site-display-md-size, clamp(40px, 5vw, 64px));
   font-weight: var(--site-display-weight, 400);
   letter-spacing: var(--site-display-tracking, -0.015em);
   line-height: 1.05;
@@ -167,7 +167,7 @@
 
 .tenant-display-sm {
   font-family: var(--font-heading);
-  font-size: clamp(28px, 3.5vw, 40px);
+  font-size: var(--site-display-sm-size, clamp(28px, 3.5vw, 40px));
   font-weight: var(--site-display-weight, 400);
   letter-spacing: var(--site-display-tracking, -0.01em);
   line-height: 1.1;
@@ -175,6 +175,9 @@
 }
 
 .tenant-italic { font-style: italic; }
+
+/* The header's links follow the site's link casing. */
+.tenant-nav-casing { text-transform: var(--site-nav-transform, uppercase); }
 
 .tenant-eyebrow {
   font-size: 12px;

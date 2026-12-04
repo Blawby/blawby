@@ -45,7 +45,7 @@
     <div :class="gridView ? ['flex min-h-0 flex-1 flex-col py-4 sm:py-6', dashboardGutterClass] : undefined">
       <UAlert v-if="offeringsError" class="mb-6" color="error" variant="soft" :title="$t('cms.offerings_could_not_be_loaded')" :description="offeringsError" />
       <!-- Calendar chooses bookings or one offering's availability; Location narrows that scope. -->
-      <div v-if="!personalScope && view !== 'homes'" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
+      <div v-if="!personalScope" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
         <!-- One offering's availability goes back to the whole calendar. -->
         <UButton v-if="sessionProduct" :label="$t('cms.calendar')" icon="i-lucide-arrow-left" color="neutral" variant="outline" class="h-10 rounded-full" :to="`/dashboard/${route.params.org_slug}/calendar`" />
         <!-- Every home is its own location, so the Homes view narrows by city instead. -->
@@ -399,7 +399,6 @@ const allHomesParams = computed(() => {
     : typeof route.query.date === 'string' ? route.query.date
       : typeof route.query.month === 'string' ? route.query.month + '-01' : undefined
   if (from) query.set('from', from)
-  if (typeof route.query.q === 'string' && route.query.q.trim()) query.set('q', route.query.q)
   return query
 })
 const allHomesPath = computed(() => '/api/dashboard/bookings/calendar?' + allHomesParams.value)
@@ -411,12 +410,12 @@ const allHomesInitial = computed(() => {
     && scope.all_homes.organization_id === organizationId ? scope : undefined
 })
 
-const searchLabel = computed(() => view.value === 'homes' ? t('cms.search_homes') : view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
+const searchLabel = computed(() => view.value === 'homes' ? t('cms.search') : view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
 const routeMonth = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : null
 const routeDay = typeof route.params.day === 'string' ? route.params.day : null
-const routeDate = props.sessionProduct && typeof route.query.date === 'string' ? route.query.date : null
+const routeDate = typeof route.query.date === 'string' ? route.query.date : null
 const shownMonth = shallowRef<CalendarDate>(routeDay ? parseDate(routeDay).set({ day: 1 }) : routeMonth ? firstOf(routeMonth) : routeDate ? parseDate(routeDate).set({ day: 1 }) : todayDate.set({ day: 1 }))
-const shownYear = ref(shownMonth.value.year)
+const shownYear = computed(() => shownMonth.value.year)
 const monthKey = computed(() => monthKeyOf(shownMonth.value))
 
 const viewItems = computed(() => [
@@ -641,7 +640,7 @@ const itemsByDay = computed(() => {
 })
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
 function setSearch(value: string | number) {
-  void router.replace({ query: { ...route.query, q: String(value ?? '').trim() || undefined } })
+  void router.replace({ query: { ...route.query, q: String(value ?? '') || undefined } })
 }
 function itemsOn(dayKey: string): CalendarItem[] {
   const items = itemsByDay.value.get(dayKey) ?? []
@@ -665,7 +664,7 @@ const finding = ref(false)
 async function openFoundBooking(booking: FoundBooking, event: MouseEvent): Promise<void> {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
   event.preventDefault()
-  await router.replace({ path: route.path, query: { ...route.query, q: undefined, date: booking.day, month: booking.day.slice(0, 7) } })
+  await router.replace({ path: route.path, query: { ...route.query, q: undefined, from: undefined, date: booking.day, month: booking.day.slice(0, 7) } })
   await navigateTo(bookingEditorPath(String(route.params.org_slug), booking.booking_id))
 }
 async function findBookings(q: string, offset: number): Promise<void> {
@@ -724,15 +723,10 @@ function openDayAt(dayKey: string): void {
 }
 
 function step(direction: 1 | -1): void {
-  if (view.value === 'year') {
-    shownYear.value += direction
-    return
-  }
-  shownMonth.value = shownMonth.value.add({ months: direction })
+  shownMonth.value = shownMonth.value.add(view.value === 'year' ? { years: direction } : { months: direction })
 }
 function goToToday(): void {
   shownMonth.value = todayDate.set({ day: 1 })
-  shownYear.value = todayDate.year
 }
 // A month chosen from the year opens the month view on it.
 function openMonth(key: string): void {
@@ -841,7 +835,6 @@ if (organizationId) provide(calendarSessionsKey, {
     const next = parseDate(date)
     view.value = 'month'
     shownMonth.value = next.set({ day: 1 })
-    shownYear.value = next.year
     await nextTick()
     // Invalidate old reads; an explicit native signal also prevents the shared
     // transport from coalescing this required readback with a pre-write GET.
@@ -873,9 +866,12 @@ if (initialKeys.length && (import.meta.server || app.isHydrating) && !props.pers
 }
 
 // The URL says which view and which month; the data follows the period.
-watch([view, monthKey, shownYear], () => {
+watch([view, monthKey], ([, month], [, previousMonth]) => {
   if (selecting.value) stopSelecting()
-  void router.replace({ query: { ...route.query, view: view.value === 'month' && defaultView === 'month' ? undefined : view.value, month: monthKey.value === monthKeyOf(todayDate) ? undefined : monthKey.value, from: gridView.value ? route.query.from : undefined } })
+  void router.replace({ query: { ...route.query, view: view.value === 'month' && defaultView === 'month' ? undefined : view.value,
+    month: month === monthKeyOf(todayDate) ? undefined : month,
+    date: month === previousMonth ? route.query.date : undefined,
+    from: gridView.value && month === previousMonth ? route.query.from : undefined } })
   void ensureLoaded(neededKeys())
 })
 

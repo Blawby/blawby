@@ -14,14 +14,15 @@ name: Issue state
 # The project board is a lens on this: one Auto-add rule plus a saved view per
 # label. Nothing in this workflow touches the board.
 #
-# pull_request_target (not pull_request) is used so pull requests from forks get
-# a token that can write labels. This workflow never checks out or executes pull
-# request code; it only reads the title and body as text, passed through env.
+# GitHub blocks pull_request_target on public repositories by default
+# (https://gh.io/securely-using-pull_request_target), so this runs on
+# pull_request. Pull requests come from branches of this repository, whose
+# token holds the issues: write granted below.
 
 on:
   issues:
     types: [opened]
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited, ready_for_review]
 
 permissions:

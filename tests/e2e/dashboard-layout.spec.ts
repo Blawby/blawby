@@ -226,8 +226,27 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     viewport.after = { x: after.x, y: after.y }
     expect(Math.abs(after.x - before.x)).toBeLessThan(dayWidth)
     expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(rowHeight)
-    expect(errors).toEqual([])
     await page.screenshot({ path: testInfo.outputPath('calendar-cabin64-after-back.png') })
+
+    // Bring June's entire stay into view so its last night differs from the date shown on the bar.
+    await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
+    await page.mouse.wheel(-3 * dayWidth, 0)
+    const adjacentHome = tenant.products['cabin-63']
+    if (!adjacentHome) throw new Error('The lodging fixture is missing Cabin 63')
+    const nightInCabin63 = (date: string) => vertical.getByTestId(`night-${adjacentHome.id}-${date}`)
+    await expect(nightInCabin63(june.check_in_date)).toBeInViewport()
+    const lastNight = addLocalDays(june.check_out_date, -1)
+    const fromCell = nightInCabin63(lastNight)
+    await fromCell.press('ArrowDown')
+    await expect(stay).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(fromCell).toBeFocused()
+
+    await page.keyboard.press('Shift+ArrowLeft')
+    await expect(nightInCabin63(addLocalDays(lastNight, -1))).toBeFocused()
+    await page.keyboard.press('Shift+ArrowLeft')
+    await expect(page.getByText(`${addLocalDays(lastNight, -2)} – ${lastNight}`, { exact: true })).toBeVisible()
+    expect(errors).toEqual([])
   } finally {
     await testInfo.attach('calendar-viewport-reads.json', {
       body: JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2), contentType: 'application/json',

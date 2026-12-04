@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addLocalDays, calendarDayOffset, isValidCalendarDate } from '../../../../shared/calendar-date'
 import {
   homeCalendarWindowSchema,
-  type CalendarNight, type CalendarPresentation, type CalendarStay, type CalendarWindow,
+  type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarWindow,
   type HomeCalendarOperation, type HomeCalendarWindow,
 } from '../../../../shared/home-calendar-viewport'
 
@@ -13,8 +13,10 @@ export type {
   HomeCalendarOperation, HomeCalendarViewport, NightEditor,
 } from '../../../../shared/home-calendar-viewport'
 
+type DisplayNight = CalendarNight & { priceLabel: CalendarPriceLabel | null }
+
 export type CalendarRow = Omit<HomeCalendarWindow['homes'][number], 'nights'> & {
-  nights: ReadonlyMap<string, CalendarNight>
+  nights: ReadonlyMap<string, DisplayNight>
 }
 
 interface CalendarData {
@@ -80,6 +82,10 @@ function readCalendarPayload(input: unknown, window: CalendarWindow, root: strin
     }
     homes.add(home.product_id)
     if (editor && !withinDashboard(editor.to)) throw new Error('Unexpected calendar editor destination.')
+    const prices = payload.price_labels[home.currency]
+    if (nights.some(night => !night.booking_id && night.price_minor !== null && !prices?.[night.price_minor])) {
+      throw new Error('Missing calendar price label.')
+    }
   }
   const bookings = new Set<string>()
   for (const stay of payload.bookings) {
@@ -135,7 +141,7 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
   const rows = payload.homes.map(({ nights, ...entry }) => {
     const productId = entry.home.product_id
     const claimed = arrivals.get(productId)
-    const byDate = new Map<string, CalendarNight>()
+    const byDate = new Map<string, DisplayNight>()
     for (const [date, night] of previousRows.get(productId) ?? []) {
       if (!retainedDate(date)) continue
       const departure = departures.size && night.booking_id ? departures.get(night.booking_id) : undefined
@@ -144,7 +150,11 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
       if (released || claimed?.has(date)) invalidDates.add(date)
       else byDate.set(date, night)
     }
-    for (const night of nights) byDate.set(night.date, night)
+    const prices = payload.price_labels[entry.home.currency]
+    for (const night of nights) {
+      const priceLabel = !night.booking_id && night.price_minor !== null ? prices![night.price_minor]! : null
+      byDate.set(night.date, { ...night, priceLabel })
+    }
     return { ...entry, nights: byDate }
   })
 

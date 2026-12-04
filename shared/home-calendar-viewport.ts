@@ -73,9 +73,12 @@ const calendarHomeRow = z.object({
   home: calendarHome, currency_fraction_digits: z.int().min(0).max(3), nights: z.array(calendarNight), to: path, night_editor: nightEditor.optional(),
 })
 
+const calendarPriceLabel = z.object({ visible: z.string().min(1), spoken: z.string().min(1) })
+
 export const homeCalendarWindowSchema = calendarWindow.extend({
   homes: z.array(calendarHomeRow), bookings: z.array(calendarStay), manage: z.boolean(),
   calendar: z.object({ can_create_stay: z.boolean() }), presentation: calendarPresentationSchema,
+  price_labels: z.record(z.string().regex(/^[A-Z]{3}$/), z.record(z.string().regex(/^\d+$/), calendarPriceLabel)),
 })
 
 /** The upper bound is exclusive. */
@@ -86,6 +89,7 @@ export type HomeCalendarBookingSearch = z.infer<typeof homeCalendarBookingSearch
 export type HomeCalendarWindow = z.infer<typeof homeCalendarWindowSchema>
 export type CalendarHome = z.infer<typeof calendarHome>
 export type CalendarNight = z.infer<typeof calendarNight>
+export type CalendarPriceLabel = z.infer<typeof calendarPriceLabel>
 export type CalendarStay = z.infer<typeof calendarStay>
 export type CalendarPresentation = z.infer<typeof calendarPresentationSchema>
 export type NightEditor = z.infer<typeof nightEditor>

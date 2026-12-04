@@ -369,12 +369,36 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
     ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
   }
   if (window.unit === 'nights') {
-    const viewport = { ...inventory, bookings: stays } satisfies HomeCalendarWindow
-    return viewport
+    const viewport = { ...inventory, bookings: stays }
+    if (!window.coverPhotoOnly) return viewport
+    return { ...viewport, price_labels: calendarPriceLabels(homes, locale) } satisfies HomeCalendarWindow
   }
   return { ...inventory, bookings: [
     ...timedBookings(calendar.records.filter(record => !window.locationId || record.location_id === window.locationId), window), ...stays,
   ] }
+}
+
+function calendarPriceLabels(homes: HomeCalendarWindow['homes'], locale: string): HomeCalendarWindow['price_labels'] {
+  const labels: HomeCalendarWindow['price_labels'] = {}
+  const currencies = new Map<string, { visible: Intl.NumberFormat; spoken: Intl.NumberFormat }>()
+  for (const { home: { currency }, currency_fraction_digits: digits, nights } of homes) {
+    let format = currencies.get(currency)
+    if (!format) {
+      const options = { style: 'currency', currency, maximumFractionDigits: digits } as const
+      format = {
+        visible: new Intl.NumberFormat(locale, { ...options, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0 }),
+        spoken: new Intl.NumberFormat(locale, { ...options, currencyDisplay: 'name', minimumFractionDigits: digits }),
+      }
+      currencies.set(currency, format)
+    }
+    const prices = labels[currency] ??= {}
+    for (const { price_minor, booking_id } of nights) {
+      if (price_minor === null || booking_id || prices[price_minor]) continue
+      const major = price_minor / 10 ** digits
+      prices[price_minor] = { visible: format.visible.format(major), spoken: format.spoken.format(major) }
+    }
+  }
+  return labels
 }
 
 export async function dashboardBookingCalendar(event: H3Event, query: BookingListQuery & { view?: unknown; include_homes?: unknown; place_kind?: unknown }, orgSlug?: string) {

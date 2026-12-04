@@ -23,7 +23,6 @@ type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
 type Selected = { ids: string[]; start: string; end: string }
 type Column = { date: string; weekday: string; day: string; label: string; today: boolean }
-type NightPrice = { visible: string; spoken: string }
 const todayTintColor = '#38BDF8'
 // Only the originating session, workspace, and route can restore the pending Back destination.
 let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
@@ -93,7 +92,6 @@ type RowProps = {
   labelInset: { arrival: Animated.AnimatedInterpolation<number>; continuing: Animated.AnimatedInterpolation<number> }
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
   offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end'> | null
-  money: (amount: number, currency: string, digits: number) => NightPrice
   press: (row: CalendarRow, day?: string, stay?: CalendarStay) => void
   drag: (phase: 'start' | 'extend', row: CalendarRow, day: string) => void
   keyDown: (event: GridKeyEvent, row: CalendarRow, day: string, stay?: CalendarStay) => void
@@ -115,7 +113,7 @@ function NightValue({ value, minimum, strike, active, colors }: {
   </View>
 }
 
-const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, money, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
   const { home, nights } = row
   const picked = selected !== null
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
@@ -130,8 +128,7 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset
       continue
     }
     const blocked = night?.closed || night?.available === false
-    const price = night && !night.booking_id && night.price_minor !== null
-      ? money(night.price_minor, home.currency, row.currency_fraction_digits) : null
+    const price = night?.priceLabel
     const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== home.min_nights
       ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
     const blockedLabel = blocked ? (night?.closed ? labels.blocked : labels.held) : undefined
@@ -326,30 +323,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       day: format.day.format(instant), label: format.date.format(instant), today: date === document.today,
     }
   }), [firstDay, count, format, document.today])
-  const language = host.language
-  const money = useMemo(() => {
-    const currencies = new Map<string, { visible: Intl.NumberFormat; spoken: Intl.NumberFormat; amounts: Map<number, NightPrice> }>()
-    for (const { home, currency_fraction_digits: digits } of data.rows) {
-      const currency = home.currency
-      const key = currency + ':' + digits
-      if (currencies.has(key)) continue
-      const options = { style: 'currency', currency, maximumFractionDigits: digits } as const
-      currencies.set(key, {
-        visible: new Intl.NumberFormat(language, { ...options, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0 }),
-        spoken: new Intl.NumberFormat(language, { ...options, currencyDisplay: 'name', minimumFractionDigits: digits }),
-        amounts: new Map(),
-      })
-    }
-    return (amount: number, currency: string, digits: number) => {
-      const formatters = currencies.get(currency + ':' + digits)!
-      const cached = formatters.amounts.get(amount)
-      if (cached) return cached
-      const major = amount / 10 ** digits
-      const price = { visible: formatters.visible.format(major), spoken: formatters.spoken.format(major) }
-      formatters.amounts.set(amount, price)
-      return price
-    }
-  }, [data.rows, language])
   const left = homeWidth + first * cellWidth
   const bars = useMemo(() => staysInView(data.bookings, columns, cellWidth), [data.bookings, columns, cellWidth])
   const labelInset = useMemo(() => {
@@ -560,8 +533,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     <HomeRow row={item} columns={columns} bookings={data.bookings} bars={bars.get(item.home.product_id)} labelInset={labelInset} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
       offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
-      money={money} press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, data.bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, money, press, drag, keyDown, blurStay])
+      press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
+  ), [columns, data.bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [

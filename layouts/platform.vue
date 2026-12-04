@@ -18,6 +18,7 @@ import { formatPlatformTitle } from '~/utils/social-metadata'
 import '~/assets/css/platform-entry.css'
 
 const { fontPreset } = usePublicSiteBrand()
+const { locale } = useI18n()
 // The header and footer render Blawby's navigation from the shell, so it is read before they render.
 const shell = useOrganizationShellState()
 if (import.meta.server) await shell.ready
@@ -36,7 +37,7 @@ const section = computed(() => route.meta.articleCollection === 'docs' ? 'docs' 
 // Blawby's public pages have one theme: dark. It is rendered on the server
 // so a visitor never sees a light frame first.
 useHead(() => ({
-  htmlAttrs: { class: section.value === 'docs' ? 'dark platform-documentation' : 'dark', 'data-theme': 'dark', style: 'color-scheme: dark' },
+  htmlAttrs: { lang: locale.value, class: section.value === 'docs' ? 'dark platform-documentation' : 'dark', 'data-theme': 'dark', style: 'color-scheme: dark' },
   titleTemplate: (title) => formatPlatformTitle(title)
 }))
 </script>

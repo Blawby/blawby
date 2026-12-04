@@ -189,6 +189,14 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const [openingResponse] = await Promise.all([page.waitForResponse(isInventory), open(page, path)])
     const opening = await read(openingResponse)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
+    const pricedNight = firstHome?.nights.find(night => night.available && !night.booking_id && night.price_minor !== null)
+    if (!firstHome || pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night in the opening window')
+    const price = opening.payload.price_labels[firstHome.home.currency]?.[pricedNight.price_minor]
+    if (!price) throw new Error('The inventory is missing the displayed nightly price')
+    const cell = vertical.getByTestId(`night-${firstHome.home.product_id}-${pricedNight.date}`)
+    await expect(cell).toContainText(price.visible)
+    expect(await cell.getAttribute('aria-label')).toContain(price.spoken)
     const width = await horizontal.evaluate(element => element.clientWidth)
     const { day_column_width: dayWidth, home_column_width: homeWidth, row_height: rowHeight } = opening.payload.presentation
     const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)

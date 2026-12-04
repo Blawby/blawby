@@ -9,8 +9,9 @@
     :id="personalScope ? 'account-calendar' : 'org-calendar'"
     :title="sessionProduct?.name ?? $t('cms.calendar')"
     :fill="gridView"
+    :owns-header="view === 'homes'"
   >
-    <template #right>
+    <template v-if="view !== 'homes'" #right>
       <div class="flex items-center gap-1">
         <UButton v-if="!personalScope && !sessionProduct && canCreateStay" :label="$t('cms.add_stay')" icon="i-lucide-plus" :to="`/dashboard/${route.params.org_slug}/bookings/stay/new`" :disabled="Boolean(level.child.value)" />
         <UButton v-if="sessionProduct && !providerHours && canCreate" :label="$t('cms.add_availability')" icon="i-lucide-plus" :to="addAvailabilityTo" :disabled="Boolean(level.child.value)" />
@@ -42,15 +43,15 @@
     </template>
 
     <!-- A grid scrolls inside itself, so its day header and home column stay in view; the level fills the panel and pads its own rows. -->
-    <div :class="gridView ? ['flex min-h-0 flex-1 flex-col py-4 sm:py-6', dashboardGutterClass] : undefined">
+    <div :class="gridView ? ['flex min-h-0 flex-1 flex-col', view === 'places' && ['py-4 sm:py-6', dashboardGutterClass]] : undefined">
       <UAlert v-if="offeringsError" class="mb-6" color="error" variant="soft" :title="$t('cms.offerings_could_not_be_loaded')" :description="offeringsError" />
       <!-- Calendar chooses bookings or one offering's availability; Location narrows that scope. -->
-      <div v-if="!personalScope" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
+      <div v-if="!personalScope && view !== 'homes'" class="flex flex-wrap items-center gap-3" :class="gridView ? 'mb-4 sm:mb-8' : 'mb-8'">
         <!-- One offering's availability goes back to the whole calendar. -->
         <UButton v-if="sessionProduct" :label="$t('cms.calendar')" icon="i-lucide-arrow-left" color="neutral" variant="outline" class="h-10 rounded-full" :to="`/dashboard/${route.params.org_slug}/calendar`" />
         <!-- Every home is its own location, so the Homes view narrows by city instead. -->
         <DashboardLocationFilter v-if="!gridView" v-model="filters.locationId" :items="locationItems" :disabled="Boolean(level.child.value)" />
-        <!-- One search for every calendar: homes by name or address, places by name and where, bookings by who, what and where. -->
+        <!-- Places and agenda views share the cross-date booking search. -->
         <UInput :model-value="search" icon="i-lucide-search" :placeholder="searchLabel" :aria-label="searchLabel" :class="gridView ? 'min-w-0 flex-1 sm:w-72 sm:flex-none' : 'w-full sm:w-72'" :ui="{ base: 'rounded-full' }" @update:model-value="setSearch" />
         <UTooltip v-if="sessionProduct && physicalLocation" :text="$t('cms.repeating_times')">
           <UButton icon="i-lucide-settings" color="neutral" variant="soft" square class="size-10 justify-center rounded-full" :aria-label="$t('cms.schedule_settings')" :to="{ path: `/dashboard/${route.params.org_slug}/products/${sessionProduct.id}/booking/schedule`, query: { location_id: physicalLocation.id } }" />
@@ -101,7 +102,19 @@
         </div>
       </header>
 
-      <CalendarGrid v-if="view === 'homes' || view === 'places'" :key="view" :view="view" />
+      <ClientOnly v-if="view === 'homes'">
+        <ExpoDashboardHost
+          screen="all_homes"
+          :document-path="allHomesPath"
+          :initial-document="allHomesInitial"
+          :select-calendar-mode="selectCalendarMode"
+          class="min-h-0 flex-1"
+        />
+        <template #fallback>
+          <DashboardContentLoading :label="$t('cms.loading_calendar')" />
+        </template>
+      </ClientOnly>
+      <CalendarGrid v-else-if="view === 'places'" />
       <template v-else-if="view !== 'year'">
         <DashboardContentLoading v-if="month.status === 'loading'" :label="$t('cms.loading_month')" />
         <UAlert
@@ -301,7 +314,8 @@ export const calendarSessionsKey = Symbol('calendar-sessions') as InjectionKey<{
 </script>
 
 <script setup lang="ts">
-import type { CalendarCapabilities } from '~/shared/bookings'
+import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
+import type { DashboardHost } from '@blawby/dashboard/host'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { NuxtLink } from '#components'
 import { CalendarDate, getDayOfWeek, getLocalTimeZone, parseDate, today } from '@internationalized/date'
@@ -309,6 +323,7 @@ import AgendaRow from '~/lib/components/workspace/dashboard/AgendaRow.vue'
 import { dashboardGutterClass } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 import AgendaFilters from './AgendaFilters.vue'
 import CalendarGrid from './CalendarGrid.vue'
+import ExpoDashboardHost from './ExpoDashboardHost.client.vue'
 import { closureOnDate, getDateIntervals, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, localNow } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
@@ -329,6 +344,7 @@ const props = defineProps<{
   offeringsError?: string
   canCreateStay?: boolean
   capabilities?: CalendarCapabilities
+  calendarScope?: unknown
   hasHomes?: boolean
   /** The organization has restaurant locations, experiences or consultations: the Places grid's rows. */
   hasPlaces?: boolean
@@ -370,14 +386,49 @@ const VIEWS: Record<CalendarView, { label: string; icon: string }> = {
 const homesView = !props.personalScope && !props.sessionProduct && (props.capabilities?.modes.some(mode => mode.id === 'all_homes') ?? props.hasHomes)
 const placesView = computed(() => !props.personalScope && !props.sessionProduct && props.hasPlaces)
 // A business with homes opens on its multi-home grid, as Airbnb's and Hostaway's multi-calendars do; a view in the URL still wins.
-const view = ref<CalendarView>(route.query.view === 'list' || route.query.view === 'year' || (homesView && route.query.view === 'homes') || (placesView.value && route.query.view === 'places') ? route.query.view : props.capabilities?.default_mode === 'all_homes' || !props.capabilities && homesView ? 'homes' : 'month')
+const defaultView: CalendarView = props.capabilities?.default_mode === 'all_homes' || !props.capabilities && homesView ? 'homes' : 'month'
+function requestedView(): CalendarView {
+  const value = route.query.view
+  if (value === 'list' || value === 'month' || value === 'year' || value === 'homes' && homesView || value === 'places' && placesView.value) return value
+  return defaultView
+}
+const view = ref(requestedView())
+watch(() => route.query.view, () => { view.value = requestedView() })
+const selectCalendarMode: NonNullable<DashboardHost['selectCalendarMode']> = async (mode, date) => {
+  if (mode === 'all_homes') return
+  if (mode === 'homes') {
+    await router.push({ path: `/dashboard/${route.params.org_slug}/products`, query: { kind: 'stay', location_id: route.query.location_id } })
+    return
+  }
+  if (mode === 'places' && !placesView.value) throw new Error(t('cms.calendar_request_failed'))
+  shownMonth.value = parseDate(date).set({ day: 1 })
+  view.value = mode === 'bookings' ? 'list' : mode === 'availability' ? 'month' : 'places'
+}
 const gridView = computed(() => view.value === 'homes' || view.value === 'places')
-const searchLabel = computed(() => view.value === 'homes' ? t('cms.search_homes') : view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
+const allHomesParams = computed(() => {
+  const query = new URLSearchParams({ view: 'scope', org: String(route.params.org_slug) })
+  if (typeof route.query.location_id === 'string') query.set('location_id', route.query.location_id)
+  const from = typeof route.query.from === 'string' ? route.query.from
+    : typeof route.query.date === 'string' ? route.query.date
+      : typeof route.query.month === 'string' ? route.query.month + '-01' : undefined
+  if (from) query.set('from', from)
+  return query
+})
+const allHomesPath = computed(() => '/api/dashboard/bookings/calendar?' + allHomesParams.value)
+const initialCalendarScope = shallowRef(props.calendarScope)
+watch([allHomesPath, interfaceLocale, view], () => { initialCalendarScope.value = undefined }, { flush: 'sync' })
+const allHomesInitial = computed(() => {
+  const scope = initialCalendarScope.value
+  return allHomesParams.value.size === 2 && isRecord(scope) && isRecord(scope.all_homes)
+    && scope.all_homes.organization_id === organizationId ? scope : undefined
+})
+
+const searchLabel = computed(() => view.value === 'places' ? t('cms.search_places') : t('cms.search_bookings'))
 const routeMonth = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : null
 const routeDay = typeof route.params.day === 'string' ? route.params.day : null
-const routeDate = props.sessionProduct && typeof route.query.date === 'string' ? route.query.date : null
+const routeDate = typeof route.query.date === 'string' ? route.query.date : null
 const shownMonth = shallowRef<CalendarDate>(routeDay ? parseDate(routeDay).set({ day: 1 }) : routeMonth ? firstOf(routeMonth) : routeDate ? parseDate(routeDate).set({ day: 1 }) : todayDate.set({ day: 1 }))
-const shownYear = ref(shownMonth.value.year)
+const shownYear = computed(() => shownMonth.value.year)
 const monthKey = computed(() => monthKeyOf(shownMonth.value))
 
 const viewItems = computed(() => [
@@ -438,7 +489,7 @@ const creationUnavailable = computed(() => {
   }
 })
 function addTo(date?: string) {
-  return { path: `/dashboard/${route.params.org_slug}/calendar/sessions/new`, query: { product_id: sessionProduct.value?.id, location_id: physicalLocation.value?.id, date, month: monthKey.value, view: view.value === 'month' ? undefined : view.value } }
+  return { path: `/dashboard/${route.params.org_slug}/calendar/sessions/new`, query: { product_id: sessionProduct.value?.id, location_id: physicalLocation.value?.id, date, month: monthKey.value, view: view.value === 'month' && defaultView === 'month' ? undefined : view.value } }
 }
 const addAvailabilityTo = computed(() => addTo(openDay.value ?? undefined))
 
@@ -602,7 +653,7 @@ const itemsByDay = computed(() => {
 })
 const search = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
 function setSearch(value: string | number) {
-  void router.replace({ query: { ...route.query, q: String(value ?? '').trim() || undefined } })
+  void router.replace({ query: { ...route.query, q: String(value ?? '') || undefined } })
 }
 function itemsOn(dayKey: string): CalendarItem[] {
   const items = itemsByDay.value.get(dayKey) ?? []
@@ -618,7 +669,7 @@ const isFoundBookings = (value: unknown): value is FoundBookings => isRecord(val
     && typeof booking.day === 'string' && isValidCalendarDate(booking.day)
     && typeof booking.product_name === 'string' && Boolean(booking.product_name.trim()) && typeof booking.status === 'string'
     && (booking.guest_name === null || typeof booking.guest_name === 'string'))
-const bookingSearch = computed(() => props.personalScope || props.sessionProduct ? '' : search.value.trim())
+const bookingSearch = computed(() => props.personalScope || props.sessionProduct || view.value === 'homes' ? '' : search.value.trim())
 const foundBookings = shallowRef<FoundBooking[]>([])
 const foundNext = ref<number | null>(null)
 const foundError = ref<unknown>(null)
@@ -626,7 +677,7 @@ const finding = ref(false)
 async function openFoundBooking(booking: FoundBooking, event: MouseEvent): Promise<void> {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
   event.preventDefault()
-  await router.replace({ path: route.path, query: { ...route.query, q: undefined, date: booking.day, month: booking.day.slice(0, 7) } })
+  await router.replace({ path: route.path, query: { ...route.query, q: undefined, from: view.value === 'places' ? booking.day : undefined, date: booking.day, month: booking.day.slice(0, 7) } })
   await navigateTo(bookingEditorPath(String(route.params.org_slug), booking.booking_id))
 }
 async function findBookings(q: string, offset: number): Promise<void> {
@@ -685,15 +736,10 @@ function openDayAt(dayKey: string): void {
 }
 
 function step(direction: 1 | -1): void {
-  if (view.value === 'year') {
-    shownYear.value += direction
-    return
-  }
-  shownMonth.value = shownMonth.value.add({ months: direction })
+  shownMonth.value = shownMonth.value.add(view.value === 'year' ? { years: direction } : { months: direction })
 }
 function goToToday(): void {
   shownMonth.value = todayDate.set({ day: 1 })
-  shownYear.value = todayDate.year
 }
 // A month chosen from the year opens the month view on it.
 function openMonth(key: string): void {
@@ -802,7 +848,6 @@ if (organizationId) provide(calendarSessionsKey, {
     const next = parseDate(date)
     view.value = 'month'
     shownMonth.value = next.set({ day: 1 })
-    shownYear.value = next.year
     await nextTick()
     // Invalidate old reads; an explicit native signal also prevents the shared
     // transport from coalescing this required readback with a pre-write GET.
@@ -834,9 +879,12 @@ if (initialKeys.length && (import.meta.server || app.isHydrating) && !props.pers
 }
 
 // The URL says which view and which month; the data follows the period.
-watch([view, monthKey, shownYear], () => {
+watch([view, monthKey], ([, month], [, previousMonth]) => {
   if (selecting.value) stopSelecting()
-  void router.replace({ query: { ...route.query, view: view.value === 'month' ? undefined : view.value, month: monthKey.value === monthKeyOf(todayDate) ? undefined : monthKey.value, from: gridView.value ? route.query.from : undefined } })
+  void router.replace({ query: { ...route.query, view: view.value === 'month' && defaultView === 'month' ? undefined : view.value,
+    month: month === monthKeyOf(todayDate) ? undefined : month,
+    date: month === previousMonth ? route.query.date : undefined,
+    from: gridView.value && month === previousMonth ? route.query.from : undefined } })
   void ensureLoaded(neededKeys())
 })
 
@@ -851,6 +899,7 @@ watch(openDay, (date) => {
 }, { immediate: true })
 if (realtime) {
   watch(realtime.event, event => {
+    if (event?.type === 'access.changed') initialCalendarScope.value = undefined
     if (event?.type === 'stay.changed' || event?.type === 'nights.changed') void resetMonths()
   })
   watch(realtime.reconnectEpoch, epoch => { if (epoch > 0) void resetMonths() })

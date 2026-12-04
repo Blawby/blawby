@@ -92,3 +92,9 @@ airbnb_insights/
 
 # Written by yarn chatgpt:submission when submitting to OpenAI
 /chatgpt-app-submission.json
+
+# Expo brownfield build products
+/apps/dashboard/.expo/
+/apps/dashboard/android/
+/apps/dashboard/ios/
+/apps/dashboard/artifacts/

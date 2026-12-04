@@ -84,7 +84,7 @@ export const nightMinimumLabel = (nights: number, locale: string) => platformTex
 const SETTINGS = ['closed', 'price_minor', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure'] as const
 
 /** Nights at homes: the one nights write per run, which also pushes to the channel. */
-export function stayNightSource(api: ReturnType<typeof useDashboardApi>, signal: AbortSignal, locale: () => string): EditorSource<NightEditorHome, StayNight> {
+export function stayNightSource(api: ReturnType<typeof useDashboardApi>, signal: AbortSignal, locale: () => string, locationId?: string): EditorSource<NightEditorHome, StayNight> {
   const text = (key: string, values?: Record<string, string | number>) => platformText(locale(), key, values)
   return {
     id: home => home.product_id,
@@ -94,7 +94,7 @@ export function stayNightSource(api: ReturnType<typeof useDashboardApi>, signal:
     heldLine: booked => text('cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: booked.length }),
     async write(home, range, weekdays, patch) {
       await api(`/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights`, {
-        method: 'PUT', body: { ...range, ...(weekdays ? { weekdays } : {}), ...patch }, signal,
+        method: 'PUT', query: { location_id: locationId }, body: { ...range, ...(weekdays ? { weekdays } : {}), ...patch }, signal,
         validate: (value): value is { nights: StayNight[]; channel_push: unknown } => isRecord(value) && isRecord(value.home) && value.home.product_id === home.product_id
           && Array.isArray(value.nights) && value.nights.every(isStayNight) && Object.hasOwn(value, 'channel_push'),
       })
@@ -154,6 +154,7 @@ export function useStayNightEditor<R extends { name: string }, S extends Calenda
   source: (api: ReturnType<typeof useDashboardApi>, signal: AbortSignal, locale: () => string) => EditorSource<R, S>
   targets: ComputedRef<EditorTarget<R, S>[]>
   weekdays: Ref<number[] | null>
+  firstEditableNight?: (home: R, now: Date) => string
   manage: () => boolean
   loading: () => boolean
   /** Reads the calendar again; the targets then hold what was saved. */
@@ -232,13 +233,25 @@ export function useStayNightEditor<R extends { name: string }, S extends Calenda
   async function write(patch: NightPatch) {
     const targets = options.targets.value
     if (busy.value || !options.manage() || !nights.value.length) return
+    const now = new Date()
+    const firstEditableNight = options.firstEditableNight
+    if (firstEditableNight && targets.some(({ home, nights }) => {
+      const firstNight = firstEditableNight(home, now)
+      return nights.some(night => chosen(night) && night.date < firstNight)
+    })) {
+      errorMessage.value = () => text(targets.length > 1 ? 'cms.choose_today_or_a_future_night_in_the_selected_homes_timezones' : 'cms.choose_today_or_a_future_night_in_the_home_s_timezone')
+      return
+    }
     busy.value = true
     errorMessage.value = null
     resultMessage.value = null
     const failures: { home: R; message: () => string }[] = []
     const saved: EditorTarget<R, S>[] = []
     let savedSlots = 0
-    const attempted = targets.flatMap(target => runs(target).length ? [{ target, ranges: runs(target) }] : [])
+    const attempted = targets.flatMap((target) => {
+      const ranges = runs(target)
+      return ranges.length ? [{ target, ranges }] : []
+    })
     for (const { target, ranges } of attempted) {
       try {
         for (const range of ranges) {

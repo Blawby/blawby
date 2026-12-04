@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, request, test } from '@playwright/test'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
@@ -13,6 +14,7 @@ import { testBaseUrl } from '../e2e/test-env'
 // build cannot decode fails here, named, instead of on a customer's phone.
 
 const repository = process.env.IOS_APP_REPOSITORY ?? 'https://github.com/Blawby/blawby-ios-app.git'
+const dashboardRepository = 'https://github.com/Blawby/blawby.git'
 const admin = findE2eAuthFixture(E2E_ADMIN_ID)
 // The app repository is read with the developer's own GitHub login. The project's .env, which
 // Playwright loads, carries a token for other work that has no access to it.
@@ -39,16 +41,56 @@ function supportedBuilds(): Build[] {
 }
 
 const run = promisify(execFile)
+const preparedDashboards = new Map<string, Promise<string>>()
+
+async function checkout(directory: string, remote: string, sha: string) {
+  mkdirSync(directory, { recursive: true })
+  await run('git', ['init', '--quiet'], { cwd: directory })
+  await run('git', ['fetch', '--quiet', '--depth', '1', remote, sha], { cwd: directory, env: developer })
+  await run('git', ['checkout', '--quiet', 'FETCH_HEAD'], { cwd: directory })
+}
 
 async function source(sha: string) {
   const directory = `.wrangler/ios-contract/${sha}`
   if (!existsSync(`${directory}/ios/project.yml`)) {
-    mkdirSync(directory, { recursive: true })
-    await run('git', ['init', '--quiet'], { cwd: directory })
-    await run('git', ['fetch', '--quiet', '--depth', '1', repository, sha], { cwd: directory, env: developer })
-    await run('git', ['checkout', '--quiet', 'FETCH_HEAD'], { cwd: directory })
+    await checkout(directory, repository, sha)
   }
   return directory
+}
+
+async function buildDashboard(directory: string, revision: string, artifact: string) {
+  const platform = mkdtempSync(resolve('.wrangler/ios-contract', `dashboard-${revision}-`))
+  const options = { maxBuffer: 64 * 1024 * 1024 }
+  try {
+    await checkout(platform, dashboardRepository, revision)
+    await run('corepack', ['yarn', 'install', '--immutable'], { ...options, cwd: platform })
+    await run('ios/prepare-dashboard.sh', [resolve(platform, 'apps/dashboard')], { ...options, cwd: directory })
+    return artifact
+  } finally {
+    rmSync(platform, { recursive: true, force: true })
+  }
+}
+
+async function prepareDashboard(directory: string) {
+  const pin = `${directory}/ios/dashboard-revision`
+  // Released revisions before Today used Expo have no dashboard artifact to prepare.
+  if (!existsSync(pin)) return
+  const revision = readFileSync(pin, 'utf8').trim()
+  if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error(`Invalid dashboard source revision in ${pin}`)
+  const artifact = resolve(directory, 'ios/Generated/BlawbyDashboardArtifacts-release')
+  const key = revision + '\n' + readFileSync(`${directory}/ios/prepare-dashboard.sh`, 'utf8')
+  let stash = preparedDashboards.get(key)
+  if (!stash) {
+    stash = existsSync(`${artifact}/Package.swift`)
+      ? Promise.resolve(artifact)
+      : buildDashboard(directory, revision, artifact)
+    preparedDashboards.set(key, stash)
+  }
+  const packaged = await stash
+  if (packaged !== artifact && !existsSync(`${artifact}/Package.swift`)) {
+    mkdirSync(dirname(artifact), { recursive: true })
+    symlinkSync(packaged, artifact, 'dir')
+  }
 }
 
 async function simulator() {
@@ -77,6 +119,7 @@ test('the seed has a workspace of every business type the server can send', asyn
 for (const build of supportedBuilds()) {
   test(`iOS ${build.label} reads every screen of every workspace`, async () => {
     const directory = await source(build.sha)
+    await prepareDashboard(directory)
     const result = await run('xcodebuild', [
       'test', '-project', 'ios/Blawby.xcodeproj', '-scheme', 'Blawby', '-destination', `id=${await simulator()}`,
       '-derivedDataPath', '.derived', `BLAWBY_IDENTITY_URL=${testBaseUrl()}`,

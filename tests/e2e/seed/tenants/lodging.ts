@@ -1,9 +1,10 @@
 import { E2E_ADMIN_ID } from '../../../../config/development-auth-fixtures.ts'
+import { addLocalDays, localDateAt } from '../../../../utils/timezone.ts'
+import type { SeedClient } from '../client.ts'
 import type { CreateTenant } from '../seed.ts'
 import { SEED_SUBDOMAINS, type SeedTenant } from '../manifest.ts'
-import { alwaysOpen, recordProduct, seedLocation, toolFor } from './common.ts'
+import { alwaysOpen, recordProduct, seedLocation, seedMedia, toolFor, type Tool } from './common.ts'
 
-/** Sixteen homes exercise Calendar scrolling beyond its first twelve virtual rows. */
 export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenant> {
   const { owner, tenant, location_id } = await createTenant({
     key: 'lodging', name: 'Cove Cabins', slug: 'cove-cabins', subdomain: SEED_SUBDOMAINS.lodging,
@@ -17,15 +18,76 @@ export async function seedLodging(createTenant: CreateTenant): Promise<SeedTenan
     }, location_id)
     const memberId = tenant.memberIds[E2E_ADMIN_ID]
     if (!memberId) throw new Error('The Cove Cabins owner is not a member')
-    for (let number = 1; number <= 16; number++) {
-      const key = `cabin-${String(number).padStart(2, '0')}`
+    for (let number = 1; number <= 64; number++) {
+      const cabin = String(number).padStart(2, '0')
       const { product } = await tool<{ product: { id: string; slug: string; name: string; kind: string } }>('create_product', {
-        kind: 'stay', name: `Cove Cabin ${String(number).padStart(2, '0')}`, active: true, idempotency_key: `seed-${key}`,
-        stay: { internal_name: `Cabin ${String(number).padStart(2, '0')}`, location_id: location.id, assigned_member_id: memberId,
+        kind: 'stay', name: `Cove Cabin ${cabin}`, active: true, idempotency_key: `seed-cabin-${cabin}`,
+        variants: [{ name: 'Night', prices: [{ unit_amount: coveCabinNightlyPrice(cabin), currency: tenant.currency }] }],
+        stay: { internal_name: `Cabin ${cabin}`, location_id: location.id, assigned_member_id: memberId,
           check_in_time: '15:00', check_out_time: '11:00', max_guests: 4, min_nights: 1 },
       })
-      recordProduct(tenant, key, product)
+      recordProduct(tenant, `cabin-${cabin}`, product)
     }
+    await seedLodgingPhotos(owner, tenant)
+    await seedLodgingReservations(tool, tenant)
     return tenant
   } finally { await owner.dispose() }
+}
+
+export async function seedLodgingPhotos(owner: SeedClient, tenant: SeedTenant) {
+  const first = tenant.products['cabin-01']!
+  const last = tenant.products['cabin-64']!
+  const room = await seedMedia(owner, tenant, 'cabin-room', 'room.avif', 'Cabin interior')
+  const venue = await seedMedia(owner, tenant, 'cabin-grounds', 'venue.avif', 'Cabin grounds')
+  const tool = toolFor(owner, tenant)
+  await tool('set_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'image' }, asset_id: room.id })
+  await tool('attach_media', { placement: { owner_type: 'product', owner_id: first.id, slot: 'gallery' }, asset_id: venue.id })
+  for (const asset of [venue, room]) {
+    await tool('attach_media', { placement: { owner_type: 'product', owner_id: last.id, slot: 'gallery' }, asset_id: asset.id })
+  }
+}
+
+function coveCabinNightlyPrice(cabin: string) {
+  return 230_000 + (Number(cabin) % 11) * 12_500
+}
+
+/** Direct stays spread across the opening Calendar range, including homes below the first screen. */
+async function seedLodgingReservations(tool: Tool, tenant: SeedTenant) {
+  const today = localDateAt(new Date(), tenant.timezone)
+  const reservations = [
+    { cabin: '01', arrival: 0, nights: 3, guest: 'Mali Arun' },
+    { cabin: '01', arrival: 8, nights: 2, guest: 'Iris Tan' },
+    { cabin: '02', arrival: 2, nights: 4, guest: 'Niran Chai' },
+    { cabin: '04', arrival: 4, nights: 2, guest: 'Anya Rao' },
+    { cabin: '04', arrival: 18, nights: 5, guest: 'Mina Lee' },
+    { cabin: '06', arrival: 12, nights: 3, guest: 'Luca Reed' },
+    { cabin: '08', arrival: 1, nights: 2, guest: 'Theo Lim' },
+    { cabin: '11', arrival: 6, nights: 4, guest: 'Bea Wong' },
+    { cabin: '13', arrival: 5, nights: 5, guest: 'Sara Iqbal' },
+    { cabin: '16', arrival: 17, nights: 3, guest: 'Hana Mori' },
+    { cabin: '19', arrival: 10, nights: 3, guest: 'Lin Chen' },
+    { cabin: '22', arrival: 7, nights: 3, guest: 'Owen Price' },
+    { cabin: '25', arrival: 20, nights: 4, guest: 'Leah Chen' },
+    { cabin: '28', arrival: 0, nights: 5, guest: 'Maya Das' },
+    { cabin: '30', arrival: 14, nights: 4, guest: 'Nina Cruz' },
+    { cabin: '34', arrival: 13, nights: 2, guest: 'Suki Han' },
+    { cabin: '38', arrival: 1, nights: 4, guest: 'Jo Santos' },
+    { cabin: '42', arrival: 3, nights: 3, guest: 'Arun Patel' },
+    { cabin: '46', arrival: 23, nights: 4, guest: 'Amira Noor' },
+    { cabin: '50', arrival: 11, nights: 6, guest: 'Nico Gray' },
+    { cabin: '53', arrival: 15, nights: 2, guest: 'Eli Brooks' },
+    { cabin: '56', arrival: 21, nights: 6, guest: 'May Lin' },
+    { cabin: '60', arrival: 8, nights: 3, guest: 'Nadia Aziz' },
+    { cabin: '64', arrival: 2, nights: 3, guest: 'June Park' },
+  ]
+  for (const { cabin, arrival, nights, guest } of reservations) {
+    const product = tenant.products[`cabin-${cabin}`]
+    if (!product) throw new Error(`The Cove Cabins fixture is missing Cabin ${cabin}`)
+    const check_in_date = addLocalDays(today, arrival)
+    await tool('create_product_booking', {
+      product_id: product.id, check_in_date, check_out_date: addLocalDays(check_in_date, nights),
+      guest_name: guest, adults: 2, children: 0, infants: 0, total_minor: coveCabinNightlyPrice(cabin) * nights,
+      idempotency_key: `seed-cabin-${cabin}-${check_in_date}`,
+    })
+  }
 }

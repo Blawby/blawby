@@ -403,14 +403,14 @@ export function mediaPlacementsQuery(input: {
   organizationId: string | { sql: string }
   ownerType: MediaPlacementOwnerType | { sql: string }
   /** Owner ids, a subquery naming them, or the placements themselves by id (a SQL term over media_placements.id). */
-  owners: string[] | { sql: string; params?: unknown[] } | { placementIds: string }
+  owners: string[] | { sql: string; params?: unknown[] } | { placementIds: string; params?: unknown[] }
   /** One slot, or several: rows come back in slot name order. */
   slot?: string | string[]
   includePendingSocialCard?: boolean
   includeOrganizationFallback?: boolean
 }): BatchQuery {
   const owners = Array.isArray(input.owners) ? { sql: 'mp.owner_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet([...new Set(input.owners)].filter(Boolean))] }
-    : 'placementIds' in input.owners ? { sql: `mp.id IN (${input.owners.placementIds})`, params: [] }
+    : 'placementIds' in input.owners ? { sql: `mp.id IN (${input.owners.placementIds})`, params: input.owners.params ?? [] }
     : { sql: `mp.owner_id IN (${input.owners.sql})`, params: input.owners.params ?? [] }
   const organization = typeof input.organizationId === 'string' ? '?' : input.organizationId.sql
   const organizationParams = typeof input.organizationId === 'string' ? [input.organizationId] : []

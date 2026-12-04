@@ -1,8 +1,6 @@
 <template>
   <div class="space-y-6">
-    <PushAsk v-if="joined && askingPush" :title="t('cms.invitation_joined', { organization: joined.organizationName })" :lede="pushLede" @done="askingPush = false" />
-
-    <template v-else-if="joined">
+    <template v-if="joined">
       <div>
         <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ t('cms.invitation_joined', { organization: joined.organizationName }) }}</h1>
         <p class="mt-2 text-sm text-muted">{{ t('cms.invitation_link_social', { email: invitation?.email }) }}</p>
@@ -55,8 +53,6 @@
 
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
-import PushAsk from '~/components/dashboard/PushAsk.vue'
-import { notificationCategoryLabels } from '~/shared/notification-categories'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { normalizeApiError } from '~/utils/api-clients'
 
@@ -105,16 +101,7 @@ const busy = ref(false)
 const failure = ref<string | null>(null)
 const declined = ref(false)
 const joined = ref<{ organizationName: string; role: string; destination: string } | null>(null)
-const pushLede = computed(() => {
-  const labels = preferences.labels.value ?? notificationCategoryLabels([], locale.value)
-  return joined.value?.role === 'member'
-    ? t('cms.member_push_lede', { bookings: labels.reservations_bookings })
-    : t('cms.owner_push_lede', { bookings: labels.reservations_bookings, messages: labels.messages })
-})
-const askingPush = ref(false)
 const linking = ref<'apple' | 'google' | null>(null)
-const pushSubscription = usePushSubscription()
-const preferences = useNotificationPreferences(() => session?.user.id)
 
 async function step(operation: () => Promise<void>) {
   busy.value = true
@@ -136,13 +123,6 @@ const accept = () => step(async () => {
   const destination = member.role === 'member'
     ? `/dashboard/account/profile/calendar/${encodeURIComponent(member.organizationId)}`
     : '/dashboard/' + encodeURIComponent(invitation.value!.organizationSlug)
-  // Joining has succeeded: a browser whose push state cannot be read is reported and not asked.
-  await pushSubscription.refresh().catch(error => globalThis.reportError(error))
-  if (pushSubscription.state.value.askable) {
-    // Members hear about assigned work and their team conversations through their enabled channels.
-    await preferences.load(true)
-    askingPush.value = true
-  }
   joined.value = { organizationName, role: member.role, destination }
 })
 

@@ -60,6 +60,8 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.deepEqual(installed.actions.AllPageviews!.firingTriggers, ['ga-tenant-platform'])
   assert.deepEqual(installed.actions.AllPageviews!.blockingTriggers, [])
   assert.equal(installed.defaultPurpose, undefined)
+  assert.equal(config.tools['kc-consent-anchor']?.defaultPurpose, 'kc_analytics')
+  assert.deepEqual(config.tools['kc-consent-anchor']?.actions.Noop?.firingTriggers, ['kc-consent-never'])
   assert.equal(config.settings?.ecommerce, true)
   assert.deepEqual(config.triggers.AllTracks!.loadRules, [
     ...platformTemplate.allTracks.loadRules,
@@ -77,6 +79,8 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.equal(reconcileZarazAnalyticsConfig(config, input).updated, false)
   assert.equal(reconcileZarazAnalyticsConfig(config, { platformOrigin, tenants: [] }).removedAnalyticsTools, 1)
   assert.equal(config.tools['ga-tenant-platform'], undefined)
+  assert.equal(config.tools['kc-consent-anchor'], undefined)
+  assert.equal(config.triggers['kc-consent-never'], undefined)
   assert.equal(config.triggers['ga-tenant-platform'], undefined)
   assert.equal(config.triggers['ga-tenant-platform-tracks'], undefined)
 })

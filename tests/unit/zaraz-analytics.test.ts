@@ -160,6 +160,10 @@ test('reconciliation strips legacy conversion flag from AllTracks.data and clean
   })
   assert.deepEqual(config.tools['ga-tenant-ncls']!.actions.AllTracks.data, { en: '{{ client.__zarazTrack }}' })
   assert.ok(config.triggers['ga-tenant-ncls-other-hosts'])
+  assert.equal(reconcileZarazAnalyticsConfig(config, {
+    platformOrigin: 'https://blawby.com',
+    tenants: [{ organizationId: 'ncls', measurementId: 'G-NCLS', hostnames: ['www.northcarolinalegalservices.org'] }],
+  }).removedAnalyticsTools, 0)
   reconcileZarazAnalyticsConfig(config, { platformOrigin: 'https://blawby.com', tenants: [] })
   assert.equal(config.triggers['ga-tenant-ncls-other-hosts'], undefined)
 })

@@ -415,22 +415,10 @@ export async function dashboardBookingCalendar(event: H3Event, query: BookingLis
   return dashboardHomesCalendar(event, { ...window, coverPhotoOnly: query.view === 'all_homes' }, orgSlug, query.include_homes === 'true')
 }
 
-export async function readCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
-  const slug = orgSlug ?? dashboardOrgQueryParam(event)
-  if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  if (orgSlug && query.org !== undefined && query.org !== orgSlug) throw new HTTPError({ statusCode: 400, message: 'Choose one calendar workspace' })
-  const { productId, locationId } = calendarScope(query)
-  const from = query.from
-  if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters' })
-  const search = typeof query.q === 'string' ? query.q.trim() : ''
-  if (from !== undefined && !isValidCalendarDate(from)) throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar date' })
-  const preloaded = event.context.dashboardCalendarPresence as { slug: string; calendar: import('~/shared/calendar-capabilities').CalendarCapabilities } | undefined
-  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
-  const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
-  const location = !productId && locationId ? calendarLocationQuery(locationId) : null
+/** The All Homes Airbnb setup link reads the stored connection state; Airbnb Integrations verifies the channel. */
+export function calendarAirbnbSetupQuery(): BatchQuery {
   const activeHomes = stayCalendarHomeIds({ productId: null })
-  // The setup link uses the stored connection state. Airbnb Integrations verifies the channel.
-  const setup = ids ? null : {
+  return {
     query: `SELECT EXISTS (
       SELECT 1 FROM channex_connections WHERE organization_id = workspace.id AND status <> 'not_connected'
     ) AS started
@@ -441,7 +429,23 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
       AND NOT EXISTS (${activeHomes.query})`,
     params: activeHomes.params,
   }
-  const source = preloaded?.slug === slug && !ids && !preloaded.calendar.modes.some(mode => mode.id === 'all_homes')
+}
+
+export async function readCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
+  const slug = orgSlug ?? dashboardOrgQueryParam(event)
+  if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  if (orgSlug && query.org !== undefined && query.org !== orgSlug) throw new HTTPError({ statusCode: 400, message: 'Choose one calendar workspace' })
+  const { productId, locationId } = calendarScope(query)
+  const from = query.from
+  if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters' })
+  const search = typeof query.q === 'string' ? query.q.trim() : ''
+  if (from !== undefined && !isValidCalendarDate(from)) throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar date' })
+  const preloaded = event.context.dashboardCalendarPresence as { slug: string; calendar: import('~/shared/calendar-capabilities').CalendarCapabilities; airbnb_setup?: { started: 0 | 1 } } | undefined
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
+  const location = !productId && locationId ? calendarLocationQuery(locationId) : null
+  const setup = ids ? null : calendarAirbnbSetupQuery()
+  const source = preloaded?.slug === slug && !ids
     ? { ...await getDashboardMemberContext(event, { organizationSlug: slug }), rows: null }
     : await readDashboardMemberResources(event, { slug }, [capabilities.query,
         ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
@@ -466,7 +470,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const settings = new URLSearchParams({ ...filters, ...(from ? { from } : {}) })
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, `cms.${key}`)
-  const airbnbSetup = (setup ? rows?.at(-1)?.results[0] : undefined) as { started: 0 | 1 } | undefined
+  const airbnbSetup = rows ? (setup ? rows.at(-1)!.results[0] as { started: 0 | 1 } | undefined : undefined) : preloaded!.airbnb_setup
   const today = localDateAt(new Date(), timezone)
   const all_homes = {
     organization_id: organization.id,

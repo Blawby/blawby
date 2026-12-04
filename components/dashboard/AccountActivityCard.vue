@@ -17,7 +17,7 @@
       <span v-if="item.organization_name" class="mt-0.5 block truncate text-sm text-muted">{{ item.organization_name }}</span>
       <span class="mt-3 flex items-center gap-2">
         <UAvatar :src="session.data?.user.image || undefined" :alt="session.data?.user.name ?? ''" icon="i-lucide-user" size="sm" />
-        <UBadge v-if="item.status === 'cancelled'" color="error" variant="subtle" size="sm" label="Cancelled" />
+        <UBadge v-if="item.status === 'cancelled'" color="error" variant="subtle" size="sm" :label="$t('cms.cancelled')" />
         <span v-else-if="item.kind === 'payment'" class="text-xs text-dimmed">{{ purchaseLabel(item.status) }}</span>
       </span>
     </span>
@@ -32,11 +32,13 @@ import { authClient } from '~/lib/auth-client'
 import type { AccountActivityItem } from '~/shared/account-activity'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 import { paymentStateLabel } from '~/shared/payment-display'
+const { locale: interfaceLocale } = useI18n()
+
 const props = defineProps<{ item: AccountActivityItem }>()
 const session = authClient.useSession()
 // The list knows the payment's state word, not its amounts; the same vocabulary as the record screen.
-const purchaseLabel = (state: string) => paymentStateLabel({ captured_amount: state === 'captured' || state === 'refunded' ? 1 : 0, refunded_amount: state === 'refunded' ? 1 : 0 })
+const purchaseLabel = (state: string) => paymentStateLabel({ captured_amount: state === 'captured' || state === 'refunded' ? 1 : 0, refunded_amount: state === 'refunded' ? 1 : 0 }, interfaceLocale.value)
 const dateLabel = computed(() => props.item.starts_at && props.item.timezone
-  ? props.item.starts_at.includes('T') ? formatTimestamp(props.item.starts_at, 'en', props.item.timezone, { dateStyle: 'medium', timeStyle: 'short' }) : formatCalendarDate(props.item.starts_at, 'en')
-  : `${formatTimestamp(props.item.created_at, 'en', 'UTC', { dateStyle: 'medium' })}`)
+  ? props.item.starts_at.includes('T') ? formatTimestamp(props.item.starts_at, interfaceLocale.value, props.item.timezone, { dateStyle: 'medium', timeStyle: 'short' }) : formatCalendarDate(props.item.starts_at, interfaceLocale.value)
+  : `${formatTimestamp(props.item.created_at, interfaceLocale.value, 'UTC', { dateStyle: 'medium' })}`)
 </script>

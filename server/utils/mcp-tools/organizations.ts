@@ -11,7 +11,7 @@ import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { getOrganizationForMcp } from '~/server/utils/mcp-workflows'
 import { resolveMcpWorkspace } from '~/server/utils/mcp-context'
 import { loadSettingsPayload, updateOrganizationSettingsFields } from '~/server/utils/organization-settings'
-import { ORGANIZATION_FONT_OPTIONS, ORGANIZATION_FONT_PRESETS } from '~/shared/organization-fonts'
+import { organizationFontOptions, ORGANIZATION_FONT_PRESETS } from '~/shared/organization-fonts'
 import { SITE_PALETTE_ROLES, STARTER_PALETTES, paletteContrast, type SitePalettePatch } from '~/shared/site-palette'
 import { SITE_RECIPE_DESCRIPTIONS, SITE_RECIPE_KEYS, SITE_RECIPE_OPTIONS } from '~/shared/site-recipe'
 import { resolveColor } from '~/utils/color-utils'
@@ -173,7 +173,6 @@ const ORGANIZATION_SETTINGS_READ_PROPERTIES = {
   google_analytics_measurement_id: { type: ['string', 'null'] },
   seo_title: { type: ['string', 'null'] },
   seo_description: { type: ['string', 'null'] },
-  canonical_url: { type: ['string', 'null'] },
   created_at: { type: 'string' },
   updated_at: { type: 'string' },
   integrations: {
@@ -320,7 +319,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
       inputSchema: {
         name: { type: 'string' },
         brand_description: { type: 'string' },
-        font_preset: { type: 'string', enum: [...ORGANIZATION_FONT_PRESETS], description: `Website heading and body fonts, on every template: ${ORGANIZATION_FONT_OPTIONS.map(option => `${option.value} (${option.label})`).join(', ')}. Thai, Vietnamese and Japanese text renders in every choice.` },
+        font_preset: { type: 'string', enum: [...ORGANIZATION_FONT_PRESETS], description: `Website heading and body fonts, on every template: ${organizationFontOptions().map(option => `${option.value} (${option.label})`).join(', ')}. Thai, Vietnamese and Japanese text renders in every choice.` },
         ...Object.fromEntries(SITE_RECIPE_KEYS.map(key => [key, { type: 'string', enum: [...SITE_RECIPE_OPTIONS[key]], description: SITE_RECIPE_DESCRIPTIONS[key] }])),
         palette: {
           type: ['object', 'null'],

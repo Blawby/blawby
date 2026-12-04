@@ -8,6 +8,7 @@ export function useDashboardContentPreview(
   sourceError: MaybeRefOrGetter<string | null | undefined>,
   clearQuery: readonly string[] = [],
 ) {
+  const { t } = useI18n()
   const route = useRoute()
   const router = useRouter()
   const previewButton = useTemplateRef<ComponentPublicInstance>('previewButton')
@@ -15,18 +16,18 @@ export function useDashboardContentPreview(
   provide(dashboardOverlayOpenKey, requested)
   const previewViewport = computed(() => route.query.previewViewport === undefined ? 'desktop'
     : route.query.previewViewport === 'desktop' || route.query.previewViewport === 'mobile' ? route.query.previewViewport : null)
-  const navigationError = ref('')
+  const navigationError = shallowRef<(() => string) | null>(null)
   const previewPath = computed(() => router.resolve({
     path: route.path, query: { ...route.query, editMode: 'preview', previewViewport: 'desktop' }, hash: route.hash,
   }).fullPath)
-  const previewFailure = computed(() => navigationError.value || toValue(sourceError)
-    || (!previewViewport.value ? 'Choose Desktop view or Mobile view to open this preview.' : ''))
+  const previewFailure = computed(() => navigationError.value?.() || toValue(sourceError)
+    || (!previewViewport.value ? t('cms_metadata.stay.choose_desktop_view_or_mobile_view_to_open_this_preview') : ''))
   const previewOpen = computed({
     get: () => requested.value,
     set: (open: boolean) => { if (!open) void closePreview() },
   })
 
-  watch(() => route.fullPath, () => { navigationError.value = '' })
+  watch(() => route.fullPath, () => { navigationError.value = null })
 
   async function closePreview() {
     try {
@@ -37,7 +38,7 @@ export function useDashboardContentPreview(
       })
       if (isNavigationFailure(result)) throw result
     } catch (error) {
-      navigationError.value = getErrorMessage(error, 'The preview could not be closed')
+      navigationError.value = () => getErrorMessage(error, t('cms_metadata.stay.the_preview_could_not_be_closed'))
     }
   }
 
@@ -47,7 +48,7 @@ export function useDashboardContentPreview(
       const result = await navigateTo({ path: route.path, query: { ...route.query, previewViewport: value }, hash: route.hash }, { replace: true })
       if (isNavigationFailure(result)) throw result
     } catch (error) {
-      navigationError.value = getErrorMessage(error, 'The preview device could not be changed')
+      navigationError.value = () => getErrorMessage(error, t('cms_metadata.stay.the_preview_device_could_not_be_changed'))
     }
   }
 

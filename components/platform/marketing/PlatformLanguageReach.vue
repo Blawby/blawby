@@ -32,7 +32,7 @@
           </template>
         </div>
 
-        <ul class="kc-reach__flags" aria-label="Languages">
+        <ul class="kc-reach__flags" :aria-label="$t('cms.languages')">
           <li v-for="(language, index) in languages" :key="index">
             <button
               type="button"
@@ -75,6 +75,8 @@ import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockMedia, blockRecords, blockText, blockTextOrNull } from '~/utils/tenant-page-block-data'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+const { t } = useI18n()
+
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 
@@ -98,7 +100,7 @@ const pinLabel = computed(() => blockTextOrNull(props.block.data.pin_label))
 const languages = computed(() => blockRecords(props.block.data.items).map((item, index) => {
   const locale = blockText(item.locale)
   const places = LANGUAGE_PLACES[locale]
-  if (!places) throw new Error(`language_reach.items[${index}].locale is unsupported.`)
+  if (!places) throw new Error(t('cms.language_reach_items_value_1_locale_is_unsupported', { value_1: index }))
   const media = blockMedia(props.block, `items.${index}.image`)[0]
   return { locale, name: blockText(item.title), flag: places.flag, pins: places.pins, image: mediaStillUrl(media), alt: media?.alt_text ?? '' }
 }))

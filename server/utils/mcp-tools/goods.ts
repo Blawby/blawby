@@ -1,5 +1,6 @@
-import { deleteShippingZone, fulfillOrder, listOrders, listShippingZones, readInventoryLevels, readOrder, saveShippingZone, setInventoryLevels, setLocationPickup } from '~/server/domain/goods'
+import { deleteShippingZone, fulfillOrder, listOrders, listShippingZones, markOrderReady, orderReceiptAccess, readInventoryLevels, readOrder, saveShippingZone, setInventoryLevels, setLocationPickup } from '~/server/domain/goods'
 import { assertOrganizationWideAccess, assertProductAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { workspaceOperationsUpdatePermission, workspaceOperationsReadPermission } from '~/utils/organization-access'
 import { organizationTool, type McpToolDefinition } from './shared'
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
 
@@ -29,8 +30,8 @@ const order = { type: 'object', properties: {
   id: text, number: { type: 'integer' }, status: { type: 'string', enum: ['paid', 'cancelled'] }, conversation_id: nullableText, location_id: text, location_title: text,
   delivery_method: { type: 'string', enum: ['shipping', 'pickup'] }, shipping_details: { type: ['object', 'null'] }, shipping_rate_name: nullableText, shipping_amount: { type: 'integer' },
   currency: text, subtotal_amount: { type: 'integer' }, ship_by: nullableText, carrier: nullableText, tracking_number: nullableText, tracking_url: nullableText,
-  fulfilled_at: nullableText, paid_at: nullableText, created_at: text, guest: { type: ['object', 'null'] }, payment: { type: ['object', 'null'] }, lines: { type: 'array', items: line },
-}, required: ['id', 'number', 'status', 'conversation_id', 'location_id', 'delivery_method', 'currency', 'subtotal_amount', 'ship_by', 'fulfilled_at', 'lines'] }
+  ready_at: { ...nullableText, description: 'When the business marked the order ready for pickup.' }, fulfilled_at: nullableText, paid_at: nullableText, created_at: text, guest: { type: ['object', 'null'] }, payment: { type: ['object', 'null'] }, lines: { type: 'array', items: line },
+}, required: ['id', 'number', 'status', 'conversation_id', 'location_id', 'delivery_method', 'currency', 'subtotal_amount', 'ship_by', 'ready_at', 'fulfilled_at', 'lines'] }
 
 export const GOODS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'get_inventory', domain: 'goods', minimumRole: 'member', description: 'Read the stock counts of a physical item’s variants at each location that offers it. A variant counts stock only when inventory_tracked; with inventory_policy continue it keeps selling past zero and is made to order.',
@@ -48,13 +49,17 @@ export const GOODS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'delete_shipping_zone', domain: 'goods', minimumRole: 'admin', description: 'Delete a shipping zone and its rates. Buyers in its countries can no longer have items shipped from that location.',
     inputSchema: { shipping_zone_id: { ...text, minLength: 1 } }, required: ['shipping_zone_id'],
     outputSchema: { type: 'object', properties: { success: { type: 'boolean' } }, required: ['success'] } }),
-  organizationTool({ name: 'set_pickup', domain: 'goods', minimumRole: 'admin', description: 'Turn free pickup of physical-item orders at a location on or off.',
+  organizationTool({ name: 'set_pickup', domain: 'goods', minimumRole: 'admin', description: 'Turn free pickup for orders at a location on or off.',
     inputSchema: { location_id: { ...text, minLength: 1 }, pickup_enabled: { type: 'boolean' } }, required: ['location_id', 'pickup_enabled'],
     outputSchema: { type: 'object', properties: { success: { type: 'boolean' } }, required: ['success'] } }),
-  organizationTool({ name: 'list_orders', domain: 'goods', minimumRole: 'admin', description: 'List paid orders of physical items, newest first, with what to send, where and by when. open keeps those not yet shipped or collected. Talk to the buyer in the order’s conversation_id with send_message.',
+  organizationTool({ name: 'list_orders', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsReadPermission, description: 'List up to 200 matching orders, newest first, with where they are shipped or collected. open keeps orders until shipment or collection, including pickup orders that are already ready. Talk to the buyer in the order’s conversation_id with send_message.',
     inputSchema: { open: { type: 'boolean' }, conversation_id: { ...text, minLength: 1, description: 'Read the one order a conversation is about.' } },
     outputSchema: { type: 'object', properties: { orders: { type: 'array', items: order } }, required: ['orders'] } }),
-  organizationTool({ name: 'fulfill_order', domain: 'goods', minimumRole: 'admin', description: 'Mark a paid order shipped, with its carrier and tracking, or collected (pickup, no tracking). Closes its fulfilment task, posts it in the order’s conversation and emails the buyer.',
+  organizationTool({ name: 'mark_order_ready', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsUpdatePermission,
+    description: 'Mark a paid, captured pickup order ready and post one update in its buyer conversation. The fulfilment task stays open. When the buyer collects their order, call fulfill_order.',
+    inputSchema: { order_id: { ...text, minLength: 1 } }, required: ['order_id'],
+    outputSchema: { type: 'object', properties: { order }, required: ['order'] } }),
+  organizationTool({ name: 'fulfill_order', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsUpdatePermission, description: 'Mark a paid order shipped, with its carrier and tracking, or collected (pickup, no tracking). Closes its fulfilment task, posts it in the order’s conversation and emails the buyer.',
     inputSchema: { order_id: { ...text, minLength: 1 }, carrier: { ...text, maxLength: 100 }, tracking_number: { ...text, maxLength: 100 }, tracking_url: { ...text, maxLength: 500, pattern: '^https://\\S+$' } }, required: ['order_id'],
     outputSchema: { type: 'object', properties: { order }, required: ['order'] } }),
 ]
@@ -76,6 +81,27 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
       await assertProductAccess(db, { ...principal, productId, patch: args })
       return { levels: await setInventoryLevels(db, { organizationId, productId, actorId: principal.userId, levels: args.levels as never }) }
     }
+    case 'list_orders': {
+      const receipt = await orderReceiptAccess(principal)
+      if (typeof args.conversation_id === 'string') {
+        const found = await readOrder(db, organizationId, { conversationId: args.conversation_id })
+        // `open` keeps only orders still to send, as the list does.
+        const listed = found && (args.open === true ? found.status === 'paid' && !found.fulfilled_at : found.status !== 'pending' && found.status !== 'released')
+        return { orders: listed ? [receipt.project(found)] : [] }
+      }
+      return { orders: (await listOrders(db, organizationId, args.open === true)).map(receipt.project) }
+    }
+    case 'fulfill_order': {
+      const receipt = await orderReceiptAccess(principal)
+      const order = await fulfillOrder(db, env, { organizationId, orderId: requiredString(args, 'order_id'), actorId: principal.userId,
+        carrier: args.carrier, tracking_number: args.tracking_number, tracking_url: args.tracking_url })
+      return { order: receipt.project(order) }
+    }
+    case 'mark_order_ready': {
+      const receipt = await orderReceiptAccess(principal)
+      const order = await markOrderReady(db, { organizationId, orderId: requiredString(args, 'order_id'), actorId: principal.userId })
+      return { order: receipt.project(order) }
+    }
     default: break
   }
   await assertOrganizationWideAccess(db, principal)
@@ -84,16 +110,6 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
     case 'save_shipping_zone': return { zone: await saveShippingZone(db, organizationId, typeof args.shipping_zone_id === 'string' ? args.shipping_zone_id : null, args) }
     case 'delete_shipping_zone': await deleteShippingZone(db, organizationId, requiredString(args, 'shipping_zone_id')); return { success: true }
     case 'set_pickup': await setLocationPickup(db, organizationId, requiredString(args, 'location_id'), args.pickup_enabled as boolean); return { success: true }
-    case 'list_orders': {
-      if (typeof args.conversation_id === 'string') {
-        const found = await readOrder(db, organizationId, { conversationId: args.conversation_id })
-        // `open` keeps only orders still to send, as the list does.
-        const listed = found && (args.open === true ? found.status === 'paid' && !found.fulfilled_at : found.status !== 'pending' && found.status !== 'released')
-        return { orders: listed ? [found] : [] }
-      }
-      return { orders: await listOrders(db, organizationId, args.open === true) }
-    }
-    case 'fulfill_order': return { order: await fulfillOrder(db, env, { organizationId, orderId: requiredString(args, 'order_id'), actorId: principal.userId, carrier: args.carrier, tracking_number: args.tracking_number, tracking_url: args.tracking_url }) }
     default: return NOT_HANDLED
   }
 }

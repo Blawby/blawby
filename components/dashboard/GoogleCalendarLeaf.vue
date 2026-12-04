@@ -1,7 +1,7 @@
 <template>
-  <DashboardLeafPanel id="google-calendar" icon="i-logos-google-calendar" title="Google Calendar sync" :lead="integrationDefinition('google-calendar').purpose" :footer="false" :error="failure || connection.error.value || calendar?.last_error || ''">
+  <DashboardLeafPanel id="google-calendar" icon="i-logos-google-calendar" :title="$t('cms.google_calendar_sync')" :lead="integrationDefinition('google-calendar', registryLocale).purpose" :footer="false" :error="failure || connection.error.value || calendar?.last_error || ''">
     <!-- The sync is Business. A calendar connected under a lapsed plan can still be disconnected. -->
-    <OfferCard v-if="!entitled && !connected" :offer="offer('calendar_sync')" />
+    <OfferCard v-if="!entitled && !connected" :offer="offer('calendar_sync', registryLocale)" />
     <template v-else>
       <IntegrationLeaf
         integration="google-calendar"
@@ -13,12 +13,12 @@
         @disconnect="disconnect"
       >
         <template #connected>
-          <EditorNavigationList :groups="[{ id: 'conflicts', label: 'Check for conflicts', items: conflictRows }, { id: 'bookings', label: 'Add bookings to', items: bookingRows }]" />
+          <EditorNavigationList :groups="[{ id: 'conflicts', label: $t('cms.check_for_conflicts'), items: conflictRows }, { id: 'bookings', label: $t('cms.add_bookings_to'), items: bookingRows }]" />
         </template>
       </IntegrationLeaf>
     </template>
-    <p v-if="data?.cleanup_pending" class="mt-6 text-sm text-muted">Disconnecting…</p>
-    <UButton v-if="calendar?.status === 'error' || data?.cleanup_pending || failure" class="mt-6" color="neutral" variant="soft" :loading="saving" @click="retry">Retry</UButton>
+    <p v-if="data?.cleanup_pending" class="mt-6 text-sm text-muted">{{ $t('cms.disconnecting') }}</p>
+    <UButton v-if="calendar?.status === 'error' || data?.cleanup_pending || failure" class="mt-6" color="neutral" variant="soft" :loading="saving" @click="retry">{{ $t('cms.retry') }}</UButton>
   </DashboardLeafPanel>
 </template>
 <script setup lang="ts">
@@ -29,6 +29,8 @@ import { integrationDefinition } from '~/shared/integrations'
 import { offer } from '~/shared/offers'
 import { integrationsKey } from '~/pages/dashboard/[org_slug]/integrations.vue'
 import { INTEGRATION_SCOPES, type GoogleCalendarIntegration } from '~/shared/organization-settings'
+const { t } = useI18n()
+
 const route = useRoute()
 // The Integrations summary names the Blawby user who linked the account; the leaf's own read does not.
 const integrations = inject(integrationsKey, null)
@@ -53,24 +55,24 @@ const through = computed(() => {
   const summary = integrations?.summary.value?.google_calendar
   return summary && calendar.value && summary.account_id === calendar.value.account_id ? summary.connected_through : null
 })
-watch(error, value => { if(value) failure.value = getErrorMessage(value, 'Could not load Google Calendar.') }, {immediate:true})
+watch(error, value => { if(value) failure.value = getErrorMessage(value, t('cms.could_not_load_google_calendar')) }, {immediate:true})
 const conflictRows = computed<EditorNavigationItem[]>(() => {
  const coverage = data.value?.coverage
  return [{
   id: 'members', icon: 'i-lucide-users',
-  label: coverage ? `${coverage.checking} of ${coverage.members} team members checking their calendar` : 'Team members checking their calendar',
-  summary: 'Times someone is busy in Google Calendar can’t be booked with them. Only busy times are read, never what an event is. Each member turns this on under My account → Google Calendar sync.',
+  get label() { return coverage ? t('cms.value_1_of_value_2_team_members_checking_their_calendar', { value_1: coverage.checking, value_2: coverage.members }) : t('cms.team_members_checking_their_calendar') },
+  get summary() { return t('cms.times_someone_is_busy_in_google_calendar_can_t_be_booked_with') },
  }]
 })
 const bookingRows = computed<EditorNavigationItem[]>(() => [{
-  id: 'calendar', label: calendar.value?.calendar_name ?? 'Blawby', icon: 'i-lucide-calendar-check',
-  summary: 'Every booking appears here with the guest’s name. It updates when a booking moves and disappears when it’s cancelled.',
+  id: 'calendar', get label() { return calendar.value?.calendar_name ?? t('cms.blawby') }, icon: 'i-lucide-calendar-check',
+  get summary() { return t('cms.every_booking_appears_here_with_the_guest_s_name_it_updates_when') },
   to: calendar.value ? `https://calendar.google.com/calendar/u/0/r?cid=${btoa(calendar.value.calendar_id).replace(/=+$/, '')}` : undefined,
 }])
 async function run(action:()=>Promise<void>) {
  saving.value=true; failure.value=''
  try { await action(); await refresh(); if(error.value)throw error.value; await refreshNuxtData(`dashboard-integrations:${String(route.params.org_slug)}`) }
- catch(cause){failure.value=getErrorMessage(cause,'Google Calendar could not be updated.')}
+ catch(cause){failure.value=getErrorMessage(cause,t('cms.google_calendar_could_not_be_updated'))}
  finally {saving.value=false}
 }
 async function finishConnection() {
@@ -81,4 +83,6 @@ async function connect(){await connection.connect({access_type:'offline',prompt:
 async function disconnect(){await run(async()=>{await applicationFetch(`${api}/disconnect`,{method:'POST',validate:isCalendarMutation})})}
 async function retry(){if(connection.accountId.value)await finishConnection();else await run(async()=>{await applicationFetch(`${api}/sync`,{method:'POST',validate:isCalendarMutation})})}
 onMounted(async()=>{if(connection.accountId.value)await finishConnection()})
+
+const { locale: registryLocale } = useI18n()
 </script>

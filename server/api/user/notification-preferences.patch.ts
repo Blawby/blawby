@@ -7,6 +7,7 @@
 // turn it off is a bug in the caller, not a preference to honour.
 
 import { defineHandler, HTTPError } from 'nitro'
+import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv, jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 import { getNotificationCategoryLabels, getNotificationPreferences, setNotificationPreference } from '~/server/domain/notification-preferences'
@@ -21,6 +22,7 @@ export default defineHandler(async (event) => {
 
   const session = await getAuthSession(event, env)
   if (!session?.user?.id) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
+  const locale = applicationLocale(event)
 
   const body = await readStrictBody<Record<string, unknown>>(event, { category: 'string', email: 'boolean', whatsapp: 'boolean', push: 'boolean' })
   if (!isNotificationCategory(body.category)) {
@@ -37,6 +39,6 @@ export default defineHandler(async (event) => {
   }
 
   await setNotificationPreference(db, env, session.user.id, body.category, setting)
-  const [preferences, labels] = await Promise.all([getNotificationPreferences(db, session.user.id), getNotificationCategoryLabels(db, session.user.id)])
+  const [preferences, labels] = await Promise.all([getNotificationPreferences(db, session.user.id), getNotificationCategoryLabels(db, session.user.id, locale)])
   return jsonResponse({ preferences, labels })
 })

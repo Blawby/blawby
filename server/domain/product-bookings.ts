@@ -29,7 +29,7 @@ import { ensureInteractionUser, getAuthSession, type CloudflareEnv } from '~/ser
 import { bookingDay, getGuestRequest, getThreadOperationalRecord, requestInsertQueries, stayRequestProgress, threadPayloadForGuest, type BookingOperator } from '~/server/domain/requests'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { GUEST_NOTE_EVENT, openingSentence } from '~/server/domain/guest-threads/opening'
-import { DEFAULT_IP_HOURLY_LIMIT as IP_HOURLY_LIMIT, getClientIp, hashClientIp, hashIdentifier, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
+import { getClientIp, hashClientIp, hashIdentifier, PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, publicPurchaseBuyerAllowed, publicPurchaseNetworkAllowed } from '~/server/utils/hourly-rate-limit'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { HTTPError, type H3Event } from 'nitro'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
@@ -68,15 +68,6 @@ interface BookingContact {
   notes: string | null
   locale: string
   idempotencyKey: string
-}
-
-export async function bookingRateLimit(db: DbClient, env: CloudflareEnv, ipHash: string): Promise<string | null> {
-  if (import.meta.dev || env.E2E_ALLOW_DEV_ROUTES === 'true') return null
-  const hourWindow = Math.floor(Date.now() / 3_600_000)
-  if (!await incrementHourlyRateLimit(db, `rate:book:ip:${ipHash}:${hourWindow}`, IP_HOURLY_LIMIT, 3_600_000)) {
-    return 'Too many requests. Please try again later.'
-  }
-  return null
 }
 
 function readTimedSelection(input: { product_session_id?: unknown; product_variant_id?: unknown; party_size?: unknown }) {
@@ -484,6 +475,9 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
       return creationResult({ error: 'Checkout retry does not match its saved purchase', code: 'idempotency_conflict' }, { status: 409 })
     }
     if (context.financialWritesAllowed === false) throw new HTTPError({ statusCode: 409, statusMessage: 'Continue this purchase through the business’s payment workflow', data: { code: 'financial_action_required', dashboard_url: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(snapshot.product_id)}/booking` } })
+    if (!operator && !await publicPurchaseNetworkAllowed(db, event)) {
+      return creationResult({ error: PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE }, { status: 429 })
+    }
     const buyer = operator ? null : await ensureInteractionUser(event, env)
     const checkout = await createPaymentCheckout(db, env, {
       // A retry is held to the answers its purchase froze; it does not read them again.
@@ -520,15 +514,18 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     } })
   }
 
-  const ipHash = await hashClientIp(getClientIp(event))
-  const limited = !operator && await bookingRateLimit(db, env, ipHash)
-  if (limited) return creationResult({ error: limited }, { status: 429 })
-
-  const cancellation = await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, threadId)
-  const cancellationTokenHash = await hashReservationCancelToken(cancellation.token)
+  if (!operator && !await publicPurchaseNetworkAllowed(db, event)) {
+    return creationResult({ error: PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE }, { status: 429 })
+  }
   // The person is the Better Auth user; what they typed stays on the thread as
   // this booking's guest snapshot and is never copied onto that user.
   const buyer = operator ? null : await ensureInteractionUser(event, env)
+  if (buyer && !await publicPurchaseBuyerAllowed(db, organizationId, 'booking', buyer.id)) {
+    return creationResult({ error: PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE }, { status: 429 })
+  }
+  const ipHash = await hashClientIp(getClientIp(event))
+  const cancellation = await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, threadId)
+  const cancellationTokenHash = await hashReservationCancelToken(cancellation.token)
   const userId = buyer?.id ?? null
 
   const payload = threadPayloadForGuest({ name: guestName, email: guestEmail, phone: normalizedGuestPhone, locale, ipHash })
@@ -725,17 +722,19 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const guest = { name, email, phone, notes, answers }
   // The quote's refusals name the rule a guest's choice breaks; they come before rate limits and payment setup.
   let quote: ReturnType<typeof quoteStayAvailability> | null = null
-  let buyerUserId: string | undefined
+  let buyer: Awaited<ReturnType<typeof ensureInteractionUser>> | undefined
   try {
     if (!retrying) quote = quoteStayAvailability(home, request, nights, quoteOptions)
-    const limited = !retrying && await bookingRateLimit(db, env, await hashClientIp(getClientIp(event)))
-    if (limited) stayBookingError(429, 'RATE_LIMITED', limited, 'guest_email')
+    if (!await publicPurchaseNetworkAllowed(db, event)) stayBookingError(429, 'RATE_LIMITED', PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, 'guest_email')
+    buyer = await ensureInteractionUser(event, env)
+    if (!retrying && !await publicPurchaseBuyerAllowed(db, organizationId, 'stay', buyer.id)) {
+      stayBookingError(429, 'RATE_LIMITED', PUBLIC_PURCHASE_RATE_LIMIT_MESSAGE, 'guest_email')
+    }
     if (policy?.confirmation_mode === 'review') {
       if (!quote) throw new Error('A new stay request needs its quote')
       await requireStripeCheckoutAcceptance(db, env, organizationId)
-      buyerUserId = (await ensureInteractionUser(event, env)).id
       const stay = await createStayRequest(db, env, {
-        organizationId, buyerUserId, key: idempotencyKey, fingerprint,
+        organizationId, buyerUserId: buyer.id, key: idempotencyKey, fingerprint,
         home, quote, policy: stayCheckoutPolicy(home.guestTerms, quote), guest, locale, ipHash: await hashClientIp(getClientIp(event)),
         websiteSource: await readWebsiteSource(db, organizationId, event.req, readPageEventId(body.page_event_id)),
       })
@@ -743,13 +742,12 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     }
   } catch (error) {
     if (policy?.confirmation_mode === 'review' && error instanceof HTTPError && isRecord(error.data) && error.data.code === 'STAY_NIGHTS_UNAVAILABLE') {
-      const raced = await replayRequest(await queryFirst<SavedRequest>(db, savedRequestQuery.query, savedRequestQuery.params), buyerUserId)
+      const raced = await replayRequest(await queryFirst<SavedRequest>(db, savedRequestQuery.query, savedRequestQuery.params), buyer?.id)
       if (raced) return raced
     }
     throw error
   }
   const stay = quote ?? { product_id: home.product_id, check_in_date: String(request.check_in_date), check_out_date: String(request.check_out_date), adults: Number(request.adults), children: Number(request.children), infants: Number(request.infants) }
-  const buyer = await ensureInteractionUser(event, env)
   const checkout = await createPaymentCheckout(db, env, {
     unit: 'nights', organizationId, buyerUserId: buyer.id, buyer, requestId: null, requestFingerprint: fingerprint,
     quantity: stay.adults + stay.children, idempotencyKey, previous: retrying, following: () => [],
@@ -828,6 +826,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   pending?: boolean; cancelled?: boolean; guest?: boolean;
   includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includePayments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
+  calendarHomes?: BatchQuery & { includeTimed?: boolean };
 }): BatchQuery {
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
@@ -851,6 +850,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const whose = range.guest
     ? `r.user_id = ${viewer.user} AND ${CURRENT_GUEST_SQL('r')} AND (b.product_session_id IS NOT NULL OR (b.owner = 'app' AND b.user_id = r.user_id))`
     : `b.organization_id = ${viewer.organization} AND (${known} OR ${calendar})`
+  const homes = range.calendarHomes
   return {
     query: `SELECT b.id, b.organization_id, org.name AS organization_name, org.vertical, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
@@ -872,11 +872,12 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
      WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
        AND ${range.search ? 'b.rowid = found.id' : when.sql}
+       ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND b.product_id IN (${homes.query})))` : ''}
        ${range.organizationId ? 'AND b.organization_id = ?' : ''}
        ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
        ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,
-    params: [...when.params, ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
+    params: [...when.params, ...homes?.params ?? [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value)),
       ...(range.search ? [range.search.limit, range.search.offset] : [])],
   }
 }

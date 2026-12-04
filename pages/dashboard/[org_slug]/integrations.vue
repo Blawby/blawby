@@ -6,16 +6,27 @@
     the same linked Google account, which is not a row. A row the plan lacks
     says which plan includes it; its leaf makes the offer.
   -->
-  <DashboardIndexPanel id="organization-integrations" title="Connections" :auto-open="items[0]?.to ?? null">
-    <!-- A summary that could not be read says so; the rows stay, each with what it knows, so a connection can still be opened and repaired. -->
-    <UAlert v-if="error" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="error.message" />
-    <p v-else class="mb-6 text-base text-muted">Connect the accounts you already use. A sync keeps both sides in step for you.</p>
-    <UTabs v-model="plan" :items="planTabs" :content="false" color="neutral" variant="pill" size="sm" class="mb-6" />
-    <EditorNavigationList :groups="groups" :active-item="level.child.value" />
+  <DashboardIndexPanel id="organization-integrations" :title="$t('cms.connections')" :auto-open="items[0]?.to ?? null">
+    <template v-if="error">
+      <DashboardEmptyState
+        v-if="level.child.value !== 'google-maps'"
+        :failure="error"
+        :title="$t('cms.value_1_could_not_be_loaded', { value_1: $t('cms.connections') })"
+        :description="failure"
+        :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: () => refresh() }]"
+      />
+    </template>
+    <template v-else>
+      <p class="mb-6 text-base text-muted">{{ $t('cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }}</p>
+      <UTabs v-model="plan" :items="planTabs" :content="false" color="neutral" variant="pill" size="sm" class="mb-6" />
+      <EditorNavigationList :groups="groups" :active-item="level.child.value" />
+    </template>
   </DashboardIndexPanel>
 </template>
 <script lang="ts">
 import type { InjectionKey, Ref } from 'vue'
+import { isNewSalePlan, type NewSalePlanId } from '~/shared/billing-model'
+import type { IntegrationKey } from '~/shared/integrations'
 /** A connected Page, account, property, site or channel, as the settings payload names it. */
 export interface ConnectedIntegration {
   account_id: string
@@ -60,16 +71,20 @@ export interface IntegrationsSummary {
 export const integrationsKey = Symbol('integrations') as InjectionKey<{
   organizationId: string
   summary: Ref<IntegrationsSummary | undefined>
-  /** Why the summary could not be read; a leaf shows it rather than waiting on it. */
-  failure: Ref<string>
+  /** Keep the status as well as the readable message so leaves can show the matching artwork. */
+  failureCause: Readonly<Ref<unknown>>
+  failure: Readonly<Ref<string>>
+  lockedPlan: (integration: IntegrationKey) => NewSalePlanId | null
   refresh: () => Promise<void>
 }>
 </script>
 <script setup lang="ts">
 import EditorNavigationList from '~/components/dashboard/EditorNavigationList.vue'
 import type { CatalogRow, CatalogScreen } from '~/shared/catalog-screen'
+const { t } = useI18n()
+
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })
-useSeoMeta({ title: 'Connections | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.connections_blawby_dashboard'), robots: 'noindex, nofollow' })
 const route = useRoute()
 const level = useRouteLevel()
 const dashboardApi = useDashboardApi()
@@ -84,6 +99,7 @@ const { data, error, refresh } = await useLazyAsyncData(
   () => dashboardApi('/api/dashboard/settings', { query: { connections: '1' }, validate: isSummaryResponse }),
 )
 const summary = computed(() => data.value?.settings.integrations)
+const failure = computed(() => error.value ? getErrorMessage(error.value, t('cms.could_not_load_connections')) : '')
 const plan = ref('all')
 const planTabs = computed(() => data.value?.connectionFilters ?? [])
 const items = computed(() => (data.value?.connections ?? [])
@@ -96,7 +112,12 @@ const groups = computed(() => (data.value?.connectionGroups ?? [])
 provide(integrationsKey, {
   organizationId,
   summary,
-  failure: computed(() => error.value ? getErrorMessage(error.value, 'Could not load connections.') : ''),
+  failureCause: error,
+  failure,
+  lockedPlan: (integration) => {
+    const row = data.value?.connections.find(connection => connection.id === integration)
+    return row && row.status === undefined && isNewSalePlan(row.plan) ? row.plan : null
+  },
   refresh: async () => { await refresh() },
 })
 </script>

@@ -14,9 +14,9 @@
           <iframe :src="product.agreement.public_url" :title="product.agreement.file_name ?? label" class="h-80 w-full bg-elevated" />
           <div class="px-4 py-3.5"><p class="truncate text-sm font-medium text-highlighted">{{ product.agreement.file_name ?? label }}</p></div>
         </div>
-        <DashboardEmptyState v-else illustration="/images/empty-states/documents.webp" title="No agreement PDF" />
-        <UButton class="mt-5 w-full justify-center" :label="product.agreement ? 'Replace PDF' : 'Upload a PDF'" color="neutral" variant="outline" size="lg" :loading="busy" :disabled="busy" @click="picker?.click()" />
-        <p class="mt-4 text-xs text-muted">Bookings already made keep the version they signed.</p>
+        <DashboardEmptyState v-else illustration="/images/empty-states/documents.webp" :title="$t('cms.no_agreement_pdf')" />
+        <UButton class="mt-5 w-full justify-center" :label="product.agreement ? $t('cms.replace_pdf') : $t('cms.upload_a_pdf')" color="neutral" variant="outline" size="lg" :loading="busy" :disabled="busy" @click="picker?.click()" />
+        <p class="mt-4 text-xs text-muted">{{ $t('cms.bookings_already_made_keep_the_version_they_signed') }}</p>
       </template>
 
       <!-- The business's own text, filled from each booking when it is sent. -->
@@ -24,12 +24,12 @@
         <div class="mt-6 flex flex-wrap gap-2" data-testid="template-fields">
           <UButton v-for="field in p.agreementTemplate.value!.agreement_template_fields" :key="field.key" size="xs" color="neutral" variant="outline" :disabled="busy" :label="field.label" @click="insert(field.key)" />
         </div>
-        <UTextarea ref="editor" v-model="draft" class="mt-3 w-full" :disabled="busy" :rows="18" :maxlength="p.agreementTemplate.value!.agreement_template_max_length" placeholder="Write your wording here. Choose a field above to fill it in from each booking." data-testid="template-text" />
-        <p class="mt-2 text-xs text-muted">{{ draft.length.toLocaleString() }} / {{ p.agreementTemplate.value!.agreement_template_max_length.toLocaleString() }}. Start a line with # for a heading. Signature lines are added for each signer when you send it.</p>
-        <UButton class="mt-5 w-full justify-center" label="Save" color="neutral" size="lg" :loading="busy" :disabled="busy || !draft.trim() || draft === saved" data-testid="template-save" @click="saveTemplate" />
+        <UTextarea ref="editor" v-model="draft" class="mt-3 w-full" :disabled="busy" :rows="18" :maxlength="p.agreementTemplate.value!.agreement_template_max_length" :placeholder="$t('cms.write_your_wording_here_choose_a_field_above_to_fill_it_in')" data-testid="template-text" />
+        <p class="mt-2 text-xs text-muted">{{ $t('cms.value_1_value_2_start_a_line_with_for_a_heading_signature', { value_1: draft.length.toLocaleString(locale), value_2: p.agreementTemplate.value!.agreement_template_max_length.toLocaleString(locale) }) }}</p>
+        <UButton class="mt-5 w-full justify-center" :label="$t('cms.save')" color="neutral" size="lg" :loading="busy" :disabled="busy || !draft.trim() || draft === saved" data-testid="template-save" @click="saveTemplate" />
       </template>
 
-      <UButton v-else-if="product.agreement || saved !== null" class="mt-6 w-full justify-center" label="Remove the agreement" color="neutral" variant="outline" size="lg" :loading="busy" :disabled="busy" @click="removeAll" />
+      <UButton v-else-if="product.agreement || saved !== null" class="mt-6 w-full justify-center" :label="$t('cms.remove_the_agreement')" color="neutral" variant="outline" size="lg" :loading="busy" :disabled="busy" @click="removeAll" />
       <input ref="picker" type="file" accept="application/pdf" class="hidden" @change="picked">
     </template>
   </DashboardIndexPanel>
@@ -41,6 +41,8 @@ import { agreementLabel } from '~/shared/agreements'
 import type { AgreementTemplateField } from '~/shared/agreement-templates'
 import { getErrorMessage } from '~/utils/errors'
 import { isRecord } from '~/utils/api-clients'
+const { t, locale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -50,7 +52,7 @@ const route = useRoute()
 const router = useRouter()
 const dashboardApi = useDashboardApi()
 const product = computed(() => p.product.value)
-const label = computed(() => product.value ? agreementLabel(product.value.kind) : 'Agreement')
+const label = computed(() => product.value ? agreementLabel(product.value.kind, false, locale.value) : t('cms.agreement'))
 const api = `/api/editor/organizations/${encodeURIComponent(p.organizationId)}`
 const templateApi = computed(() => `${api}/products/${encodeURIComponent(product.value!.id)}/agreement-template`)
 const { upload } = useMediaUpload(api)
@@ -65,9 +67,9 @@ const draft = ref('')
 const mode = ref<'pdf' | 'template' | 'none'>('none')
 
 const modes = computed(() => [
-  { value: 'pdf', label: 'Upload a PDF', description: 'The same document for every booking.' },
-  { value: 'template', label: 'Write your template', description: `Your own wording, filled in from each booking${product.value?.kind === 'service' ? ': names, dates, fees.' : '.'}` },
-  { value: 'none', label: 'None', description: 'Send a document from a booking when you need one.' },
+  { value: 'pdf', get label() { return t('cms.upload_a_pdf') }, get description() { return t('cms.the_same_document_for_every_booking') } },
+  { value: 'template', get label() { return t('cms.write_your_template') }, get description() { return t('cms.your_own_wording_filled_in_from_each_booking_value_1', { value_1: product.value?.kind === 'service' ? t('cms.names_dates_fees') : '.' }) } },
+  { value: 'none', get label() { return t('cms_semantics.no_automatic_agreement') }, get description() { return t('cms.send_a_document_from_a_booking_when_you_need_one') } },
 ])
 
 function load() {
@@ -124,7 +126,7 @@ function picked(event: Event) {
   if (!file) return
   void run(async () => {
     const uploaded = await upload(file)
-    if (!uploaded) throw new Error('Choose a PDF up to 20 MB')
+    if (!uploaded) throw new Error(t('cms.choose_a_pdf_up_to_20_mb'))
     await placePdf(uploaded.asset_id)
     if (saved.value !== null) await putTemplate(null)
   }, 'The PDF could not be uploaded')

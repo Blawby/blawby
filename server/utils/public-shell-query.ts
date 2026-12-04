@@ -360,7 +360,6 @@ export function buildPublicShellPayload(
   if (organization.brand_description) config.brand_description = organization.brand_description
   if (organization.seo_title) config.seo_title = organization.seo_title
   if (organization.seo_description) config.seo_description = organization.seo_description
-  if (organization.canonical_url) config.canonical_url = organization.canonical_url
   if (organization.search_console_verification) config.search_console_verification = organization.search_console_verification
 
   return {

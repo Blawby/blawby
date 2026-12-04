@@ -7,39 +7,32 @@
       <div class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
         <UIcon name="i-lucide-mail-check" class="size-7" />
       </div>
-      <h1 class="mt-5 text-2xl font-semibold tracking-tight text-highlighted">Check your email</h1>
-      <p class="mt-3 text-sm leading-relaxed text-muted">
-        We sent a verification link to <span class="font-semibold text-default">{{ pendingEmail }}</span>.
-        Open it to finish setting up your account.
-      </p>
+      <h1 class="mt-5 text-2xl font-semibold tracking-tight text-highlighted">{{ $t('cms.check_your_email') }}</h1>
+      <p class="mt-3 text-sm leading-relaxed text-muted"> <i18n-t keypath="cms.we_sent_a_verification_link_to_content_1_open_it_to_finish" scope="global"><template #content_1><span class="font-semibold text-default">{{ pendingEmail }}</span></template></i18n-t> </p>
 
       <UAlert v-if="resendNotice" color="success" variant="soft" :description="resendNotice" class="mt-5 text-left" />
       <UAlert v-if="resendError" color="error" variant="soft" :description="resendError" class="mt-5 text-left" />
 
       <div class="mt-7 space-y-3">
-        <UButton color="neutral" variant="outline" size="lg" block :loading="resending" @click="resendVerification">
-          Resend the email
-        </UButton>
-        <UButton block color="neutral" variant="ghost" size="sm" @click="useDifferentEmail">
-          Use a different email address
-        </UButton>
+        <UButton color="neutral" variant="outline" size="lg" block :loading="resending" @click="resendVerification"> {{ $t('cms.resend_the_email') }} </UButton>
+        <UButton block color="neutral" variant="ghost" size="sm" @click="useDifferentEmail"> {{ $t('cms.use_a_different_email_address') }} </UButton>
       </div>
-      <p class="mt-6 text-sm text-muted">Already verified? <NuxtLink :to="loginUrl" class="font-semibold text-primary">Sign in</NuxtLink></p>
+      <p class="mt-6 text-sm text-muted"><i18n-t keypath="cms.already_verified_content_1" scope="global"><template #content_1><NuxtLink :to="loginUrl" class="font-semibold text-primary">{{ $t('cms.sign_in') }}</NuxtLink></template></i18n-t></p>
     </div>
 
     <div v-else>
-    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">Create your account</h1>
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ $t('cms.create_your_account') }}</h1>
 
     <UAlert v-if="error" color="error" variant="soft" :description="error" class="mt-4" />
 
     <div class="mt-6 space-y-3">
-      <AuthGoogleButton label="Sign up with Google" :loading="loading" @activate="signInWithGoogle(postLoginUrl)" />
-      <AuthAppleButton label="Sign up with Apple" :loading="loading" @activate="signInWithApple(postLoginUrl)" />
-      <USeparator label="or use email" />
+      <AuthGoogleButton :label="$t('cms.sign_up_with_google')" :loading="loading" @activate="signInWithGoogle(postLoginUrl)" />
+      <AuthAppleButton :label="$t('cms.sign_up_with_apple')" :loading="loading" @activate="signInWithApple(postLoginUrl)" />
+      <USeparator :label="$t('cms.or_use_email')" />
       <AuthEmailSignUpForm :callback-url="verificationCallback" :initial-email="queryEmail" @success="emailSignupComplete" />
       <AuthTermsNotice />
     </div>
-    <p class="mt-6 text-center text-sm text-muted">Already have an account? <NuxtLink :to="loginUrl" class="font-semibold text-primary">Sign in</NuxtLink></p>
+    <p class="mt-6 text-center text-sm text-muted"><i18n-t keypath="cms.already_have_an_account_content_1" scope="global"><template #content_1><NuxtLink :to="loginUrl" class="font-semibold text-primary">{{ $t('cms.sign_in') }}</NuxtLink></template></i18n-t></p>
     </div>
   </div>
 </template>
@@ -47,6 +40,8 @@
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
 import { buildPostLoginUrl, validatedInternalPath } from '~/shared/auth/return-target'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'access', auth: false })
 // A page about the business: its image is the organization's.
@@ -56,8 +51,8 @@ useSocialMetadata({
   schema: false,
   path: '/signup',
   socialImage: organizationSocialImage,
-  title: 'Create your account',
-  description: 'Create a free Blawby account. Run your business from your favorite AI app with Blawby.',
+  get title() { return t('cms.create_your_account') },
+  get description() { return t('cms.create_a_free_blawby_account_run_your_business_from_your_favorite_ai') },
   discoverability: isPlatform ? 'listed' : 'private',
 })
 
@@ -107,10 +102,10 @@ async function resendVerification() {
   resendError.value = null
   try {
     const result = await authClient.sendVerificationEmail({ email: pendingEmail.value, callbackURL: verificationCallback.value })
-    if (result?.error) resendError.value = result.error.message || 'Could not resend the verification email.'
+    if (result?.error) resendError.value = result.error.message || t('cms.could_not_resend_the_verification_email')
     else resendNotice.value = `If ${pendingEmail.value} is registered, another verification email is on the way.`
   } catch (resendFailure) {
-    resendError.value = resendFailure instanceof Error ? resendFailure.message : 'Could not resend the verification email.'
+    resendError.value = resendFailure instanceof Error ? resendFailure.message : t('cms.could_not_resend_the_verification_email')
   } finally {
     resending.value = false
   }

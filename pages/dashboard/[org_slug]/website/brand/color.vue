@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="organization-color"
-    title="Colors"
+    :title="$t('cms.colors')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? ''"
@@ -10,15 +10,15 @@
   >
     <div v-if="palette" class="space-y-10">
       <section>
-        <h2 class="text-base font-semibold text-highlighted">Start from a palette</h2>
-        <p class="mt-1 text-sm text-muted">Each sets light and dark colors together. You can adjust any of them below.</p>
+        <h2 class="text-base font-semibold text-highlighted">{{ $t('cms.start_from_a_palette') }}</h2>
+        <p class="mt-1 text-sm text-muted">{{ $t('cms.each_sets_light_and_dark_colors_together_you_can_adjust_any_of') }}</p>
         <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="starter-palettes">
           <button
             v-for="starter in STARTER_PALETTES"
             :key="starter.id"
             type="button"
             class="rounded-lg border border-default p-2 text-left transition hover:border-accented focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            :aria-label="`Use the ${starter.label} palette`"
+            :aria-label="$t('cms.use_the_value_1_palette', { value_1: starter.label })"
             @click="useStarter(starter.palette)"
           >
             <span class="flex h-10 overflow-hidden rounded-md">
@@ -33,11 +33,11 @@
       </section>
 
       <section>
-        <h2 class="text-base font-semibold text-highlighted">Your colors</h2>
+        <h2 class="text-base font-semibold text-highlighted">{{ $t('cms.your_colors') }}</h2>
         <table class="mt-4 w-full text-sm" data-testid="palette-table">
           <thead>
             <tr class="text-left text-muted">
-              <th class="pb-2 font-normal">Role</th>
+              <th class="pb-2 font-normal">{{ $t('cms.role') }}</th>
               <th v-for="mode in SITE_PALETTE_MODES" :key="mode" class="pb-2 pl-3 font-normal capitalize">{{ mode }}</th>
             </tr>
           </thead>
@@ -54,41 +54,41 @@
                       type="button"
                       class="size-8 shrink-0 rounded-md ring-1 ring-inset ring-accented"
                       :style="{ background: palette[mode][entry.role] }"
-                      :aria-label="`Pick the ${mode} ${entry.label.toLowerCase()} color`"
+                      :aria-label="$t('cms.pick_the_value_1_value_2_color', { value_1: mode, value_2: entry.label.toLowerCase() })"
                     />
                     <template #content>
                       <UColorPicker v-model="palette[mode][entry.role]" format="hex" class="p-3" />
                     </template>
                   </UPopover>
-                  <UInput v-model="palette[mode][entry.role]" maxlength="7" class="w-28" :aria-label="`${entry.label} ${mode} hex color`" />
+                  <UInput v-model="palette[mode][entry.role]" maxlength="7" class="w-28" :aria-label="$t('cms.value_1_value_2_hex_color', { value_1: entry.label, value_2: mode })" />
                 </div>
                 <p v-if="contrastFor(mode, entry.role)" class="mt-1 flex items-center gap-1 text-xs" :class="contrastFor(mode, entry.role)!.passes ? 'text-muted' : 'text-error'">
                   <UIcon :name="contrastFor(mode, entry.role)!.passes ? 'i-lucide-check' : 'i-lucide-triangle-alert'" class="size-3.5" />
                   {{ contrastFor(mode, entry.role)!.ratio }}:1
-                  <span v-if="!contrastFor(mode, entry.role)!.passes">· below {{ contrastFor(mode, entry.role)!.minimum }}:1</span>
+                  <span v-if="!contrastFor(mode, entry.role)!.passes">{{ $t('cms.below_value_1_1', { value_1: contrastFor(mode, entry.role)!.minimum }) }}</span>
                 </p>
               </td>
             </tr>
           </tbody>
         </table>
-        <p class="mt-3 text-xs text-muted">Borders, tints and hover states are made from these. Ratios are WCAG contrast against the ground; text needs 4.5:1, the action color 3:1.</p>
+        <p class="mt-3 text-xs text-muted">{{ $t('cms.borders_tints_and_hover_states_are_made_from_these_ratios_are_wcag') }}</p>
       </section>
 
       <section>
-        <h2 class="text-base font-semibold text-highlighted">Preview</h2>
+        <h2 class="text-base font-semibold text-highlighted">{{ $t('cms.preview') }}</h2>
         <div class="mt-4 grid gap-3 sm:grid-cols-2">
           <div v-for="mode in SITE_PALETTE_MODES" :key="mode">
             <div class="tenant-theme rounded-lg p-5" :style="previewStyle(mode)" :data-font-template="editor.theme.value" :data-font-preset="editor.form.font_preset" :data-testid="`palette-preview-${mode}`">
               <p class="text-xs uppercase tracking-wide text-muted">{{ mode }}</p>
-              <p class="mt-2 font-[family-name:var(--font-heading)] [font-weight:var(--font-heading-weight)] text-2xl text-highlighted">Welcome in</p>
-              <p class="mt-1 text-sm text-default">Fresh plates every evening, by the sea.</p>
-              <p class="mt-1 text-xs text-muted">Open daily · 17:00–23:00</p>
+              <p class="mt-2 font-[family-name:var(--font-heading)] [font-weight:var(--font-heading-weight)] text-2xl text-highlighted">{{ $t('cms.welcome_in') }}</p>
+              <p class="mt-1 text-sm text-default">{{ $t('cms.fresh_plates_every_evening_by_the_sea') }}</p>
+              <p class="mt-1 text-xs text-muted">{{ $t('cms.open_daily_17_00_23_00') }}</p>
               <div class="mt-4 rounded-md border border-default bg-elevated p-3">
-                <a href="#" class="text-sm font-medium text-primary underline" @click.prevent>View the menu</a>
+                <a href="#" class="text-sm font-medium text-primary underline" @click.prevent>{{ $t('cms.view_the_menu') }}</a>
               </div>
               <div class="mt-4 flex flex-wrap gap-2">
-                <span class="inline-flex items-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-on-primary">Book a table</span>
-                <span class="inline-flex items-center rounded-full border border-primary px-4 py-2 text-sm font-medium text-primary">Call us</span>
+                <span class="inline-flex items-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-on-primary">{{ $t('cms.book_a_table') }}</span>
+                <span class="inline-flex items-center rounded-full border border-primary px-4 py-2 text-sm font-medium text-primary">{{ $t('cms.call_us') }}</span>
                 <span class="inline-flex size-9 items-center justify-center rounded-full bg-secondary/15 text-secondary"><UIcon name="i-lucide-sparkles" class="size-4" /></span>
               </div>
             </div>
@@ -96,10 +96,10 @@
         </div>
       </section>
 
-      <UButton v-if="editor.paletteSource.value === 'custom'" color="neutral" variant="outline" label="Use the default colors" :loading="editor.saving.value" @click="editor.resetPalette" />
+      <UButton v-if="editor.paletteSource.value === 'custom'" color="neutral" variant="outline" :label="$t('cms.use_the_default_colors')" :loading="editor.saving.value" @click="editor.resetPalette" />
     </div>
     <!-- No palette on loaded settings is the platform template; unloaded settings say nothing. -->
-    <p v-else-if="editor.theme.value" class="text-base text-muted">Blawby's own site keeps its colors.</p>
+    <p v-else-if="editor.theme.value" class="text-base text-muted">{{ $t('cms.blawby_s_own_site_keeps_its_colors') }}</p>
     <UAlert v-if="editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />
   </DashboardLeafPanel>
 </template>

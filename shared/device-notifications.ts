@@ -1,0 +1,18 @@
+import { z } from 'zod'
+
+const deviceNotificationActionSchema = z.enum([
+  'enable', 'disable', 'retry_check', 'retry_enable', 'retry_disable', 'open_system_settings',
+])
+
+const deviceNotificationStateSchema = z.enum([
+  'checking', 'enabling', 'disabling', 'off', 'on', 'permission_denied', 'requires_home_screen', 'unsupported',
+  'unavailable', 'check_failed', 'enable_failed', 'disable_failed',
+])
+export type DeviceNotificationState = z.infer<typeof deviceNotificationStateSchema>
+
+const stateSchema = z.object({
+  detail: z.string(),
+  show_in_offer: z.literal(true).optional(), show_offer_detail: z.literal(true).optional(),
+  actions: z.array(z.object({ kind: deviceNotificationActionSchema, label: z.string() })),
+})
+export const deviceNotificationStatesSchema = z.record(deviceNotificationStateSchema, stateSchema)

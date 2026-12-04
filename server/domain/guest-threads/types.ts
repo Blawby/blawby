@@ -86,6 +86,7 @@ export interface InboxPhoto {
 }
 
 export interface ListGuestThreadsOptions {
+  locale?: string
   conversationIds?: string[]
   includeSortKey?: boolean
   buyerAudience?: boolean

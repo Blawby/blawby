@@ -5,17 +5,17 @@
     location, opening that location's menu, so the locations need no filter of
     their own; every other offering is its own card, opening the one Product editor.
   -->
-  <DashboardIndexPanel id="catalog" title="Catalog">
+  <DashboardIndexPanel id="catalog" :title="$t('cms.catalog')">
     <template #right>
       <div class="flex items-center gap-2">
-      <UButton v-if="canCreate" :to="newProductTo" icon="i-lucide-plus" color="neutral" variant="soft" square aria-label="Add" data-testid="catalog-add" />
+      <UButton v-if="canCreate" :to="newProductTo" icon="i-lucide-plus" color="neutral" variant="soft" square :aria-label="$t('cms.add')" data-testid="catalog-add" />
       <UButton v-if="catalog?.settings" :to="catalog.settings.to" icon="i-lucide-settings" color="neutral" variant="soft" square :aria-label="catalog.settings.label" data-testid="catalog-settings" />
       </div>
     </template>
 
-    <DashboardEmptyState v-if="loadError" :failure="catalogError" title="Catalog could not be loaded" :description="loadError" />
+    <DashboardEmptyState v-if="loadError" :failure="catalogError" :title="$t('cms.catalog_could_not_be_loaded')" :description="loadError" />
     <template v-else>
-      <DashboardFilterPills id="catalog-kind" v-model="kind" label="Kind" :items="kindFilters" class="mb-8" />
+      <DashboardFilterPills id="catalog-kind" v-model="kind" :label="$t('cms.kind')" :items="kindFilters" class="mb-8" />
       <UButton v-if="kind === 'stay' && setup?.resume_home_setup && !firstHomeSetup" :to="setup.resume_home_setup.to" color="neutral" variant="outline" class="mb-6" :label="setup.resume_home_setup.label" />
       <section v-if="showFirstHomeSetup && firstHomeSetup" class="mx-auto max-w-2xl space-y-5" data-testid="first-home-setup">
         <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ firstHomeSetup.title }}</h2>
@@ -47,11 +47,11 @@
         :items="items"
         :active-item="level.child.value"
         :label-heading-level="2"
-        missing-image-label="No photo"
-        missing-image-hint="Add one in this item’s photo editor."
+        :missing-image-label="$t('cms.no_photo_a13be0')"
+        :missing-image-hint="$t('cms.add_one_in_this_item_s_photo_editor')"
         data-testid="catalog-grid"
       />
-      <DashboardEmptyState v-else-if="catalogStatus === 'success' && !readonlyRows.length" :illustration="emptyIllustration" :title="`No ${activeFilterLabel.toLowerCase()} yet`" />
+      <DashboardEmptyState v-else-if="catalogStatus === 'success' && !readonlyRows.length" :illustration="emptyIllustration" :title="$t('cms.no_value_1_yet', { value_1: activeFilterLabel.toLowerCase() })" />
     </template>
   </DashboardIndexPanel>
 </template>
@@ -62,6 +62,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import OrganizationLocationSelector, { type OrganizationLocationSelectorItem } from '~/components/dashboard/OrganizationLocationSelector.vue'
 import type { CatalogScreen } from '~/shared/catalog-screen'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 const NuxtLink = resolveComponent('NuxtLink')
 
 interface CatalogView {
@@ -70,7 +72,6 @@ interface CatalogView {
   filters: Array<{ value: string; label: string }>
   can_create: boolean
   has_stays: boolean
-  /** The Catalog's settings (Shipping and pickup) for a business that sells physical items; null otherwise. */
   settings: { label: string; to: string } | null
   listing_context: { first_home_setup: FirstHomeSetup | null; resume_home_setup: HomeSetupAction | null } | null
 }
@@ -101,16 +102,16 @@ const { data: catalog, error: catalogError, status: catalogStatus } = await useA
     if (level.mode.value === 'yield') return null
     if (import.meta.server) {
       const scope = useDashboardRouteScope().value
-      if (!scope) throw createError({ statusCode: 400, statusMessage: 'Catalog organization is required' })
+      if (!scope) throw createError({ statusCode: 400, get statusMessage() { return t('cms.catalog_organization_is_required') } })
       const provider = useRequestEvent()?.context.dashboardDocumentProvider as { catalog: (orgSlug: string) => Promise<unknown> } | undefined
       const payload = await provider?.catalog(scope.orgSlug)
-      if (!isCatalogView(payload)) throw createError({ statusCode: 502, statusMessage: 'Invalid dashboard catalog' })
+      if (!isCatalogView(payload)) throw createError({ statusCode: 502, get statusMessage() { return t('cms.invalid_dashboard_catalog') } })
       return payload
     }
     return dashboardApi('/api/dashboard/catalog', { query: { kind: kind.value }, validate: isCatalogView })
   },
 )
-const loadError = computed(() => catalogError.value ? getErrorMessage(catalogError.value, 'The catalog could not be loaded') : null)
+const loadError = computed(() => catalogError.value ? getErrorMessage(catalogError.value, t('cms.the_catalog_could_not_be_loaded')) : null)
 const kindFilters = computed(() => catalog.value?.filters ?? [])
 const canCreate = computed(() => catalog.value?.can_create === true)
 const newProductTo = computed(() => router.resolve({ path: `${level.path.value}/new`, query: kind.value === 'all' ? {} : { kind: kind.value === 'menu' ? 'dish' : kind.value } }).fullPath)
@@ -127,10 +128,10 @@ const emptyIllustration = computed(() => {
     default: return '/images/empty-states/collections.webp'
   }
 })
-const activeFilterLabel = computed(() => catalog.value?.filters.find(item => item.value === catalog.value?.kind)?.label ?? 'offerings')
+const activeFilterLabel = computed(() => catalog.value?.filters.find(item => item.value === catalog.value?.kind)?.label ?? t('cms.offerings'))
 const readonlyRows = computed(() => (catalog.value?.screen.rows ?? []).filter(row => !row.to && !row.native))
 const items = computed<OrganizationLocationSelectorItem[]>(() => (catalog.value?.screen.rows ?? []).filter(row => row.to || row.native).map(row => {
-  if (!row.to) throw new Error('The Catalog row has no dashboard destination')
+  if (!row.to) throw new Error(t('cms.the_catalog_row_has_no_dashboard_destination'))
   return { id: row.id, label: row.label, imageUrl: row.image ?? null, eyebrow: row.eyebrow ?? '', summary: row.summary ?? '', to: row.to }
 }))
 
@@ -151,5 +152,5 @@ const firstHomeChoices = computed(() => firstHomeSetup.value ? [
   { ...firstHomeSetup.value.airbnb, icon: 'i-simple-icons-airbnb' },
 ] : [])
 
-useSeoMeta({ title: 'Catalog | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.catalog_blawby_dashboard'), robots: 'noindex, nofollow' })
 </script>

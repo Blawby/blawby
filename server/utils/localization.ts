@@ -1,8 +1,9 @@
+import { getCookie } from 'nitro/h3'
 import { parseSiteNavigation, siteNavigationLabels } from '~/utils/site-navigation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { HTTPError, type H3Event } from 'nitro'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { platformLocale } from '~/shared/platform-locales'
+import { negotiatePlatformLocale, platformLocale } from '~/shared/platform-locales'
 import { parseSiteProductPath } from '~/utils/product-presentation'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -92,6 +93,20 @@ export function canonicalizeLocale(value: unknown): string {
   } catch {
     localizationError(400, 'LOCALE_NOT_CANONICAL', 'Locale must be a canonical BCP 47 language tag', { locale: value })
   }
+}
+
+/** The viewer's UI language: the chosen language, else the best supported Accept-Language match, else English. */
+export function applicationLocale(event: H3Event): string {
+  const chosen = getCookie(event, 'blawby-language')
+  let locale: string
+  try {
+    locale = chosen === undefined ? negotiatePlatformLocale(event.req.headers.get('accept-language')) : assertExactCanonicalLocale(chosen)
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    throw new HTTPError({ statusCode: 400, message: 'Accept-Language is not a list of language tags', data: { code: 'INVALID_LOCALE', field: 'accept-language' } })
+  }
+  if (!platformLocale(locale)) throw new HTTPError({ statusCode: 400, message: 'Unsupported application language', data: { code: 'INVALID_LOCALE', field: 'locale' } })
+  return locale
 }
 
 export function assertExactCanonicalLocale(value: unknown): string {
@@ -786,7 +801,6 @@ export function resourceLocalizationDeletionQueries(resourceType: LocalizedResou
   const owners = `SELECT id FROM ${RESOURCE_LOCALIZATIONS_SQL} WHERE resource_type = ? AND resource_id IN (${resourceIds.query})${locale === undefined ? '' : ' AND locale = ?'}`
   const params = [resourceType, ...(resourceIds.params ?? []), ...(locale === undefined ? [] : [locale])]
   return [
-    { query: `DELETE FROM organization_redirects WHERE owner_type = 'resource_localization' AND owner_id IN (${owners})`, params },
     { query: `DELETE FROM content_documents WHERE id IN (${owners})`, params },
   ]
 }

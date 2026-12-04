@@ -1,5 +1,5 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
-import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, STAY_CANCELLATION_POLICIES, STAY_LONG_TERM_CANCELLATION_POLICIES, STAY_LISTING_TYPES, STAY_PROPERTY_SIZE_UNITS, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
+import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { assertResponsibleMember, ASSIGNED_SERVICE_SQL, assignedOfferingCondition, memberAccessPrincipal, resolveMembership, type OfferingReadScope } from '~/server/utils/member-access'
 import { assertPublishedHost } from '~/server/utils/public-provider'
@@ -43,6 +43,8 @@ import {
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
 import { assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, PRODUCT_KINDS, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
 import { hasSiteProductPage, presentationForProduct, type CatalogCounts } from '~/utils/product-presentation'
+import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
+import { slugifyTitle } from '~/utils/post-slugs'
 import { preparePublicTenantOrigin } from '~/server/utils/public-base'
 import { FormQuestionDefinitionError, formQuestionsRevision, normalizeFormQuestionsInput, parseStoredFormQuestions } from '~/shared/form-questions'
 
@@ -1121,12 +1123,12 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
   if (totalFloors !== null && listingFloor !== null && listingFloor > totalFloors) invalidStayField('listing_floor', 'stay.listing_floor cannot exceed stay.total_floors')
   const propertySize = stay.property_size ?? null
   if (propertySize !== null && (typeof propertySize !== 'number' || !Number.isFinite(propertySize) || propertySize <= 0)) invalidStayField('property_size', 'stay.property_size must be a finite positive number, or null')
-  const propertySizeUnit = stayCode(stay, 'property_size_unit', stayCodes(STAY_PROPERTY_SIZE_UNITS))
+  const propertySizeUnit = stayCode(stay, 'property_size_unit', stayCodes(stayPropertySizeUnits()))
   if (propertySize === null && propertySizeUnit !== null) invalidStayField('property_size', 'Provide stay.property_size with its unit, or clear both')
   if (propertySize !== null && propertySizeUnit === null) invalidStayField('property_size_unit', 'Provide stay.property_size_unit with its size, or clear both')
   return {
     ...stayPropertyType(stay),
-    listing_type: stayCode(stay, 'listing_type', stayCodes(STAY_LISTING_TYPES)),
+    listing_type: stayCode(stay, 'listing_type', stayCodes(stayListingTypes())),
     total_floors: totalFloors,
     listing_floor: listingFloor,
     year_built: stayCount(stay, 'year_built', 1, Number.MAX_SAFE_INTEGER, 1),
@@ -1137,8 +1139,8 @@ export function planStayListing(stay: Record<string, unknown>): Pick<ProductStay
     bathrooms: stayCount(stay, 'bathrooms', 0, 50, 0.5),
     amenities: answers.filter(answer => answer.available).map(answer => answer.code),
     amenity_answers: answers,
-    cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(STAY_CANCELLATION_POLICIES)),
-    long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(STAY_LONG_TERM_CANCELLATION_POLICIES)),
+    cancellation_policy: stayPolicy(stay, 'cancellation_policy', stayCodes(stayCancellationPolicies())),
+    long_term_cancellation_policy: stayPolicy(stay, 'long_term_cancellation_policy', stayCodes(stayLongTermCancellationPolicies())),
   }
 }
 
@@ -1933,7 +1935,16 @@ async function planProductUpdate(db: DbClient, input: {
 }): Promise<{ writes: BatchQuery[]; keptVariants: string; product: PlannedProduct; airbnbSettings: AirbnbSettingSections | null; changedFields: string[]; updatedAt: string }> {
   const { current, organizationId } = input
   const { patch } = input
-  if ('slug' in patch && patch.slug !== undefined && patch.slug !== current.slug) invalid('A product keeps its saved slug')
+  let nextSlug = current.slug
+  if ('slug' in patch && patch.slug !== undefined) {
+    if (typeof patch.slug !== 'string') invalid('slug must be a string')
+    nextSlug = slugifyTitle(patch.slug)
+    if (!nextSlug) invalid('slug must contain at least one letter or digit')
+    if (nextSlug !== current.slug) {
+      const collision = await queryFirst<{ id: string }>(db, 'SELECT id FROM products WHERE organization_id = ? AND slug = ? AND id <> ? LIMIT 1', [organizationId, nextSlug, current.id])
+      if (collision) conflict(`Product slug "${nextSlug}" is already in use`)
+    }
+  }
   if (patch.updated_at !== undefined) {
     if (typeof patch.updated_at !== 'string' || !Number.isFinite(Date.parse(patch.updated_at))) invalid('updated_at must be the Product updated_at value from the latest read')
     if (patch.updated_at !== current.updated_at) throw new HTTPError({ statusCode: 409, statusMessage: 'The product changed while you were editing. Nothing was changed; read it again before saving.', data: { code: 'PRODUCT_UPDATE_CONFLICT', field: 'updated_at', product_id: current.id } })
@@ -1993,7 +2004,7 @@ async function planProductUpdate(db: DbClient, input: {
   if (current.stay && patchedLocation !== undefined && patchedLocation !== current.stay.location_id) conflict('A place to stay keeps its location; create a new place to stay instead')
   if ((current.kind === 'stay') !== (merged.kind === 'stay')) invalid('A place to stay keeps its kind, and another kind cannot become one; create a new place to stay instead')
   const planned = await planProduct(db, organizationId, merged, {
-    organizationId: input.organizationId, existingId: productId, existingSlug: current.slug, defaultCurrency: input.defaultCurrency,
+    organizationId: input.organizationId, existingId: productId, existingSlug: nextSlug, defaultCurrency: input.defaultCurrency,
     takenSlugs: input.takenSlugs,
     idOwners: input.idOwners ?? (variants.every(variant => !variant.id || current.variants.some(saved => saved.id === variant.id))
       ? new Map(current.variants.map(variant => [variant.id, `${organizationId}:${current.id}`])) : undefined),
@@ -2019,7 +2030,7 @@ async function planProductUpdate(db: DbClient, input: {
     variants: current.variants.map(variant => ({ ...variantInput(variant), prices: variant.prices.map(priceInput) })),
     stay: planned.stay && current.stay ? Object.fromEntries(Object.keys(planned.stay).map(key => [key, current.stay![key as keyof ProductStayConfig]])) : current.stay,
   }
-  const changedFields: string[] = [...(input.additionalChangedFields ?? [])]
+  const changedFields: string[] = [...(input.additionalChangedFields ?? []), ...(nextSlug !== current.slug ? ['slug'] : [])]
   for (const field of ['kind', 'name', 'description', 'active', 'order_url', 'unit_label', 'marketing_features', 'metadata', 'tax_code', 'options', 'processing_days', 'made_to_order_days', 'variants', 'details', 'stay'] as const) {
     if (await creationRequestHash(planned[field]) !== await creationRequestHash(comparableCurrent[field])) changedFields.push(field)
   }
@@ -2073,12 +2084,54 @@ async function planProductUpdate(db: DbClient, input: {
         SELECT 1 FROM products WHERE organization_id = ? AND id = ? AND updated_at = ?)`,
     params: [productId, organizationId, planned.kind, planned.name, planned.slug, input.actor.actorId, input.actor.actorId, organizationId, productId, current.updated_at],
   }]
+  const slugRedirectQueries: BatchQuery[] = []
+  if (nextSlug !== current.slug) {
+    const locales = await queryAll<{ locale: string; is_source: number }>(db,
+      "SELECT locale, is_source FROM organization_locales WHERE organization_id = ? AND status = 'published'",
+      [organizationId])
+    const sourceLocale = locales.find(row => row.is_source === 1)?.locale ?? await getSourceLocale(db, organizationId)
+    const oldPresentation = presentationForProduct({ kind: current.kind })
+    const newPresentation = presentationForProduct({ kind: planned.kind })
+    const pairs: SlugRenamePair[] = []
+    const oldIsSite = hasSiteProductPage(current.kind)
+    const newIsSite = hasSiteProductPage(planned.kind)
+    if (oldIsSite && newIsSite) {
+      const oldPath = oldPresentation.productPath('', current.slug)
+      const newPath = newPresentation.productPath('', nextSlug)
+      for (const row of locales) {
+        pairs.push({
+          locale: row.locale,
+          oldPath: row.is_source ? oldPath : `/${row.locale}${oldPath}`,
+          newPath: row.is_source ? newPath : `/${row.locale}${newPath}`,
+        })
+      }
+    } else {
+      const locs = await queryAll<{ slug: string }>(db, `
+        SELECT bl.slug
+          FROM product_locations pl
+          JOIN business_locations bl ON bl.id = pl.location_id AND bl.organization_id = pl.organization_id
+         WHERE pl.organization_id = ? AND pl.product_id = ? AND pl.published = 1 AND bl.status = 'active'
+      `, [organizationId, productId])
+      const oldPaths = oldIsSite
+        ? [oldPresentation.productPath('', current.slug)]
+        : locs.map(loc => oldPresentation.productPath(loc.slug, current.slug))
+      const newPath = newIsSite
+        ? newPresentation.productPath('', nextSlug)
+        : locs[0] ? newPresentation.productPath(locs[0].slug, nextSlug) : null
+      for (let i = 0; i < oldPaths.length; i++) {
+        const target = newIsSite ? newPath : newPresentation.productPath(locs[i]!.slug, nextSlug)
+        if (target) pairs.push({ locale: sourceLocale, oldPath: oldPaths[i]!, newPath: target })
+      }
+    }
+    if (pairs.length) slugRedirectQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
+  }
   writes.push(
     ...(planned.kind === 'stay' && patch.stay && Object.hasOwn(patch.stay, 'beds') ? [stayBedAllocationGuardQuery(organizationId, productId)] : []),
     ...(guardPublication ? [{
       query: `UPDATE products SET updated_at=CASE WHEN NOT EXISTS (SELECT 1 FROM product_publications WHERE organization_id=? AND product_id=? AND published=1) ${readiness?.allocation ? `OR (${readiness.allocation.query})` : ''} THEN updated_at ELSE NULL END WHERE organization_id=? AND id=?`,
       params: [organizationId, productId, ...(readiness?.allocation?.params ?? []), organizationId, productId],
     }] : []),
+    ...slugRedirectQueries,
     ...input.cacheInvalidations,
   )
   if (planned.stay && (writesPrices || airbnbSettings?.availability)) {

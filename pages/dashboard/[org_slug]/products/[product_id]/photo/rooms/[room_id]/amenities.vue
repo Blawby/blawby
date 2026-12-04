@@ -1,22 +1,22 @@
 <template>
   <DashboardLeafPanel
     id="product-room-amenities"
-    :title="searching ? 'Search amenities' : 'Add amenities'"
-    lead="Let guests know which amenities are in this room or space."
+    :title="searching ? $t('cms.search_amenities') : $t('cms.add_amenities')"
+    :lead="$t('cms.let_guests_know_which_amenities_are_in_this_room_or_space')"
     :saving="p.saving.value"
     :disabled="!room || !changed || Boolean(p.loadError.value)"
     :error="p.loadError.value || p.photoError.value || ''"
-    save-label="Done"
+    :save-label="$t('cms.done')"
     desktop-cancel
     @cancel="reset"
     @save="save"
   >
     <template #right>
-      <UButton v-if="searching" label="Cancel" aria-label="Cancel search" color="neutral" variant="soft" :disabled="p.saving.value" @click="searching = false" />
-      <UButton v-else icon="i-lucide-search" aria-label="Search amenities" color="neutral" variant="soft" square :disabled="p.saving.value" @click="searching = true" />
+      <UButton v-if="searching" :label="$t('cms.cancel')" :aria-label="$t('cms.cancel_search')" color="neutral" variant="soft" :disabled="p.saving.value" @click="searching = false" />
+      <UButton v-else icon="i-lucide-search" :aria-label="$t('cms.search_amenities')" color="neutral" variant="soft" square :disabled="p.saving.value" @click="searching = true" />
     </template>
     <template v-if="room">
-      <UButton v-if="p.photoError.value" label="Use saved details" color="neutral" variant="soft" :disabled="p.saving.value || Boolean(p.loadError.value)" class="mb-6" @click="reset" />
+      <UButton v-if="p.photoError.value" :label="$t('cms.use_saved_details')" color="neutral" variant="soft" :disabled="p.saving.value || Boolean(p.loadError.value)" class="mb-6" @click="reset" />
       <StayAmenityPicker
         id="room-amenities"
         v-model="draft"
@@ -36,6 +36,8 @@ import StayAmenityPicker from '~/components/dashboard/StayAmenityPicker.vue'
 import type { StayAmenity } from '~/shared/stay-listing'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -53,8 +55,8 @@ const filter = ref('all')
 // narrow the choices; they never declare an amenity or assign it to a room.
 const bedroomSuggestions: StayAmenity[] = ['ac', 'bed_linens', 'wardrobe_or_closet', 'essentials', 'extra_pillows_and_blankets', 'hangers', 'heating', 'iron', 'room_darkening_shades', 'safe', 'tv']
 const filters = computed(() => [
-  { value: 'all', label: 'All' },
-  ...(room.value?.type === 'bedroom' ? [{ value: 'suggested', label: 'Suggested', amenities: bedroomSuggestions }] : []),
+  { value: 'all', get label() { return t('cms.all') } },
+  ...(room.value?.type === 'bedroom' ? [{ value: 'suggested', get label() { return t('cms.suggested') }, amenities: bedroomSuggestions }] : []),
 ])
 const changed = computed(() => draft.value.length !== original.value.length || draft.value.some(code => !original.value.includes(code)))
 
@@ -77,7 +79,7 @@ async function save() {
     const result = await navigateTo(level.to.value!)
     if (isNavigationFailure(result)) throw result
   } catch (error) {
-    p.photoError.value = getErrorMessage(error, 'The amenities were saved, but the room could not be opened')
+    p.photoError.value = getErrorMessage(error, t('cms.the_amenities_were_saved_but_the_room_could_not_be_opened'))
   }
 }
 

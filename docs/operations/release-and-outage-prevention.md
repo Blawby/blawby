@@ -46,11 +46,10 @@ tag in `Blawby/blawby-ios-app` (tag each build uploaded to Apple) and its
 1. **Staging.** Run the affected authenticated checks in the existing deployed
    verification suite. Open each affected screen in the staging demo workspace
    using Simulator Debug builds from the exact source revisions of the oldest supported
-   App Store build, the current TestFlight candidate, and each newer shipped
+   App Store build, the candidate, and each newer shipped
    build with a different API contract. Record the app versions, build numbers,
    source SHAs, candidate archive mapping and observed screen outcomes in the existing release PR. Fix failures
-   before promoting the server. When distributing a candidate to an existing
-   external TestFlight group, select **Automatically notify testers**.
+   before promoting the server.
 2. **Production server.** Deploy the compatible server first. Repeat the
    affected read-only journeys against production in a Simulator build from
    the exact released source revision.
@@ -85,7 +84,7 @@ tag in `Blawby/blawby-ios-app` (tag each build uploaded to Apple) and its
 5. **Minimum supported iOS version.** In the same server promotion checklist,
    when retiring or changing an API an installed build uses, first verify the
    replacement version is live and downloadable from the App Store in the
-   affected storefronts, and available to the existing TestFlight group. Then
+   affected storefronts. Then
    raise `IOS_MINIMUM_VERSION` in that environment's `wrangler.toml` vars to the
    replacement's marketing version and build, for example `"1.8.7 (51)"`.
    Raising this one value is the release step; no per-route change is needed.
@@ -109,16 +108,12 @@ Retire an old route or field once supported builds no longer use it.
    response. Before it ships, seed a business that carries the new value so
    `iOS contract` reads it as every supported build.
 
-   A new workspace vertical is not such a change. From 1.9.2 the app reads each
+   A new workspace vertical is not such a change. The app reads each
    workspace's `workspace` description (its label and sections,
-   `utils/workspace-description.ts`) and keeps no list of verticals; builds
-   before 1.9.2, which decode `vertical` as an enum, are sent only the four
-   verticals they know (`server/utils/native-app-verticals.ts`). Add the
+   `utils/workspace-description.ts`) and keeps no list of verticals. Add the
    vertical on the server and seed a business of it (`iOS contract` fails
    until one exists), then confirm in a current Simulator build that the
-   workspace shows its label and sections. Delete `vertical` from
-   `GET /api/account/organizations` and that file once `IOS_MINIMUM_VERSION`
-   has reached 1.9.2.
+   workspace shows its label and sections.
 
 ## Queue and webhook cutover
 

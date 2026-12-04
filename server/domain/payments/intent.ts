@@ -12,7 +12,7 @@ import { paymentsStripe, paymentsStripeKeys, validatedSurchargeBasisPoints } fro
 import { claimCheckoutReturn, originalCheckoutClaim, tokenHash } from './buyer'
 import { approvedStayBooking, type Payment } from './index'
 import { isStayPurchase, type PaymentReview } from './checkout'
-import { orderSnapshotOf } from '~/server/domain/goods'
+import { orderSnapshotOf, quoteOrder, type OrderLineInput, type OrderSnapshot } from '~/server/domain/goods'
 import { PRICE_TAX_BEHAVIORS, type Price } from '~/shared/prices'
 import { checkoutHoldSql, reconcilePaymentIntent, confirmationHoldUntil, releaseApprovedStayConfirmation, type CheckoutHold } from './events'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
@@ -360,11 +360,17 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
   if (state !== 'open') throw new HTTPError({ statusCode: 409, statusMessage: state === 'paid' ? 'This payment is already complete' : state === 'processing' || state === 'verifying' ? 'This payment is already in progress' : 'This payment can no longer be confirmed; start the booking again', data: { code: `payment_${state}` } })
   const review = parseReview(payment.review_json)
   if (!review || review.payment_method_id !== input.payment_method_id || review.total !== input.total) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
-  const { approval, stay, automatic_tax } = snapshotOf(payment)
+  const { approval, stay, automatic_tax, order } = snapshotOf(payment)
   if (approval && review.confirmation_started_at) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
   if (approval && automatic_tax && !review.tax_calculation_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
   const attached = typeof current.payment_method === 'string' ? current.payment_method : current.payment_method?.id
   if (current.status !== 'requires_confirmation' || attached !== review.payment_method_id || current.amount !== review.subtotal + review.tax) throw new HTTPError({ statusCode: 409, statusMessage: 'The payment changed since it was reviewed; review it again', data: { code: 'review_required' } })
+  if (order?.quote_revision) {
+    const quote = await quoteOrder(db, organizationId, { lines: order.lines, delivery: { method: 'pickup', location_id: order.location_id } })
+    if (quote.quote_revision !== order.quote_revision) {
+      throw new HTTPError({ statusCode: 409, statusMessage: 'Your order has changed. Review the current price and availability before continuing', data: { code: 'ORDER_QUOTE_CHANGED' } })
+    }
+  }
   let confirmingPayment = payment
   if (approval) {
     const started = new Date().toISOString()
@@ -431,17 +437,24 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
 export type PaymentReturn =
   | { state: 'paid'; kind: 'booking'; conversation_id: string; cancellation_token: string; booking?: GuestBookingReceipt }
   | { state: 'paid'; kind: 'stay'; activity_id: string; receipt_token: string }
-  | { state: 'paid'; kind: 'order'; order_number: number; activity_id: string; receipt_token: string }
+  | { state: 'paid'; kind: 'order'; order_number: number; activity_id: string; receipt_token: string; pickup_cart?: { location_id: string; lines: OrderLineInput[] } }
   | { state: 'processing' }
   | { state: 'taken' }
   | { state: 'expired' }
 
-async function paymentReceipt(db: DbClient, env: CloudflareEnv, payment: Payment, receipt: CheckoutHold | null): Promise<PaymentReturn> {
+async function paymentReceipt(db: DbClient, env: CloudflareEnv, payment: Payment, receipt: CheckoutHold | null, orderSnapshot: OrderSnapshot | null): Promise<PaymentReturn> {
   if (payment.subject_type === 'order') {
     // The order is read by its conversation, as the buyer's account reads it.
     const order = await queryFirst<{ number: number; conversation_id: string | null; status: string }>(db, 'SELECT number, conversation_id, status FROM orders WHERE organization_id = ? AND id = ?', [payment.organization_id, payment.subject_id])
     if (order?.status !== 'paid' || !order.conversation_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment was received, but the order could not be confirmed', data: { code: 'payment_order_unconfirmed' } })
-    return { state: 'paid', kind: 'order', order_number: order.number, activity_id: order.conversation_id, receipt_token: (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, order.conversation_id)).token }
+    return {
+      state: 'paid', kind: 'order', order_number: order.number, activity_id: order.conversation_id,
+      receipt_token: (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, order.conversation_id)).token,
+      ...(orderSnapshot?.quote_revision ? { pickup_cart: {
+        location_id: orderSnapshot.location_id,
+        lines: orderSnapshot.lines.map(({ product_variant_id, quantity }) => ({ product_variant_id, quantity })),
+      } } : {}),
+    }
   }
   if (receipt?.status !== 'converted') throw new Error('Captured payment has no saved booking')
   if (payment.subject_type !== 'booking') throw new Error(`Payment subject ${payment.subject_type} has no guest confirmation`)
@@ -531,7 +544,7 @@ export async function completePaymentReturn(db: DbClient, env: CloudflareEnv, or
   }
   // The approval checkout began in the buyer's account; the business's site may have a different browser session.
   const snapshot = snapshotOf(payment)
-  const receipt = await paymentReceipt(db, env, payment, hold)
+  const receipt = await paymentReceipt(db, env, payment, hold, snapshot.order)
   if (snapshot.approval) return receipt
   if (receipt.state === 'paid' && receipt.kind === 'booking' && receiptLanguage) {
     if (committedReceipt?.id === receipt.conversation_id && committedReceipt.token === receipt.cancellation_token) {

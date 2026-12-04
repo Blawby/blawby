@@ -2,8 +2,8 @@
   <!-- The home's refundable security deposit, as Vrbo and Zillow state one on a listing: every new direct stay asks for it, and each stay keeps its own amount. -->
   <DashboardLeafPanel
     id="product-security-deposit"
-    title="Security deposit"
-    lead="The refundable deposit each new stay asks for. You receive, keep part of and return it on each stay; it is never part of the rent."
+    :title="$t('cms.security_deposit')"
+    :lead="$t('cms.the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part')"
     desktop-cancel
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
@@ -11,7 +11,7 @@
     @cancel="p.revert"
     @save="p.save"
   >
-    <UFormField v-if="p.product.value && !p.loadError.value" :label="`Amount (${p.currency})`" hint="Leave empty for none">
+    <UFormField v-if="p.product.value && !p.loadError.value" :label="$t('cms.amount_value_1', { value_1: p.currency })" :hint="$t('cms.leave_empty_for_none')">
       <UInput v-model="p.form.deposit_major" inputmode="decimal" autofocus class="w-full" data-testid="product-security-deposit" />
     </UFormField>
   </DashboardLeafPanel>

@@ -116,22 +116,27 @@ async function createTenant(baseURL: string, plan: TenantPlan): Promise<{ owner:
   }
 }
 
-export async function seedE2e(baseURL: string) {
+export async function seedE2e(baseURL: string, only?: 'lodging') {
   const { admin, platformOrganizationId } = await bootstrapAdministrator(baseURL)
   try {
-    await createActors(admin)
-    const manifest: SeedManifest = { baseURL, adminUserId: E2E_ADMIN_ID, platformOrganizationId, tenants: {} as SeedManifest['tenants'] }
     const create: CreateTenant = plan => createTenant(baseURL, plan)
-    const [{ seedRestaurant }, { seedExperience }, { seedLegal }, { seedLodging }, { seedAgency }] = await Promise.all([
-      import('./tenants/restaurant.ts'), import('./tenants/experience.ts'), import('./tenants/legal.ts'), import('./tenants/lodging.ts'), import('./tenants/agency.ts'),
-    ])
-    manifest.tenants.restaurant = await seedRestaurant(create)
-    manifest.tenants.experience = await seedExperience(create)
-    manifest.tenants.legal = await seedLegal(create)
-    manifest.tenants.lodging = await seedLodging(create)
-    manifest.tenants.agency = await seedAgency(create)
-    const { seedPlatform } = await import('./tenants/platform.ts')
-    await seedPlatform(admin, platformOrganizationId)
+    const { seedLodging } = await import('./tenants/lodging.ts')
+    const manifest: SeedManifest = { baseURL, adminUserId: E2E_ADMIN_ID, platformOrganizationId, tenants: {} as SeedManifest['tenants'] }
+    if (only === 'lodging') {
+      manifest.tenants.lodging = await seedLodging(create)
+    } else {
+      await createActors(admin)
+      const [{ seedRestaurant }, { seedExperience }, { seedLegal }, { seedAgency }] = await Promise.all([
+        import('./tenants/restaurant.ts'), import('./tenants/experience.ts'), import('./tenants/legal.ts'), import('./tenants/agency.ts'),
+      ])
+      manifest.tenants.restaurant = await seedRestaurant(create)
+      manifest.tenants.experience = await seedExperience(create)
+      manifest.tenants.legal = await seedLegal(create)
+      manifest.tenants.lodging = await seedLodging(create)
+      manifest.tenants.agency = await seedAgency(create)
+      const { seedPlatform } = await import('./tenants/platform.ts')
+      await seedPlatform(admin, platformOrganizationId)
+    }
     mkdirSync(new URL('.', SEED_MANIFEST_PATH), { recursive: true })
     writeFileSync(SEED_MANIFEST_PATH, JSON.stringify(manifest, null, 2))
     return manifest

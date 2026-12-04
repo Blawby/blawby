@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import type { ClaimedRoute } from '~/build/claimed-public-routes'
-import { executeBatch, queryAll, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import { badRequest } from '~/server/utils/api-response'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -69,6 +69,75 @@ function planRow(value: unknown, index: number): PlannedRedirect {
   return { from_path, to_path, status_code: status_code as number, behavior: behavior as string }
 }
 
+function resolveRedirectLocale(
+  fromPath: string,
+  sourceLocale: string,
+  otherLocales: ReadonlySet<string>,
+): { locale: string; pagePath: string } {
+  const prefix = fromPath.split('/')[1] ?? ''
+  if (prefix && otherLocales.has(prefix)) {
+    return { locale: prefix, pagePath: normalizeTenantPagePath(fromPath.slice(prefix.length + 1) || '/') }
+  }
+  return { locale: sourceLocale, pagePath: fromPath }
+}
+
+export interface SlugRenamePair {
+  locale: string
+  oldPath: string
+  newPath: string
+}
+
+/**
+ * Builds atomic batch queries for one or more slug/path renames:
+ * - reclaims `newPath` if an old redirect sat at `from_path = newPath`
+ * - collapses chains (`A -> oldPath` becomes `A -> newPath`)
+ * - records `oldPath -> newPath` (301, source = 'rename')
+ * - invalidates the public resource cache
+ */
+export function prepareSlugRenameRedirects(input: {
+  organizationId: string
+  pairs: readonly SlugRenamePair[]
+  now?: string
+}): BatchQuery[] {
+  const now = input.now ?? new Date().toISOString()
+  const queries: BatchQuery[] = []
+  const seen = new Set<string>()
+  for (const pair of input.pairs) {
+    const oldPath = sitePath(pair.oldPath, 'oldPath')
+    const newPath = sitePath(pair.newPath, 'newPath')
+    if (oldPath === newPath) continue
+    const key = `${pair.locale}:${oldPath}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    queries.push(
+      {
+        query: 'DELETE FROM organization_redirects WHERE organization_id = ? AND locale = ? AND from_path = ?',
+        params: [input.organizationId, pair.locale, newPath],
+      },
+      {
+        query: `UPDATE organization_redirects SET to_path = ?, updated_at = ?
+          WHERE organization_id = ? AND behavior = 'redirect' AND to_path = ?`,
+        params: [newPath, now, input.organizationId, oldPath],
+      },
+      {
+        query: `INSERT INTO organization_redirects (id, organization_id, locale, from_path, to_path, status_code, behavior, source, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, 301, 'redirect', 'rename', ?, ?)
+          ON CONFLICT(organization_id, locale, from_path) DO UPDATE SET
+            to_path = excluded.to_path,
+            status_code = 301,
+            behavior = 'redirect',
+            source = 'rename',
+            updated_at = excluded.updated_at`,
+        params: [crypto.randomUUID(), input.organizationId, pair.locale, oldPath, newPath, now, now],
+      },
+    )
+  }
+  if (queries.length > 0) {
+    queries.push(publicResourceCacheInvalidationQuery(input.organizationId, 'slug_renamed'))
+  }
+  return queries
+}
+
 /**
  * Writes every redirect or none. Each row is checked before anything is
  * written; a refusal names the row and the reason. `claims` is the build's
@@ -84,48 +153,61 @@ export async function createRedirects(db: DbClient, input: {
     badRequest(`redirects must contain 1 to ${MAX_REDIRECTS_PER_BATCH} rows`)
   }
   const planned = (input.redirects as unknown[]).map(planRow)
-  const locale = await getSourceLocale(db, organizationId)
-  // Rows are the source language's; a path under another language's prefix is looked up in that language and would never match.
+  const sourceLocale = await getSourceLocale(db, organizationId)
   const otherLocales = new Set((await queryAll<{ locale: string }>(db, 'SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 0', [organizationId])).map(row => row.locale))
-  planned.forEach((row, index) => {
-    if (otherLocales.has(row.from_path.split('/')[1] ?? '')) badRequest(`redirects[${index}].from_path ${row.from_path} is under the /${row.from_path.split('/')[1]} language prefix; redirects are for the source language`)
-  })
-  const fromPaths = planned.map(row => row.from_path)
+  const resolved = planned.map((row) => ({
+    ...row,
+    ...resolveRedirectLocale(row.from_path, sourceLocale, otherLocales),
+  }))
+  const fromPaths = resolved.map(row => row.from_path)
+  const pagePaths = [...new Set(resolved.map(row => row.pagePath))]
   const [stored, pages, articles] = await Promise.all([
-    queryAll<{ from_path: string; to_path: string | null }>(db, 'SELECT from_path, to_path FROM organization_redirects WHERE organization_id = ? AND locale = ?', [organizationId, locale]),
-    queryAll<{ path: string; title: string }>(db, `SELECT path, title FROM content_documents
-      WHERE organization_id = ? AND locale = ? AND kind = 'page' AND row_role IN ('root', 'representation')
-        AND path IN (SELECT value FROM json_each(?))`, [organizationId, locale, JSON.stringify(fromPaths)]),
-    queryAll<{ slug: string; title: string; collection: string | null }>(db, `SELECT slug, title, json_extract(metadata_json, '$.collection') AS collection FROM content_documents
-      WHERE organization_id = ? AND locale = ? AND kind = 'article' AND row_role = 'root' AND status = 'published'
-        AND slug IN (SELECT value FROM json_each(?))`, [organizationId, locale, JSON.stringify(fromPaths.map(path => path.split('/').at(-1)))]),
+    queryAll<{ locale: string; from_path: string; to_path: string | null }>(db, 'SELECT locale, from_path, to_path FROM organization_redirects WHERE organization_id = ?', [organizationId]),
+    queryAll<{ locale: string; path: string; title: string }>(db, `SELECT locale, path, title FROM content_documents
+      WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation')
+        AND path IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(pagePaths)]),
+    queryAll<{ locale: string; slug: string; title: string; collection: string | null }>(db, `SELECT d.locale, COALESCE(d.slug, root.slug) AS slug, d.title, json_extract(root.metadata_json, '$.collection') AS collection
+      FROM content_documents d
+      LEFT JOIN content_documents root ON root.id = d.root_id
+      WHERE d.organization_id = ? AND d.kind = 'article' AND d.row_role IN ('root', 'representation')
+        AND (d.row_role = 'root' AND d.status = 'published' OR d.row_role = 'representation' AND root.status = 'published')
+        AND COALESCE(d.slug, root.slug) IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(fromPaths.map(path => path.split('/').at(-1)))]),
   ])
-  const storedFrom = new Set(stored.map(row => row.from_path))
-  const storedTo = new Set(stored.flatMap(row => row.to_path ? [row.to_path] : []))
-  const batchFrom = new Set(fromPaths)
+  const storedFrom = new Set(stored.map(row => `${row.locale}:${row.from_path}`))
+  const storedTo = new Set(stored.flatMap(row => row.to_path ? [`${resolveRedirectLocale(row.to_path, sourceLocale, otherLocales).locale}:${row.to_path}`] : []))
+  const batchFrom = new Set(resolved.map(row => `${row.locale}:${row.from_path}`))
   const seen = new Set<string>()
-  planned.forEach((row, index) => {
+  resolved.forEach((row, index) => {
     const label = `redirects[${index}]`
-    if (seen.has(row.from_path)) conflict(`${label}.from_path ${row.from_path} appears twice in this batch`)
-    seen.add(row.from_path)
-    if (storedFrom.has(row.from_path)) conflict(`${label}.from_path ${row.from_path} already has a redirect`)
-    const page = pages.find(candidate => candidate.path === row.from_path)
+    const fromKey = `${row.locale}:${row.from_path}`
+    if (seen.has(fromKey)) conflict(`${label}.from_path ${row.from_path} appears twice in this batch`)
+    seen.add(fromKey)
+    if (storedFrom.has(fromKey)) conflict(`${label}.from_path ${row.from_path} already has a redirect`)
+    const page = pages.find(candidate => candidate.locale === row.locale && candidate.path === row.pagePath)
     if (page) conflict(`${label}.from_path ${row.from_path} is the page "${page.title}"; a redirect there would never run`)
-    if (isCareerJobPath(row.from_path)) conflict(`${label}.from_path ${row.from_path} is reserved for Careers listings`)
-    const article = articles.find(candidate => `${ARTICLE_COLLECTIONS[(candidate.collection ?? 'blog') as keyof typeof ARTICLE_COLLECTIONS]?.pathPrefix}/${candidate.slug}` === row.from_path)
+    if (isCareerJobPath(row.pagePath)) conflict(`${label}.from_path ${row.from_path} is reserved for Careers listings`)
+    const article = articles.find((candidate) => {
+      if (candidate.locale !== row.locale) return false
+      const prefix = ARTICLE_COLLECTIONS[(candidate.collection ?? 'blog') as keyof typeof ARTICLE_COLLECTIONS]?.pathPrefix
+      return prefix ? `${prefix}/${candidate.slug}` === row.pagePath : false
+    })
     if (article) conflict(`${label}.from_path ${row.from_path} is the published article "${article.title}"`)
-    if (isClaimedPublicPath(input.claims, row.from_path)) conflict(`${label}.from_path ${row.from_path} is served by a built-in page of the site`)
-    if (row.to_path && (storedFrom.has(row.to_path) || batchFrom.has(row.to_path))) conflict(`${label}.to_path ${row.to_path} is itself redirected; point to its final destination`)
-    if (storedTo.has(row.from_path)) conflict(`${label}.from_path ${row.from_path} is where another redirect points; redirect that one to the final destination instead`)
+    if (isClaimedPublicPath(input.claims, row.pagePath)) conflict(`${label}.from_path ${row.from_path} is served by a built-in page of the site`)
+    if (row.to_path) {
+      const targetLocale = resolveRedirectLocale(row.to_path, sourceLocale, otherLocales).locale
+      const toKey = `${targetLocale}:${row.to_path}`
+      if (storedFrom.has(toKey) || batchFrom.has(toKey)) conflict(`${label}.to_path ${row.to_path} is itself redirected; point to its final destination`)
+    }
+    if (storedTo.has(fromKey)) conflict(`${label}.from_path ${row.from_path} is where another redirect points; redirect that one to the final destination instead`)
   })
   const now = new Date().toISOString()
-  const ids = planned.map(() => crypto.randomUUID())
+  const ids = resolved.map(() => crypto.randomUUID())
   try {
     await executeBatch(db, [
-      ...planned.map((row, index) => ({
+      ...resolved.map((row, index) => ({
         query: `INSERT INTO organization_redirects (id, organization_id, locale, from_path, to_path, status_code, behavior, source, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)`,
-        params: [ids[index], organizationId, locale, row.from_path, row.to_path, row.status_code, row.behavior, now, now],
+        params: [ids[index], organizationId, row.locale, row.from_path, row.to_path, row.status_code, row.behavior, now, now],
       })),
       publicResourceCacheInvalidationQuery(organizationId, 'redirects_created'),
     ], { operation: 'Create redirects' })

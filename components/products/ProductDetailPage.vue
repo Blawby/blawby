@@ -392,14 +392,14 @@
             <h1 class="tenant-display tenant-italic mt-3 text-3xl sm:text-4xl lg:text-5xl text-default leading-tight">{{ product.name }}</h1>
             <p class="mt-2 text-sm sm:text-base text-muted">{{ location?.title ?? organizationName }}</p>
             <!-- An item is priced as Shopify's product form prices it: the chosen variant's one price, never a list of every combination. -->
-            <ProductVariantPrices v-if="product.kind !== 'item'" :product="product" :location-ids="[location?.id ?? null]" :currency="currency" class="mt-6 text-lg" />
-            <div v-if="(!offer || product.kind === 'item') && priceLabel" class="mt-6 flex items-baseline gap-3 font-semibold tabular-nums" :class="product.kind === 'item' ? 'text-lg' : 'text-2xl'">
+            <ProductVariantPrices v-if="product.kind !== 'item' && !canBuy" :product="product" :location-ids="[location?.id ?? null]" :currency="currency" class="mt-6 text-lg" />
+            <div v-if="(!offer || product.kind === 'item' || canBuy) && priceLabel" class="mt-6 flex items-baseline gap-3 font-semibold tabular-nums" :class="product.kind === 'item' ? 'text-lg' : 'text-2xl'">
               <span v-if="compareAtLabel" class="text-base font-normal text-muted line-through">{{ compareAtLabel }}</span>
               <span>{{ priceLabel }}</span>
             </div>
             <p v-if="product.description && product.kind !== 'item'" class="mt-6 whitespace-pre-line text-base sm:text-lg leading-relaxed text-muted">{{ product.description }}</p>
             <p v-if="!isAvailable" class="mt-6 font-semibold text-muted">{{ t('site.common.temporarily_unavailable') }}</p>
-            <ProductBuyPanel v-if="product.kind === 'item' && isAvailable && !product.order_url" :product="product" :location-id="location?.id ?? null" class="mt-8" @variant="value => chosenVariantId = value" />
+            <ProductBuyPanel v-if="canBuy" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8" @variant="value => chosenVariantId = value" />
             <p v-if="product.description && product.kind === 'item'" class="mt-8 whitespace-pre-line text-base leading-relaxed text-muted">{{ product.description }}</p>
             <MembershipJoinPanel v-if="isMembership && isAvailable && !scopeRequired && (location || !product.locations.length)" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8 max-w-md" />
             <div v-if="product.kind !== 'item' || product.order_url" class="mt-8 flex flex-wrap items-center gap-5">
@@ -506,11 +506,11 @@ import type { LodgingConfirmationMode } from '~/shared/lodging-booking'
 import type { ProductPresentation, PublicProduct } from '~/server/types/products'
 import type { Accommodation, PropertyValue } from 'nuxt-schema-org/schema'
 import { useSchemaOrg } from '#imports'
-import { STAY_AMENITIES, STAY_AMENITY_GROUPS, STAY_LISTING_TYPES, STAY_PROPERTY_SIZE_UNITS, STAY_PROPERTY_TYPES } from '~/shared/stay-listing'
+import { stayAmenities, stayAmenityGroups as stayAmenityGroupsRegistry, stayListingTypes, stayPropertySizeUnits, stayPropertyTypes } from '~/shared/stay-listing'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { freeCancellationNoticeMinutes, noticeDuration } from '~/shared/availability-settings'
 import { stayPhotoRoomName, stayPhotoTourReady } from '~/shared/stay-photos'
-import { STAY_ROOM_ACCESSIBILITY_FEATURES, STAY_HOME_ACCESSIBILITY_FEATURES } from '~/shared/stay-accessibility'
+import { stayRoomAccessibilityDefinitions, stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import type { MediaGalleryGroup } from '~/components/MediaLightbox.vue'
 import type { CurrencyCode } from '~/shared/currencies'
 import { minorAmountToMajor, selectPrice, type Price } from '~/shared/prices'
@@ -545,6 +545,8 @@ import MembershipJoinPanel from '~/components/products/MembershipJoinPanel.vue'
 import { isMembershipProduct } from '~/shared/memberships'
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+const { locale: registryLocale } = useI18n()
+
 
 const props = defineProps<{
   organizationId: string
@@ -609,29 +611,29 @@ const staySpecsSummary = computed(() => props.product.stay ? staySpecLabels(prop
 
 const stayPropertyTypeLabel = computed(() => {
   const type = props.product.stay?.property_type
-  return type ? STAY_PROPERTY_TYPES[type].label : ''
+  return type ? stayPropertyTypes(registryLocale.value)[type].label : ''
 })
 
 const stayPropertyFacts = computed(() => {
   const stay = props.product.stay
   if (!stay) return []
   return [
-    ...(stay.listing_type ? [{ label: 'Listing type', value: STAY_LISTING_TYPES[stay.listing_type].label }] : []),
+    ...(stay.listing_type ? [{ label: 'Listing type', value: stayListingTypes(registryLocale.value)[stay.listing_type].label }] : []),
     ...(stay.total_floors !== null ? [{ label: 'Floors in building', value: String(stay.total_floors) }] : []),
     ...(stay.listing_floor !== null ? [{ label: 'Listing floor', value: String(stay.listing_floor) }] : []),
     ...(stay.year_built !== null ? [{ label: 'Year built', value: String(stay.year_built) }] : []),
-    ...(stay.property_size !== null && stay.property_size_unit ? [{ label: 'Property size', value: `${stay.property_size} ${STAY_PROPERTY_SIZE_UNITS[stay.property_size_unit].symbol}` }] : []),
+    ...(stay.property_size !== null && stay.property_size_unit ? [{ label: 'Property size', value: `${stay.property_size} ${stayPropertySizeUnits(registryLocale.value)[stay.property_size_unit].symbol}` }] : []),
   ]
 })
 
-const stayCancellationTerms = computed(() => stayBooking.quote.value ? bookedPolicyTerms(stayBooking.quote.value.cancellation_policy) : null)
+const stayCancellationTerms = computed(() => stayBooking.quote.value ? bookedPolicyTerms(stayBooking.quote.value.cancellation_policy, locale.value) : null)
 
 const AMENITIES_SHOWN = 10
 // The full list in Airbnb's groups, each amenity once, under the first group that names it.
 const stayAmenityGroups = computed(() => {
   const listed = new Set(stayAmenitiesList.value.map(amenity => amenity.code))
   const seen = new Set<string>()
-  return Object.values(STAY_AMENITY_GROUPS).map(group => ({
+  return Object.values(stayAmenityGroupsRegistry(registryLocale.value)).map(group => ({
     label: group.label,
     amenities: group.amenities.filter(code => listed.has(code) && !seen.has(code) && seen.add(code)).map(code => stayAmenitiesList.value.find(amenity => amenity.code === code)!),
   })).filter(group => group.amenities.length)
@@ -640,14 +642,14 @@ const descriptionOpen = ref(false)
 const guestSafety = computed(() => {
   const stay = props.product.stay
   if (!stay) return []
-  return [...staySafetyLines(props.product.details), ...stayAlarmLines(stay.amenity_answers, props.product.details)]
+  return [...staySafetyLines(props.product.details, undefined, registryLocale.value), ...stayAlarmLines(stay.amenity_answers, props.product.details, undefined, registryLocale.value)]
 })
 const descriptionLong = computed(() => isStay.value && ((props.product.description?.length ?? 0) > 400 || stayDescriptionDetails.value.length > 0))
 const descriptionClamped = computed(() => descriptionLong.value && !descriptionOpen.value)
 const stayAmenitiesList = computed(() => {
   const stay = props.product.stay
   if (!stay) return []
-  return stay.amenities.map(code => ({ code, label: STAY_AMENITIES[code].label, icon: STAY_AMENITIES[code].icon }))
+  return stay.amenities.map(code => ({ code, label: stayAmenities(registryLocale.value)[code].label, icon: stayAmenities(registryLocale.value)[code].icon }))
 })
 
 const { trackProductOrder, trackProductView } = useOrganizationConversionTracking()
@@ -676,7 +678,7 @@ const offer = computed<Price | null>(() => {
   // Only variants a customer can actually choose: a disabled variant's price
   // would otherwise headline an amount the selector never offers.
   // An item's buy box has one variant chosen, and the page prices that one.
-  const chosen = props.product.kind === 'item' ? sellableVariants.value.find(variant => variant.id === chosenVariantId.value) : undefined
+  const chosen = props.product.kind === 'item' || canBuy.value ? sellableVariants.value.find(variant => variant.id === chosenVariantId.value) : undefined
   const offers = (chosen ? [chosen] : sellableVariants.value).flatMap(variant => selectPrice(variant.prices, selection) ?? [])
   return offers.reduce<Price | null>((lowest, candidate) => (!lowest || candidate.unit_amount < lowest.unit_amount ? candidate : lowest), null)
 })
@@ -732,6 +734,10 @@ const isAvailable = computed(() =>
   // Every option retired is the merchant having nothing left to sell here. The
   // booking form otherwise asked for an option it had none to offer.
   && (Boolean(props.product.order_url) || sellableVariants.value.length > 0))
+const canBuy = computed(() => isAvailable.value && !props.product.order_url && (props.product.kind === 'item'
+  || (props.product.kind === 'dish' && props.location?.pickup_enabled && props.product.publications.some(entry => entry.organization_id === props.organizationId && entry.published)
+    && props.product.locations.some(entry => entry.location_id === props.location?.id && entry.published)
+    && sellableVariants.value.some(variant => selectPrice(variant.prices, { currency: props.currency, location_id: props.location!.id })))))
 const canOrderExternally = computed(() => isAvailable.value && Boolean(props.product.order_url))
 const externalActionLabel = computed(() => props.product.kind === 'experience' || props.product.kind === 'service' || props.product.kind === 'stay' ? t('site.experience_detail.book_now') : t('site.cta.order_now'))
 const canEnquire = computed(() => props.product.kind !== 'experience' && props.product.kind !== 'item' && isAvailable.value && !props.product.order_url && enquiryOnly.value)
@@ -775,7 +781,7 @@ const stayAccessibilityFeatures = computed<NonNullable<MediaGalleryGroup['featur
   return props.product.stay.accessibility.filter(answer => answer.available === true).map(answer => {
     if (!answer.photo_ids.length || answer.photo_ids.some(id => !imageIds.has(id))) throw new TypeError('The listing accessibility feature has no Product image evidence')
     return {
-      id: answer.feature, icon: STAY_HOME_ACCESSIBILITY_FEATURES[answer.feature].icon,
+      id: answer.feature, icon: stayHomeAccessibilityDefinitions(registryLocale.value)[answer.feature].icon,
       label: t(`stay.home_accessibility_features.${answer.feature}.label`),
       description: t(`stay.home_accessibility_features.${answer.feature}.description`),
       asset_ids: answer.photo_ids,
@@ -806,7 +812,7 @@ const stayRoomGroups = computed<MediaGalleryGroup[]>(() => {
       }),
       ...room.accessibility.filter(answer => answer.available === true).map(answer => {
         if (!answer.photo_ids.length || answer.photo_ids.some(id => !imageIds.has(id))) throw new TypeError(`Room ${room.id} has an accessibility feature without its Product image evidence`)
-        const feature = STAY_ROOM_ACCESSIBILITY_FEATURES[answer.feature]
+        const feature = stayRoomAccessibilityDefinitions(registryLocale.value)[answer.feature]
         return {
           id: `accessibility:${answer.feature}`,
           label: t(`stay.accessibility_features.${answer.feature}.label`),
@@ -869,7 +875,7 @@ const factChips = computed(() => {
  * Customer facts labeled by the shared product field schema.
  * Invalid fields are refused by the canonical product writer.
  */
-const visibleDetails = computed(() => productDetailFields(props.product.kind).flatMap((definition) => {
+const visibleDetails = computed(() => productDetailFields(props.product.kind, registryLocale.value).flatMap((definition) => {
   const handle = productDetailKey(definition)
   // The pricing note is shown where the price goes, so it is not repeated in
   // the attribute list underneath it.
@@ -958,7 +964,7 @@ const asText = (value: ProductDetailValue) => (typeof value === 'string' && valu
 const asList = (value: ProductDetailValue) => (Array.isArray(value) ? value.map(String).filter(Boolean) : null)
 const tagline = computed(() => attribute(EXPERIENCE_ATTRIBUTE_HANDLES.tagline, asText))
 const stayDescriptionDetails = computed(() => props.product.kind === 'stay'
-  ? productDetailFields('stay').flatMap(definition => {
+  ? productDetailFields('stay', registryLocale.value).flatMap(definition => {
       if (!(STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(definition.key)) return []
       const value = props.product.details[definition.key]
       return typeof value === 'string' && value.trim() ? [{ key: definition.key, label: definition.name, value }] : []
@@ -981,7 +987,7 @@ const stayCheckIn = computed(() => {
     : t('stay.check_in_window', { start: stay.check_in_time ? formatTime(stay.check_in_time, locale.value) : '', end: formatTime(stay.check_in_end_time, locale.value) })
 })
 const thingsToKnow = computed(() => visibleDetails.value.filter((detail) => {
-  const definition = productDetailFields(props.product.kind).find(entry => entry.id === detail.key)
+  const definition = productDetailFields(props.product.kind, registryLocale.value).find(entry => entry.id === detail.key)
   return !definition || !PLACED_ATTRIBUTE_HANDLES.has(productDetailKey(definition))
 }))
 
@@ -1115,18 +1121,18 @@ const stayStructuredData = computed(() => {
       ...(props.location.latitude !== null && props.location.longitude !== null ? { geo: { '@type': 'GeoCoordinates', latitude: props.location.latitude, longitude: props.location.longitude } } : {}),
     } : {}),
     occupancy: { '@type': 'QuantitativeValue', minValue: 1, maxValue: stay.max_guests },
-    ...(stay.property_type ? { accommodationCategory: STAY_PROPERTY_TYPES[stay.property_type].label } : {}),
-    ...(stay.listing_type ? { additionalType: STAY_LISTING_TYPES[stay.listing_type].schemaType satisfies Accommodation['additionalType'] } : {}),
+    ...(stay.property_type ? { accommodationCategory: stayPropertyTypes(registryLocale.value)[stay.property_type].label } : {}),
+    ...(stay.listing_type ? { additionalType: stayListingTypes(registryLocale.value)[stay.listing_type].schemaType satisfies Accommodation['additionalType'] } : {}),
     ...(stay.property_size !== null && stay.property_size_unit ? { floorSize: {
       '@type': 'QuantitativeValue',
       value: stay.property_size,
-      unitText: STAY_PROPERTY_SIZE_UNITS[stay.property_size_unit].label,
+      unitText: stayPropertySizeUnits(registryLocale.value)[stay.property_size_unit].label,
     } } : {}),
     ...(stay.bedrooms !== null ? { numberOfBedrooms: stay.bedrooms } : {}),
     ...(stay.bathrooms !== null ? { numberOfBathroomsTotal: stay.bathrooms } : {}),
     ...(stay.beds !== null ? { bed: { '@type': 'BedDetails', numberOfBeds: stay.beds } } : {}),
     ...(stay.amenity_answers.length || stay.accessibility.some(answer => answer.available !== null) ? { amenityFeature: [
-      ...stay.amenity_answers.map(answer => ({ '@type': 'LocationFeatureSpecification', name: STAY_AMENITIES[answer.code].label, value: answer.available })),
+      ...stay.amenity_answers.map(answer => ({ '@type': 'LocationFeatureSpecification', name: stayAmenities(registryLocale.value)[answer.code].label, value: answer.available })),
       ...stay.accessibility.flatMap(answer => answer.available === null ? [] : [{ '@type': 'LocationFeatureSpecification', name: t(`stay.home_accessibility_features.${answer.feature}.label`), value: answer.available }]),
     ] } : {}),
     additionalProperty: [

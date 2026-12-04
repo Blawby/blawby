@@ -16,7 +16,7 @@
       v-else-if="field.kind === 'markdown'"
       :model-value="stringValue"
       :mode="markdownMode"
-      placeholder="Start writing in Markdown…"
+      :placeholder="$t('cms.start_writing_in_markdown')"
       @update:model-value="write($event)"
       @split-insert="$emit('splitInsert', $event)"
     />
@@ -62,7 +62,7 @@
       label-key="label"
       multiple
       class="w-full"
-      :placeholder="`Choose ${field.label.toLowerCase()}`"
+      :placeholder="$t('cms.choose_value_1', { value_1: field.label.toLowerCase() })"
       @update:model-value="writeStringList($event)"
     />
 
@@ -73,7 +73,7 @@
       value-key="value"
       label-key="label"
       class="w-full"
-      :placeholder="`Choose a ${field.label.toLowerCase()}`"
+      :placeholder="$t('cms.choose_a_value_1', { value_1: field.label.toLowerCase() })"
       @update:model-value="write($event)"
     />
 
@@ -93,7 +93,7 @@
         :key="childKey"
         :model-value="recordValue(String(childKey))"
         class="w-full"
-        :placeholder="child.kind === 'url' ? '/contact or https://example.com' : child.label"
+        :placeholder="child.kind === 'url' ? $t('cms.contact_or_https_example_com') : child.label"
         :aria-label="child.label"
         @update:model-value="writeRecord(String(childKey), $event)"
       />
@@ -113,7 +113,7 @@
       v-else
       :model-value="stringValue"
       :type="field.kind === 'url' ? 'text' : 'text'"
-      :placeholder="field.kind === 'url' ? '/contact or https://example.com' : undefined"
+      :placeholder="field.kind === 'url' ? $t('cms.contact_or_https_example_com') : undefined"
       :autofocus="autofocus"
       class="w-full"
       @update:model-value="write($event)"
@@ -128,6 +128,8 @@ import TenantPageCalculatorField from '~/components/dashboard/TenantPageCalculat
 import { isPlatformSite } from '~/utils/site-routing'
 import { VIDEO_UPLOAD_DATE_NOTICE, videoUploadDate } from '~/shared/youtube-video'
 import type { TenantPageField } from '~/utils/tenant-page-blocks'
+const { t } = useI18n()
+
 
 /**
  * One declared field, drawn as the control its kind calls for.
@@ -176,7 +178,7 @@ const options = computed(() => {
 const isEmptyChoice = computed(() => props.field.kind === 'enum' && options.value.length === 0)
 
 const description = computed(() => {
-  if (props.field.pairedWith) return 'Set this together with its pair, or leave both empty.'
+  if (props.field.pairedWith) return t('cms.set_this_together_with_its_pair_or_leave_both_empty')
   return undefined
 })
 

@@ -318,7 +318,7 @@ export async function executeMcpToolCall(
   }
 
   const organizationId = requiredString(normalizedArguments, "organization_id");
-  const organization = await requireMcpOrganization(event, organizationId, tool.minimumRole, authenticatedUser);
+  const organization = await requireMcpOrganization(event, organizationId, tool.requiredPermissions ?? tool.minimumRole, authenticatedUser);
   // Attribution records the organization actually authorized for execution,
   // including a saved workspace resolved from a bearer-authenticated request.
   const executionContext = { organizationId: organization.organizationId, locationId: null as string | null };

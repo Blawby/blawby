@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="location-address"
-    title="Address"
+    :title="$t('cms.address')"
     :lead="lead"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value && !(navigationError && !editor.dirty.value)"
@@ -13,33 +13,33 @@
     <UAlert v-if="editor.error.value" class="mb-6" color="error" variant="soft" :description="editor.error.value" />
     <div class="space-y-5">
       <div class="divide-y divide-default overflow-hidden rounded-xl border border-default">
-        <UFormField v-for="(line, index) in addressLines" :key="index" :label="index === 0 ? 'Street address' : index === 1 ? 'Apt, suite, unit' : `Address line ${index + 1}`" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary">
+        <UFormField v-for="(line, index) in addressLines" :key="index" :label="index === 0 ? $t('cms.street_address') : index === 1 ? $t('cms.apt_suite_unit') : $t('cms.address_line_value_1', { value_1: index + 1 })" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary">
           <UInput :model-value="line" :autofocus="index === 0" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" @update:model-value="updateLine(index, $event)" />
         </UFormField>
-        <UFormField label="Neighbourhood" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.sublocality" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
-        <UFormField label="City or town" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.locality" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
-        <UFormField label="State or territory" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.administrativeArea" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
-        <UFormField label="Postal code" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.postalCode" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
-        <UFormField label="Country" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary">
+        <UFormField :label="$t('cms.neighbourhood')" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.sublocality" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.city_or_town')" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.locality" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.state_or_territory')" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.administrativeArea" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.postal_code')" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary"><UInput v-model="editor.detailsForm.postalCode" :disabled="editor.saving.value" variant="none" :ui="{ base: 'px-0 py-0' }" class="w-full" /></UFormField>
+        <UFormField :label="$t('cms.country')" :ui="{ label: 'text-xs font-normal text-muted' }" class="px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary">
           <div class="flex items-center gap-2">
             <CountrySelect
               v-model="countryCode"
               :items="countries"
-              aria-label="Country"
+              :aria-label="$t('cms.country')"
               class="min-w-0 flex-1"
               variant="none"
               :ui="{ base: 'ps-0 py-0' }"
               :disabled="editor.saving.value"
-              placeholder="Select country"
-              :search-input="{ placeholder: 'Search country...' }"
+              :placeholder="$t('cms.select_country')"
+              :search-input="{ placeholder: $t('cms.search_country') }"
             />
-            <UButton v-if="countryCode" icon="i-lucide-x" aria-label="Clear country" color="neutral" variant="link" :disabled="editor.saving.value" @click="countryCode = undefined" />
+            <UButton v-if="countryCode" icon="i-lucide-x" :aria-label="$t('cms.clear_country')" color="neutral" variant="link" :disabled="editor.saving.value" @click="countryCode = undefined" />
           </div>
         </UFormField>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-4">
-        <UButton color="neutral" variant="link" class="px-0" :disabled="editor.saving.value" @click="addLine">Add address line</UButton>
-        <UButton color="neutral" variant="link" class="px-0" :disabled="editor.saving.value" @click="clearAddress">Clear address</UButton>
+        <UButton color="neutral" variant="link" class="px-0" :disabled="editor.saving.value" @click="addLine">{{ $t('cms.add_address_line') }}</UButton>
+        <UButton color="neutral" variant="link" class="px-0" :disabled="editor.saving.value" @click="clearAddress">{{ $t('cms.clear_address') }}</UButton>
       </div>
     </div>
     <UAlert v-if="editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />
@@ -51,6 +51,8 @@ import { useLocationEditor } from '~/lib/components/workspace/settings/LocationS
 import { getPhoneCountry, listPhoneCountries } from '~/utils/phone'
 import { isNavigationFailure } from 'vue-router'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 const props = defineProps<{ organizationId: string; locationId: string; lead?: string; saveTo?: string }>()
 const editor = await useLocationEditor(props.organizationId, computed(() => props.locationId), 'address')
@@ -92,7 +94,7 @@ async function save() {
     const result = await navigateTo(props.saveTo)
     if (isNavigationFailure(result)) throw result
   } catch (error) {
-    navigationError.value = getErrorMessage(error, 'The address was saved, but the editor could not be closed.')
+    navigationError.value = getErrorMessage(error, t('cms.the_address_was_saved_but_the_editor_could_not_be_closed'))
   }
 }
 </script>

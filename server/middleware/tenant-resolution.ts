@@ -41,7 +41,7 @@ import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
-import { readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
+import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows, readCalendarSettingsDocument } from '~/server/utils/google-calendar'
@@ -52,7 +52,6 @@ import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
-import { isDocumentOnlyPublicPath } from '~/shared/public-locale-routes'
 import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { isArticleCollection } from '~/utils/article-collections'
@@ -65,7 +64,7 @@ import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rende
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { prepareDashboardCatalog, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
-import { prepareDashboardBookingRead, readDashboardBookingDocument } from '~/server/utils/dashboard-bookings'
+import { calendarAirbnbSetupQuery, prepareDashboardBookingRead, readDashboardBookingDocument } from '~/server/utils/dashboard-bookings'
 import { publicBaseColumns, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
 import { placesPresenceQuery } from '~/server/domain/places'
 import { prepareDashboardAgendaDocument } from '~/server/utils/dashboard-agenda-reader'
@@ -76,7 +75,6 @@ import { prepareDashboardMenu } from '~/server/utils/dashboard-menu'
 import { prepareInsightsOverview, prepareStoredInsightsPage, insightsReader } from '~/server/domain/insights'
 import { prepareDashboardEarningsDocument } from '~/server/utils/dashboard-earnings'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
-import { publicTenantRedirectQuery, type PublicTenantRedirect } from '~/server/utils/public-redirects'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
 import { preparePublicProductAvailability, type PublicAvailabilityRead } from '~/server/utils/public-session-booking'
 import { preparePaymentHandoff, preparePaymentReturn } from '~/server/domain/payments/intent'
@@ -114,7 +112,6 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   source_locale_rows: string;
   published_locales: string;
   has_payment_account: number;
-  redirect_json?: string | null;
 }
 
 const TENANT_MEDIA_SELECT_SQL = `(SELECT COALESCE(json_group_array(json_object(
@@ -146,21 +143,8 @@ const TENANT_SELECT_SQL = `SELECT ${publicBaseColumns('o')},
              EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'page' AND d.row_role = 'root' AND d.path = '/policies/acceptable-use' AND ${publicTenantPageSql('d')}) AS acceptable_use_policy,
              ${PUBLIC_CONFIG_COLUMNS}`
 
-function authoredDocumentPath(path: string) {
-  return /^\/(?:about|contact|schedule|policies\/(?:privacy|terms|acceptable-use))?$/.test(path) ? path : null
-}
-
-function tenantSelectFor(event: H3Event) {
-  const path = normalizedPath(event.url.pathname)
-  const sourcePath = splitLocalePrefix(path).sourcePath
-  const document = authoredDocumentPath(sourcePath) || isDocumentOnlyPublicPath(sourcePath)
-    || /^\/(?:[A-Za-z-]+\/)?(?:reservations|pay\/[^/]+|bookings\/(?:confirmed|stay))$/.test(path)
-  if (!['GET', 'HEAD'].includes(event.method) || !document) {
-    return { query: TENANT_SELECT_SQL, params: [] }
-  }
-  const redirect = publicTenantRedirectQuery({ sql: 'o.id' }, path)
-  return { query: `${TENANT_SELECT_SQL}, (SELECT json_object('toPath', toPath, 'statusCode', statusCode, 'behavior', behavior)
-    FROM (${redirect.query})) AS redirect_json`, params: redirect.params }
+function tenantSelectFor(_event: H3Event) {
+  return { query: TENANT_SELECT_SQL, params: [] as unknown[] }
 }
 
 async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain: string, selection: string, parameters: string[], servedHere?: { sql: string; params: unknown[] }) {
@@ -414,9 +398,10 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true)
+  const todayPresentation = { env, event, notificationOffers: false }
   const today = panel === '' ? prepareToday({
-    slug, membership, now: new Date(), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
-    staffAccessWrites: staffAccessWritesEnabled(env), presentation: { env, event },
+    slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
+    staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
   const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
   const connections = /^\/integrations(?:\/|$)/.test(panel) ? prepareConnectionSummary(managedOrg) : null
@@ -500,7 +485,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       kinds: query.kinds === '__all__' ? undefined : query.kinds,
     })
     : null
-  const menu = panel === '/menu' ? prepareDashboardMenu() : null
+  const menu = panel === '/menu' ? prepareDashboardMenu(false, applicationLocale(event)) : null
   const insightsOverview = panel === '/insights' ? prepareInsightsOverview(db, '7') : null
   const insightsPage = /^\/insights\/([^/]+)\/([^/]+)$/.exec(panel)
   const insightsResource = insightsPage ? `/api/dashboard/insights/${insightsPage[1]}/${insightsPage[2]}` : null
@@ -526,7 +511,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(homeQuote?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(homeSetup?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(booking?.queries ?? []),
-    ...(calendar ? [calendar, ...agenda?.queries ?? []] : []),
+    ...(calendar ? [calendar, withViewer(membership, calendarAirbnbSetupQuery()), ...agenda?.queries ?? []] : []),
     ...(earnings?.queries ?? []),
     ...(menu?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(insightsOverview?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -555,7 +540,13 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     await readDashboardMembership(event, slug, async () => viewer)
     const access = await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
-    if (today) await readDashboardTodayDocument(event, slug, () => today.read([viewerResult!, ...panelRows]))
+    if (today) {
+      todayPresentation.notificationOffers = !session.session.impersonatedBy
+      await readDashboardTodayDocument(event, slug, {
+        session_id: session.session.id,
+        read: () => today.read([viewerResult!, ...panelRows]),
+      })
+    }
     if (connections && (viewer as { organization_wide: number }).organization_wide === 1) {
       await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))
       if (google) await readCalendarSettingsDocument(event, slug, () => calendarSettingsFromRows(panelRows.slice(connections.queries.length)))
@@ -593,13 +584,14 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     if (homeSetup) event.context.dashboardHomeSetup = { organization_id: organization.id, read: () => homeSetup.read(panelRows.slice(0, homeSetup.queries.length)) }
     if (booking && bookingId) await readDashboardBookingDocument(event, { orgSlug: slug, bookingId }, [viewerResult!, ...panelRows])
     if (calendar) {
-      event.context.dashboardCalendarPresence = { slug, calendar: access.calendar, has_places: (panelRows[0]!.results[0] as { has_places: number }).has_places === 1 }
-      if (agenda) await agenda.apply(event, panelRows.slice(1), { env, organization })
+      event.context.dashboardCalendarPresence = { slug, calendar: access.calendar, has_places: (panelRows[0]!.results[0] as { has_places: number }).has_places === 1,
+        airbnb_setup: panelRows[1]!.results[0] as { started: 0 | 1 } | undefined }
+      if (agenda) await agenda.apply(event, panelRows.slice(2), { env, organization })
     }
     if (earnings) earnings.apply(event, panelRows, organization)
     if (menu) event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows) }
-    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, days: '7', value: insightsOverview.read(await insightsReader(organization, userId), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
-    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId), panelRows) }
+    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, days: '7', value: insightsOverview.read(await insightsReader(organization, userId, applicationLocale(event)), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
+    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId, applicationLocale(event)), panelRows) }
     if (bookingValue) event.context.dashboardBookingValue = { slug, year: bookingValueYear, value: bookingValue.read(panelRows.slice(earnings?.queries.length ?? 0), organization.id, organization.vertical) }
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {
@@ -901,15 +893,14 @@ export default defineHandler(async (event) => {
       await publicCacheRevision(event, env.db!, tenant.id, tenant.public_cache_revision)
       setResolvedTenantContext(event, tenant, host, requestedSlug !== null ? hostnameOf(host) : tenant.canonical_domain)
       const { id, default_currency, contact_email, contact_phone, vertical, brand_description, seo_title,
-        seo_description, canonical_url, search_console_verification, has_compliance, name } = tenant
+        seo_description, search_console_verification, has_compliance, name } = tenant
       await seedPublicBase(event, {
-        id, default_currency, contact_email, contact_phone, vertical, brand_description, seo_title, seo_description, canonical_url,
+        id, default_currency, contact_email, contact_phone, vertical, brand_description, seo_title, seo_description,
         search_console_verification, has_compliance, theme_id: tenant.theme_id!, name,
       }, event.context.previewAuthorized === true)
       event.context.tenantSourceLocaleRows = { organizationId: tenant.id, rows: JSON.parse(tenant.source_locale_rows) as unknown[],
         published: JSON.parse(tenant.published_locales) as string[] }
       event.context.tenantConfigRow = tenant
-      if (tenant.redirect_json !== undefined) event.context.tenantRedirect = tenant.redirect_json ? JSON.parse(tenant.redirect_json) as PublicTenantRedirect : null
     } catch (error) {
       if (HTTPError.isError(error)) throw error
       throw new HTTPError({

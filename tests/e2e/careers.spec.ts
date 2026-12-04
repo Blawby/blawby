@@ -67,6 +67,12 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
     await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
     await dashboard.getByRole('button', { name: 'Close listing', exact: true }).click()
     await expect(dashboard.getByRole('button', { name: 'Reopen listing', exact: true })).toBeVisible()
+
+    const careersIndexResponse = await openTenantPage(page, `${seededSiteURL('legal')}/careers`, seededSiteHeaders('legal'))
+    expect(careersIndexResponse?.status()).toBe(200)
+    await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0)
+    const closedDetailResponse = await openTenantPage(page, `${seededSiteURL('legal')}/careers/${slug}`, seededSiteHeaders('legal'))
+    expect(closedDetailResponse?.status()).toBe(404)
   } finally {
     await owner.close()
   }

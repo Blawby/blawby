@@ -5,9 +5,9 @@ import { organizationTool, PHONE_FORMAT, type McpToolDefinition } from './shared
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
 import { STAY_BOOKED_POLICIES } from '~/shared/stay-cancellation'
-import { STAY_MAP_SHARING_MODES, STAY_AMENITIES, STAY_CANCELLATION_POLICIES, STAY_CHECK_IN_METHODS, STAY_CHECKOUT_TASKS, STAY_LISTING_TYPES, STAY_LONG_TERM_CANCELLATION_POLICIES, STAY_PROPERTY_SIZE_UNITS, STAY_PROPERTY_TYPE_GROUPS, STAY_PROPERTY_TYPES } from '~/shared/stay-listing'
-import { MAX_STAY_BEDS_PER_TYPE, STAY_BED_TYPES, STAY_PHOTO_ROOM_TYPES } from '~/shared/stay-photos'
-import { STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES } from '~/shared/stay-accessibility'
+import { STAY_MAP_SHARING_MODES, stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
+import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, stayPhotoRoomTypes } from '~/shared/stay-photos'
+import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
@@ -67,21 +67,21 @@ export const stayDetail = { type: 'object', properties: { ...stayProperties, rea
 const nullableCode = (vocabulary: Record<string, unknown>, description: string) => ({ type: ['string', 'null'], enum: [...Object.keys(vocabulary), null], description })
 /** What a home is and offers: public product stay settings. */
 export const STAY_LISTING_SCHEMA = {
-  property_type_group: nullableCode(STAY_PROPERTY_TYPE_GROUPS, `Airbnb's property group: ${Object.entries(STAY_PROPERTY_TYPE_GROUPS).map(([code, group]) => `${code} (${group.label}: ${group.types.join(', ')})`).join('; ')}.`),
-  property_type: nullableCode(STAY_PROPERTY_TYPES, 'Airbnb property type, one the property_type_group offers. Null with property_type_group when not said.'),
-  listing_type: nullableCode(STAY_LISTING_TYPES, 'Whether guests book the entire place, a private room or a shared room. Null when not said.'),
+  property_type_group: nullableCode(stayPropertyTypeGroups(), `Airbnb's property group: ${Object.entries(stayPropertyTypeGroups()).map(([code, group]) => `${code} (${group.label}: ${group.types.join(', ')})`).join('; ')}.`),
+  property_type: nullableCode(stayPropertyTypes(), 'Airbnb property type, one the property_type_group offers. Null with property_type_group when not said.'),
+  listing_type: nullableCode(stayListingTypes(), 'Whether guests book the entire place, a private room or a shared room. Null when not said.'),
   total_floors: { type: ['integer', 'null'], minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Total floors in the property; null when not said.' },
   listing_floor: { type: ['integer', 'null'], minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'The listing’s floor, counted from 1. Cannot exceed total_floors when both are known; null when not said.' },
   year_built: { type: ['integer', 'null'], minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Year the property was built; null when not said.' },
   property_size: { type: ['number', 'null'], exclusiveMinimum: 0, description: 'Property area in property_size_unit. Size and unit must both be set or both null.' },
-  property_size_unit: nullableCode(STAY_PROPERTY_SIZE_UNITS, 'The unit of property_size. Size and unit must both be set or both null.'),
+  property_size_unit: nullableCode(stayPropertySizeUnits(), 'The unit of property_size. Size and unit must both be set or both null.'),
   bedrooms: { type: ['integer', 'null'], minimum: 0, maximum: 50, description: 'Bedrooms; 0 is a studio.' },
   beds: { type: ['integer', 'null'], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   bathrooms: { type: ['number', 'null'], minimum: 0, maximum: 50, multipleOf: 0.5, description: 'Whole and half baths, such as 1.5.' },
-  amenities: { type: 'array', uniqueItems: true, items: { type: 'string', enum: Object.keys(STAY_AMENITIES) }, description: 'Amenity codes the home offers. Empty means no positive amenity answers.' },
-  amenity_answers: { type: 'array', items: { type: 'object', properties: { code: { type: 'string', enum: Object.keys(STAY_AMENITIES) }, available: { type: 'boolean' } }, required: ['code', 'available'], additionalProperties: false }, description: 'Explicit amenity reports, each code once, in catalog order. Missing codes are unknown. amenities is the true-only projection.' },
-  cancellation_policy: nullableCode(STAY_CANCELLATION_POLICIES, 'Policy shown to guests for stays under 28 nights. Null when the provider has not supplied one. New authored homes start on Flexible. It does not refund by itself.'),
-  long_term_cancellation_policy: nullableCode(STAY_LONG_TERM_CANCELLATION_POLICIES, 'Policy shown to guests for stays of 28 nights or more. Null when the provider has not supplied one. New authored homes start on Firm Long Term.'),
+  amenities: { type: 'array', uniqueItems: true, items: { type: 'string', enum: Object.keys(stayAmenities()) }, description: 'Amenity codes the home offers. Empty means no positive amenity answers.' },
+  amenity_answers: { type: 'array', items: { type: 'object', properties: { code: { type: 'string', enum: Object.keys(stayAmenities()) }, available: { type: 'boolean' } }, required: ['code', 'available'], additionalProperties: false }, description: 'Explicit amenity reports, each code once, in catalog order. Missing codes are unknown. amenities is the true-only projection.' },
+  cancellation_policy: nullableCode(stayCancellationPolicies(), 'Policy shown to guests for stays under 28 nights. Null when the provider has not supplied one. New authored homes start on Flexible. It does not refund by itself.'),
+  long_term_cancellation_policy: nullableCode(stayLongTermCancellationPolicies(), 'Policy shown to guests for stays of 28 nights or more. Null when the provider has not supplied one. New authored homes start on Firm Long Term.'),
 }
 export const STAY_LISTING_WRITE_SCHEMA = { ...STAY_LISTING_SCHEMA,
   property_type_group: { ...STAY_LISTING_SCHEMA.property_type_group, description: `${STAY_LISTING_SCHEMA.property_type_group.description} Supply property_type with it; both are set or both null.` },
@@ -89,10 +89,10 @@ export const STAY_LISTING_WRITE_SCHEMA = { ...STAY_LISTING_SCHEMA,
   items: { ...STAY_LISTING_SCHEMA.amenity_answers.items, properties: { ...STAY_LISTING_SCHEMA.amenity_answers.items.properties, available: { type: ['boolean', 'null'] } } },
   description: 'Sparse amenity answer patch: true offers it, false explicitly reports absence, null clears to unknown. Omitted codes remain. Positive-list edits preserve false reports and remove omitted positive reports to unknown. Contradictions between amenities and amenity_answers are refused.',
 } }
-const checkoutInstruction = { type: 'object', properties: { task: { type: 'string', enum: Object.keys(STAY_CHECKOUT_TASKS) }, details: { type: ['string', 'null'], minLength: 1, maxLength: STAY_CHECKOUT_DETAILS_LIMIT, description: 'Required for additional.' } }, required: ['task', 'details'], additionalProperties: false }
+const checkoutInstruction = { type: 'object', properties: { task: { type: 'string', enum: Object.keys(stayCheckoutTasks()) }, details: { type: ['string', 'null'], minLength: 1, maxLength: STAY_CHECKOUT_DETAILS_LIMIT, description: 'Required for additional.' } }, required: ['task', 'details'], additionalProperties: false }
 /** The private arrival guide: managers and assigned members read it; no public page carries it. */
 export const STAY_ARRIVAL_SCHEMA = {
-  check_in_method: nullableCode(STAY_CHECK_IN_METHODS, 'How guests get in.'),
+  check_in_method: nullableCode(stayCheckInMethods(), 'How guests get in.'),
   check_in_instructions: { type: ['string', 'null'], minLength: 1, maxLength: STAY_ARRIVAL_TEXT_LIMITS.check_in_instructions },
   wifi_network: { type: ['string', 'null'], minLength: 1, maxLength: STAY_ARRIVAL_TEXT_LIMITS.wifi_network },
   wifi_password: { type: ['string', 'null'], minLength: 1, maxLength: STAY_ARRIVAL_TEXT_LIMITS.wifi_password },
@@ -101,11 +101,11 @@ export const STAY_ARRIVAL_SCHEMA = {
   checkout_instructions: { type: 'array', items: checkoutInstruction, description: 'What guests do before leaving, in order, each task once; replaces the whole list.' },
 }
 const homeAddress = { type: ['object', 'null'], properties: { address: text, city: nullableText, state: nullableText, country: { type: 'string', pattern: '^[A-Z]{2}$' }, zip_code: nullableText }, required: ['address', 'city', 'state', 'country', 'zip_code'] }
-const photo = { type: 'object', properties: { id: text, kind: { type: 'string', enum: ['image', 'video'] }, url: { ...text, description: 'The picture to show; a video shows its poster frame.' }, width: { type: ['integer', 'null'] }, height: { type: ['integer', 'null'] }, alt_text: nullableText, position: { type: 'integer', minimum: 0 } },
+const photo = { type: 'object', properties: { id: text, kind: { type: 'string', enum: ['image', 'video'] }, url: { ...text, description: 'The picture to show; a video shows its poster frame.' }, width: { type: ['number', 'null'] }, height: { type: ['number', 'null'] }, alt_text: nullableText, position: { type: 'integer', minimum: 0 } },
   required: ['id', 'kind', 'url', 'width', 'height', 'alt_text', 'position'] }
-const roomType = { type: 'string', enum: Object.keys(STAY_PHOTO_ROOM_TYPES) }
-const sleepingArrangements = { type: ['array', 'null'], maxItems: Object.keys(STAY_BED_TYPES).length, description: 'Room allocations from the declared listing bed total. Null is unanswered; [] explicitly states none. Each bed type occurs once; all room quantities together must fit within a known listing beds total.', items: {
-  type: 'object', properties: { type: { type: 'string', enum: Object.keys(STAY_BED_TYPES) }, count: { type: 'integer', minimum: 1, maximum: MAX_STAY_BEDS_PER_TYPE } }, required: ['type', 'count'], additionalProperties: false,
+const roomType = { type: 'string', enum: Object.keys(stayPhotoRoomTypes()) }
+const sleepingArrangements = { type: ['array', 'null'], maxItems: Object.keys(stayBedTypes()).length, description: 'Room allocations from the declared listing bed total. Null is unanswered; [] explicitly states none. Each bed type occurs once; all room quantities together must fit within a known listing beds total.', items: {
+  type: 'object', properties: { type: { type: 'string', enum: Object.keys(stayBedTypes()) }, count: { type: 'integer', minimum: 1, maximum: MAX_STAY_BEDS_PER_TYPE } }, required: ['type', 'count'], additionalProperties: false,
 } }
 const roomDetailsVersion = { type: 'integer', minimum: 1, description: 'Revision of this room’s details.' }
 const expectedRoomDetailsVersion = { ...roomDetailsVersion, description: 'details_version of this room from get_product → product.stay.photo_rooms. A stale value refuses the entire edit.' }
@@ -118,17 +118,17 @@ const accessibilityAnswerSchema = (features: object) => ({ type: 'object', prope
   photo_ids: { type: 'array', items: text, uniqueItems: true, maxItems: MAX_ORDERED_MEDIA_ASSETS, description: 'Same-organization active image asset IDs in canonical Product photo order. A true answer needs evidence; false/null requires []. Save appends selected library images to Product photos atomically, preserving existing cover/order without assigning a tour room.' },
 }, required: ['feature', 'available', 'photo_ids'], additionalProperties: false,
 oneOf: [{ properties: { available: { const: true }, photo_ids: { minItems: 1 } } }, { properties: { available: { enum: [false, null] }, photo_ids: { maxItems: 0 } } }] })
-const accessibilityAnswer = accessibilityAnswerSchema(STAY_ROOM_ACCESSIBILITY_FEATURES)
-const homeAccessibilityAnswer = accessibilityAnswerSchema(STAY_HOME_ACCESSIBILITY_FEATURES)
+const accessibilityAnswer = accessibilityAnswerSchema(stayRoomAccessibilityDefinitions())
+const homeAccessibilityAnswer = accessibilityAnswerSchema(stayHomeAccessibilityDefinitions())
 const accessibilityAnswerReadSchema = (answer: ReturnType<typeof accessibilityAnswerSchema>) => ({ ...answer, properties: { ...answer.properties,
   available: { type: ['boolean', 'null'], description: 'The host’s answer; null is unanswered. No review or approval is implied.' },
   photo_ids: { type: 'array', items: text, uniqueItems: true, maxItems: MAX_ORDERED_MEDIA_ASSETS, description: 'Evidence image IDs in the home’s Product photo order. Empty for false or unknown answers.' },
 } })
-export const STAY_HOME_ACCESSIBILITY_SCHEMA = { type: 'array', minItems: Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).length, maxItems: Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).length, items: accessibilityAnswerReadSchema(homeAccessibilityAnswer), description: 'All six home accessibility features in catalog order, including unanswered null rows.' }
+export const STAY_HOME_ACCESSIBILITY_SCHEMA = { type: 'array', minItems: Object.keys(stayHomeAccessibilityDefinitions()).length, maxItems: Object.keys(stayHomeAccessibilityDefinitions()).length, items: accessibilityAnswerReadSchema(homeAccessibilityAnswer), description: 'All six home accessibility features in catalog order, including unanswered null rows.' }
 const roomIdentityProperties = { id: text, type: roomType, photo_ids: { type: 'array', items: text, uniqueItems: true }, details_version: roomDetailsVersion }
 const roomIdentity = { type: 'object', properties: roomIdentityProperties, required: Object.keys(roomIdentityProperties), additionalProperties: false }
 export const STAY_PHOTO_ROOM_SCHEMA = {
-  type: 'object', properties: { ...roomIdentityProperties, sleeping_arrangements: { ...sleepingArrangements, description: 'This room’s allocated beds. Null is unanswered; [] explicitly states none.' }, private_attached_bathroom: privateBathroom, amenities: roomAmenities, accessibility: { type: 'array', maxItems: Object.keys(STAY_ROOM_ACCESSIBILITY_FEATURES).length, items: accessibilityAnswerReadSchema(accessibilityAnswer), description: 'Both bedroom features in catalog order, including unanswered null rows; [] for other room types.' } }, required: ['id', 'type', 'photo_ids', 'details_version', 'sleeping_arrangements', 'private_attached_bathroom', 'amenities', 'accessibility'], additionalProperties: false }
+  type: 'object', properties: { ...roomIdentityProperties, sleeping_arrangements: { ...sleepingArrangements, description: 'This room’s allocated beds. Null is unanswered; [] explicitly states none.' }, private_attached_bathroom: privateBathroom, amenities: roomAmenities, accessibility: { type: 'array', maxItems: Object.keys(stayRoomAccessibilityDefinitions()).length, items: accessibilityAnswerReadSchema(accessibilityAnswer), description: 'Both bedroom features in catalog order, including unanswered null rows; [] for other room types.' } }, required: ['id', 'type', 'photo_ids', 'details_version', 'sleeping_arrangements', 'private_attached_bathroom', 'amenities', 'accessibility'], additionalProperties: false }
 const movePhotos = { type: 'array', minItems: 1, maxItems: MAX_ORDERED_MEDIA_ASSETS, items: { type: 'object', properties: {
   photo_id: { ...text, description: 'Image or video asset ID already placed on this home: get_product → product.image.asset_id or product.gallery[].asset_id.' }, expected_room_id: { ...nullableText, description: 'Containing room’s id from get_product → product.stay.photo_rooms; null if no room contains this photo. A changed membership refuses the whole assignment.' },
 }, required: ['photo_id', 'expected_room_id'], additionalProperties: false } }

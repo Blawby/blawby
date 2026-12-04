@@ -1,12 +1,12 @@
 <template>
   <DashboardLeafPanel
     id="product-guest-safety-detail"
-    :title="detail?.title ?? 'Safety details'"
+    :title="detail?.title ?? $t('cms.safety_details')"
     :lead="detail?.description"
     :saving="continuing || p.saving.value"
     :disabled="!detail || draft.length > STAY_SAFETY_DETAILS_LIMIT || Boolean(p.loadError.value)"
     :error="p.loadError.value || error"
-    save-label="Continue"
+    :save-label="$t('cms.continue')"
     desktop-cancel
     @cancel="cancel"
     @save="continueDraft"
@@ -22,9 +22,13 @@
 <script setup lang="ts">
 import { isNavigationFailure } from 'vue-router'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_SAFETY_SECTIONS, STAY_SAFETY_FIELDS, STAY_SAFETY_DETAIL_FIELDS, STAY_SAFETY_DETAILS_LIMIT, type StaySafetyDetailKey, type StaySafetySection } from '~/shared/stay-safety'
+import { staySafetySections, staySafetyFields, staySafetyDetailFields, STAY_SAFETY_DETAILS_LIMIT, type StaySafetyDetailKey, type StaySafetySection } from '~/shared/stay-safety'
 import { getErrorMessage } from '~/utils/errors'
-import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAILS, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
+import { STAY_ALARM_AMENITIES, stayAlarmDetails, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
@@ -32,14 +36,14 @@ const route = useRoute()
 const level = useRouteLevel()
 const detail = computed(() => {
   const section = String(route.params.section)
-  if (!Object.hasOwn(STAY_SAFETY_SECTIONS, section)) return null
-  const group = STAY_SAFETY_SECTIONS[section as StaySafetySection]
+  if (!Object.hasOwn(staySafetySections(registryLocale.value), section)) return null
+  const group = staySafetySections(registryLocale.value)[section as StaySafetySection]
   const key = String(route.params.field)
-  const flag = group.fields.find(flag => STAY_SAFETY_FIELDS[flag].detailsKey === key)
-  if (flag && p.form.details[flag] === true) return { key: STAY_SAFETY_FIELDS[flag].detailsKey, title: STAY_SAFETY_FIELDS[flag].name, description: STAY_SAFETY_FIELDS[flag].description }
+  const flag = group.fields.find(flag => staySafetyFields(registryLocale.value)[flag].detailsKey === key)
+  if (flag && p.form.details[flag] === true) return { key: staySafetyFields(registryLocale.value)[flag].detailsKey, title: staySafetyFields(registryLocale.value)[flag].name, description: staySafetyFields(registryLocale.value)[flag].description }
   const alarm = section === 'devices' ? STAY_ALARM_AMENITIES.find(code => STAY_ALARM_DETAIL_KEYS[code] === key) : undefined
-  if (alarm && stayAmenityAvailability(p.form.stay_amenity_answers, alarm) === true) return { key: STAY_ALARM_DETAIL_KEYS[alarm], title: STAY_ALARM_DETAILS[alarm].name, description: STAY_ALARM_DETAILS[alarm].description }
-  if ('textKey' in group && group.textKey === key) return { key: group.textKey, title: STAY_SAFETY_DETAIL_FIELDS[group.textKey].name, description: STAY_SAFETY_DETAIL_FIELDS[group.textKey].description }
+  if (alarm && stayAmenityAvailability(p.form.stay_amenity_answers, alarm) === true) return { key: STAY_ALARM_DETAIL_KEYS[alarm], title: stayAlarmDetails(registryLocale.value)[alarm].name, description: stayAlarmDetails(registryLocale.value)[alarm].description }
+  if ('textKey' in group && group.textKey === key) return { key: group.textKey, title: staySafetyDetailFields(registryLocale.value)[group.textKey].name, description: staySafetyDetailFields(registryLocale.value)[group.textKey].description }
   return null
 })
 const entry = ref<string | undefined>()
@@ -71,17 +75,17 @@ async function continueDraft() {
   if (text.trim()) p.form.details[key] = text
   else Reflect.deleteProperty(p.form.details, key)
   try {
-    if (!level.to.value) throw new Error('The safety section could not be found.')
+    if (!level.to.value) throw new Error(t('cms.the_safety_section_could_not_be_found'))
     const result = await navigateTo(level.to.value)
     if (isNavigationFailure(result)) throw result
   } catch (cause) {
     restoreEntry(key)
-    error.value = getErrorMessage(cause, 'The safety details could not be continued')
+    error.value = getErrorMessage(cause, t('cms.the_safety_details_could_not_be_continued'))
   } finally {
     continuing.value = false
   }
 }
 watchEffect(() => {
-  if (p.product.value && !p.loadError.value && (p.product.value.kind !== 'stay' || !detail.value)) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (p.product.value && !p.loadError.value && (p.product.value.kind !== 'stay' || !detail.value)) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 </script>

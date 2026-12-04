@@ -11,9 +11,8 @@ import {executeBatch, type BatchQuery} from '~/server/db'
 import { mediaPlacementsQuery, groupMediaPlacements } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
-import { readableVerticals } from '~/server/utils/native-app-verticals'
 const operationsRoles = new Set<string>(workspaceOperationsRoles)
-/** The organizations this account belongs to, each with its mark, default currency, this account's role and what the workspace is (`workspace`: its label and sections): the Organizations list under Account settings, the web shell's tabs and the iOS app. `vertical` stays for iOS builds before 1.9.2, which read it instead of `workspace`. */
+/** The organizations this account belongs to, each with its mark, default currency, this account's role and what the workspace is (`workspace`: its label and sections): the Organizations list under Account settings, the web shell's tabs and the iOS app. */
 export default defineHandler(async event=>{
  const env=cloudflareEnv(event)
  const query = getQuery(event)
@@ -34,11 +33,9 @@ export default defineHandler(async event=>{
  const [members, media, draftRows] = document.results ?? await executeBatch(env.DB, queries({query:'?',params:[session.user.id]}), { operation: 'Read account workspaces' })
  const rows = members!.results as Array<{id:string;slug:string;name:string;vertical:string;default_currency:string;role:string;calendar_json:string}>
  const logos = groupMediaPlacements(media!.results)
- // A released app that cannot decode a workspace's vertical gets the rest of its workspaces, not a failed list.
- const readable = readableVerticals(event)
- const organizations=await Promise.all(rows.filter(row => !readable || readable.has(row.vertical)).map(async ({calendar_json,...row})=>{
+ const organizations=await Promise.all(rows.map(async ({calendar_json,vertical,...row})=>{
    const roles = row.role.split(',').map(value => value.trim())
-   return { ...row, workspace: describeWorkspace(row), catalog_access: catalogAccess(row.role), operations_access: roles.some(role => operationsRoles.has(role)), ...(screen ? { can_delete: await roleAllows({organizationId:row.id,role:row.role,permissions:{organization:['delete']}}) } : {}), calendar: calendar.decode(calendar_json), image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null }
+   return { ...row, workspace: describeWorkspace({ vertical, role: row.role }), catalog_access: catalogAccess(row.role), operations_access: roles.some(role => operationsRoles.has(role)), ...(screen ? { can_delete: await roleAllows({organizationId:row.id,role:row.role,permissions:{organization:['delete']}}) } : {}), calendar: calendar.decode(calendar_json), image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null }
  }))
  const website_setup_action = screen ? draft!.read(draftRows!) ? {...WEBSITE_ONBOARDING_RESUME_ACTION,kind:'resume' as const} : {...WEBSITE_ONBOARDING_CREATE_ACTION,kind:'create' as const} : undefined
  return jsonResponse({organizations,...(screen ? {website_setup_action} : {})},{headers:{'cache-control':'private, no-store'}})

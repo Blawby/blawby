@@ -3,14 +3,14 @@
     <div v-for="(media, index) in slotMedia" :key="`${media.asset_id}-${index}`" class="flex items-center gap-3">
       <span class="w-6 shrink-0 text-center text-xs text-muted">{{ index + 1 }}</span>
       <MediaPicker class="min-w-0 flex-1" :organization-id="organizationId" :model-value="media.asset_id" :selected-summary="media" accept="image" :disabled="galleryBusy" @update:model-value="commitGalleryAsset(index, $event)" />
-      <UButton icon="i-lucide-trash-2" color="error" variant="ghost" size="xs" square aria-label="Remove gallery image" :loading="galleryBusy" :disabled="galleryBusy" @click="commitGalleryAsset(index, null)" />
+      <UButton icon="i-lucide-trash-2" color="error" variant="ghost" size="xs" square :aria-label="$t('cms.remove_gallery_image')" :loading="galleryBusy" :disabled="galleryBusy" @click="commitGalleryAsset(index, null)" />
     </div>
     <div v-if="pendingNewGallerySlot" class="flex items-center gap-3">
       <span class="w-6 shrink-0 text-center text-xs text-muted">{{ slotMedia.length + 1 }}</span>
       <MediaPicker class="min-w-0 flex-1" :organization-id="organizationId" :model-value="null" accept="image" :disabled="galleryBusy" @update:model-value="commitGalleryAsset('new', $event)" />
-      <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" square aria-label="Cancel adding image" :disabled="galleryBusy" @click="pendingNewGallerySlot = false" />
+      <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" square :aria-label="$t('cms.cancel_adding_image')" :disabled="galleryBusy" @click="pendingNewGallerySlot = false" />
     </div>
-    <UButton icon="i-lucide-plus" color="neutral" variant="soft" size="sm" :disabled="pendingNewGallerySlot || galleryBusy" @click="pendingNewGallerySlot = true">Add image</UButton>
+    <UButton icon="i-lucide-plus" color="neutral" variant="soft" size="sm" :disabled="pendingNewGallerySlot || galleryBusy" @click="pendingNewGallerySlot = true">{{ $t('cms.add_image') }}</UButton>
     <UAlert v-if="galleryError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="galleryError" />
   </div>
 </template>
@@ -19,6 +19,8 @@
 import MediaPicker from '~/lib/components/workspace/media/MediaPicker.vue'
 import { isRecord } from '~/utils/api-clients'
 import { useTenantPageDraft, useTenantPageBlock } from '~/composables/useTenantPageDraft'
+const { t } = useI18n()
+
 
 /**
  * An ordered gallery, which is the one media field whose edits are writes.
@@ -170,7 +172,7 @@ async function commitGalleryAsset(index: number | 'new', assetId: string | null 
     })
     applyCanonicalGalleryMedia(removeResult.media)
   } catch (error) {
-    galleryError.value = error instanceof Error ? error.message : 'Failed to update gallery image'
+    galleryError.value = error instanceof Error ? error.message : t('cms.failed_to_update_gallery_image')
   } finally {
     galleryBusy.value = false
   }

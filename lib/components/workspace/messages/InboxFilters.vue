@@ -15,7 +15,7 @@
         variant="solid"
         class="h-10 rounded-full px-4 text-sm font-normal"
         trailing-icon="i-lucide-chevron-down"
-        :aria-label="`${selectedLabel}, filter by conversation type`"
+        :aria-label="$t('cms.value_1_filter_by_conversation_type', { value_1: selectedLabel })"
       >
         {{ selectedLabel }}
       </UButton>
@@ -26,14 +26,14 @@
       :variant="unreadOnly ? 'solid' : 'outline'"
       :aria-pressed="unreadOnly"
       @click="setQuery({ unread: unreadOnly ? undefined : '1' })"
-    >
-      Unread
-    </UButton>
+    > {{ $t('cms.unread') }} </UButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import { normalizeVertical } from '~/utils/vertical-copy'
+const { t } = useI18n()
+
 
 const route = useRoute()
 const router = useRouter()
@@ -50,13 +50,13 @@ function setQuery(patch: Record<string, string | undefined>) {
 
 // All is every conversation this member sees, the team's included: one list, as Slack's.
 const kinds = computed(() => [
-  { value: 'all', label: 'All', icon: 'i-lucide-message-circle' },
-    { value: 'guests', label: vertical.value && normalizeVertical(vertical.value) === 'service' ? 'Clients' : 'Guests', icon: 'i-lucide-house' },
+  { value: 'all', get label() { return t('cms.all') }, icon: 'i-lucide-message-circle' },
+    { value: 'guests', get label() { return vertical.value && normalizeVertical(vertical.value) === 'service' ? t('cms.clients') : t('cms.guests') }, icon: 'i-lucide-house' },
     // Airbnb Support writes to a business that hosts on Airbnb.
-    ...(dashboard.hasFeature('stays') ? [{ value: 'support', label: 'Airbnb Support', icon: 'i-simple-icons-airbnb' }] : []),
-  { value: 'team', label: 'Team', icon: 'i-lucide-messages-square' },
+    ...(dashboard.hasFeature('stays') ? [{ value: 'support', get label() { return t('cms.airbnb_support') }, icon: 'i-simple-icons-airbnb' }] : []),
+  { value: 'team', get label() { return t('cms.team') }, icon: 'i-lucide-messages-square' },
 ])
-const selectedLabel = computed(() => kinds.value.find(kind => kind.value === selected.value)?.label ?? 'All')
+const selectedLabel = computed(() => kinds.value.find(kind => kind.value === selected.value)?.label ?? t('cms.all'))
 
 const menu = computed(() => [kinds.value.map(kind => ({
   label: kind.label,

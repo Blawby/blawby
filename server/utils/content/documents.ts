@@ -1,5 +1,6 @@
 import { markdownRequiresSourceMode } from '~/shared/markdown-editor-mode'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectLocalizedMediaAlt, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { resolveMcpDocumentationBlocks } from '~/server/utils/mcp-documentation'
 import { creationRequestHash, organizationEventQuery } from '~/server/utils/organization-events'
 import { HTTPError } from 'nitro';
@@ -243,10 +244,6 @@ export function prepareContentDocumentDeletion(input: { organizationId: string }
     // Deleting a location removes every document scoped to it, so one
     // document's timestamp says nothing about the set; the union above is what
     // keeps a caller from passing one there and believing it was honoured.
-    { query: `DELETE FROM organization_redirects WHERE owner_type = 'content_document' AND owner_id IN (${owned})`, params },
-    { query: `DELETE FROM organization_redirects WHERE owner_type = 'content_block' AND owner_id IN (
-      SELECT id FROM content_blocks WHERE document_id IN (${owned})
-    )`, params },
     { query: `DELETE FROM media_placements WHERE owner_type = 'content_document' AND owner_id IN (${owned})`, params },
     { query: `DELETE FROM media_placements WHERE owner_type = 'content_block' AND owner_id IN (
       SELECT id FROM content_blocks WHERE document_id IN (${owned})
@@ -269,7 +266,7 @@ export async function getContentDocumentById(db: DbClient, documentId: string) {
   `, [documentId])
 }
 
-function assertRepresentationCountQuery(rootId: string, now: string, expectedCount: number): BatchQuery {
+export function assertRepresentationCountQuery(rootId: string, now: string, expectedCount: number): BatchQuery {
   return {
     query: `INSERT INTO content_blocks (id, document_id, parent_block_id, type, position, level, data_json, created_at, updated_at)
       SELECT NULL, ?, NULL, 'markdown', 0, NULL, '{}', ?, ?
@@ -760,8 +757,17 @@ export async function deleteContentBlock(
 }
 
 export async function getContentEditorSnapshotForDocument(db: DbClient, document: ContentDocumentRow) {
-  const blocks = await listBlocksForDocument(db, document.id)
-  return { document, blocks: await attachContentBlockMedia(db, document.id, blocks.map(formatBlockOutline)) }
+  const translated = document.row_role === 'representation'
+  const [blockRows, mediaRows, localizationRows] = await executeBatch(db, [
+    contentBlocksQuery(document.id), contentBlockMediaQuery(document.id),
+    ...(translated ? [publicLocalizationsQuery(document.organization_id, document.locale)] : []),
+  ], { operation: 'Read content editor blocks and media' })
+  const blocks = contentBlocksWithMedia((blockRows!.results as ContentBlockRow[]).map(formatBlockOutline), mediaRows!.results as ContentBlockPlacementRow[])
+  if (translated) {
+    const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
+    for (const block of blocks) block.media = projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations)
+  }
+  return { document, blocks }
 }
 
 export async function getContentBlocksForDocument(db: DbClient, documentId: string) {

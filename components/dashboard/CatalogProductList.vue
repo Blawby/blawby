@@ -4,8 +4,8 @@
     :items="products.map(product => catalogProductItem(product, { collections, locations, priceLabel, to: scoped(`${catalogPath}/${product.id}`) }))"
     :active-item="activeItem"
     :label-heading-level="itemHeadingLevel"
-    missing-image-label="No photo"
-    missing-image-hint="Add one in this item’s photo editor."
+    :missing-image-label="$t('cms.no_photo_a13be0')"
+    :missing-image-hint="$t('cms.add_one_in_this_item_s_photo_editor')"
   />
 </template>
 

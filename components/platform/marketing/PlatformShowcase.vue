@@ -35,7 +35,7 @@
             class="kc-showcase__slide"
             role="group"
             aria-roledescription="slide"
-            :aria-label="`${index + 1} of ${statements.length}: ${statement.text}`"
+            :aria-label="$t('cms.value_1_of_value_2_value_3', { value_1: index + 1, value_2: statements.length, value_3: statement.text })"
             :aria-hidden="index !== active"
             :inert="index !== active"
           >
@@ -66,7 +66,7 @@
           type="button"
           class="gallery-dot"
           :class="{ 'gallery-dot--active': index === active }"
-          :aria-label="`Show ${statement.text}`"
+          :aria-label="$t('cms.show_value_1', { value_1: statement.text })"
           :aria-pressed="index === active"
           :aria-controls="galleryId"
           @click="select(index)"
@@ -80,20 +80,22 @@
 import { useElementHover, useFocusWithin } from '@vueuse/core'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
-import { TENANT_PAGE_BLOCK_REGISTRY } from '~/utils/tenant-page-blocks'
+import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
 import { blockRecords, blockText } from '~/utils/tenant-page-block-data'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
+const { locale: registryLocale } = useI18n()
+
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 
 /** The pictures a statement holds, in the order the definition declares them. */
-const PICTURE_FIELDS = Object.values(TENANT_PAGE_BLOCK_REGISTRY.showcase.fields.items?.of ?? {})
-  .flatMap(field => (field.kind === 'media' && field.slot ? [{ slot: field.slot, label: field.label }] : []))
+const PICTURE_FIELDS = computed(() => (Object.values(tenantPageBlockRegistry(registryLocale.value).showcase.fields.items?.of ?? {})
+  .flatMap(field => (field.kind === 'media' && field.slot ? [{ slot: field.slot, label: field.label }] : []))))
 
 const statements = computed(() => blockRecords(props.block.data.items)
   .map((item, index) => ({
     text: blockText(item.title),
-    pictures: PICTURE_FIELDS.map((field) => {
+    pictures: PICTURE_FIELDS.value.map((field) => {
       const media = props.block.media.find(asset => asset.slot === `items.${index}.${field.slot}`)
       return { slot: field.slot, label: field.label, url: mediaStillUrl(media), alt: media?.alt_text ?? '' }
     }),

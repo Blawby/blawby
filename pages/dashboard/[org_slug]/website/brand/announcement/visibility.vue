@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="organization-announcement-visibility"
-    title="Show announcement"
+    :title="$t('cms.show_announcement')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? editor.validationMessage.value ?? ''"
@@ -11,12 +11,12 @@
     <div class="space-y-6">
       <SettingRow
         v-model="editor.form.announcementEnabled"
-        label="Show announcement"
-        description="An alert shown to visitors on your website."
+        :label="$t('cms.show_announcement')"
+        :description="$t('cms.an_alert_shown_to_visitors_on_your_website')"
       />
 
       <template v-if="editor.form.announcementEnabled">
-        <UFormField label="Display format">
+        <UFormField :label="$t('cms.display_format')">
           <URadioGroup
             v-model="editor.form.announcementFormat"
             :items="formatItems"
@@ -27,8 +27,8 @@
 
         <SettingRow
           v-model="editor.form.announcementDismissible"
-          label="Stay closed once a visitor closes it"
-          :description="editor.form.announcementFormat === 'banner' ? 'Whether visitors can close the banner. Turn off to keep it permanently visible.' : 'Whether a visitor who closes it will not be shown it again on that device.'"
+          :label="$t('cms.stay_closed_once_a_visitor_closes_it')"
+          :description="editor.form.announcementFormat === 'banner' ? $t('cms.whether_visitors_can_close_the_banner_turn_off_to_keep_it_permanently') : $t('cms.whether_a_visitor_who_closes_it_will_not_be_shown_it_again')"
         />
       </template>
     </div>
@@ -38,6 +38,8 @@
 <script setup lang="ts">
 import SettingRow from '~/components/dashboard/SettingRow.vue'
 import { organizationSettingsEditorKey } from '~/lib/components/workspace/settings/OrganizationSettingsPage.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -46,13 +48,13 @@ const editor = inject(organizationSettingsEditorKey)!
 const formatItems = [
   {
     value: 'banner',
-    label: 'Top banner',
-    description: 'A bar across the top of your website.',
+    get label() { return t('cms.top_banner') },
+    get description() { return t('cms.a_bar_across_the_top_of_your_website') },
   },
   {
     value: 'modal',
-    label: 'Popup modal',
-    description: 'A centered dialog over page content.',
+    get label() { return t('cms.popup_modal') },
+    get description() { return t('cms.a_centered_dialog_over_page_content') },
   },
 ]
 </script>

@@ -143,14 +143,13 @@ export async function setCareerJobStatus(db: DbClient, input: {
   if (input.status === 'published') await assertCareerPathAvailable(db, input.organizationId, current.slug, input.jobId)
 
   const now = new Date().toISOString()
-  const result = await execute(db, `UPDATE career_jobs SET status = ?,
+  const updated = await queryFirst<CareerJob>(db, `UPDATE career_jobs SET status = ?,
       published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, ?) ELSE published_at END,
       closed_at = CASE WHEN ? = 'closed' THEN ? ELSE NULL END,
       updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
-    WHERE organization_id = ? AND id = ? AND updated_at = ?`,
+    WHERE organization_id = ? AND id = ? AND updated_at = ?
+    RETURNING *`,
   [input.status, input.status, now, input.status, now, now, now, input.organizationId, input.jobId, input.updatedAt])
-  if (result.meta.changes !== 1) conflict('This job changed while its status was being updated')
-  const updated = await getCareerJob(db, { organizationId: input.organizationId, jobId: input.jobId })
-  if (!updated) throw new Error('Updated job could not be read back')
+  if (updated === null) throw new HTTPError({ statusCode: 409, statusMessage: 'This job changed while its status was being updated' })
   return updated
 }

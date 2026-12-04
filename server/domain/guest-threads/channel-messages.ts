@@ -241,7 +241,12 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
     payload: { provider_message_id: message.id, provider_inserted_at: message.insertedAt, provider_updated_at: message.updatedAt,
       attachments: message.attachments, ...(message.meta === undefined ? {} : { meta: message.meta }) },
   }, authorKind === 'member' ? [resolveScheduledDeliveryFailure({ query: 'SELECT id FROM messages WHERE dedupe_key = ?', params: [`channex-message:${message.id}`] }, new Date().toISOString())] : []).catch(async (error: unknown) => {
-    if (error instanceof MessageDedupeConflictError) fail(409, 'CHANNEL_MESSAGE_ID_CONFLICT', 'The provider message ID differs from its immutable recorded fact; review the conversation', 'message.id')
+    // Channex moves a message's updated_at after it lands, so its id, not its payload, says it is mirrored.
+    if (error instanceof MessageDedupeConflictError) {
+      const mirrored = await findMessageByDedupeKey(db, `channex-message:${message.id}`)
+      if (mirrored?.conversation_id !== mapping.conversation_id) fail(409, 'CHANNEL_MESSAGE_ID_CONFLICT', 'The provider message is recorded in another conversation', 'message.id')
+      return mirrored
+    }
     if (await alreadySent()) return null
     throw error
   })

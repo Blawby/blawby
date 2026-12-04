@@ -1,6 +1,6 @@
 <template>
   <!-- Closures and date exceptions as rows, each opening its own leaf. -->
-  <DashboardIndexPanel id="location-hours-exceptions" title="Closures and date exceptions">
+  <DashboardIndexPanel id="location-hours-exceptions" :title="$t('cms.closures_and_date_exceptions')">
     <UAlert v-if="editor.error.value" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="editor.error.value" />
     <EditorNavigationList v-else :groups="groups" :active-item="level.child.value" />
   </DashboardIndexPanel>
@@ -10,6 +10,8 @@
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import { exceptionLabel, exceptionSummary } from '~/lib/components/workspace/location/hours'
 import { useLocationEditor } from '~/lib/components/workspace/settings/LocationSettingsPage.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -31,8 +33,8 @@ const groups = computed<EditorNavigationGroup[]>(() => [
   {
     id: 'add',
     items: [
-      { id: 'new-closure', icon: 'i-lucide-calendar-off', label: 'Add closure', to: `${level.path.value}/new-closure` },
-      { id: 'new-hours', icon: 'i-lucide-calendar-plus', label: 'Add date hours', to: `${level.path.value}/new-hours` },
+      { id: 'new-closure', icon: 'i-lucide-calendar-off', get label() { return t('cms.add_closure') }, to: `${level.path.value}/new-closure` },
+      { id: 'new-hours', icon: 'i-lucide-calendar-plus', get label() { return t('cms.add_date_hours') }, to: `${level.path.value}/new-hours` },
     ],
   },
 ].filter(group => group.items.length))

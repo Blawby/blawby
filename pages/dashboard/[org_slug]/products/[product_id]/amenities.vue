@@ -2,7 +2,7 @@
   <DashboardIndexPanel
     id="product-amenities"
     :title="p.sectionLabels.amenities"
-    lead="You’ve added these to your listing so far."
+    :lead="$t('cms.you_ve_added_these_to_your_listing_so_far')"
     column="leaf"
     :paired-size="63"
   >
@@ -24,10 +24,10 @@
       v-if="p.product.value && !p.loadError.value"
       :editing="editing"
       :items="selectedAmenities"
-      title="Amenities"
-      empty-title="No amenities added yet"
+      :title="$t('cms.amenities')"
+      :empty-title="$t('cms.no_amenities_added_yet')"
       empty-illustration="/images/empty-states/homes.webp"
-      add-label="Add amenity"
+      :add-label="$t('cms.add_amenity')"
       :add-to="p.sectionPath('amenities/add')"
       :addable="!editing"
       :disabled="p.saving.value"
@@ -37,7 +37,7 @@
       @remove="removeAmenity"
     >
       <template v-if="editing" #actions>
-        <UButton label="Cancel" color="neutral" variant="soft" :disabled="p.saving.value" @click="cancelEditing" />
+        <UButton :label="$t('cms.cancel')" color="neutral" variant="soft" :disabled="p.saving.value" @click="cancelEditing" />
       </template>
       <template #item="{ item }">
         <div class="flex items-center gap-5">
@@ -55,7 +55,9 @@
 <script setup lang="ts">
 import DashboardListEditor from '~/components/dashboard/DashboardListEditor.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_AMENITIES, type StayAmenity } from '~/shared/stay-listing'
+import { stayAmenities, type StayAmenity } from '~/shared/stay-listing'
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -65,7 +67,7 @@ const router = useRouter()
 const level = useRouteLevel()
 const editing = ref(false)
 const selectedAmenities = computed(() => p.form.stay_amenities.map((code) => {
-  const amenity = STAY_AMENITIES[code]
+  const amenity = stayAmenities(registryLocale.value)[code]
   return { id: code, title: amenity.label, icon: amenity.icon, description: 'description' in amenity ? amenity.description : undefined }
 }).sort((left, right) => left.title.localeCompare(right.title)))
 

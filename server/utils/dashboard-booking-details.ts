@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { MEMBER_NAME_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domain/requests'
@@ -11,7 +12,6 @@ import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
-import { sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { loadOwnerPictures, ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, resolveOwnerPicture, uniqueMediaAssets } from '~/shared/media-placement-contract'
@@ -27,6 +27,7 @@ import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { paymentStateLabel, type PaymentDisplay, type PaymentRefundDisplay } from '~/shared/payment-display'
 import { sessionBalance, stayMoneyColumns } from '~/server/domain/unpaid'
+import type { OrderFulfillment } from '~/shared/goods'
 
 export type DashboardBookingType = 'booking'
 /** What the record screen can show: a visit, or a payment whose visit is gone. */
@@ -167,6 +168,8 @@ export interface DashboardBookingDetails {
   contact_phone: string | null
   /** The membership (Stripe subscription) a purchase paid; absent on every other record. */
   membership_id?: string
+  /** The order's fulfilment facts, when this purchase paid for an order. */
+  order?: OrderFulfillment
   /** When staff recorded the guest did not come. */
   /** Where the visit's review invitation stands, for the team; null before one is sent. */
   review_invitation: { state: 'sent' | 'submitted' | 'revoked' | 'expired'; at: string } | null
@@ -261,11 +264,11 @@ function localTimeOf(row: Pick<BookingRow, 'starts_at' | 'timezone'>): string {
 }
 
 /** The latest proposal on the thread with no acceptance or decline answering it. */
-async function pendingBookingChange(db: DbClient, threadId: string, row?: MessageRow): Promise<DashboardBookingDetails['pending_change']> {
+async function pendingBookingChange(db: DbClient, threadId: string, row: MessageRow | undefined, locale: string): Promise<DashboardBookingDetails['pending_change']> {
   if (!row) return null
   const thread = await getGuestRequest(db, threadId)
-  if (!thread) return null
-  const proposal = await pendingBookingChangeView(db, thread, row)
+  if (!thread) throw new Error('The booking change conversation could not be read')
+  const proposal = await pendingBookingChangeView(db, thread, row, locale)
   if (!proposal) return null
   const terms = ({ when_label, party_size, assigned_member_name }: Omit<BookingChangeTerms, 'location_title'>, location_title: string): BookingChangeTerms => ({
     when_label, party_size, assigned_member_name, location_title,
@@ -285,8 +288,8 @@ export async function loadDashboardPurchaseDetails(event: H3Event, paymentId: st
   return composePurchaseDetails(db, env, { organizationId: organization.id }, paymentId)
 }
 
-type BookingDetailReader = { env: CloudflareEnv; canReadPayments: boolean; buyerUserId?: undefined }
-  | { buyerUserId: string; verifiedEmail: string | null; env: CloudflareEnv; canReadPayments?: undefined }
+type BookingDetailReader = { locale?: string } & ({ env: CloudflareEnv; canReadPayments: boolean; buyerUserId?: undefined }
+  | { buyerUserId: string; verifiedEmail: string | null; env: CloudflareEnv; canReadPayments?: undefined })
 
 export function prepareStaffBookingDetails(bookingId: string, source: BatchQuery) {
   const scoped = (query: BatchQuery): BatchQuery => ({
@@ -300,10 +303,10 @@ export function prepareStaffBookingDetails(bookingId: string, source: BatchQuery
   ]
   return { queries, read }
 
-  function read(db: DbClient, env: CloudflareEnv, [primary, ...facts]: D1Result[], canReadPayments: boolean) {
+  function read(db: DbClient, env: CloudflareEnv, [primary, ...facts]: D1Result[], canReadPayments: boolean, locale = 'en') {
     const row = primary!.results[0] as BookingRow | undefined
     if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-    return composeBookingDetails(db, row, 'booking', { env, canReadPayments }, canReadPayments ? facts : facts.slice(0, -1))
+    return composeBookingDetails(db, row, 'booking', { env, canReadPayments, locale }, canReadPayments ? facts : facts.slice(0, -1))
   }
 }
 
@@ -328,12 +331,13 @@ export async function loadBuyerBookingDetails(
   type: DashboardRecordType,
   bookingId: string,
   lookup: 'booking' | 'conversation' = 'conversation',
+  locale = 'en',
 ): Promise<DashboardBookingDetails> {
   const userId = viewer.userId
   if (type === 'payment') return composePurchaseDetails(db, env, { buyerUserId: userId }, bookingId)
   const row = await loadBookingRow(db, { buyerUserId: userId }, type, bookingId, lookup)
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-  return composeBookingDetails(db, row, type, { env, buyerUserId: userId, verifiedEmail: viewer.verifiedEmail })
+  return composeBookingDetails(db, row, type, { env, buyerUserId: userId, verifiedEmail: viewer.verifiedEmail, locale })
 }
 
 function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string) {
@@ -363,7 +367,6 @@ function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: st
     mediaPlacementsQuery({ organizationId: site,
       ownerType: { sql: "(SELECT CASE WHEN product_kind = 'table' THEN 'business_location' ELSE 'product' END FROM selected_booking)" },
       owners: { sql: "SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM selected_booking" } }),
-    sourceLocaleQuery(site),
     { query: "SELECT * FROM messages WHERE conversation_id=(SELECT conversation_id FROM selected_booking) AND event_name='booking_change.requested' ORDER BY sequence DESC LIMIT 1" },
     { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
@@ -392,18 +395,18 @@ async function composeBookingDetails(
       query: 'SELECT ? AS organization_id, ? AS booking_id, ? AS conversation_id, ? AS product_kind, ? AS product_id, ? AS location_id, 1 AS can_read_payments',
       params: [row.organization_id, row.booking_id, row.conversation_id, row.product_kind, row.product_id, row.location_id],
     }, false, reader.buyerUserId), ...agreement], { operation: 'Read reservation locations, media and display facts' })
-  const [places, placeMedia, photos, locale, proposal, review, receipt] = read
+  const [places, placeMedia, photos, proposal, review, receipt] = read
   const agreementRows = agreement.length ? read.slice(-agreement.length) : null
   const visibleLocations = places!.results as { id: string; title: string }[]
   const locationPictures = ownerPicturesFromRows(row.organization_id, 'business_location', visibleLocations.map(location => location.id), placeMedia!.results)
   const resourcePhotos = resourcePhotoUrls(row.product_kind, resourceId ? groupMediaPlacements(photos!.results).get(resourceId) ?? [] : [])
   const policy = parseBookingPolicy(row.policy_json)
-  const policyLocale = sourceLocaleFromRows(row.organization_id, locale!.results).locale
+  const policyLocale = reader.locale ?? 'en'
   const now = new Date().toISOString()
   const complete = isBookingComplete({ status: row.status as BookingStatus, ends_at: row.ends_at }, now)
   const [payments, pendingChange] = await Promise.all([
     receipt ? paymentReceiptsFromRows(reader.env, receipt.results) : null,
-    pendingBookingChange(db, row.conversation_id, proposal!.results[0] as MessageRow | undefined),
+    pendingBookingChange(db, row.conversation_id, proposal!.results[0] as MessageRow | undefined, policyLocale),
   ])
   const guestCanRetryCancellation = Boolean(reader.buyerUserId && row.status === 'cancelled' && row.cancellation_used_at
     && await canRetryGuestVisitRefund(db, { organizationId: row.organization_id, bookingId: row.booking_id, requestId: row.conversation_id, buyerUserId: reader.buyerUserId }))
@@ -421,7 +424,7 @@ async function composeBookingDetails(
     payment_id: null,
     host: host_json === null ? null : JSON.parse(host_json) as PublicProvider,
     type,
-    location_title: row.location_id === null ? 'Online' : location_title!,
+    location_title: row.location_id === null ? platformText(policyLocale, 'cms.online') : location_title!,
     location_address: formatPostalAddress(address) || null,
     location_pin: latitude === null || longitude === null ? null : { latitude, longitude },
     location_maps_url: calculateMapUrl({ title: location_title ?? '', address, latitude, longitude, maps_url: location_maps_url }),
@@ -450,7 +453,7 @@ async function composeBookingDetails(
     balance: totalMinor === null || (!reader.buyerUserId && !reader.canReadPayments) ? null
       : depositBalance({ ...row, total_minor: totalMinor }, Boolean(reader.buyerUserId)),
     review_invitation: reviewInvitationState(review!.results[0] as ReviewInvitationRow | undefined, now),
-    ...(agreementRows && reader.buyerUserId ? await bookingAgreementFromRows(reader.env, agreementRows, { userId: reader.buyerUserId, verifiedEmail: reader.verifiedEmail, canManage: false, guest: true }, null) : {}),
+    ...(agreementRows && reader.buyerUserId ? await bookingAgreementFromRows(reader.env, agreementRows, { userId: reader.buyerUserId, verifiedEmail: reader.verifiedEmail, canManage: false, guest: true }, null, policyLocale) : {}),
   }
 }
 
@@ -526,8 +529,10 @@ export function isDashboardRecordType(value: string | undefined): value is Dashb
  */
 async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: BookingScope, paymentId: string): Promise<DashboardBookingDetails> {
   // An order's buyer is the guest its conversation was opened for, named as they typed at checkout; the business reaches them in that conversation.
-  const payment = await queryFirst<{ organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string; organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null; conversation_id: string | null; subject_type: string; subject_id: string | null }>(db, `
+  const payment = await queryFirst<{ organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string; organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null; conversation_id: string | null; subject_type: string; subject_id: string | null;
+    order_status: string | null; delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null }>(db, `
     SELECT p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
+           o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
            COALESCE(json_extract(c.payload_json, '$.guest.name'), json_extract(p.price_snapshot_json, '$.membership.member_name'), u.name) AS buyer_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS buyer_email,
            u.image AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id
@@ -602,6 +607,7 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
     balance: null,
     review_invitation: null,
     contact_phone: payment.contact_phone,
+    ...(payment.order_status && payment.delivery_method ? { order: { status: payment.order_status, delivery_method: payment.delivery_method, ready_at: payment.ready_at, fulfilled_at: payment.fulfilled_at } } : {}),
     ...(payment.subject_type === 'membership' && payment.subject_id ? { membership_id: payment.subject_id } : {}),
   }
 }

@@ -1,6 +1,7 @@
+import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { assignedOperationsRoles, isOrganizationRole, organizationRoleCards, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
+import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, rolesForVertical, workspaceManagementRoles } from '~/utils/organization-access'
 import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
@@ -414,6 +415,12 @@ export async function taskViewer(principal: MemberAccessPrincipal): Promise<Task
  * reads every task. The member row is matched in the same statement.
  */
 const claimRoles = rolesAllowing({ task: ['claim'] })
+export function taskClaimRoleChoices(vertical: string | null, locale = 'en') {
+  const definitions = organizationRoleDefinitions(locale)
+  return rolesForVertical(vertical)
+    .filter(role => claimRoles.includes(role) && definitions[role].access.includes('tasks'))
+    .map(value => ({ value, label: definitions[value].label }))
+}
 
 /** A clean offered to a home's cleaners that nobody has accepted: its host holds it, any of them may take it. */
 const OFFERED_SQL = (task: string) => `OR (${task}.kind = 'turnover' AND ${task}.status = 'open' AND ${task}.accepted_member_id IS NULL)`
@@ -1169,7 +1176,7 @@ export function taskAssigneesQuery(organization: { sql: string; params?: unknown
 export interface MaintenancePlace { product_id: string | null; location_id: string; label: string }
 
 /** What a repair can be sent to, for whoever creates one: where it can be, and who can do it (maintenance members, owners and admins). */
-export async function maintenanceOptions(db: DbClient, input: { organizationId: string; userId: string }): Promise<{ places: MaintenancePlace[]; assignees: TaskPerson[] }> {
+export async function maintenanceOptions(db: DbClient, input: { organizationId: string; userId: string; locale?: string }): Promise<{ places: MaintenancePlace[]; assignees: TaskPerson[] }> {
   // The caller's membership and what it may see, in one round trip; a member who cannot create tasks reads nothing.
   const membership = membershipByIdQuery(input.organizationId, input.userId)
   const organization = { sql: `(SELECT organization_id FROM viewer WHERE organization_wide = 1 OR ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['create'] }))})` }
@@ -1178,11 +1185,11 @@ export async function maintenanceOptions(db: DbClient, input: { organizationId: 
   const viewer = viewerRows!.results[0] as { organization_id: string; role: string } | undefined
   if (!viewer) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['create'] } })
-  return { places: places!.results as MaintenancePlace[], assignees: taskAssignees((members!.results as Array<{ role: string }>).filter(member => doesMaintenance(member.role)), input.userId) }
+  return { places: places!.results as MaintenancePlace[], assignees: maintenanceAssignees(members!.results, input.userId, input.locale) }
 }
 
 /** Where repair work can be: each listing at each of its locations, then each location. */
-function maintenancePlacesQuery(organization: { sql: string; params?: unknown[] }): BatchQuery {
+export function maintenancePlacesQuery(organization: { sql: string; params?: unknown[] }): BatchQuery {
   return { query: `SELECT * FROM (SELECT p.id AS product_id, l.id AS location_id,
       COALESCE(NULLIF(s.internal_name, ''), p.name) || CASE WHEN (SELECT count(*) FROM product_locations other
         WHERE other.organization_id = p.organization_id AND other.product_id = p.id) > 1 THEN ' · ' || l.title ELSE '' END AS label
@@ -1194,9 +1201,13 @@ function maintenancePlacesQuery(organization: { sql: string; params?: unknown[] 
     ORDER BY product_id IS NULL, lower(label), product_id, location_id`, params: [...organization.params ?? [], ...organization.params ?? []] }
 }
 
+export function maintenanceAssignees(rows: unknown[], userId: string, locale = 'en'): TaskPerson[] {
+  return taskAssignees((rows as Array<{ role: string }>).filter(member => doesMaintenance(member.role)), userId, locale)
+}
+
 /** `taskAssigneesQuery`'s rows as people, the viewer as "You". */
-export function taskAssignees(rows: unknown[], userId: string): TaskPerson[] {
-  return (rows as Array<{ id: string; userId: string; name: string }>).map(member => ({ type: 'member' as const, id: member.id, name: member.userId === userId ? 'You' : member.name, initial: member.name.trim().charAt(0).toUpperCase(), you: member.userId === userId }))
+export function taskAssignees(rows: unknown[], userId: string, locale: string = 'en'): TaskPerson[] {
+  return (rows as Array<{ id: string; userId: string; name: string }>).map(member => ({ type: 'member' as const, id: member.id, name: member.userId === userId ? platformText(locale, 'cms.you_08b041') : member.name, initial: member.name.trim().charAt(0).toUpperCase(), you: member.userId === userId }))
 }
 
 /** The members a manager can give work to; empty for anyone who cannot assign. */
@@ -1239,7 +1250,8 @@ export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, 
  * a repair, the guest's words; they are kept short enough that the whole post
  * fits a message (team-messages MAX_BODY).
  */
-const JOB_NOTES_MAX = 3000
+export const JOB_NOTES_MAX = 3000
+export const TASK_NOTES_MAX = 5000
 /** How much of a guest's report a repair quotes; the whole message stays in their conversation. */
 const REPORT_QUOTE_MAX = 1000
 
@@ -1327,7 +1339,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
   const maintenance = kind === 'maintenance'
   const key = text(body.idempotency_key, 'idempotency_key', 200, true)!
   const title = text(body.title, 'title', 200, true)!
-  const notes = text(body.notes, 'notes', maintenance ? JOB_NOTES_MAX : 5000)
+  const notes = text(body.notes, 'notes', maintenance ? JOB_NOTES_MAX : TASK_NOTES_MAX)
   const startsAt = instant(body.starts_at, 'starts_at'), dueAt = instant(body.due_at, 'due_at')
   if (startsAt && dueAt && startsAt > dueAt) fail(422, 'INVALID_TASK_FIELD', 'starts_at must not be after due_at', 'starts_at')
   const actorId = viewer.principal.userId
@@ -1342,7 +1354,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
   if (claimRole !== null) {
     if (!staffAccessWritesEnabled(viewer.principal.env)) fail(503, 'STAFF_ACCESS_ROLLOUT', 'Offering work for claiming is not available yet')
     if (typeof claimRole !== 'string' || !isOrganizationRole(claimRole) || !claimRoles.includes(claimRole)
-      || !organizationRoleCards[claimRole].access.includes('tasks') || typeof productId !== 'string' || assignedMemberId !== null) {
+      || !organizationRoleDefinitions()[claimRole].access.includes('tasks') || typeof productId !== 'string' || assignedMemberId !== null) {
       fail(422, 'INVALID_TASK_CLAIM_ROLE', 'Choose an eligible role and listing for available work', 'claim_role')
     }
   }
@@ -1362,7 +1374,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
 
   // Everything the write checks, read in one round trip: a replay, the assignee, the place, the organization, the reported message, the listing offered for claiming.
   type Place = { location_id: string; timezone: string }
-  const roleVertical = typeof claimRole === 'string' && isOrganizationRole(claimRole) ? organizationRoleCards[claimRole].vertical ?? null : null
+  const roleVertical = typeof claimRole === 'string' && isOrganizationRole(claimRole) ? organizationRoleDefinitions()[claimRole].vertical ?? null : null
   const [replayRows, assigneeRows, placeRows, organizationRows, reportRows, listingRows] = (await executeBatch(db, [
     creationRecordQuery(eventKey),
     assigneeQuery(organizationId, requested),

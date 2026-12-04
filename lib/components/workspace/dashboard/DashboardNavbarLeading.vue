@@ -3,7 +3,7 @@
   <UButton
     v-if="destination"
     icon="i-lucide-arrow-left"
-    aria-label="Back"
+    :aria-label="$t('cms.back')"
     color="neutral"
     variant="soft"
     square

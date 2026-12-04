@@ -1,24 +1,23 @@
 <template>
-  <DashboardIndexPanel id="organization-billing" title="Plan and billing" :auto-open="firstLeaf">
+  <DashboardIndexPanel id="organization-billing" :title="$t('cms.plan_and_billing')" :auto-open="firstLeaf">
     <div class="pb-10">
-      <p v-if="!dashboard.canUpdateBilling.value" class="mb-6 text-sm text-muted" data-testid="billing-owner-line">
-        Only the organization owner can manage billing.<template v-if="owner"> Contact {{ owner }} to change or cancel your plan.</template>
+      <p v-if="!dashboard.canUpdateBilling.value" class="mb-6 text-sm text-muted" data-testid="billing-owner-line"> {{ $t('cms.only_the_organization_owner_can_manage_billing') }}<template v-if="owner"> {{ $t('cms.contact_value_1_to_change_or_cancel_your_plan', { value_1: owner }) }}</template>
       </p>
-      <DashboardEmptyState v-if="screenError" :failure="screenError" class="mb-6" title="Plan and billing could not be loaded" :description="getErrorMessage(screenError, 'Plan and billing could not be loaded')" />
-      <DashboardContentLoading v-if="dashboard.hasFeature('stays') && homesPending" label="Loading home cost" />
+      <DashboardEmptyState v-if="screenError" :failure="screenError" class="mb-6" :title="$t('cms.plan_and_billing_could_not_be_loaded')" :description="getErrorMessage(screenError, $t('cms.plan_and_billing_could_not_be_loaded'))" />
+      <DashboardContentLoading v-if="dashboard.hasFeature('stays') && homesPending" :label="$t('cms.loading_home_cost')" />
       <UAlert v-if="errorMessage" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="errorMessage" />
       <UAlert v-if="successMessage" class="mb-6" color="success" variant="soft" icon="i-lucide-circle-check" :description="successMessage" />
 
       <DashboardSurface v-if="billing" :presentation="dashboardPresentation" class="mb-6" data-testid="billing-plan-card">
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0">
-            <p class="text-sm font-medium text-muted">Current plan</p>
+            <p class="text-sm font-medium text-muted">{{ $t('cms.current_plan') }}</p>
             <div class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 class="text-3xl font-semibold tracking-tight text-highlighted">{{ planName }}</h2>
               <span class="text-base font-medium text-highlighted">{{ price }}</span>
             </div>
             <UButton v-if="dashboard.canUpdateBilling.value && change" class="mt-5 rounded-full px-4" :label="change.label" :to="change.to" :variant="change.outline ? 'outline' : 'solid'" />
-            <UButton v-else-if="dashboard.canUpdateBilling.value && pending" class="mt-5 rounded-full px-4" :label="`Keep ${planName}`" variant="outline" :loading="busy" @click="keepPlan" />
+            <UButton v-else-if="dashboard.canUpdateBilling.value && pending" class="mt-5 rounded-full px-4" :label="$t('cms.keep_value_1', { value_1: planName })" variant="outline" :loading="busy" @click="keepPlan" />
           </div>
           <img src="/images/website/storefront.webp" alt="" class="size-20 shrink-0 object-contain sm:size-28" />
         </div>
@@ -34,11 +33,11 @@
           :data-testid="`editor-card-${card.id}`"
           class="group flex flex-col overflow-hidden rounded-3xl bg-elevated text-highlighted shadow-[0_4px_24px_rgb(0_0_0/0.08)] transition-shadow hover:shadow-[0_6px_28px_rgb(0_0_0/0.14)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-highlighted aria-[current=page]:ring-2 aria-[current=page]:ring-highlighted"
         >
-          <img :src="card.offer.banner" alt="" width="512" height="512" class="aspect-[8/5] w-full bg-[#f9efe7] object-contain" />
+          <img :src="card.offer.illustration" alt="" width="512" height="512" class="aspect-[8/5] w-full bg-accented object-contain p-5" />
           <div class="flex flex-1 flex-col gap-3 p-5">
             <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-muted">
               {{ card.offer.name }}
-              <UBadge v-if="card.active" label="On" color="success" variant="soft" />
+              <UBadge v-if="card.active" :label="$t('cms.on')" color="success" variant="soft" />
             </div>
             <h2 class="text-lg font-semibold leading-snug">{{ card.offer.headline }}</h2>
             <p class="text-sm leading-relaxed text-toned">{{ card.offer.line }}</p>
@@ -62,11 +61,15 @@ import EditorNavigationList, { type EditorNavigationGroup, type EditorNavigation
 import { offer } from '~/shared/offers'
 import { authClient } from '~/lib/auth-client'
 import { classifyStripePlanChange } from '~/shared/stripe-ga4'
-import { SERVICE_PRICES, SERVICES, STARTER_PLAN_ID, isNewSalePlan } from '~/shared/billing-model'
+import { SERVICE_PRICES, services as servicesRegistry, STARTER_PLAN_ID, isNewSalePlan } from '~/shared/billing-model'
 import { cardBrandLabel, useOrganizationBillingScreen } from '~/composables/usePaymentsSettings'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })
-useSeoMeta({ title: 'Plan and billing | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.plan_and_billing_blawby'), robots: 'noindex, nofollow' })
 
 const route = useRoute()
 const router = useRouter()
@@ -161,7 +164,7 @@ const homesRow = computed<EditorNavigationItem | null>(() => {
     : current.homes.additional_price_minor
       ? `${counted} · ${formatPrice(current.homes.amount_minor)} per month${current.billing.trial_end ? ' after your free trial' : ''}`
       : `${counted} · not billed on this subscription`
-  return { id: 'homes', label: 'Homes', summary }
+  return { id: 'homes', get label() { return t('cms.homes') }, summary }
 })
 
 const serviceCards = computed(() => {
@@ -169,11 +172,11 @@ const serviceCards = computed(() => {
   if (!current) return []
   return [
     {
-      id: 'managed-ads', offer: offer('managed_ads'),
-      price: SERVICES.managed_ads.price, active: Boolean(current.managed_ads),
+      id: 'managed-ads', offer: offer('managed_ads', registryLocale.value),
+      price: servicesRegistry(registryLocale.value).managed_ads.price, active: Boolean(current.managed_ads),
     },
     {
-      id: 'strategy', offer: offer('strategy'),
+      id: 'strategy', offer: offer('strategy', registryLocale.value),
       price: current.strategy ? formatRecurring(current.strategy.amount, current.strategy.currency) : monthly(SERVICE_PRICES.strategy.monthly),
       active: Boolean(current.strategy),
     },
@@ -182,7 +185,7 @@ const serviceCards = computed(() => {
 
 // Stripe's portal owns the card, invoices, receipts and cancelling; the row opens it.
 const portalRow = computed<EditorNavigationItem | null>(() => dashboard.canUpdateBilling.value && billing.value?.stripeCustomerId
-  ? { id: 'portal', label: 'Manage billing', summary: 'Card, invoices and receipts, cancel', action: { opens: true } }
+  ? { id: 'portal', get label() { return t('cms.manage_billing') }, get summary() { return t('cms.card_invoices_and_receipts_cancel') }, action: { opens: true } }
   : null)
 
 const groups = computed<EditorNavigationGroup[]>(() => [{
@@ -199,12 +202,12 @@ async function keepPlan() {
   errorMessage.value = ''
   try {
     const organizationId = dashboard.organization.value?.id
-    if (!organizationId) throw new Error('Organization context is unavailable')
+    if (!organizationId) throw new Error(t('cms.organization_context_is_unavailable'))
     const restored = await authClient.subscription.restore({ referenceId: organizationId, customerType: 'organization' })
-    if (restored.error) throw new Error(restored.error.message ?? 'Your plan could not be kept')
+    if (restored.error) throw new Error(restored.error.message ?? t('cms.your_plan_could_not_be_kept'))
     await refreshBilling()
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, 'Your plan could not be kept')
+    errorMessage.value = getErrorMessage(error, t('cms.your_plan_could_not_be_kept'))
   } finally {
     busy.value = false
   }
@@ -217,7 +220,7 @@ async function onRowAction(id: string) {
   try {
     await openBillingPortal()
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, 'Stripe’s billing portal could not be opened')
+    errorMessage.value = getErrorMessage(error, t('cms.stripe_s_billing_portal_could_not_be_opened'))
   } finally {
     busy.value = false
   }
@@ -232,10 +235,10 @@ onMounted(async () => {
     const id = dashboard.organization.value?.id
     if (id) trackSubscriptionCheckoutSuccess(id, typeof plan === 'string' ? plan : undefined)
     successMessage.value = typeof plan === 'string' && billing.value?.plan === plan
-      ? 'Payment confirmed. Your plan has been updated.'
-      : 'Payment is processing. Your plan will activate after Stripe confirms the subscription.'
+      ? t('cms.payment_confirmed_your_plan_has_been_updated')
+      : t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription')
   }
-  if (canceled === 'true') errorMessage.value = 'Payment was canceled. Your plan was not changed.'
+  if (canceled === 'true') errorMessage.value = t('cms.payment_was_canceled_your_plan_was_not_changed')
   await router.replace({ query: restQuery })
   if (success || canceled) return
   // A plan chosen on the pricing page starts only a way up, and only for someone who changes billing:
@@ -247,10 +250,10 @@ onMounted(async () => {
     busy.value = true
     try {
       const organizationId = dashboard.organization.value?.id
-      if (!organizationId) throw new Error('Organization context is unavailable')
+      if (!organizationId) throw new Error(t('cms.organization_context_is_unavailable'))
       await startOrganizationCheckout(organizationId, planId)
     } catch (error) {
-      errorMessage.value = getErrorMessage(error, 'The plan could not be changed')
+      errorMessage.value = getErrorMessage(error, t('cms.the_plan_could_not_be_changed'))
     } finally {
       busy.value = false
     }

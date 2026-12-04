@@ -68,8 +68,22 @@
     {
       "idx": 9,
       "version": "6",
-      "when": 1796367633062,
-      "tag": "0009_careers_jobs",
+      "when": 1796204744862,
+      "tag": "0009_pickup_readiness",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796366170062,
+      "tag": "0010_normal_tyger_tiger",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796389459868,
+      "tag": "0011_careers_jobs",
       "breakpoints": true
     }
   ]

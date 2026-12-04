@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel
     id="product-cancellation-policy"
-    :title="shortTerm ? 'Short-term stays' : 'Long-term stays'"
-    :lead="shortTerm ? 'For less than 28 nights' : 'For 28 nights or more'"
+    :title="shortTerm ? $t('cms.short_term_stays') : $t('cms.long_term_stays')"
+    :lead="shortTerm ? $t('cms.for_less_than_28_nights') : $t('cms.for_28_nights_or_more')"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
     :save-label="p.saveLabel.value"
@@ -15,7 +15,7 @@
       v-if="p.product.value && !p.loadError.value"
       :model-value="policy"
       :items="items"
-      :aria-label="shortTerm ? 'Short-term cancellation policy' : 'Long-term cancellation policy'"
+      :aria-label="shortTerm ? $t('cms.short_term_cancellation_policy') : $t('cms.long_term_cancellation_policy')"
       :disabled="p.saving.value"
       variant="card"
       indicator="hidden"
@@ -30,7 +30,7 @@
           <UPopover v-if="item.detail" :content="{ align: 'end', side: 'bottom' }">
             <UButton
               icon="i-lucide-info"
-              :aria-label="`More about ${item.label}`"
+              :aria-label="$t('cms.more_about_value_1', { value_1: item.label })"
               color="neutral"
               variant="ghost"
               square
@@ -57,7 +57,9 @@
 
 <script setup lang="ts">
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_CANCELLATION_POLICIES, STAY_LONG_TERM_CANCELLATION_POLICIES, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from '~/shared/stay-listing'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from '~/shared/stay-listing'
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({
   layout: 'dashboard',
@@ -69,8 +71,8 @@ const route = useRoute()
 const level = useRouteLevel()
 const shortTerm = computed(() => route.params.period === 'standard')
 const items = computed(() => shortTerm.value
-  ? Object.entries(STAY_CANCELLATION_POLICIES).map(([value, info]) => ({ value, label: info.label, terms: info.terms, detail: info.detail }))
-  : Object.entries(STAY_LONG_TERM_CANCELLATION_POLICIES).map(([value, info]) => ({ value, label: info.label, terms: info.terms, detail: null })))
+  ? Object.entries(stayCancellationPolicies(registryLocale.value)).map(([value, info]) => ({ value, label: info.label, terms: info.terms, detail: info.detail }))
+  : Object.entries(stayLongTermCancellationPolicies(registryLocale.value)).map(([value, info]) => ({ value, label: info.label, terms: info.terms, detail: null })))
 const policy = computed(() => (shortTerm.value ? p.form.stay_cancellation_policy : p.form.stay_long_term_cancellation_policy) ?? undefined)
 
 function selectPolicy(value: unknown) {

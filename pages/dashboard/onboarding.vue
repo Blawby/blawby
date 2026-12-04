@@ -17,7 +17,7 @@
     @back="goBack"
     @exit="saveAndExit"
   >
-    <p v-if="restoreError" class="py-6 text-sm text-error" role="alert">{{ getErrorMessage(restoreError, 'Your saved answers could not be loaded.') }}</p>
+    <p v-if="restoreError" class="py-6 text-sm text-error" role="alert">{{ getErrorMessage(restoreError, $t('cms.your_saved_answers_could_not_be_loaded')) }}</p>
     <NuxtPage v-else-if="currentStep" :step="currentStep" />
     <p v-if="draft.error.value || flowError" class="mt-4 text-sm text-error" role="alert">{{ draft.error.value || flowError }}</p>
   </GuidedSetupShell>
@@ -28,6 +28,8 @@ import GuidedSetupShell from '~/components/dashboard/GuidedSetupShell.vue'
 import { onboardingReturnTarget, onboardingStepPath, useOnboardingPlan, useOnboardingState } from '~/composables/useOnboardingFlow'
 import { useOnboardingDraft } from '~/composables/useOnboardingDraft'
 import { WEBSITE_ONBOARDING_EXIT_PATH, type OnboardingStepId } from '~/shared/onboarding-flow'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard', tabs: false })
 
@@ -74,7 +76,7 @@ watch(draft.flowAnswers, (answers, _, onCleanup) => {
       plan.value = await draft.readFlow(answers, request.signal)
       flowError.value = null
     } catch (error) {
-      if (!request.signal.aborted) flowError.value = getErrorMessage(error, 'Could not check your answers.')
+      if (!request.signal.aborted) flowError.value = getErrorMessage(error, t('cms.could_not_check_your_answers'))
     }
   }, 120)
   onCleanup(() => {
@@ -114,7 +116,7 @@ async function goNext() {
       }
       if (!await saveOrReopenBusiness(flow) || !await draft.activate()) return
       const created = state.value.created
-      if (!created) throw new Error('The private website could not be read.')
+      if (!created) throw new Error(t('cms.the_private_website_could_not_be_read'))
       await router.push(created.next_url)
       return
     }
@@ -124,7 +126,7 @@ async function goNext() {
     if (next.id === 'timezone') state.value.timezoneStepVisited = true
     await router.push(stepPath(next.id))
   } catch (error) {
-    flowError.value = getErrorMessage(error, 'Could not continue setup.')
+    flowError.value = getErrorMessage(error, t('cms.could_not_continue_setup'))
   } finally {
     advancing.value = false
   }
@@ -141,7 +143,7 @@ async function saveAndExit() {
     }
     await router.replace(returnTo.value ?? (organization.value ? `/dashboard/${encodeURIComponent(organization.value.slug)}` : WEBSITE_ONBOARDING_EXIT_PATH))
   } catch (error) {
-    flowError.value = getErrorMessage(error, 'Could not exit setup.')
+    flowError.value = getErrorMessage(error, t('cms.could_not_exit_setup'))
   } finally {
     advancing.value = false
   }

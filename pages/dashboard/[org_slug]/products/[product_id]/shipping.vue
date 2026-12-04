@@ -7,38 +7,38 @@
   <DashboardLeafPanel
     id="product-shipping"
     :title="p.sectionLabels.shipping"
-    lead="Shipping times are business days. The parcel is the packed box, used for shipping rates and customs."
+    :lead="$t('cms.shipping_times_are_business_days_the_parcel_is_the_packed_box_used')"
     :saving="saving"
     :disabled="saving || Boolean(invalid)"
-    save-label="Save"
+    :save-label="$t('cms.save')"
     :error="p.loadError.value || error || invalid || ''"
     @cancel="reset"
     @save="save"
   >
     <div v-if="product" class="space-y-6">
       <div class="grid grid-cols-2 gap-4">
-        <UFormField label="Ships from stock in" hint="Optional">
-          <UInput v-model="form.processing_days" inputmode="numeric" class="w-full"><template #trailing><span class="text-sm text-muted">days</span></template></UInput>
+        <UFormField :label="$t('cms.ships_from_stock_in')" :hint="$t('cms.optional')">
+          <UInput v-model="form.processing_days" inputmode="numeric" class="w-full"><template #trailing><span class="text-sm text-muted">{{ $t('cms.days') }}</span></template></UInput>
         </UFormField>
-        <UFormField label="Made to order in" hint="Optional">
-          <UInput v-model="form.made_to_order_days" inputmode="numeric" class="w-full"><template #trailing><span class="text-sm text-muted">days</span></template></UInput>
+        <UFormField :label="$t('cms.made_to_order_in')" :hint="$t('cms.optional')">
+          <UInput v-model="form.made_to_order_days" inputmode="numeric" class="w-full"><template #trailing><span class="text-sm text-muted">{{ $t('cms.days') }}</span></template></UInput>
         </UFormField>
       </div>
-      <UFormField label="Packed weight">
-        <UInput v-model="form.weight_kg" inputmode="decimal" class="w-full"><template #trailing><span class="text-sm text-muted">kg</span></template></UInput>
+      <UFormField :label="$t('cms.packed_weight')">
+        <UInput v-model="form.weight_kg" inputmode="decimal" class="w-full"><template #trailing><span class="text-sm text-muted">{{ $t('cms.kg') }}</span></template></UInput>
       </UFormField>
-      <UFormField label="Packed size" hint="Optional">
+      <UFormField :label="$t('cms.packed_size')" :hint="$t('cms.optional')">
         <div class="grid grid-cols-3 gap-3">
-          <UInput v-model="form.length_cm" inputmode="decimal" placeholder="Length" aria-label="Length in cm"><template #trailing><span class="text-sm text-muted">cm</span></template></UInput>
-          <UInput v-model="form.width_cm" inputmode="decimal" placeholder="Width" aria-label="Width in cm"><template #trailing><span class="text-sm text-muted">cm</span></template></UInput>
-          <UInput v-model="form.height_cm" inputmode="decimal" placeholder="Height" aria-label="Height in cm"><template #trailing><span class="text-sm text-muted">cm</span></template></UInput>
+          <UInput v-model="form.length_cm" inputmode="decimal" :placeholder="$t('cms.length')" :aria-label="$t('cms.length_in_cm')"><template #trailing><span class="text-sm text-muted">{{ $t('cms.cm') }}</span></template></UInput>
+          <UInput v-model="form.width_cm" inputmode="decimal" :placeholder="$t('cms.width')" :aria-label="$t('cms.width_in_cm')"><template #trailing><span class="text-sm text-muted">{{ $t('cms.cm') }}</span></template></UInput>
+          <UInput v-model="form.height_cm" inputmode="decimal" :placeholder="$t('cms.height')" :aria-label="$t('cms.height_in_cm')"><template #trailing><span class="text-sm text-muted">{{ $t('cms.cm') }}</span></template></UInput>
         </div>
       </UFormField>
       <div class="grid grid-cols-2 gap-4">
-        <UFormField label="Country of origin" hint="Optional" description="Two-letter code, such as TH.">
+        <UFormField :label="$t('cms.country_of_origin')" :hint="$t('cms.optional')" :description="$t('cms.two_letter_code_such_as_th')">
           <UInput v-model="form.country_of_origin" maxlength="2" class="w-full uppercase" />
         </UFormField>
-        <UFormField label="HS code" hint="Optional" description="The customs tariff code, such as 6913.90.">
+        <UFormField :label="$t('cms.hs_code')" :hint="$t('cms.optional')" :description="$t('cms.the_customs_tariff_code_such_as_6913_90')">
           <UInput v-model="form.hs_code" class="w-full" />
         </UFormField>
       </div>
@@ -52,6 +52,8 @@ import { applicationFetch } from '~/composables/dashboardFetch'
 import { getErrorMessage } from '~/utils/errors'
 import { isRecord } from '~/utils/api-clients'
 import { HS_CODE_PATTERN, HS_CODE_RULE } from '~/shared/goods'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -116,7 +118,7 @@ async function save() {
     })
     await p.reload()
   } catch (cause) {
-    error.value = getErrorMessage(cause, 'Shipping could not be saved')
+    error.value = getErrorMessage(cause, t('cms.shipping_could_not_be_saved'))
   } finally {
     saving.value = false
   }

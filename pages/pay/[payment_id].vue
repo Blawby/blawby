@@ -89,11 +89,11 @@
               </div>
               <div v-if="review && review.tax > 0" class="flex justify-between gap-4" data-payment-tax>
                 <dt class="text-default">{{ t('payment.tax') }}</dt>
-                <dd class="tabular-nums text-default">{{ paymentMoney(review.tax, review.currency) }}</dd>
+                <dd class="tabular-nums text-default">{{ paymentMoney(review.tax, review.currency, locale) }}</dd>
               </div>
               <div v-if="review && review.surcharge > 0" class="flex justify-between gap-4" data-payment-surcharge>
                 <dt class="text-default">{{ t('payment.surcharge') }}</dt>
-                <dd class="tabular-nums text-default">{{ paymentMoney(review.surcharge, review.currency) }}</dd>
+                <dd class="tabular-nums text-default">{{ paymentMoney(review.surcharge, review.currency, locale) }}</dd>
               </div>
             </dl>
           </div>
@@ -101,10 +101,10 @@
           <div class="flex justify-between items-baseline border-t border-default pt-5">
             <span class="font-semibold text-highlighted">{{ laterPayments.length || handoff.deposit?.balance_minor ? t('payment.due_today') : t('payment.total') }} <span class="underline">{{ handoff.currency }}</span></span>
             <span class="font-semibold text-highlighted tabular-nums" data-payment-total>
-              {{ paymentMoney(review ? review.total : handoff.subtotal, handoff.currency) }}
+              {{ paymentMoney(review ? review.total : handoff.subtotal, handoff.currency, locale) }}
             </span>
           </div>
-          <p v-if="review && review.tax_included > 0" class="text-xs text-muted" data-payment-tax-included>{{ t('payment.tax_included', { amount: paymentMoney(review.tax_included, review.currency) }) }}</p>
+          <p v-if="review && review.tax_included > 0" class="text-xs text-muted" data-payment-tax-included>{{ t('payment.tax_included', { amount: paymentMoney(review.tax_included, review.currency, locale) }) }}</p>
           <!-- A deposit toward the price (#2179): the rest is paid to the business at the start. -->
           <dl v-if="handoff.deposit && handoff.deposit.balance_minor > 0" class="border-t border-default pt-5 space-y-2 text-sm" data-payment-deposit>
             <div class="flex justify-between gap-4"><dt class="text-default">{{ t('payment.balance_at_start') }}</dt><dd class="tabular-nums text-default">{{ money(handoff.deposit.balance_minor) }}</dd></div>
@@ -148,7 +148,7 @@
           <UButton
             size="xl"
             block
-            :label="handoff.stay ? t('payment.pay_to_reserve', { amount: paymentMoney(review ? review.total : handoff.subtotal, handoff.currency) }) : review ? t('payment.pay', { amount: paymentMoney(review.total, review.currency) }) : t('payment.confirm')"
+            :label="handoff.stay ? t('payment.pay_to_reserve', { amount: paymentMoney(review ? review.total : handoff.subtotal, handoff.currency, locale) }) : review ? t('payment.pay', { amount: paymentMoney(review.total, review.currency, locale) }) : t('payment.confirm')"
             :loading="working || completing"
             :disabled="!review && !ready"
             class="font-semibold py-3.5 text-base"
@@ -162,7 +162,7 @@
 </template>
 
 <script setup lang="ts">
-import { shippingAddressLines } from '~/shared/goods'
+import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
 import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from '@stripe/stripe-js'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
@@ -185,6 +185,7 @@ const { t, locale, localePath } = useI18n()
 const route = useRoute()
 const { organization } = useTenantOrganization()
 const paidReceipt = usePaidBookingReceipt()
+const cart = useCart(organization.id)
 const paymentId = String(route.params.payment_id)
 // A method that left the site comes back here from Stripe, the claim in its return URL's query.
 const returned = typeof route.query.claim === 'string'
@@ -200,8 +201,10 @@ const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value
   && (value.billing_details === null || (isRecord(value.billing_details) && typeof value.billing_details.name === 'string' && typeof value.billing_details.email === 'string' && (value.billing_details.phone === undefined || typeof value.billing_details.phone === 'string')))
 const isReview = (value: unknown): value is Review => isRecord(value) && typeof value.payment_method_id === 'string' && [value.subtotal, value.tax, value.tax_included, value.surcharge].every(Number.isSafeInteger) && value.total === (value.subtotal as number) + (value.tax as number) + (value.surcharge as number) && isRecord(value.method)
 const isConfirmation = (value: unknown): value is Confirmation => isRecord(value) && typeof value.status === 'string' && typeof value.requires_action === 'boolean' && typeof value.taken === 'boolean'
+const isPickupCart = (value: unknown) => isRecord(value) && typeof value.location_id === 'string' && cartLinesSchema.safeParse(value.lines).success
 const isReturn = (value: unknown): value is PaymentReturn => isRecord(value) && (value.state === 'processing' || value.state === 'taken' || value.state === 'expired' || (value.state === 'paid' && (
-  ((value.kind === 'stay' || value.kind === 'order') && typeof value.activity_id === 'string' && typeof value.receipt_token === 'string')
+  ((value.kind === 'stay' || (value.kind === 'order' && (value.pickup_cart === undefined || isPickupCart(value.pickup_cart))))
+    && typeof value.activity_id === 'string' && typeof value.receipt_token === 'string')
   || (value.kind === 'booking' && typeof value.conversation_id === 'string' && typeof value.cancellation_token === 'string'))))
 
 const { data: handoff, status, error, execute: loadHandoff } = await useAsyncData(`payment-handoff:${paymentId}`, () => publicApiRequest<Handoff>(`/api/public/payments/${encodeURIComponent(paymentId)}`, { query: { claim: claim.value }, validate: isHandoff }), { server: false, immediate: Boolean(claim.value) && !returned })
@@ -214,6 +217,7 @@ const mount = ref<HTMLElement | null>(null)
 const ready = ref(false)
 const working = ref(false)
 const actionError = ref('')
+const orderChanged = ref(false)
 // Paid, but its receipt is another account's (paid from a browser signed in as someone else) or its return window closed: the confirmation email and the booking account hold it.
 const receiptElsewhere = ref(false)
 const platformDomain = useRuntimeConfig().public.platformDomain
@@ -245,6 +249,8 @@ const screen = computed<InstanceType<typeof CheckoutState>['$props'] | null>(() 
   // Stripe reports this payment failed or was cancelled: nothing was taken.
   if (checkoutState.value === 'failed') return { state: 'not_completed', title: t('checkout_state.not_completed'), help: t('checkout_state.not_charged'), action: again && { ...again, label: t('checkout_state.try_again') } }
   if (checkoutState.value !== 'open') return { state: 'expired', title: t('payment.expired'), help: t('payment.expired_help'), action: again }
+  if (orderChanged.value) return { state: 'not_completed', title: t('checkout_state.not_completed'), help: actionError.value,
+    action: { label: t('shop.cart'), to: localePath('/cart') } }
   // Confirming failed with Stripe's reason (a declined card); trying again returns to the form.
   if (actionError.value) return { state: 'not_completed', title: t('checkout_state.not_completed'), help: actionError.value, action: { label: t('checkout_state.try_again'), onClick: () => { actionError.value = ''; if (!stripe) mountAttempt.value++ } } }
   return null
@@ -272,7 +278,7 @@ const methodLabel = computed(() => {
   return method.brand && method.last4 ? `${cardBrandLabel(method.brand)} •••• ${method.last4}` : method.type
 })
 
-const money = (minor: number) => paymentMoney(minor, handoff.value!.currency)
+const money = (minor: number) => paymentMoney(minor, handoff.value!.currency, locale.value)
 const nightsLabel = (count: number) => count === 1 ? t('stay.one_night') : t('stay.nights_count', { count })
 const guestsLabel = (count: number) => `${count} ${t(count === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}`
 /** The months after today's, from the plan the checkout froze. */
@@ -306,7 +312,7 @@ const guests = computed(() => {
 })
 const stayPolicy = computed(() => {
   const policy = handoff.value?.stay?.cancellation_policy
-  return policy ? bookedPolicyTerms(policy) : null
+  return policy ? bookedPolicyTerms(policy, locale.value) : null
 })
 const policySummary = computed(() => {
   const value = handoff.value
@@ -469,6 +475,8 @@ async function pay() {
     paid.value = true
   } catch (cause) {
     actionError.value = getErrorMessage(cause, t('payment.declined'))
+    const code = normalizeApiError(cause).code
+    orderChanged.value = code === 'ORDER_QUOTE_CHANGED' || code === 'PICKUP_UNAVAILABLE' || code === 'ITEM_UNAVAILABLE' || code === 'ITEM_UNPRICED' || code === 'OUT_OF_STOCK'
     // A decline leaves the intent waiting for another method; the review it was for is over.
     review.value = null
     if (elements && handoff.value) elements.update({ amount: handoff.value.subtotal })
@@ -499,8 +507,12 @@ async function complete(): Promise<true | undefined> {
     }
     confirmed.value = true
     if (done.kind === 'stay') await navigateTo({ path: localePath('/bookings/stay'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
-    else if (done.kind === 'order') await navigateTo({ path: localePath('/orders/confirmed'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
-    else {
+    else if (done.kind === 'order') {
+      const purchased = done.pickup_cart
+      if (purchased && purchased.location_id === cart.locationId.value && purchased.lines.length === cart.lines.value.length
+        && purchased.lines.every((line, index) => line.product_variant_id === cart.lines.value[index]?.product_variant_id && line.quantity === cart.lines.value[index]?.quantity)) cart.clear()
+      await navigateTo({ path: localePath('/orders/confirmed'), query: { id: done.activity_id }, hash: `#${done.receipt_token}` }, { replace: true })
+    } else {
       if (done.booking && organization?.id) {
         paidReceipt.value = { organizationId: organization.id, id: done.conversation_id, token: done.cancellation_token, booking: done.booking }
       }

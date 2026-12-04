@@ -8,6 +8,10 @@ compatibility_flags = ["nodejs_compat_v2", "nodejs_compat_populate_process_env",
 # isolate over its limit and killed whatever was still streaming (MCP listen
 # streams). Minified it is 23.8M characters and the idle heap 78 MB.
 minify = true
+# Cloudflare refuses source maps over 60 MiB. The bundled translation catalogs
+# took the generated map to 70 MB (43 MB of it embedded sources), so deploys
+# failed. Minification keeps function names, which is what stack traces read.
+upload_source_maps = false
 
 # D1 lives in WNAM and every statement is a round trip to it. Smart placement
 # never moved execution (every request reported cf-placement local-*), so a
@@ -54,7 +58,7 @@ zone_name = "blawby.com"
 
 [vars]
 # Empty disables the iOS minimum. Otherwise: marketing version (build), e.g. "1.8.7 (51)".
-IOS_MINIMUM_VERSION = ""
+IOS_MINIMUM_VERSION = "1.9.2 (65)"
 STRIPE_BILLING_METER_MIGRATION = "true"
 # Sign in with Apple audience: the native app's bundle id.
 APPLE_APP_BUNDLE_ID = "com.krabiclaw.app"
@@ -300,7 +304,7 @@ crons = []
 # Staging App Links for the Android development signing certificate.
 ANDROID_APP_LINKS_CERT_SHA256 = "A4:2B:C2:F4:62:88:A9:88:98:27:7E:1B:72:D5:43:25:C7:38:FD:D5:65:80:20:62:A0:13:83:99:3F:D1:27:7D"
 # Empty disables the iOS minimum. Otherwise: marketing version (build), e.g. "1.8.7 (51)".
-IOS_MINIMUM_VERSION = ""
+IOS_MINIMUM_VERSION = "1.9.2 (65)"
 STRIPE_BILLING_METER_MIGRATION = "true"
 # Channex staging, where the Airbnb test accounts live. CHANNEX_API_KEY is a secret.
 CHANNEX_BASE_URL = "https://staging.channex.io/api/v1"

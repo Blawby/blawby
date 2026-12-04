@@ -20,11 +20,12 @@ export function useOrganizationSettingsNavigation(
 ) {
   const route = useRoute()
   const router = useRouter()
+  const { t, locale } = useI18n()
 
   const base = computed(() => organization.value ? `/dashboard/${encodeURIComponent(organization.value.slug)}` : null)
 
   const permissionLoad = useAsyncData(
-    () => `dashboard-menu:${organization.value?.id ?? ''}`,
+    () => `dashboard-menu:${organization.value?.id ?? ''}:${locale.value}`,
     async (_app, { signal }) => {
       const target = organization.value
       if (!target) return null
@@ -37,17 +38,17 @@ export function useOrganizationSettingsNavigation(
   // several open the list under Account settings; none offers to start one.
   const switchRow = computed(() => {
     const organizations = (scopeModel.value?.peers ?? []).filter(peer => peer.id)
-    if (organizations.length === 1) return organizations[0]!.to ? { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: `Switch to ${organizations[0]!.label}`, to: organizations[0]!.to } : { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: `Switch to ${organizations[0]!.label}`, action: {} }
-    if (organizations.length > 1) return { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: 'Switch to an organization', to: '/dashboard/account/profile/organizations' }
+    if (organizations.length === 1) return organizations[0]!.to ? { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: t('cms_metadata.menu.switch_to', { name: organizations[0]!.label }), to: organizations[0]!.to } : { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: t('cms_metadata.menu.switch_to', { name: organizations[0]!.label }), action: {} }
+    if (organizations.length > 1) return { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: t('cms_metadata.menu.switch_organization'), to: '/dashboard/account/profile/organizations' }
     const action = resumeAction?.value ?? scopeModel.value?.createAction
     return action ? { id: 'switch-organization', icon: resumeAction?.value ? 'i-lucide-arrow-right' : 'i-lucide-plus', label: action.label, to: onboardingLink(action.to, route.fullPath) } : null
   })
 
   const items = computed(() => {
     if (!base.value) return [
-      { id: 'account', icon: 'i-lucide-user-round-cog', label: 'Account settings', to: '/dashboard/account/profile' },
+      { id: 'account', icon: 'i-lucide-user-round-cog', label: t('cms_metadata.menu.account'), to: '/dashboard/account/profile' },
       ...(switchRow.value ? [switchRow.value] : []),
-      { id: 'log-out', icon: 'i-lucide-log-out', label: 'Log out', action: {} },
+      { id: 'log-out', icon: 'i-lucide-log-out', label: t('cms_metadata.menu.log_out'), action: {} },
     ]
     const loaded = permissionLoad.data.value
     return loaded && loaded.organizationId === organization.value?.id ? loaded.navigation : []

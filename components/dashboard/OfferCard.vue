@@ -19,7 +19,7 @@
     <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" aria-hidden="true" />
   </button>
 
-  <UModal v-model:open="open" :title="`How ${offer.name} works`" :ui="{ content: 'max-w-lg' }">
+  <UModal v-model:open="open" :title="$t('cms.how_value_1_works', { value_1: offer.name })" :ui="{ content: 'max-w-lg' }">
     <template #body>
       <img :src="offer.illustration" alt="" class="size-24 object-contain" decoding="async">
       <ol class="mt-6 space-y-6">
@@ -37,7 +37,7 @@
     <template #footer>
       <div class="w-full space-y-3">
         <UButton v-if="dashboard.canUpdateBilling.value" size="xl" block :to="actionTo" :label="actionLabel" @click="open = false" />
-        <p v-else class="text-base text-muted">An owner of {{ dashboard.organization.value?.name }} can turn this on from Plan and billing.</p>
+        <p v-else class="text-base text-muted">{{ $t('cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: dashboard.organization.value?.name }) }}</p>
         <p class="text-center text-sm text-muted">{{ priceLine }}</p>
       </div>
     </template>
@@ -46,8 +46,12 @@
 
 <script setup lang="ts">
 import { offerDestination, offerPlanName as planName, offerSummary, type Offer } from '~/shared/offers'
-import { PAID_PLAN_PRICES, SERVICES } from '~/shared/billing-model'
+import { PAID_PLAN_PRICES, services } from '~/shared/billing-model'
 import { formatMinorAmount } from '~/shared/prices'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 const props = defineProps<{
   offer: Offer
@@ -60,16 +64,16 @@ const dashboard = useDashboardOrganization()
 const route = useRoute()
 const open = ref(false)
 const base = computed(() => `/dashboard/${encodeURIComponent(String(route.params.org_slug))}`)
-const summary = computed(() => props.summary ?? offerSummary(props.offer))
+const summary = computed(() => props.summary ?? offerSummary(props.offer, registryLocale.value))
 // The offered plan travels to the upgrade leaf, so a Starter organization following a Business offer is not handed Growth.
 const actionTo = computed(() => props.to ?? offerDestination(props.offer, base.value))
-const actionLabel = computed(() => 'plan' in props.offer.unlock ? `Upgrade to ${planName(props.offer.unlock.plan)}` : `See ${props.offer.name.toLowerCase()}`)
+const actionLabel = computed(() => 'plan' in props.offer.unlock ? t('cms.upgrade_to_value_1', { value_1: planName(props.offer.unlock.plan) }) : t('cms.see_value_1', { value_1: props.offer.name.toLowerCase() }))
 const priceLine = computed(() => {
   const unlock = props.offer.unlock
   if ('plan' in unlock) {
-    const monthly = formatMinorAmount(PAID_PLAN_PRICES[unlock.plan].monthly, 'USD', 'en-US', 0)
+    const monthly = formatMinorAmount(PAID_PLAN_PRICES[unlock.plan].monthly, 'USD', registryLocale.value, 0)
     return `${planName(unlock.plan)} is ${monthly} per month. Change or cancel from Plan and billing.`
   }
-  return `${SERVICES[unlock.service].price}. ${SERVICES[unlock.service].billing}`
+  return `${services(registryLocale.value)[unlock.service].price}. ${services(registryLocale.value)[unlock.service].billing}`
 })
 </script>

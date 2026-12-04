@@ -2,24 +2,24 @@
   <!-- Airbnb's Change reservation: the dates and who is coming, saved once. -->
   <DashboardLeafPanel
     id="booking-dates"
-    title="Change reservation"
+    :title="$t('cms.change_reservation')"
     :saving="saving"
     :disabled="!draft || !dirty || draft.check_out_date <= draft.check_in_date || draft.adults < 1"
-    save-label="Save"
+    :save-label="$t('cms.save')"
     :error="failure"
     @save="save"
   >
     <template v-if="draft">
-      <UFormField label="Check-in" required>
+      <UFormField :label="$t('cms.check_in')" required>
         <UInput v-model="draft.check_in_date" type="date" class="w-full" />
       </UFormField>
-      <UFormField label="Checkout" required>
+      <UFormField :label="$t('cms.checkout')" required>
         <UInput v-model="draft.check_out_date" type="date" class="w-full" />
       </UFormField>
-      <UFormField label="Adults" required>
+      <UFormField :label="$t('cms.adults')" required>
         <UInputNumber v-model="draft.adults" :min="1" class="w-full" />
       </UFormField>
-      <UFormField label="Children">
+      <UFormField :label="$t('cms.children')">
         <UInputNumber v-model="draft.children" :min="0" class="w-full" />
       </UFormField>
     </template>
@@ -29,6 +29,8 @@
 <script setup lang="ts">
 import { bookingEditorKey } from '~/components/dashboard/BookingDetails.vue'
 import { getErrorMessage } from '~/utils/errors'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -49,7 +51,7 @@ async function save() {
     await b.stayChange.save(draft.value)
     await navigateTo(level.to.value ?? level.path.value)
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'The reservation could not be changed')
+    failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))
   } finally {
     saving.value = false
   }

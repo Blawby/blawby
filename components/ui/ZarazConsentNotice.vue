@@ -9,7 +9,7 @@
     class="consent-notice"
   >
     <div class="consent-banner">
-      <button type="button" class="consent-close" aria-label="Close and accept cookies" data-consent-value="true">
+      <button type="button" class="consent-close" :aria-label="t('cms.close_accept_cookies')" data-consent-value="true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
       <p class="consent-copy">
@@ -25,8 +25,9 @@
 </template>
 
 <script setup lang="ts">
-const { t } = useI18n()
-const privacyUrl = new URL('/policies/privacy', useRuntimeConfig().public.siteUrl).href
+const { t, localePath } = useI18n()
+const siteUrl = useRuntimeConfig().public.siteUrl
+const privacyUrl = computed(() => new URL(localePath('/policies/privacy'), siteUrl).href)
 const preview = import.meta.dev && useRoute().query.previewConsent === 'true'
 </script>
 

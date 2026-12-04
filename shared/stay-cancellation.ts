@@ -1,4 +1,4 @@
-import { STAY_CANCELLATION_POLICIES, STAY_LONG_TERM_CANCELLATION_POLICIES, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from './stay-listing.ts'
 import { localDateTimeToInstant } from '../utils/timezone.ts'
 
 /**
@@ -16,10 +16,10 @@ export type StayBookedPolicy = StayCancellationPolicy | `long_term_${StayLongTer
 export const STAY_BOOKED_POLICIES = ['flexible', 'moderate', 'limited', 'firm', 'strict', 'long_term_firm', 'long_term_strict'] as const satisfies readonly StayBookedPolicy[]
 
 /** The terms of the policy a stay was booked under, in Airbnb's words. */
-export function bookedPolicyTerms(policy: StayBookedPolicy) {
+export function bookedPolicyTerms(policy: StayBookedPolicy, locale: string = 'en') {
   return policy.startsWith('long_term_')
-    ? STAY_LONG_TERM_CANCELLATION_POLICIES[policy.slice('long_term_'.length) as StayLongTermCancellationPolicy]
-    : STAY_CANCELLATION_POLICIES[policy as StayCancellationPolicy]
+    ? stayLongTermCancellationPolicies(locale)[policy.slice('long_term_'.length) as StayLongTermCancellationPolicy]
+    : stayCancellationPolicies(locale)[policy as StayCancellationPolicy]
 }
 
 export function bookedPolicyFor(nights: number, home: { cancellation_policy: StayCancellationPolicy | null; long_term_cancellation_policy: StayLongTermCancellationPolicy | null }): StayBookedPolicy | null {

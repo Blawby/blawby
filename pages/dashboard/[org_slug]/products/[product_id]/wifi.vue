@@ -1,7 +1,7 @@
 <template>
   <DashboardLeafPanel
     id="product-wifi"
-    title="Wifi details"
+    :title="$t('cms.wifi_details')"
     desktop-cancel
     :saving="p.saving.value"
     :disabled="!p.arrivalManage.value || !p.arrivalChanged(['wifi_network', 'wifi_password'])"
@@ -10,11 +10,11 @@
     @save="p.saveArrival(['wifi_network', 'wifi_password'])"
   >
     <div v-if="p.arrivalDraft.value && !p.arrivalError.value" class="space-y-8">
-      <UFormField label="Wifi network">
-        <UInput :model-value="p.arrivalDraft.value.wifi_network ?? ''" @update:model-value="p.arrivalDraft.value.wifi_network = ($event ?? '') === '' ? null : String($event)" aria-label="Wifi network" :maxlength="STAY_ARRIVAL_TEXT_LIMITS.wifi_network" :disabled="p.saving.value || !p.arrivalManage.value" autocomplete="off" autofocus class="w-full" />
+      <UFormField :label="$t('cms.wifi_network')">
+        <UInput :model-value="p.arrivalDraft.value.wifi_network ?? ''" @update:model-value="p.arrivalDraft.value.wifi_network = ($event ?? '') === '' ? null : String($event)" :aria-label="$t('cms.wifi_network')" :maxlength="STAY_ARRIVAL_TEXT_LIMITS.wifi_network" :disabled="p.saving.value || !p.arrivalManage.value" autocomplete="off" autofocus class="w-full" />
       </UFormField>
-      <UFormField label="Wifi password">
-        <UInput :model-value="p.arrivalDraft.value.wifi_password ?? ''" @update:model-value="p.arrivalDraft.value.wifi_password = ($event ?? '') === '' ? null : String($event)" aria-label="Wifi password" :maxlength="STAY_ARRIVAL_TEXT_LIMITS.wifi_password" :disabled="p.saving.value || !p.arrivalManage.value" autocomplete="off" class="w-full" />
+      <UFormField :label="$t('cms.wifi_password')">
+        <UInput :model-value="p.arrivalDraft.value.wifi_password ?? ''" @update:model-value="p.arrivalDraft.value.wifi_password = ($event ?? '') === '' ? null : String($event)" :aria-label="$t('cms.wifi_password')" :maxlength="STAY_ARRIVAL_TEXT_LIMITS.wifi_password" :disabled="p.saving.value || !p.arrivalManage.value" autocomplete="off" class="w-full" />
       </UFormField>
     </div>
   </DashboardLeafPanel>

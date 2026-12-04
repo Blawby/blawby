@@ -1,7 +1,7 @@
 <template>
   <UModal
     v-model:open="open"
-    title="In this conversation"
+    :title="$t('cms.in_this_conversation')"
     :ui="{
       overlay: 'bg-black/32!',
       content: 'max-w-[720px] rounded-[32px] divide-y-0 ring-0 sm:max-h-[calc(100dvh-80px)]',
@@ -13,64 +13,64 @@
   >
     <template #body>
       <!-- A phone's header has room for the title, Done and this sheet: the booking is opened from here. -->
-      <UButton v-if="bookingTo" :to="bookingTo" label="Show reservation" icon="i-lucide-calendar-days" color="neutral" variant="outline" block class="mb-4 sm:hidden" @click="open = false" />
+      <UButton v-if="bookingTo" :to="bookingTo" :label="$t('cms.show_reservation')" icon="i-lucide-calendar-days" color="neutral" variant="outline" block class="mb-4 sm:hidden" @click="open = false" />
       <UForm v-if="page.capabilities.can_manage_participants" :state="{ name }" class="mb-3 flex items-end gap-2" @submit="operate({ action: 'rename', name: name.trim() || null })">
-        <UFormField label="Conversation name" class="flex-1">
+        <UFormField :label="$t('cms.conversation_name')" class="flex-1">
           <UInput v-model="name" :maxlength="100" class="w-full" />
         </UFormField>
-        <UButton type="submit" label="Save name" :loading="groupSaving" :disabled="(name.trim() || null) === page.conversation.name" />
+        <UButton type="submit" :label="$t('cms.save_name')" :loading="groupSaving" :disabled="(name.trim() || null) === page.conversation.name" />
       </UForm>
       <ul>
         <li v-for="(person, index) in participants" :key="participantTarget(person) ?? index" class="flex flex-wrap items-center gap-4 py-3">
           <UAvatar :src="person.image ?? undefined" :alt="person.name" class="size-12 bg-accented" />
-          <span class="min-w-0 flex-1 text-base text-highlighted">{{ person.id === userId ? 'You' : person.name }}<span class="block text-sm font-normal text-muted">{{ person.title }}</span></span>
-          <UButton v-if="((manageGuests && person.can_remove) || (page.capabilities.can_manage_participants && person.id !== userId)) && participantTarget(person) && removing !== participantTarget(person)" label="Remove" color="error" variant="ghost" :aria-label="`Remove ${person.name}`" :disabled="savingRemoval" @click="removing = participantTarget(person); removalError = null" />
+          <span class="min-w-0 flex-1 text-base text-highlighted">{{ person.id === userId ? $t('cms.you_08b041') : person.name }}<span class="block text-sm font-normal text-muted">{{ person.title }}</span></span>
+          <UButton v-if="((manageGuests && person.can_remove) || (page.capabilities.can_manage_participants && person.id !== userId)) && participantTarget(person) && removing !== participantTarget(person)" :label="$t('cms.remove')" color="error" variant="ghost" :aria-label="$t('cms.remove_value_1', { value_1: person.name })" :disabled="savingRemoval" @click="removing = participantTarget(person); removalError = null" />
           <div v-if="removing !== null && removing === participantTarget(person)" class="flex w-full flex-wrap items-center gap-2">
-            <p class="w-full text-sm text-muted">Remove {{ person.name }} from this conversation?</p>
-            <UButton label="Remove" color="error" :loading="savingRemoval || groupSaving" @click="removeParticipant()" />
-            <UButton label="Cancel" color="neutral" variant="ghost" :disabled="savingRemoval" @click="removing = null; removalError = null" />
+            <p class="w-full text-sm text-muted">{{ $t('cms.remove_value_1_from_this_conversation', { value_1: person.name }) }}</p>
+            <UButton :label="$t('cms.remove')" color="error" :loading="savingRemoval || groupSaving" @click="removeParticipant()" />
+            <UButton :label="$t('cms.cancel')" color="neutral" variant="ghost" :disabled="savingRemoval" @click="removing = null; removalError = null" />
           </div>
         </li>
         <li v-if="page.conversation.kind === 'support'" class="flex items-center gap-3 border-b border-default py-3">
           <InboxAvatar name="Airbnb Support" initial="A" support size="sm" />
-          <span class="min-w-0 text-base text-highlighted">Airbnb Support</span>
+          <span class="min-w-0 text-base text-highlighted">{{ $t('cms.airbnb_support') }}</span>
         </li>
       </ul>
       <button v-if="canManageGuests" type="button" :class="actionRowClass" :aria-expanded="manageGuests" @click="manageGuests = !manageGuests; removing = null; removalError = null">
-        <UIcon name="i-lucide-pencil" class="size-6 shrink-0" />Manage {{ party }}
+        <i18n-t keypath="cms.content_1_manage_value_1" scope="global"><template #value_1>{{ party }}</template><template #content_1><UIcon name="i-lucide-pencil" class="size-6 shrink-0" /></template></i18n-t>
       </button>
       <div v-if="page.capabilities.can_manage_participants" class="mt-4">
-        <UButton v-if="!pickingMembers" label="Add people" icon="i-lucide-user-plus" color="neutral" variant="outline" :loading="loadingMembers" @click="loadMembers" />
+        <UButton v-if="!pickingMembers" :label="$t('cms.add_people')" icon="i-lucide-user-plus" color="neutral" variant="outline" :loading="loadingMembers" @click="loadMembers" />
         <template v-else>
           <UCheckbox v-for="person in availableMembers" :key="person.id" :model-value="selected.includes(person.id)" :label="person.name" :description="person.email" :disabled="groupSaving" class="py-2" @update:model-value="checked => selectMember(person.id, checked === true)" />
-          <p v-if="!availableMembers.length" class="py-2 text-sm text-muted">Everyone in this workspace is already in the conversation.</p>
-          <UButton v-if="availableMembers.length" label="Add" :loading="groupSaving" :disabled="!selected.length || selected.length + page.conversation.participants.length > 50" @click="operate({ action: 'add', member_user_ids: [...selected].sort() })" />
+          <p v-if="!availableMembers.length" class="py-2 text-sm text-muted">{{ $t('cms.everyone_in_this_workspace_is_already_in_the_conversation') }}</p>
+          <UButton v-if="availableMembers.length" :label="$t('cms.add')" :loading="groupSaving" :disabled="!selected.length || selected.length + page.conversation.participants.length > 50" @click="operate({ action: 'add', member_user_ids: [...selected].sort() })" />
         </template>
       </div>
       <div v-if="page.capabilities.can_leave" class="mt-4">
-        <UButton v-if="!leaving" label="Leave conversation" color="error" variant="ghost" @click="leaving = true" />
+        <UButton v-if="!leaving" :label="$t('cms.leave_conversation')" color="error" variant="ghost" @click="leaving = true" />
         <div v-else class="space-y-2">
-          <p class="text-sm text-muted">Leave this conversation? The remaining participants will keep its messages.</p>
-          <UButton label="Leave conversation" color="error" :loading="groupSaving" @click="operate({ action: 'leave' })" />
-          <UButton label="Cancel" color="neutral" variant="ghost" :disabled="groupSaving" @click="leaving = false" />
+          <p class="text-sm text-muted">{{ $t('cms.leave_this_conversation_the_remaining_participants_will_keep_its_messages') }}</p>
+          <UButton :label="$t('cms.leave_conversation')" color="error" :loading="groupSaving" @click="operate({ action: 'leave' })" />
+          <UButton :label="$t('cms.cancel')" color="neutral" variant="ghost" :disabled="groupSaving" @click="leaving = false" />
         </div>
       </div>
       <UAlert v-if="groupError" class="mt-3" color="error" variant="soft" :description="groupError" />
       <UAlert v-if="removalError" color="error" variant="soft" :description="removalError" />
-      <UAlert v-if="error" color="error" variant="soft" title="The conversation details could not be loaded" :description="getErrorMessage(error, 'Conversation details request failed')" />
-      <DashboardContentLoading v-else-if="!details" label="Loading" />
+      <UAlert v-if="error" color="error" variant="soft" :title="$t('cms.the_conversation_details_could_not_be_loaded')" :description="getErrorMessage(error, $t('cms.conversation_details_request_failed'))" />
+      <DashboardContentLoading v-else-if="!details" :label="$t('cms.loading')" />
       <template v-if="details">
         <div v-if="manageGuests && page.capabilities.can_invite_guest" class="mt-2">
-          <UButton :label="party === 'clients' ? 'Invite a client' : 'Invite a guest'" icon="i-lucide-user-plus" color="neutral" variant="outline" @click="inviting = !inviting" />
+          <UButton :label="party === 'clients' ? $t('cms.invite_a_client') : $t('cms.invite_a_guest')" icon="i-lucide-user-plus" color="neutral" variant="outline" @click="inviting = !inviting" />
           <UForm v-if="inviting" :state="{ email: inviteEmail }" class="mt-3 space-y-3" @submit="createInvite">
-            <UFormField label="Email address" required>
+            <UFormField :label="$t('cms.email_address')" required>
               <UInput v-model="inviteEmail" type="email" autocomplete="email" required :disabled="creatingInvite" class="w-full" />
             </UFormField>
-            <UButton type="submit" label="Create invitation link" :loading="creatingInvite" :disabled="!inviteEmail.trim()" />
-            <UFormField v-if="inviteUrl" label="Invitation link">
+            <UButton type="submit" :label="$t('cms.create_invitation_link')" :loading="creatingInvite" :disabled="!inviteEmail.trim()" />
+            <UFormField v-if="inviteUrl" :label="$t('cms.invitation_link')">
               <div class="flex gap-2">
                 <UInput :model-value="inviteUrl" readonly class="min-w-0 flex-1" />
-                <UButton :label="copied ? 'Copied' : 'Copy link'" color="neutral" variant="outline" @click="copyInvite" />
+                <UButton :label="copied ? $t('cms.copied') : $t('cms.copy_link')" color="neutral" variant="outline" @click="copyInvite" />
               </div>
             </UFormField>
             <UAlert v-if="inviteError" color="error" variant="soft" :description="inviteError" />
@@ -78,7 +78,7 @@
         </div>
 
         <section class="mt-8 space-y-2" aria-labelledby="conversation-actions-heading">
-          <h3 id="conversation-actions-heading" class="text-lg font-semibold text-highlighted">Conversation actions</h3>
+          <h3 id="conversation-actions-heading" class="text-lg font-semibold text-highlighted">{{ $t('cms.conversation_actions') }}</h3>
           <div class="flex flex-col">
             <button v-for="action in actions" :key="action.label" type="button" :class="actionRowClass" :disabled="saving !== null" @click="action.run">
               <UIcon :name="action.icon" class="size-6 shrink-0" />{{ action.label }}
@@ -87,10 +87,9 @@
         </section>
 
         <section class="mt-8 space-y-2" aria-labelledby="conversation-support-heading">
-          <h3 id="conversation-support-heading" class="text-lg font-semibold text-highlighted">Support</h3>
+          <h3 id="conversation-support-heading" class="text-lg font-semibold text-highlighted">{{ $t('cms.support') }}</h3>
           <NuxtLink to="/help" :class="actionRowClass">
-            <UIcon name="i-lucide-circle-help" class="size-6 shrink-0" />Visit the Help Center
-          </NuxtLink>
+            <i18n-t keypath="cms.content_1_visit_the_help_center" scope="global"><template #content_1><UIcon name="i-lucide-circle-help" class="size-6 shrink-0" /></template></i18n-t> </NuxtLink>
           <button v-for="action in supportActions" :key="action.label" type="button" :class="[actionRowClass, action.danger ? 'text-error' : 'text-highlighted']" :disabled="saving !== null" @click="action.run">
             <UIcon :name="action.icon" class="size-6 shrink-0" />{{ action.label }}
           </button>
@@ -99,11 +98,11 @@
 
         <template v-if="details.photos.length">
           <div class="mb-2 mt-8 flex items-center justify-between">
-            <h3 class="text-lg font-semibold text-highlighted">Gallery</h3>
-            <UButton v-if="details.photos.length > 3" color="neutral" variant="link" class="p-0 text-sm font-medium text-highlighted" trailing-icon="i-lucide-chevron-right" @click="allPhotos = !allPhotos">{{ allPhotos ? 'Show less' : 'Show all' }}</UButton>
+            <h3 class="text-lg font-semibold text-highlighted">{{ $t('cms.gallery') }}</h3>
+            <UButton v-if="details.photos.length > 3" color="neutral" variant="link" class="p-0 text-sm font-medium text-highlighted" trailing-icon="i-lucide-chevron-right" @click="allPhotos = !allPhotos">{{ allPhotos ? $t('cms.show_less') : $t('cms.show_all') }}</UButton>
           </div>
           <div class="grid grid-cols-3 gap-2">
-            <button v-for="(photo, at) in shownPhotos" :key="photo.id" type="button" class="aspect-square overflow-hidden rounded-xl bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inverted" :aria-label="`Open photo ${at + 1} of ${details.photos.length}`" @click="viewer = { photos: details.photos.map(item => ({ url: item.url })), at }">
+            <button v-for="(photo, at) in shownPhotos" :key="photo.id" type="button" class="aspect-square overflow-hidden rounded-xl bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inverted" :aria-label="$t('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })" @click="viewer = { photos: details.photos.map(item => ({ url: item.url })), at }">
               <img :src="photo.thumbnail_url" alt="" loading="lazy" class="size-full object-cover">
             </button>
           </div>
@@ -114,8 +113,8 @@
   <ReportDialog
     v-if="reporting"
     open
-    :title="reporting.block ? 'Block this guest' : 'Report this conversation'"
-    :description="reporting.block ? `Their conversation moves to Blocked ${getVerticalCopy(dashboard.organization.value?.vertical).guestsLabelPlural} and new messages from them stop alerting your team.` : `Tell Blawby what this ${getVerticalCopy(dashboard.organization.value?.vertical).guestLabel} sent.`"
+    :title="reporting.block ? $t('cms.block_this_guest') : $t('cms.report_this_conversation')"
+    :description="reporting.block ? $t('cms.their_conversation_moves_to_blocked_value_1_and_new_messages_from_them', { value_1: getVerticalCopy(dashboard.organization.value?.vertical, registryLocale).guestsLabelPlural }) : $t('cms.tell_blawby_what_this_value_1_sent', { value_1: getVerticalCopy(dashboard.organization.value?.vertical, registryLocale).guestLabel })"
     :confirm-label="reporting.block ? 'Block and report' : 'Report'"
     :saving="saving === 'report' || saving === 'block'"
     :error="moveError"
@@ -137,6 +136,8 @@ import { isRecord } from '~/utils/api-clients'
 import { isConversationOperation, isThreadDetails, type ThreadDetails } from './guest-thread-client'
 import MessagePhotoViewer, { type MessagePhotoViewerState } from './MessagePhotoViewer.vue'
 import ReportDialog from './ReportDialog.vue'
+const { t } = useI18n()
+
 
 const props = defineProps<{ page: ConversationPage; history: ReturnType<typeof useConversation>; onLeft: () => Promise<void>; bookingTo?: string | null; canManageGuests: boolean; bookingParty?: 'clients' | 'guests' }>()
 const emit = defineEmits<{ moved: [transition: 'archive' | 'unarchive' | 'report' | 'block' | 'unblock']; participantsChanged: [] }>()
@@ -226,7 +227,7 @@ async function loadMembers() {
     members.value = response.members
     pickingMembers.value = true
   } catch (cause) {
-    if (read === reading) groupError.value = getErrorMessage(cause, 'Workspace members could not be loaded')
+    if (read === reading) groupError.value = getErrorMessage(cause, t('cms.workspace_members_could_not_be_loaded'))
   } finally {
     loadingMembers.value = false
   }
@@ -251,7 +252,7 @@ async function operate(operation: TeamGroupOperation) {
     await props.history.request.refresh()
     const { data, error } = props.history.request
     if (operation.action === 'leave') {
-      if (error.value?.statusCode !== 404) throw new Error('Leaving the conversation could not be verified.')
+      if (error.value?.statusCode !== 404) throw new Error(t('cms.leaving_the_conversation_could_not_be_verified'))
       await onLeft()
     } else {
       if (error.value) throw error.value
@@ -260,13 +261,13 @@ async function operate(operation: TeamGroupOperation) {
         operation.action === 'rename' ? saved.name === operation.name
           : operation.action === 'add' ? operation.member_user_ids.every(id => saved.participants.some(person => person.id === id))
             : !saved.participants.some(person => person.id === operation.user_id))
-      if (!verified) throw new Error('The conversation change could not be verified.')
+      if (!verified) throw new Error(t('cms.the_conversation_change_could_not_be_verified'))
       selected.value = []
       removing.value = null
     }
     keys.delete(identity)
   } catch (cause) {
-    groupError.value = getErrorMessage(cause, 'The conversation could not be updated')
+    groupError.value = getErrorMessage(cause, t('cms.the_conversation_could_not_be_updated'))
   } finally {
     if (leaveRequest.value === id) leaveRequest.value = null
     groupSaving.value = false
@@ -294,7 +295,7 @@ async function removeParticipant() {
     if (revision === reading) removing.value = null
     emit('participantsChanged')
   } catch (cause) {
-    if (revision === reading) removalError.value = getErrorMessage(cause, 'The guest could not be removed')
+    if (revision === reading) removalError.value = getErrorMessage(cause, t('cms.the_guest_could_not_be_removed'))
   } finally {
     savingRemoval.value = false
   }
@@ -314,7 +315,7 @@ async function createInvite() {
     })
     if (revision === reading) inviteUrl.value = url
   } catch (cause) {
-    if (revision === reading) inviteError.value = getErrorMessage(cause, 'The invitation link could not be created')
+    if (revision === reading) inviteError.value = getErrorMessage(cause, t('cms.the_invitation_link_could_not_be_created'))
   } finally {
     creatingInvite.value = false
   }
@@ -326,7 +327,7 @@ async function copyInvite() {
     await navigator.clipboard.writeText(inviteUrl.value)
     copied.value = true
   } catch (cause) {
-    inviteError.value = getErrorMessage(cause, 'The invitation link could not be copied')
+    inviteError.value = getErrorMessage(cause, t('cms.the_invitation_link_could_not_be_copied'))
   }
 }
 
@@ -347,7 +348,7 @@ async function markUnread() {
     open.value = false
     await props.onLeft()
   } catch (cause) {
-    moveError.value = getErrorMessage(cause, 'The conversation could not be marked as unread')
+    moveError.value = getErrorMessage(cause, t('cms.the_conversation_could_not_be_marked_as_unread'))
   } finally {
     saving.value = null
   }
@@ -358,9 +359,9 @@ const actions = computed(() => {
   const can = details.value?.actions
   if (!can) return []
   return [
-    { label: 'Mark as unread', icon: 'i-lucide-message-square-dot', run: () => void markUnread() },
-    ...(can.archive ? [{ label: 'Archive', icon: 'i-lucide-archive', run: () => void move('archive') }] : []),
-    ...(can.unarchive ? [{ label: 'Move to Messages', icon: 'i-lucide-archive-restore', run: () => void move('unarchive') }] : []),
+    { get label() { return t('cms.mark_as_unread') }, icon: 'i-lucide-message-square-dot', run: () => void markUnread() },
+    ...(can.archive ? [{ get label() { return t('cms.archive') }, icon: 'i-lucide-archive', run: () => void move('archive') }] : []),
+    ...(can.unarchive ? [{ get label() { return t('cms.move_to_messages') }, icon: 'i-lucide-archive-restore', run: () => void move('unarchive') }] : []),
   ]
 })
 
@@ -368,9 +369,9 @@ const supportActions = computed(() => {
   const can = details.value?.actions
   if (!can) return []
   return [
-    ...(can.report ? [{ label: 'Report', icon: 'i-lucide-flag', danger: false, run: () => { reporting.value = { block: false } } }] : []),
-    ...(can.block ? [{ label: 'Block this guest', icon: 'i-lucide-ban', danger: true, run: () => { reporting.value = { block: true } } }] : []),
-    ...(can.unblock ? [{ label: 'Unblock', icon: 'i-lucide-circle-check', danger: false, run: () => void move('unblock') }] : []),
+    ...(can.report ? [{ get label() { return t('cms.report') }, icon: 'i-lucide-flag', danger: false, run: () => { reporting.value = { block: false } } }] : []),
+    ...(can.block ? [{ get label() { return t('cms.block_this_guest') }, icon: 'i-lucide-ban', danger: true, run: () => { reporting.value = { block: true } } }] : []),
+    ...(can.unblock ? [{ get label() { return t('cms.unblock') }, icon: 'i-lucide-circle-check', danger: false, run: () => void move('unblock') }] : []),
   ]
 })
 
@@ -397,9 +398,11 @@ async function move(transition: 'archive' | 'unarchive' | 'report' | 'block' | '
     open.value = false
     emit('moved', transition)
   } catch (cause) {
-    moveError.value = getErrorMessage(cause, transition === 'report' || transition === 'block' ? 'The report could not be sent' : 'The conversation could not be moved')
+    moveError.value = getErrorMessage(cause, transition === 'report' || transition === 'block' ? t('cms.the_report_could_not_be_sent') : t('cms.the_conversation_could_not_be_moved'))
   } finally {
     saving.value = null
   }
 }
+
+const { locale: registryLocale } = useI18n()
 </script>

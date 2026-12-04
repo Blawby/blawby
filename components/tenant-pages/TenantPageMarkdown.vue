@@ -19,12 +19,13 @@ import { loadDomPurify } from '~/utils/dom-purify-loader'
  * the caller's own element.
  */
 const props = defineProps<{ content?: string | null }>()
+const { locale, localePath } = useI18n()
 
 type HtmlSanitizer = { sanitize: (_html: string) => string }
 const clientSanitizer = shallowRef<HtmlSanitizer | null>(null)
 
 function render(content?: string | null) {
-  const rendered = renderMarkdownToHtml(content || '').trim()
+  const rendered = renderMarkdownToHtml(content || '', undefined, localePath).trim()
   const sanitized = (clientSanitizer.value || { sanitize: sanitizeHtmlForSsr }).sanitize(rendered)
   // One paragraph is the caller's paragraph.
   const single = sanitized.match(/^<p>([\s\S]*)<\/p>$/)
@@ -32,7 +33,7 @@ function render(content?: string | null) {
 }
 
 const html = ref(render(props.content))
-watch(() => props.content, content => { html.value = render(content) })
+watch([() => props.content, locale], ([content]) => { html.value = render(content) })
 onMounted(async () => {
   clientSanitizer.value = await loadDomPurify()
   html.value = render(props.content)

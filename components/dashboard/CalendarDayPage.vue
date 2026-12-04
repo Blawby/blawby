@@ -1,16 +1,16 @@
 <template>
   <DashboardIndexPanel :id="personalScope ? 'account-calendar-day' : 'calendar-day'" :title="title" column="leaf">
     <template #right>
-      <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" :to="adjacentDay(-1)" aria-label="Previous day" />
-      <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" :to="adjacentDay(1)" aria-label="Next day" />
-      <UButton v-if="!calendarSessions?.providerHours.value && calendarSessions?.canCreate.value" label="Add availability" icon="i-lucide-plus" :to="calendarSessions.addTo(day)" />
-      <UButton v-else-if="calendarSessions?.providerHours.value && sessionProduct?.booking" label="Bookable times" icon="i-lucide-clock" :to="sessionProduct.booking.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${sessionProduct.booking.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team`" />
+      <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" :to="adjacentDay(-1)" :aria-label="$t('cms.previous_day')" />
+      <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" :to="adjacentDay(1)" :aria-label="$t('cms.next_day')" />
+      <UButton v-if="!calendarSessions?.providerHours.value && calendarSessions?.canCreate.value" :label="$t('cms.add_availability')" icon="i-lucide-plus" :to="calendarSessions.addTo(day)" />
+      <UButton v-else-if="calendarSessions?.providerHours.value && sessionProduct?.booking" :label="$t('cms.bookable_times')" icon="i-lucide-clock" :to="sessionProduct.booking.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${sessionProduct.booking.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team`" />
     </template>
     <div class="space-y-6">
-      <DashboardLocationFilter v-if="!sessionProduct && !personalScope && calendar.locations.value.length > 1" v-model="filters.locationId" :items="[{ label: 'All locations', value: AGENDA_FILTER_ALL }, ...calendar.locations.value]" />
+      <DashboardLocationFilter v-if="!sessionProduct && !personalScope && calendar.locations.value.length > 1" v-model="filters.locationId" :items="[{ label: $t('cms.all_locations'), value: AGENDA_FILTER_ALL }, ...calendar.locations.value]" />
       <p v-else-if="!sessionProduct && !personalScope && calendar.locations.value.length === 1" class="text-sm text-muted">{{ calendar.locations.value[0]?.label }}</p>
-      <UAlert v-if="calendar.locationError.value" color="error" :description="getErrorMessage(calendar.locationError.value, 'The location could not be loaded')" />
-      <p v-else-if="!sessionProduct && !personalScope && !location && calendar.locations.value.length > 1" class="text-sm text-muted">Choose a location above to manage availability.</p>
+      <UAlert v-if="calendar.locationError.value" color="error" :description="getErrorMessage(calendar.locationError.value, $t('cms.the_location_could_not_be_loaded'))" />
+      <p v-else-if="!sessionProduct && !personalScope && !location && calendar.locations.value.length > 1" class="text-sm text-muted">{{ $t('cms.choose_a_location_above_to_manage_availability') }}</p>
       <UAlert v-if="errorMessage" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="errorMessage" />
       <p v-if="calendarSessions?.creationUnavailable.value" data-testid="calendar-availability-state" class="text-sm text-muted">
         {{ calendarSessions.creationUnavailable.value.message }}
@@ -23,7 +23,7 @@
       -->
       <DashboardSurface v-if="!sessionProduct && location" :presentation="dashboardPresentation">
         <div class="flex items-center justify-between gap-3">
-          <p class="text-sm text-muted">{{ availability.open ? 'Open' : 'Closed' }}</p>
+          <p class="text-sm text-muted">{{ availability.open ? $t('cms.available') : $t('cms.blocked') }}</p>
           <span v-if="!availability.open" class="size-2 rounded-full bg-primary" aria-hidden="true" />
         </div>
         <p class="mt-2 text-lg font-medium text-highlighted">{{ availability.reason }}</p>
@@ -33,7 +33,7 @@
           color="neutral"
           variant="soft"
           size="lg"
-          label="Edit hours"
+          :label="$t('cms.edit_hours')"
           :to="{ path: `/dashboard/${route.params.org_slug}/calendar/settings/availability/hours`, query: route.query }"
         />
         <UButton
@@ -42,18 +42,18 @@
           color="neutral"
           variant="soft"
           size="lg"
-          :label="availability.action === 'open' ? 'Open date' : 'Block date'"
+          :label="availability.action === 'open' ? $t('cms.open_date') : $t('cms.block_date')"
           :loading="saving"
           @click="toggleClosure"
         />
       </DashboardSurface>
 
-      <DashboardContentLoading v-if="status === 'loading'" label="Loading scheduled times" />
+      <DashboardContentLoading v-if="status === 'loading'" :label="$t('cms.loading_scheduled_times')" />
 
       <div v-if="items.length" class="divide-y divide-default border-y border-default">
         <AgendaRow v-for="item in items" :key="item.id" :item="item" />
       </div>
-      <DashboardEmptyState v-else-if="!errorMessage && status === 'ready'" illustration="/images/empty-states/calendar.webp" title="Nothing scheduled." />
+      <DashboardEmptyState v-else-if="!errorMessage && status === 'ready'" illustration="/images/empty-states/calendar.webp" :title="$t('cms.nothing_scheduled')" />
     </div>
   </DashboardIndexPanel>
 </template>
@@ -65,6 +65,8 @@ import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSp
 import { addLocalDays, formatCalendarDate } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
 import { calendarDayKey, calendarSessionsKey } from './CalendarPage.vue'
+const { t, locale: interfaceLocale } = useI18n()
+
 
 // The business's day can be blocked or opened; the account's day only lists its visits.
 const props = defineProps<{ personalScope?: boolean }>()
@@ -79,7 +81,7 @@ const dashboardApi = props.personalScope ? applicationFetch : useDashboardApi()
 const calendarSessions = inject(calendarSessionsKey, null)
 const sessionProduct = computed(() => calendarSessions?.product.value)
 const day = computed(() => String(route.params.day ?? ''))
-const title = computed(() => formatCalendarDate(day.value, 'en', { weekday: 'long', month: 'long', day: 'numeric' }))
+const title = computed(() => formatCalendarDate(day.value, interfaceLocale.value, { weekday: 'long', month: 'long', day: 'numeric' }))
 
 const isPlaceDates = (value: unknown): value is { place: { id: string } } =>
   isRecord(value) && isRecord(value.place) && typeof value.place.id === 'string' && Array.isArray(value.days)
@@ -91,7 +93,7 @@ const status = computed(() => agenda.value.status)
 const saveError = ref<unknown>(null)
 const errorMessage = computed(() => {
   const cause = saveError.value ?? agenda.value.error
-  return cause ? getErrorMessage(cause, 'The day could not be loaded') : ''
+  return cause ? getErrorMessage(cause, t('cms.the_day_could_not_be_loaded')) : ''
 })
 
 const specialHours = computed<SpecialHours>(() => location.value ? parseSpecialHours(location.value.special_hours) : null)
@@ -110,7 +112,7 @@ const availability = computed<{ open: boolean; reason: string; action: 'open' | 
   if (dated?.kind === 'hours' && dated.periods.length === 0) return { open: false, reason: dated.note || 'You closed this date.', action: 'open' }
   const intervals = getDateIntervals(parseOpeningHours(record.opening_hours), specialHours.value, day.value)
   if (intervals !== null && intervals.length === 0) {
-    return { open: false, reason: `Closed on ${formatCalendarDate(day.value, 'en', { weekday: 'long' })}s in your hours.`, action: 'hours' }
+    return { open: false, reason: `Closed on ${formatCalendarDate(day.value, interfaceLocale.value, { weekday: 'long' })}s in your hours.`, action: 'hours' }
   }
   return { open: true, reason: 'This date is open in your calendar.', action: 'block' }
 })

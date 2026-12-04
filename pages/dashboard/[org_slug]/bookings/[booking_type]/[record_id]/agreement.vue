@@ -2,11 +2,11 @@
   <div>
     <DashboardLeafPanel
       id="booking-agreement-panel"
-      :title="context?.label ?? 'Agreement'"
+      :title="context?.label ?? $t('cms.agreement')"
       :lead="context ? leadLine : undefined"
       :save-label="null"
       :footer="false"
-      :error="context ? error : 'This booking has no agreement you can manage.'"
+      :error="context ? error : $t('cms.this_booking_has_no_agreement_you_can_manage')"
     >
       <template v-if="context">
         <!-- The document the booking has now: who signed, and what the business can still do with it. -->
@@ -15,14 +15,14 @@
           <BookingAgreement :conversation-id="context.conversationId" :preloaded="{ agreement: context.current, canManage: true }" @open-signing="openSigning" />
           <div class="mt-4 divide-y divide-default border-t border-default">
             <button v-if="context.current.status !== 'signed'" type="button" :class="rowClass" data-testid="booking-agreement-replace" @click="startOver">
-              <UIcon name="i-lucide-send" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ context.current.source === 'listing' ? 'Send a document for this booking' : 'Replace document' }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
+              <UIcon name="i-lucide-send" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ context.current.source === 'listing' ? $t('cms.send_a_document_for_this_booking') : $t('cms.replace_document') }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
             </button>
             <!-- A document everyone signed here is complete: a copy added over it would hide it. -->
             <button v-if="context.current.status !== 'signed'" type="button" :class="rowClass" :disabled="busy !== null" data-testid="booking-agreement-store" @click="storePicker?.click()">
-              <UIcon name="i-lucide-upload" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ busy === 'store' ? 'Uploading…' : 'Add a signed copy' }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
+              <UIcon name="i-lucide-upload" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ busy === 'store' ? $t('cms.uploading') : $t('cms.add_a_signed_copy') }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
             </button>
             <button v-if="context.current.source === 'booking' && context.current.status !== 'signed'" type="button" :class="rowClass" :disabled="busy !== null" data-testid="booking-agreement-cancel" @click="cancelRequest">
-              <UIcon name="i-lucide-circle-x" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ busy === 'cancel' ? 'Cancelling…' : context.current.status === 'stored' ? 'Remove signed copy' : 'Cancel signing request' }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
+              <UIcon name="i-lucide-circle-x" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ busy === 'cancel' ? $t('cms.cancelling') : context.current.status === 'stored' ? $t('cms.remove_signed_copy') : $t('cms.cancel_signing_request') }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
             </button>
           </div>
         </template>
@@ -32,28 +32,28 @@
           <DashboardSurface v-if="context.template" :presentation="dashboardPresentation" as="button" type="button" :class="cardClass" data-testid="card-template" :disabled="opening" @click="useTemplate">
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-semibold text-highlighted">{{ context.label }}</span>
-              <span class="mt-1 block text-sm text-muted">From your template, filled in from this booking</span>
+              <span class="mt-1 block text-sm text-muted">{{ $t('cms.from_your_template_filled_in_from_this_booking') }}</span>
             </span>
-            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ opening ? 'Filling…' : 'Review' }}</span>
+            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ opening ? $t('cms.filling') : $t('cms.review') }}</span>
           </DashboardSurface>
           <DashboardSurface :presentation="dashboardPresentation" as="button" type="button" :class="cardClass" data-testid="card-document" @click="documentPicker?.click()">
             <span class="min-w-0 flex-1">
-              <span class="block text-sm font-semibold text-highlighted">{{ context.template ? 'Or upload a PDF' : context.label }}</span>
-              <span class="mt-1 block truncate text-sm text-muted">{{ draft.file?.name ?? `Choose the PDF to sign` }}</span>
+              <span class="block text-sm font-semibold text-highlighted">{{ context.template ? $t('cms.or_upload_a_pdf') : context.label }}</span>
+              <span class="mt-1 block truncate text-sm text-muted">{{ draft.file?.name ?? $t('cms.choose_the_pdf_to_sign') }}</span>
             </span>
-            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ draft.file ? 'Replace' : 'Choose' }}</span>
+            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ draft.file ? $t('cms.replace') : $t('cms.choose') }}</span>
           </DashboardSurface>
 
           <DashboardSurface :presentation="dashboardPresentation" as="button" type="button" :class="cardClass" data-testid="card-signers" @click="openSigners">
             <span class="min-w-0 flex-1">
-              <span class="block text-sm font-semibold text-highlighted">Signers</span>
-              <span class="mt-1 block text-sm text-muted">{{ chosenSigners.length ? chosenSigners.map(signer => signer.role === 'host' ? `${signer.name} (you, last)` : signer.name).join(', ') : 'Choose who signs' }}</span>
+              <span class="block text-sm font-semibold text-highlighted">{{ $t('cms.signers') }}</span>
+              <span class="mt-1 block text-sm text-muted">{{ chosenSigners.length ? signerSummary : $t('cms.choose_who_signs') }}</span>
             </span>
-            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">Edit</span>
+            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ $t('cms.edit') }}</span>
           </DashboardSurface>
 
           <DashboardSurface v-if="context.when.length" :presentation="dashboardPresentation" as="div" data-testid="card-term">
-            <p class="text-sm font-semibold text-highlighted">Term</p>
+            <p class="text-sm font-semibold text-highlighted">{{ $t('cms.term') }}</p>
             <dl class="mt-1 grid grid-cols-2 gap-3 text-sm">
               <div v-for="row in context.when" :key="row.label">
                 <dt class="text-muted">{{ row.label }}</dt>
@@ -67,15 +67,15 @@
               <span class="block text-sm font-semibold text-highlighted">{{ editor?.deposit.value?.current.label }}</span>
               <span class="mt-1 block text-sm text-muted">{{ depositLine }}</span>
             </span>
-            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">Edit</span>
+            <span class="text-sm font-semibold text-highlighted underline underline-offset-4">{{ $t('cms.edit') }}</span>
           </DashboardSurface>
 
-          <UButton block size="lg" color="neutral" label="Next: mark where everyone signs" :disabled="!draftReady || busy !== null" :loading="opening" data-testid="booking-agreement-prepare" @click="openWorkspace" />
-          <p v-if="!draftReady" class="text-center text-sm text-muted">{{ draft.file ? 'Choose at least one guest to sign.' : 'Choose the PDF to sign.' }}</p>
+          <UButton block size="lg" color="neutral" :label="$t('cms.next_mark_where_everyone_signs')" :disabled="!draftReady || busy !== null" :loading="opening" data-testid="booking-agreement-prepare" @click="openWorkspace" />
+          <p v-if="!draftReady" class="text-center text-sm text-muted">{{ draft.file ? $t('cms.choose_at_least_one_guest_to_sign') : $t('cms.choose_the_pdf_to_sign_0bc2b4') }}</p>
 
           <div class="divide-y divide-default border-t border-default">
             <button type="button" :class="rowClass" :disabled="busy !== null" data-testid="booking-agreement-store" @click="storePicker?.click()">
-              <UIcon name="i-lucide-upload" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ busy === 'store' ? 'Uploading…' : 'Add a copy that was already signed' }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
+              <UIcon name="i-lucide-upload" class="size-5 shrink-0" /><span class="min-w-0 flex-1">{{ busy === 'store' ? $t('cms.uploading') : $t('cms.add_a_copy_that_was_already_signed') }}</span><UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
             </button>
           </div>
         </div>
@@ -84,18 +84,18 @@
       <input ref="storePicker" type="file" accept="application/pdf" class="hidden" data-testid="picker-store" @change="storeSignedCopy">
     </DashboardLeafPanel>
 
-    <DashboardListItemDialog v-if="context" v-model:open="signersOpen" title="Signers" save-label="Done" :save-disabled="!signersDraft.some(entry => entry.chosen && entry.role === 'guest')" :error="signersError" @save="saveSigners">
-      <p class="text-sm text-muted">Each guest is emailed a link to sign. You sign last.</p>
+    <DashboardListItemDialog v-if="context" v-model:open="signersOpen" :title="$t('cms.signers')" :save-label="$t('cms.done')" :save-disabled="!signersDraft.some(entry => entry.chosen && entry.role === 'guest')" :error="signersError" @save="saveSigners">
+      <p class="text-sm text-muted">{{ $t('cms.each_guest_is_emailed_a_link_to_sign_you_sign_last') }}</p>
       <ul class="mt-4 divide-y divide-default">
         <li v-for="entry in signersDraft" :key="entry.key" class="flex items-center gap-3 py-3">
-          <UCheckbox v-model="entry.chosen" :label="entry.role === 'host' ? `${entry.name} (you)` : entry.name" :description="entry.key.startsWith('email:') ? entry.key.slice(6) : undefined" />
+          <UCheckbox v-model="entry.chosen" :label="entry.role === 'host' ? $t('cms.value_1_you', { value_1: entry.name }) : entry.name" :description="entry.key.startsWith('email:') ? entry.key.slice(6) : undefined" />
         </li>
       </ul>
       <form class="mt-4 space-y-3 border-t border-default pt-4" @submit.prevent="addEmailSigner">
-        <p class="text-sm font-semibold text-highlighted">Someone else, by email</p>
-        <UInput v-model="invite.name" placeholder="Full name" autocomplete="off" data-testid="invite-name" />
-        <UInput v-model="invite.email" type="email" placeholder="Email" autocomplete="off" data-testid="invite-email" />
-        <UButton type="submit" color="neutral" variant="outline" label="Add" :disabled="!invite.name.trim() || !EMAIL.test(invite.email.trim())" />
+        <p class="text-sm font-semibold text-highlighted">{{ $t('cms.someone_else_by_email') }}</p>
+        <UInput v-model="invite.name" :placeholder="$t('cms.full_name')" autocomplete="off" data-testid="invite-name" />
+        <UInput v-model="invite.email" type="email" :placeholder="$t('cms.email')" autocomplete="off" data-testid="invite-email" />
+        <UButton type="submit" color="neutral" variant="outline" :label="$t('cms.add')" :disabled="!invite.name.trim() || !EMAIL.test(invite.email.trim())" />
       </form>
     </DashboardListItemDialog>
 
@@ -103,27 +103,27 @@
     <Teleport to="body">
       <div v-if="workspace" class="fixed inset-0 z-50 flex flex-col bg-muted text-default" data-testid="fullscreen-field-workspace">
         <header class="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-default bg-default px-4 sm:px-6">
-          <h1 class="truncate text-base font-semibold text-highlighted">{{ context?.label }} for {{ context?.title }}</h1>
-          <UButton icon="i-lucide-x" color="neutral" variant="ghost" aria-label="Close" :disabled="sending" @click="closeWorkspace" />
+          <h1 class="truncate text-base font-semibold text-highlighted">{{ $t('cms.value_1_for_value_2', { value_1: context?.label, value_2: context?.title }) }}</h1>
+          <UButton icon="i-lucide-x" color="neutral" variant="ghost" :aria-label="$t('cms.close')" :disabled="sending" @click="closeWorkspace" />
         </header>
 
         <div class="flex min-h-0 flex-1">
           <nav class="hidden w-12 shrink-0 flex-col items-center gap-2 border-r border-default bg-default py-3 md:flex">
-            <UButton icon="i-lucide-pen-tool" :color="rail === 'fields' ? 'primary' : 'neutral'" variant="ghost" aria-label="Fields" data-testid="rail-tab-fields" @click="rail = 'fields'" />
-            <UButton icon="i-lucide-files" :color="rail === 'pages' ? 'primary' : 'neutral'" variant="ghost" aria-label="Pages" data-testid="rail-tab-pages" @click="rail = 'pages'" />
+            <UButton icon="i-lucide-pen-tool" :color="rail === 'fields' ? 'primary' : 'neutral'" variant="ghost" :aria-label="$t('cms.fields')" data-testid="rail-tab-fields" @click="rail = 'fields'" />
+            <UButton icon="i-lucide-files" :color="rail === 'pages' ? 'primary' : 'neutral'" variant="ghost" :aria-label="$t('cms.pages')" data-testid="rail-tab-pages" @click="rail = 'pages'" />
           </nav>
 
           <aside class="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-default bg-default p-3 md:flex">
             <template v-if="rail === 'fields'">
               <div v-for="signer in chosenSigners" :key="signer.key" class="mb-4">
-                <p class="px-1 text-sm font-semibold text-highlighted">{{ signer.role === 'host' ? 'Your fields' : `${signer.name}'s fields` }}</p>
+                <p class="px-1 text-sm font-semibold text-highlighted">{{ signer.role === 'host' ? $t('cms.your_fields') : $t('cms.value_1_s_fields', { value_1: signer.name }) }}</p>
                 <div class="mt-2 space-y-1.5">
-                  <UButton v-for="kind in FIELD_KINDS" :key="kind" block color="neutral" variant="outline" :icon="kind === 'signature' ? 'i-lucide-pen-tool' : 'i-lucide-calendar'" :label="kind === 'signature' ? 'Signature' : 'Date'" class="justify-start" :data-testid="`place-${kind}`" @click="place(signer.key, kind)" />
+                  <UButton v-for="kind in FIELD_KINDS" :key="kind" block color="neutral" variant="outline" :icon="kind === 'signature' ? 'i-lucide-pen-tool' : 'i-lucide-calendar'" :label="kind === 'signature' ? $t('cms.signature') : $t('cms.date')" class="justify-start" :data-testid="`place-${kind}`" @click="place(signer.key, kind)" />
                 </div>
               </div>
             </template>
             <template v-else>
-              <p class="px-1 text-sm font-semibold text-highlighted">Pages</p>
+              <p class="px-1 text-sm font-semibold text-highlighted">{{ $t('cms.pages') }}</p>
               <button v-for="pageNumber in pages" :key="pageNumber" type="button" class="mt-3 flex w-full items-start gap-3 rounded-lg p-1.5 text-left" :class="page === pageNumber ? 'ring-2 ring-primary' : 'hover:bg-elevated'" @click="page = pageNumber">
                 <span class="w-5 shrink-0 pt-1 text-xs text-muted">{{ pageNumber }}</span>
                 <canvas :ref="element => { if (element) thumbnails[pageNumber] = element as HTMLCanvasElement }" class="w-full rounded border border-default" />
@@ -133,13 +133,13 @@
 
           <main class="relative flex min-w-0 flex-1 flex-col">
             <div class="flex shrink-0 items-center justify-between gap-3 border-b border-default bg-default px-4 py-2 text-sm text-muted sm:px-6">
-              <span>Add each signer's signature and date, then drag them onto the lines.</span>
-              <span class="shrink-0">Page {{ page }} of {{ pages }}</span>
+              <span>{{ $t('cms.add_each_signer_s_signature_and_date_then_drag_them_onto_the') }}</span>
+              <span class="shrink-0">{{ $t('cms.page_value_1_of_value_2', { value_1: page, value_2: pages }) }}</span>
             </div>
             <!-- Below md the palette is a strip above the page. -->
             <div class="flex shrink-0 gap-2 overflow-x-auto border-b border-default bg-default px-4 py-2 md:hidden">
               <template v-for="signer in chosenSigners" :key="signer.key">
-                <UButton v-for="kind in FIELD_KINDS" :key="kind" size="sm" color="neutral" variant="outline" :label="`${firstName(signer)} · ${kind === 'signature' ? 'Signature' : 'Date'}`" @click="place(signer.key, kind)" />
+                <UButton v-for="kind in FIELD_KINDS" :key="kind" size="sm" color="neutral" variant="outline" :label="`${firstName(signer)} · ${kind === 'signature' ? $t('cms.signature') : $t('cms.date')}`" @click="place(signer.key, kind)" />
               </template>
             </div>
 
@@ -155,7 +155,7 @@
                   @pointerdown.stop="drag($event, field)"
                 >
                   <span class="truncate text-xs font-semibold">{{ fieldLabel(field) }}</span>
-                  <button type="button" class="ml-1 shrink-0 rounded p-0.5" :aria-label="`Remove ${fieldLabel(field)}`" @click.stop="remove(field)">
+                  <button type="button" class="ml-1 shrink-0 rounded p-0.5" :aria-label="$t('cms.remove_value_1', { value_1: fieldLabel(field) })" @click.stop="remove(field)">
                     <UIcon name="i-lucide-x" class="size-3" />
                   </button>
                 </div>
@@ -163,17 +163,17 @@
             </div>
 
             <div class="absolute right-4 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2 sm:right-6">
-              <UButton icon="i-lucide-chevron-up" color="neutral" variant="outline" class="rounded-full" aria-label="Previous page" :disabled="page <= 1" @click="page--" />
-              <UButton icon="i-lucide-chevron-down" color="neutral" variant="outline" class="rounded-full" aria-label="Next page" :disabled="page >= pages" @click="page++" />
-              <UButton icon="i-lucide-plus" color="neutral" variant="outline" class="rounded-full" aria-label="Zoom in" :disabled="zoom >= 1.6" @click="zoom = Math.round((zoom + 0.1) * 10) / 10" />
-              <UButton icon="i-lucide-minus" color="neutral" variant="outline" class="rounded-full" aria-label="Zoom out" :disabled="zoom <= 0.6" @click="zoom = Math.round((zoom - 0.1) * 10) / 10" />
+              <UButton icon="i-lucide-chevron-up" color="neutral" variant="outline" class="rounded-full" :aria-label="$t('cms.previous_page')" :disabled="page <= 1" @click="page--" />
+              <UButton icon="i-lucide-chevron-down" color="neutral" variant="outline" class="rounded-full" :aria-label="$t('cms.next_page')" :disabled="page >= pages" @click="page++" />
+              <UButton icon="i-lucide-plus" color="neutral" variant="outline" class="rounded-full" :aria-label="$t('cms.zoom_in')" :disabled="zoom >= 1.6" @click="zoom = Math.round((zoom + 0.1) * 10) / 10" />
+              <UButton icon="i-lucide-minus" color="neutral" variant="outline" class="rounded-full" :aria-label="$t('cms.zoom_out')" :disabled="zoom <= 0.6" @click="zoom = Math.round((zoom - 0.1) * 10) / 10" />
             </div>
 
             <footer class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-default bg-default px-4 py-3 sm:px-6">
               <p class="min-w-0 text-sm" :class="sendError ? 'text-error' : 'text-muted'" role="status">{{ sendError || readiness }}</p>
               <div class="flex items-center gap-3">
-                <UButton color="neutral" variant="ghost" label="Back" :disabled="sending" @click="closeWorkspace" />
-                <UButton color="neutral" label="Request signatures" :loading="sending" :disabled="unplaced !== null" data-testid="request-signatures-button" @click="send" />
+                <UButton color="neutral" variant="ghost" :label="$t('cms.back')" :disabled="sending" @click="closeWorkspace" />
+                <UButton color="neutral" :label="$t('cms.request_signatures')" :loading="sending" :disabled="unplaced !== null" data-testid="request-signatures-button" @click="send" />
               </div>
             </footer>
           </main>
@@ -200,6 +200,8 @@ import { depositStatusLine } from '~/shared/deposits'
 import { formatMinorAmount } from '~/shared/prices'
 import { isRecord } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
+const { t, locale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -219,10 +221,10 @@ const depositLine = computed(() => {
   const deposit = editor?.deposit.value?.current
   if (!deposit) return null
   const currency = deposit.currency
-  if (!isCurrencyCode(currency)) throw new Error(`Unsupported deposit currency ${currency}`)
-  return depositStatusLine(deposit, minor => formatMinorAmount(minor, currency))
+  if (!isCurrencyCode(currency)) throw new Error(t('cms.unsupported_deposit_currency_value_1', { value_1: currency }))
+  return depositStatusLine(deposit, minor => formatMinorAmount(minor, currency, locale.value), locale.value)
 })
-const leadLine = computed(() => context.value?.current ? 'The document for this booking and who has signed it.' : 'Send this booking’s agreement for signing. You sign last.')
+const leadLine = computed(() => context.value?.current ? t('cms.agreement_document_status') : t('cms.agreement_sign_last'))
 
 const error = ref('')
 const busy = ref<'store' | 'cancel' | null>(null)
@@ -232,10 +234,11 @@ const storePicker = ref<HTMLInputElement | null>(null)
 /** The document being prepared: the PDF, who signs it and where. Nothing is saved until it is sent. */
 const draft = reactive<{ file: File | null; signers: Signer[]; fields: AgreementField[] }>({ file: null, signers: [], fields: [] })
 // Every guest on the booking signs unless the business takes them off; the business itself signs last.
-watch(() => context.value?.signers, available => {
-  if (available && !draft.signers.length) draft.signers = available.map(signer => ({ ...signer }))
+watch(() => context.value?.signers, (available, previous) => {
+  if (available && !previous) draft.signers = available.map(signer => ({ ...signer }))
 }, { immediate: true })
 const chosenSigners = computed(() => [...draft.signers.filter(signer => signer.role === 'guest'), ...draft.signers.filter(signer => signer.role === 'host')])
+const signerSummary = computed(() => new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(chosenSigners.value.map(signer => signer.role === 'host' ? t('cms.agreement_host_last', { name: signer.name }) : signer.name)))
 const draftReady = computed(() => draft.file !== null && chosenSigners.value.some(signer => signer.role === 'guest'))
 
 const signersOpen = ref(false)
@@ -253,7 +256,7 @@ function addEmailSigner() {
   const email = invite.email.trim().toLowerCase()
   const key = `email:${email}`
   if (signersDraft.value.some(entry => entry.key === key)) {
-    signersError.value = `${email} is already on the list`
+    signersError.value = t('cms.value_1_is_already_on_the_list', { value_1: email })
     return
   }
   const host = signersDraft.value.findIndex(entry => entry.role === 'host')
@@ -315,7 +318,7 @@ async function openWorkspace() {
     await nextTick()
     await renderPage()
   } catch (failure) {
-    error.value = getErrorMessage(failure, 'This PDF could not be opened. Encrypted PDFs cannot be signed here.')
+    error.value = getErrorMessage(failure, t('cms.this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here'))
   } finally {
     opening.value = false
   }
@@ -325,7 +328,7 @@ async function openWorkspace() {
 async function useTemplate() {
   if (!context.value || opening.value) return
   if (!chosenSigners.value.some(signer => signer.role === 'guest')) {
-    error.value = 'Choose at least one guest to sign.'
+    error.value = t('cms.choose_at_least_one_guest_to_sign')
     return
   }
   opening.value = true
@@ -343,7 +346,7 @@ async function useTemplate() {
     for (const field of draft.fields) fieldKeys.set(field, `${field.signer_key}:${field.kind}:${placed++}`)
     pdf = null
   } catch (failure) {
-    error.value = getErrorMessage(failure, 'The template could not be filled from this booking')
+    error.value = getErrorMessage(failure, t('cms.the_template_could_not_be_filled_from_this_booking'))
     return
   } finally {
     opening.value = false
@@ -390,12 +393,12 @@ async function renderThumbnails() {
 }
 
 watch(page, () => {
-  renderPage().catch(failure => { sendError.value = getErrorMessage(failure, `Page ${page.value} could not be shown`) })
+  renderPage().catch(failure => { sendError.value = getErrorMessage(failure, t('cms.page_value_1_could_not_be_shown', { value_1: page.value })) })
 })
 watch(rail, async value => {
   if (value !== 'pages') return
   await nextTick()
-  renderThumbnails().catch(failure => { sendError.value = getErrorMessage(failure, 'The pages could not be shown') })
+  renderThumbnails().catch(failure => { sendError.value = getErrorMessage(failure, t('cms.the_pages_could_not_be_shown')) })
 })
 
 const pageFields = computed(() => draft.fields.filter(field => field.page === page.value))
@@ -405,7 +408,7 @@ function firstName(signer: Signer) {
 }
 function fieldLabel(field: AgreementField) {
   const signer = draft.signers.find(entry => entry.key === field.signer_key)
-  return `${signer ? firstName(signer) : 'Removed signer'} · ${field.kind === 'signature' ? 'Signature' : 'Date'}`
+  return `${signer ? firstName(signer) : t('cms.removed_signer')} · ${field.kind === 'signature' ? t('cms.signature') : t('cms.date')}`
 }
 
 let placed = 0
@@ -441,7 +444,7 @@ function drag(event: PointerEvent, field: AgreementField) {
 
 /** The first signer without a signature placed, whom the server would refuse the request for. */
 const unplaced = computed(() => chosenSigners.value.find(signer => !draft.fields.some(field => field.signer_key === signer.key && field.kind === 'signature')) ?? null)
-const readiness = computed(() => unplaced.value ? `Add a signature for ${unplaced.value.role === 'host' ? 'yourself' : unplaced.value.name}` : 'Everyone has a signature placed')
+const readiness = computed(() => unplaced.value ? unplaced.value.role === 'host' ? t('cms.agreement_add_own_signature') : t('cms.agreement_add_signature', { name: unplaced.value.name }) : t('cms.agreement_signatures_placed'))
 
 async function send() {
   if (!draft.file || !context.value || unplaced.value || sending.value) return
@@ -458,7 +461,7 @@ async function send() {
     draft.fields = []
     pdf = null
   } catch (failure) {
-    sendError.value = getErrorMessage(failure, 'The document could not be sent')
+    sendError.value = getErrorMessage(failure, t('cms.the_document_could_not_be_sent'))
   } finally {
     sending.value = false
   }
@@ -482,7 +485,7 @@ async function storeSignedCopy(event: Event) {
     pdf = null
     await editor!.refresh()
   } catch (failure) {
-    error.value = getErrorMessage(failure, 'The signed copy could not be added')
+    error.value = getErrorMessage(failure, t('cms.the_signed_copy_could_not_be_added'))
   } finally {
     busy.value = null
   }
@@ -496,7 +499,7 @@ async function cancelRequest() {
     await applicationFetch(`/api/messages/${encodeURIComponent(context.value.conversationId)}/agreement/cancel`, { method: 'POST', body: {}, validate: isRecord })
     await editor!.refresh()
   } catch (failure) {
-    error.value = getErrorMessage(failure, 'The request could not be cancelled')
+    error.value = getErrorMessage(failure, t('cms.the_request_could_not_be_cancelled'))
   } finally {
     busy.value = null
   }
@@ -514,7 +517,7 @@ async function refresh() {
   try {
     await editor!.refresh()
   } catch (failure) {
-    error.value = getErrorMessage(failure, 'The booking could not be read again')
+    error.value = getErrorMessage(failure, t('cms.the_booking_could_not_be_read_again'))
   }
 }
 </script>

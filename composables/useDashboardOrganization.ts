@@ -1,5 +1,5 @@
-import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/bookings'
-import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
+import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/calendar-capabilities'
+import { localizeWorkspaceDescription, workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardFetch, type DashboardRequestScope } from '~/composables/dashboardFetch'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { organizationRoles } from '~/utils/organization-access'
@@ -190,6 +190,7 @@ export function useDashboardContext(scope: DashboardRequestScope) {
  */
 export function useDashboardOrganization() {
   const nuxtApp = useNuxtApp()
+  const { locale } = useI18n()
   const scope = useDashboardRouteScope()
   const contextKey = computed(() => dashboardContextKey(scope.value))
 
@@ -198,7 +199,13 @@ export function useDashboardOrganization() {
   /** Why the route's context could not be loaded, as Nuxt recorded it. */
   const error = computed(() => scope.value ? nuxtApp.payload._errors[contextKey.value] ?? null : null)
 
-  const organization = computed(() => state.value?.organization ?? null)
+  const organization = computed(() => {
+    const saved = state.value?.organization
+    return saved ? { ...saved, workspace: localizeWorkspaceDescription(saved.workspace, locale.value) } : null
+  })
+  const workspaces = computed(() => state.value?.workspaces.map(link => ({ ...link,
+    workspace: localizeWorkspaceDescription(link.workspace, locale.value),
+  })) ?? null)
   const organizationId = computed(() => organization.value?.id ?? null)
   const locations = computed(() => state.value?.locations ?? [])
   /** Whether the organization has a module, and so whether its screens exist. */
@@ -232,6 +239,7 @@ export function useDashboardOrganization() {
     scope,
     contextKey,
     organization,
+    workspaces,
     organizationId,
     locations,
     hasFeature,

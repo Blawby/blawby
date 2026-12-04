@@ -10,7 +10,7 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
 import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
-import { PRICING_NOTE_HANDLE, PRODUCT_KINDS, PRODUCT_KIND_LABELS } from '~/shared/product-details'
+import { PRICING_NOTE_HANDLE, PRODUCT_KINDS, productKindLabels } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import type { CatalogRow, CatalogScreen } from '~/shared/catalog-screen'
 import type { Product } from '~/server/types/products'
@@ -98,7 +98,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     return {
       id: 'create-offering', native: 'create-offering', label: sectionId ? 'Create a dish' : 'Add offering',
       query: { ...(location ? { location_id: location.id } : {}), ...(sectionId ? { section_id: sectionId } : {}) },
-      kind_options: kinds.map(value => ({ value, label: PRODUCT_KIND_LABELS[value] })),
+      kind_options: kinds.map(value => ({ value, label: productKindLabels()[value] })),
     }
   }
   if (query.view === 'menu' || query.view === 'section') {
@@ -174,9 +174,12 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   }
   const layout = !isMenu && organization.vertical === 'lodging' && (kind === 'stay' || kind === 'all' && products.every(product => product.kind === 'stay')) ? 'listings' : 'catalog'
   const listing_context = organization.vertical === 'lodging' ? await data.listingContext(organization) : null
-  // How what it sells reaches buyers, Shopify's Shipping and delivery: the Catalog's own settings, for a business that sells physical items.
-  const settings = products.some(product => product.kind === 'item') && await roleAllows({ ...organization, permissions: { products: ['update'] } })
-    ? { label: 'Shipping and pickup', to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping` } : null
+  const ships = products.some(product => product.kind === 'item')
+  const pickup = products.some(product => product.kind === 'dish')
+  const settings = wide && (ships || pickup) ? {
+    label: ships ? 'Shipping and pickup' : 'Local pickup',
+    to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping${ships ? '' : '/pickup'}`,
+  } : null
   return { screen, filters, kind, can_create, has_stays: offers('stay'), settings, layout, listing_context }
 }
 

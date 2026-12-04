@@ -1,8 +1,8 @@
 <template>
   <DashboardLeafPanel
     id="product-team"
-    :title="p.product.value?.kind === 'stay' ? p.sectionLabels.team : 'Listing access'"
-    :lead="p.product.value?.kind === 'stay' ? 'Choose the host responsible for this home’s stays and guest conversations.' : undefined"
+    :title="p.product.value?.kind === 'stay' ? p.sectionLabels.team : $t('cms.listing_access')"
+    :lead="p.product.value?.kind === 'stay' ? $t('cms.choose_the_host_responsible_for_this_home_s_stays_and_guest_conversations') : undefined"
     :saving="p.saving.value"
     :disabled="p.saveDisabled.value"
     :save-label="p.saveLabel.value"
@@ -12,9 +12,9 @@
   >
     <ResponsibilityPicker v-if="p.isNew.value || p.product.value?.kind === 'stay'" v-model:member-id="p.form.stay_member_id" :organization-id="p.organizationId" :disabled="p.saving.value" required />
     <section v-if="canManageAccess" class="mt-8 space-y-4 border-t border-default pt-6" aria-labelledby="guest-messaging-access">
-      <h2 id="guest-messaging-access" class="font-semibold text-highlighted">Listing access</h2>
-      <UAlert v-if="accessError || saveAccessError" color="error" variant="soft" :description="saveAccessError || getErrorMessage(accessError, 'Listing access could not be loaded')" />
-      <DashboardContentLoading v-else-if="accessPending" label="Loading access" />
+      <h2 id="guest-messaging-access" class="font-semibold text-highlighted">{{ $t('cms.listing_access') }}</h2>
+      <UAlert v-if="accessError || saveAccessError" color="error" variant="soft" :description="saveAccessError || getErrorMessage(accessError, $t('cms.listing_access_could_not_be_loaded'))" />
+      <DashboardContentLoading v-else-if="accessPending" :label="$t('cms.loading_access')" />
       <ul v-if="access" class="divide-y divide-default">
         <li v-for="member in cohosts" :key="member.member_id" class="py-3">
           <UFormField :label="member.name" :description="member.email">
@@ -31,20 +31,20 @@
     </section>
     <!-- Who cleans this home: its cleaners in order (#2091). A new clean goes to the first; Can't do it hands it to the next, then to the host. -->
     <section v-if="cleaning" class="mt-8 space-y-4 border-t border-default pt-6" aria-labelledby="home-cleaning" data-testid="home-cleaning">
-      <h2 id="home-cleaning" class="font-semibold text-highlighted">Cleaning</h2>
+      <h2 id="home-cleaning" class="font-semibold text-highlighted">{{ $t('cms.cleaning') }}</h2>
       <UAlert v-if="cleaningError" color="error" variant="soft" :description="cleaningError" />
-      <DashboardEmptyState v-if="!cleaning.cleaner_ids.length" illustration="/images/empty-states/team.webp" title="No cleaner on this home’s team yet" :description="`Cleans go to ${cleaning.host.name}. Give a member with the Cleaner role Tasks access above.`" />
+      <DashboardEmptyState v-if="!cleaning.cleaner_ids.length" illustration="/images/empty-states/team.webp" :title="$t('cms.no_cleaner_on_this_home_s_team_yet')" :description="$t('cms.cleans_go_to_value_1_give_a_member_with_the_cleaner_role', { value_1: cleaning.host.name })" />
       <template v-else>
         <ol class="divide-y divide-default">
           <li v-for="(id, index) in cleaning.cleaner_ids" :key="id" class="flex items-center gap-3 py-3">
             <span class="w-6 text-sm text-muted">{{ index + 1 }}</span>
             <span class="flex-1 text-base text-highlighted">{{ cleaning.members.find(member => member.member_id === id)?.name ?? id }}</span>
-            <UButton icon="i-lucide-arrow-up" color="neutral" variant="ghost" square size="sm" :disabled="index === 0 || savingCleaning" :aria-label="`Move up`" @click="moveCleaner(index, -1)" />
-            <UButton icon="i-lucide-arrow-down" color="neutral" variant="ghost" square size="sm" :disabled="index === cleaning.cleaner_ids.length - 1 || savingCleaning" :aria-label="`Move down`" @click="moveCleaner(index, 1)" />
+            <UButton icon="i-lucide-arrow-up" color="neutral" variant="ghost" square size="sm" :disabled="index === 0 || savingCleaning" :aria-label="$t('cms.move_up')" @click="moveCleaner(index, -1)" />
+            <UButton icon="i-lucide-arrow-down" color="neutral" variant="ghost" square size="sm" :disabled="index === cleaning.cleaner_ids.length - 1 || savingCleaning" :aria-label="$t('cms.move_down')" @click="moveCleaner(index, 1)" />
           </li>
         </ol>
-        <p class="text-sm text-muted">Each clean goes to the first. Can’t do it hands it to the next, then to {{ cleaning.host.name }}.</p>
-        <SettingRow :model-value="cleaning.offer_cleans_to_all" label="Offer each clean to all cleaners" description="The first to accept takes it" :disabled="savingCleaning" @update:model-value="(value: boolean) => saveCleaning({ offer_cleans_to_all: value })" />
+        <p class="text-sm text-muted">{{ $t('cms.each_clean_goes_to_the_first_can_t_do_it_hands_it', { value_1: cleaning.host.name }) }}</p>
+        <SettingRow :model-value="cleaning.offer_cleans_to_all" :label="$t('cms.offer_each_clean_to_all_cleaners')" :description="$t('cms.the_first_to_accept_takes_it')" :disabled="savingCleaning" @update:model-value="(value: boolean) => saveCleaning({ offer_cleans_to_all: value })" />
       </template>
     </section>
   </DashboardLeafPanel>
@@ -54,7 +54,11 @@
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import ResponsibilityPicker from '~/components/dashboard/ResponsibilityPicker.vue'
 import { getErrorMessage } from '~/utils/errors'
-import { isOrganizationRole, listingAccessLevels, organizationRoleCards, type StoredListingAccess } from '~/utils/organization-access'
+import { isOrganizationRole, listingAccessDefinitions, organizationRoleDefinitions, type StoredListingAccess } from '~/utils/organization-access'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -68,7 +72,7 @@ const { data: people, error: peopleError } = await useMemberSchedulingList(() =>
 
 function isGrantList(value: unknown): value is { staff_access_writes: boolean; grants: Array<{ member_id: string; access: StoredListingAccess }> } {
   return isRecord(value) && typeof value.staff_access_writes === 'boolean' && Array.isArray(value.grants) && value.grants.every(grant => isRecord(grant) && typeof grant.member_id === 'string'
-    && typeof grant.access === 'string' && (grant.access === 'messaging' || Object.hasOwn(listingAccessLevels, grant.access)))
+    && typeof grant.access === 'string' && (grant.access === 'messaging' || Object.hasOwn(listingAccessDefinitions(registryLocale.value), grant.access)))
 }
 
 const { data: access, pending: accessPending, error: accessError } = await useWebsiteIndexData(
@@ -77,7 +81,7 @@ const { data: access, pending: accessPending, error: accessError } = await useWe
     if (!canManageAccess.value || !listingId.value) return null
     const grants = await applicationFetch(grantPath.value, { query: grantQuery.value, signal, validate: isGrantList })
     if (peopleError.value) throw peopleError.value
-    if (!people.value) throw new Error('Listing access members could not be read')
+    if (!people.value) throw new Error(t('cms.listing_access_members_could_not_be_read'))
     return { ...grants, members: people.value.members.map(member => ({ member_id: member.id, id: member.user_id,
       name: member.user_name, email: member.email, image: member.image, role: member.role })) }
   },
@@ -87,11 +91,11 @@ function accessChoices(member: { member_id: string; role: string }) {
   const saved = access.value?.grants.find(grant => grant.member_id === member.member_id)?.access
   const roles = member.role.split(',').map(role => role.trim()).filter(isOrganizationRole)
   const writes = access.value?.staff_access_writes
-  const levels = new Set(writes ? roles.flatMap(role => organizationRoleCards[role].access) : [])
+  const levels = new Set(writes ? roles.flatMap(role => organizationRoleDefinitions(registryLocale.value)[role].access) : [])
   const messaging = saved === 'messaging' || (!writes && roles.some(role => role === 'owner' || role === 'admin' || role === 'member'))
-  return [{ value: 'none', label: 'No additional access' }, ...[...levels].map(value => ({ value, label: listingAccessLevels[value] })),
-    ...(messaging ? [{ value: 'messaging', label: 'Messaging' }] : []),
-    ...(!writes && saved && saved !== 'messaging' ? [{ value: saved, label: listingAccessLevels[saved] }] : [])]
+  return [{ value: 'none', get label() { return t('cms.no_additional_access') } }, ...[...levels].map(value => ({ value, label: listingAccessDefinitions(registryLocale.value)[value] })),
+    ...(messaging ? [{ value: 'messaging', get label() { return t('cms.messaging') } }] : []),
+    ...(!writes && saved && saved !== 'messaging' ? [{ value: saved, label: listingAccessDefinitions(registryLocale.value)[saved] }] : [])]
 }
 // Who cleans the home, for its owners and admins.
 type HomeTeam = { host: { name: string }; members: Array<{ member_id: string; name: string }>; cleaner_ids: string[]; offer_cleans_to_all: boolean }
@@ -103,14 +107,14 @@ const { data: cleaningRead, error: cleaningReadError } = await useAsyncData(() =
 const cleaning = ref<HomeTeam | null>(null)
 watch(cleaningRead, value => { cleaning.value = value ?? null }, { immediate: true })
 const savingCleaning = ref(false)
-const cleaningError = ref(cleaningReadError.value ? getErrorMessage(cleaningReadError.value, 'Who cleans this home could not be loaded') : '')
+const cleaningError = ref(cleaningReadError.value ? getErrorMessage(cleaningReadError.value, t('cms.who_cleans_this_home_could_not_be_loaded')) : '')
 async function saveCleaning(body: { cleaner_ids?: string[]; offer_cleans_to_all?: boolean }) {
   savingCleaning.value = true
   cleaningError.value = ''
   try {
     cleaning.value = (await dashboardApi(cleaningPath.value, { method: 'PUT', body, validate: isHomeTeam })).team
   } catch (cause) {
-    cleaningError.value = getErrorMessage(cause, 'Who cleans this home could not be saved')
+    cleaningError.value = getErrorMessage(cause, t('cms.who_cleans_this_home_could_not_be_saved'))
   } finally {
     savingCleaning.value = false
   }
@@ -133,12 +137,12 @@ async function setAccess(memberId: string, value: string) {
       method: 'PUT', query: grantQuery.value, body: { member_id: memberId, access: value === 'none' ? null : value },
       validate: isGrantList,
     })
-    if ((saved.grants.find(grant => grant.member_id === memberId)?.access ?? 'none') !== value) throw new Error('The server did not confirm the access change')
+    if ((saved.grants.find(grant => grant.member_id === memberId)?.access ?? 'none') !== value) throw new Error(t('cms.the_server_did_not_confirm_the_access_change'))
     Object.assign(access.value, saved)
     // A cleaner added or removed changes who cleans the home.
     if (cleaning.value) cleaning.value = (await dashboardApi(cleaningPath.value, { validate: isHomeTeam })).team
   } catch (cause) {
-    saveAccessError.value = getErrorMessage(cause, 'Listing access could not be saved')
+    saveAccessError.value = getErrorMessage(cause, t('cms.listing_access_could_not_be_saved'))
   } finally {
     savingAccess.value = null
   }

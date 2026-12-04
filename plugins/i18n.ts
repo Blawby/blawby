@@ -1,45 +1,46 @@
-import { createI18n } from 'vue-i18n'
-import en from '~/i18n/locales/en'
-
-function expandMessages(messages: Record<string, string>): Record<string, unknown> {
-  const root: Record<string, unknown> = {}
-  for (const [path, value] of Object.entries(messages)) {
-    const parts = path.split('.')
-    let cursor = root
-    for (const [index, part] of parts.entries()) {
-      if (index === parts.length - 1) cursor[part] = value
-      else {
-        const next = cursor[part]
-        if (!next || typeof next !== 'object' || Array.isArray(next)) cursor[part] = {}
-        cursor = cursor[part] as Record<string, unknown>
-      }
-    }
-  }
-  return root
-}
+import { createPlatformI18n, negotiatePlatformLocale, platformLocale } from '~/shared/platform-locales'
+import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 
 export default defineNuxtPlugin((nuxtApp) => {
+  const route = useRoute()
   const publicLocale = useState<string>('public-locale', () => 'en')
+  const sourceLocale = useState<string | null>('public-source-locale', () => null)
   const platform_messages = useState<Record<string, string> | null>('platform-locale-messages', () => null)
-  const i18n = createI18n({
-    legacy: false,
-    globalInjection: true,
-    locale: 'en',
-    fallbackLocale: false,
-    messages: { en },
-  })
+  const dashboardLanguage = useCookie<string | null>('blawby-language', { sameSite: 'lax', maxAge: 31_536_000 })
+  // The server negotiates the same Accept-Language list the browser sends, so both pick one language.
+  const acceptLanguage = import.meta.server ? useRequestHeaders(['accept-language'])['accept-language'] : navigator.languages.join(',')
+  const i18n = createPlatformI18n('en')
 
   const setAppLocale = (locale: string, messages: Record<string, string> | null) => {
-    if (locale !== 'en' && messages) {
-      i18n.global.setLocaleMessage(locale, expandMessages(messages) as typeof en)
-    }
-    i18n.global.locale.value = locale as 'en'
+    const dashboard = /^\/dashboard(?:\/|$)/.test(route.path)
+    const application = dashboard || route.meta.layout === 'access'
+    const selected = application ? dashboardLanguage.value ?? negotiatePlatformLocale(acceptLanguage) : locale
+    const catalog = platformLocale(selected)
+    if (!catalog) throw createError({ statusCode: 422, statusMessage: 'Application language is unsupported' })
+    i18n.global.setLocaleMessage(selected, { ...(!application && messages ? messages : catalog.messages) })
+    i18n.global.locale.value = selected
   }
 
-  watch([publicLocale, platform_messages], ([locale, messages]) => {
+  watch([publicLocale, platform_messages, dashboardLanguage, () => route.path], ([locale, messages]) => {
     setAppLocale(locale, messages)
   }, { immediate: true })
 
+  const setDashboardLocale = (locale: string) => {
+    if (!platformLocale(locale)) throw createError({ statusCode: 422, statusMessage: 'Application language is unsupported' })
+    dashboardLanguage.value = locale
+    setAppLocale(publicLocale.value, platform_messages.value)
+  }
+
+  useRouter().beforeEach((to, from) => {
+    if (to.meta.layout === 'access' && from.matched.length
+      && from.meta.layout !== 'access' && !/^\/dashboard(?:\/|$)/.test(from.path)) {
+      const prefix = splitLocalePrefix(from.path).localeSegment
+      const language = prefix && platformLocale(prefix) ? prefix : sourceLocale.value
+      if (!language || !platformLocale(language)) throw createError({ statusCode: 500, statusMessage: 'Organization primary language is unavailable' })
+      dashboardLanguage.value = language
+    }
+  })
+
   nuxtApp.vueApp.use(i18n)
-  return { provide: { appLocale: i18n.global.locale, setAppLocale } }
+  return { provide: { appLocale: i18n.global.locale, setAppLocale, setDashboardLocale } }
 })

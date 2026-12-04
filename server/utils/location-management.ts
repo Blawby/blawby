@@ -1,5 +1,7 @@
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { slugifyTitle } from '~/utils/post-slugs'
+import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
+import { getSourceLocale } from '~/server/utils/organization-locales'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { coordinatesFailure, parseMapUrl } from '~/utils/location-map'
 import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
@@ -422,8 +424,18 @@ export async function updateLocation(
   }
   const preceding = writeGuard === undefined ? [] : Array.isArray(writeGuard) ? writeGuard : [writeGuard];
   const locationId = existing.id;
-  if (input.slug !== undefined && input.slug !== existing.slug) {
-    return { status: 400, data: { error: 'A location keeps its saved slug', code: 'INVALID_LOCATION_FIELD', field: 'slug' } };
+  let nextSlug = existing.slug;
+  if (input.slug !== undefined) {
+    if (typeof input.slug !== 'string' || !slugifyTitle(input.slug.trim())) {
+      return { status: 400, data: { error: 'slug must contain at least one letter or digit', code: 'INVALID_LOCATION_FIELD', field: 'slug' } };
+    }
+    nextSlug = toSlug(input.slug.trim());
+    if (nextSlug !== existing.slug) {
+      const collision = await queryFirst<{ id: string }>(db, 'SELECT id FROM business_locations WHERE organization_id = ? AND slug = ? AND id <> ? LIMIT 1', [organizationId, nextSlug, locationId]);
+      if (collision) {
+        return { status: 409, data: { error: `Location slug "${nextSlug}" is already in use`, code: 'LOCATION_SLUG_CONFLICT', field: 'slug' } };
+      }
+    }
   }
   const publishHomes = async (updatedAt: unknown) => {
     const homes = await queryAll<{ product_id: string }>(db, 'SELECT product_id FROM product_stay_configs WHERE organization_id = ? AND location_id = ?', [organizationId, locationId]);
@@ -498,6 +510,10 @@ export async function updateLocation(
   if (input.title !== undefined) {
     sets.push("title = ?");
     params.push(input.title.trim());
+  }
+  if (nextSlug !== existing.slug) {
+    sets.push("slug = ?");
+    params.push(nextSlug);
   }
 
   const simpleFields = [
@@ -604,7 +620,10 @@ export async function updateLocation(
   // moved since matches nothing and the write is refused rather than applied
   // over someone else's.
   const runUpdate = async (boundParams: Array<string | number | null>): Promise<LocationRecord | null> => {
-    const statements: BatchQuery[] = [publicResourceCacheInvalidationQuery(organizationId, 'location_updated', version)];
+    const statements: BatchQuery[] = [
+      { query: `SELECT CASE WHEN (${version.query}) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END`, params: version.params },
+      publicResourceCacheInvalidationQuery(organizationId, 'location_updated', version),
+    ];
     statements.push({
       query: `
         UPDATE business_locations
@@ -629,16 +648,42 @@ export async function updateLocation(
       },
       onlyIfPreviousChangedOneRow: true,
     }));
+    if (nextSlug !== existing.slug) {
+      const locales = await queryAll<{ locale: string; is_source: number }>(db,
+        "SELECT locale, is_source FROM organization_locales WHERE organization_id = ? AND status = 'published'",
+        [organizationId]);
+      if (!locales.some(row => row.is_source === 1)) await getSourceLocale(db, organizationId);
+      const oldOverviewPath = `/locations/${existing.slug}`;
+      const newOverviewPath = `/locations/${nextSlug}`;
+      // Move any authored location overview page (and its translations) so /locations/<new> keeps its content.
+      statements.push({
+        query: `UPDATE content_documents SET path = ?, updated_at = ?, updated_by = ?
+          WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation') AND path = ?`,
+        params: [newOverviewPath, now, userId, organizationId, oldOverviewPath],
+      });
+      const suffixes = ['', '/contact', '/reviews', '/photos', '/qa', '/menu', '/products', '/experiences'];
+      const pairs: SlugRenamePair[] = locales.flatMap(row => suffixes.map(suffix => ({
+        locale: row.locale,
+        oldPath: row.is_source ? `${oldOverviewPath}${suffix}` : `/${row.locale}${oldOverviewPath}${suffix}`,
+        newPath: row.is_source ? `${newOverviewPath}${suffix}` : `/${row.locale}${newOverviewPath}${suffix}`,
+      })));
+      statements.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }));
+    }
     // An inactive location takes its homes off the live count. Making it
     // active again is guarded by the same home-activation boundary.
     const results = await (input.status === undefined
       ? executeBatch(db, [...preceding, ...statements], { operation: 'Update location fields' })
-      : executeWithinCapacity(env, db, organizationId, [...preceding, ...statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation }));
-    const changed = results[preceding.length + 1]?.results.length === 1;
+      : executeWithinCapacity(env, db, organizationId, [...preceding, ...statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation }))
+      .catch((error: unknown) => {
+        if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return null;
+        throw error;
+      });
+    if (!results) return null;
+    const changed = results[preceding.length + 2]?.results.length === 1;
     // The saved privacy mode must be visible even if readback or card work fails.
     if (changed) await purgePublicResourceCacheNow(env, organizationId);
     if (!changed) return null;
-    const location = results[preceding.length + 1]?.results[0] as LocationRecord | undefined;
+    const location = results[preceding.length + 2]?.results[0] as LocationRecord | undefined;
     if (!location) throw new Error('Updated location was not returned');
     return location;
   };
@@ -681,11 +726,7 @@ export async function deleteLocation(
     // Deleting a location does NOT delete the products it offered: the
     // catalog belongs to the organization and other locations may still sell
     // them. The membership row goes (cascaded by the foreign key) and the
-    // product stays. Only the location's own media and redirects are removed.
-    { query: `DELETE FROM organization_redirects WHERE organization_id = ? AND (
-        (owner_type = 'business_location' AND owner_id = ?) OR
-        (owner_type = 'review' AND owner_id IN (SELECT id FROM reviews WHERE location_id = ?))
-      )`, params: [organizationId, locationId, locationId] },
+    // product stays. Only the location's own media is removed.
     { query: `DELETE FROM media_placements WHERE organization_id = ? AND
         owner_type = 'review' AND owner_id IN (SELECT id FROM reviews WHERE location_id = ?)
       `, params: [organizationId, locationId] },

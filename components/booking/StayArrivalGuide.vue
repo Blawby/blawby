@@ -6,7 +6,7 @@
     </section>
     <section v-if="guide.check_in_method || guide.check_in_instructions">
       <h2 class="text-xl font-medium text-highlighted">{{ t('stay.check_in_method') }}</h2>
-      <p v-if="guide.check_in_method" class="mt-3 text-base text-muted">{{ STAY_CHECK_IN_METHODS[guide.check_in_method].label }}</p>
+      <p v-if="guide.check_in_method" class="mt-3 text-base text-muted">{{ stayCheckInMethods(registryLocale)[guide.check_in_method].label }}</p>
       <p v-if="guide.check_in_instructions" class="mt-3 whitespace-pre-wrap break-words text-base text-muted">{{ guide.check_in_instructions }}</p>
     </section>
     <section v-if="guide.wifi_network || guide.wifi_password">
@@ -32,8 +32,8 @@
       <h2 class="text-xl font-medium text-highlighted">{{ t('stay.checkout_instructions') }}</h2>
       <ul class="mt-4 space-y-6">
         <li v-for="instruction in guide.checkout_instructions" :key="instruction.task" class="flex gap-4">
-          <UIcon :name="STAY_CHECKOUT_TASKS[instruction.task].icon" class="mt-0.5 size-6 shrink-0 text-highlighted" aria-hidden="true" />
-          <div><h3 class="text-base font-medium text-highlighted">{{ STAY_CHECKOUT_TASKS[instruction.task].label }}</h3><p v-if="instruction.details" class="mt-1 whitespace-pre-wrap break-words text-base text-muted">{{ instruction.details }}</p></div>
+          <UIcon :name="stayCheckoutTasks(registryLocale)[instruction.task].icon" class="mt-0.5 size-6 shrink-0 text-highlighted" aria-hidden="true" />
+          <div><h3 class="text-base font-medium text-highlighted">{{ stayCheckoutTasks(registryLocale)[instruction.task].label }}</h3><p v-if="instruction.details" class="mt-1 whitespace-pre-wrap break-words text-base text-muted">{{ instruction.details }}</p></div>
         </li>
       </ul>
     </section>
@@ -42,7 +42,9 @@
 
 <script setup lang="ts">
 import type { StayArrivalGuide } from '~/shared/stay-arrival'
-import { STAY_CHECK_IN_METHODS, STAY_CHECKOUT_TASKS } from '~/shared/stay-listing'
+import { stayCheckInMethods, stayCheckoutTasks } from '~/shared/stay-listing'
 defineProps<{ guide: StayArrivalGuide; rules: string[]; safety: string[] }>()
 const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
 </script>

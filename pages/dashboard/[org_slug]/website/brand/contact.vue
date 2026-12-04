@@ -1,14 +1,14 @@
 <template>
   <DashboardLeafPanel
     id="organization-contact"
-    title="Contact details"
+    :title="$t('cms.contact_details')"
     :saving="editor.saving.value"
     :disabled="editor.saveDisabled.value"
     :error="editor.editorError.value ?? ''"
     @cancel="editor.revert"
     @save="editor.save"
   >
-    <UFormField label="Contact email">
+    <UFormField :label="$t('cms.contact_email')">
       <UInput v-model="editor.form.contact_email" type="email" autocomplete="email" autofocus class="w-full" />
     </UFormField>
     <UAlert v-if="editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />

@@ -1,18 +1,17 @@
 <template>
-  <header class="sticky top-0 z-50 bg-default/85 backdrop-blur-md border-b border-default" :class="{ 'kc-platform-home-header': section === 'platform' && route.path === '/' }">
+  <header class="sticky top-0 z-50 bg-default/85 backdrop-blur-md border-b border-default" :class="{ 'kc-platform-home-header': section === 'platform' && route.path === localePath('/') }">
     <div class="mx-auto flex h-16 items-center justify-between gap-6 px-6" :class="containerClass">
 
       <!-- Wordmark. Docs and blog carry their own contextual word; there is no
            leading dot before it. -->
-      <NuxtLink :to="section === 'docs' ? '/docs' : section === 'blog' ? '/blog' : '/'" class="group flex shrink-0 items-center gap-2.5 no-underline">
+      <NuxtLink :to="localePath(section === 'docs' ? '/docs' : section === 'blog' ? '/blog' : '/')" class="group flex shrink-0 items-center gap-2.5 no-underline">
         <img src="/platform/blawby.svg" alt="" width="34" height="34" class="size-8.5 rounded-lg transition-transform duration-200 group-hover:rotate-12" />
-        <span class="kc-wordmark text-[19px] leading-none">
-          Blawby<span v-if="sectionSuffix" class="kc-wordmark__suffix">{{ sectionSuffix }}</span>
+        <span class="kc-wordmark text-[19px] leading-none"> {{ $t('cms.blawby') }}<span v-if="sectionSuffix" class="kc-wordmark__suffix">{{ sectionSuffix }}</span>
         </span>
       </NuxtLink>
 
       <!-- Desktop nav pill -->
-      <nav v-if="section === 'platform'" aria-label="Main" class="hidden items-center gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex">
+      <nav v-if="section === 'platform'" :aria-label="$t('cms.main')" class="hidden items-center gap-0.5 rounded-full border border-muted bg-elevated/50 p-1 nav:flex">
         <template v-for="item in navigation.header" :key="item.label">
           <div v-if="isNavigationGroup(item)" class="group relative">
             <button
@@ -72,7 +71,7 @@
           type="button"
           class="grid size-11 shrink-0 place-items-center rounded-lg border border-default text-default transition-colors hover:bg-muted"
           :class="section === 'platform' ? 'nav:hidden' : ''"
-          :aria-label="mobileOpen ? 'Close menu' : 'Open menu'"
+          :aria-label="mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
           :aria-expanded="mobileOpen"
           aria-controls="platform-mobile-nav"
           @click="mobileOpen = !mobileOpen"
@@ -89,7 +88,7 @@
       class="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-default bg-default py-4.5"
       :class="section === 'platform' ? 'nav:hidden' : ''"
     >
-      <nav aria-label="Site" class="mx-auto px-6" :class="containerClass">
+      <nav :aria-label="$t('cms.site')" class="mx-auto px-6" :class="containerClass">
         <PlatformCommandSearchTrigger
           :surface="searchSurface"
           :label="searchLabel"
@@ -134,7 +133,7 @@
 
         <!-- The footer's other links, so the collapsed menu reaches every page the site names. -->
         <div class="mt-4.5 flex flex-col gap-0.5 border-t border-default pt-3.5">
-          <p class="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-dimmed">More</p>
+          <p class="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-dimmed">{{ $t('cms.more') }}</p>
           <NuxtLink
             v-for="link in moreLinks"
             :key="link.href"
@@ -153,9 +152,7 @@
             to="/login"
             class="rounded-lg px-3 py-2.75 text-[15px] font-medium text-muted no-underline transition-colors hover:bg-muted hover:text-default nav:hidden"
             @click="close"
-          >
-            Sign in
-          </NuxtLink>
+          > {{ $t('cms.sign_in') }} </NuxtLink>
         </div>
       </nav>
     </div>
@@ -169,6 +166,8 @@ import ArticleSidebar from '~/components/blog/ArticleSidebar.vue'
 import { articleNavKey } from '~/composables/useArticleNav'
 import type { PlatformSearchPaletteSurface } from '~/composables/usePlatformSearchPalette'
 import { isNavigationGroup, type NavigationLink } from '~/utils/site-navigation'
+const { t } = useI18n()
+
 
 const props = withDefaults(defineProps<{ section?: 'platform' | 'docs' | 'blog' }>(), {
   section: 'platform',
@@ -176,12 +175,13 @@ const props = withDefaults(defineProps<{ section?: 'platform' | 'docs' | 'blog' 
 
 // Blawby's own navigation is the platform organization's, set like any site's.
 const navigation = useSiteNavigation()
+const { localePath } = useI18n()
 const headerLinks = computed(() => navigation.value.header.flatMap(item => isNavigationGroup(item) ? item.children : [item]))
 const moreLinks = computed(() => navigation.value.footer_columns.flatMap(column => column.links)
   .filter((link, index, all) => !headerLinks.value.some(header => header.href === link.href) && all.findIndex(other => other.href === link.href) === index))
 
 function linkAttributes(link: NavigationLink) {
-  return link.external ? { to: link.href, external: true, target: '_blank', rel: 'noopener' } : { to: link.href }
+  return link.external ? { to: link.href, external: true, target: '_blank', rel: 'noopener' } : { to: localePath(link.href) }
 }
 
 const route = useRoute()
@@ -205,13 +205,14 @@ const searchSurface = computed<PlatformSearchPaletteSurface>(() => (
   props.section === 'platform' ? 'public' : props.section
 ))
 const searchLabel = computed(() => {
-  if (props.section === 'docs') return 'Search docs, blog, help...'
-  if (props.section === 'blog') return 'Search blog, docs, help...'
-  return 'Search Blawby'
+  if (props.section === 'docs') return t('cms.search_docs_blog_help')
+  if (props.section === 'blog') return t('cms.search_blog_docs_help')
+  return t('cms.search_blawby')
 })
 
 function isActiveRoute(to: string) {
-  return route.path === to || route.path.startsWith(`${to}/`)
+  const path = localePath(to)
+  return route.path === path || route.path.startsWith(`${path}/`)
 }
 
 function close() {

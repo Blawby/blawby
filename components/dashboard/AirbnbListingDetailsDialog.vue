@@ -4,28 +4,29 @@
     checklist sends them with the listing when its sync starts. Nothing is
     saved until then.
   -->
-  <DashboardListItemDialog :title="listing.title" save-label="Done" :save-disabled="!complete" @update:open="open => { if (!open) emit('close', null) }" @save="done">
+  <DashboardListItemDialog :title="listing.title" :save-label="$t('cms.done')" :save-disabled="!complete" @update:open="open => { if (!open) emit('close', null) }" @save="done">
     <div class="space-y-1 text-sm text-muted">
       <p v-if="listing.subtitle">{{ listing.subtitle }}</p>
-      <p>{{ details.max_guests }} guests · {{ details.nightly_rate }} {{ details.currency }} / night</p>
+      <p>{{ $t('cms.value_1_guests_value_2_value_3_night', { value_1: details.max_guests, value_2: details.nightly_rate, value_3: details.currency }) }}</p>
     </div>
-    <p class="text-sm text-muted">Airbnb didn’t include these details. Add them once; they’re saved when this listing starts syncing.</p>
+    <p class="text-sm text-muted">{{ $t('cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved') }}</p>
 
     <section v-for="group in groups" :key="group.title" class="space-y-4">
       <h3 class="text-base font-semibold text-highlighted">{{ group.title }}</h3>
       <UFormField v-for="field in group.fields" :key="field" :label="DETAIL_FIELD_TITLES[field]">
-        <USelectMenu v-if="field === 'timezone'" v-model="values.timezone" :items="timezones" value-key="value" placeholder="Choose" class="w-full" />
+        <USelectMenu v-if="field === 'timezone'" v-model="values.timezone" :items="timezones" value-key="value" :placeholder="$t('cms.choose')" class="w-full" />
+        <USelect v-else-if="field === 'assigned_member_id'" v-model="values.assigned_member_id" :items="memberOptions" :placeholder="$t('cms.choose_a_team_member')" class="w-full" />
         <UInput v-else v-model="values[field]" :type="field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'" :autocapitalize="field === 'email' ? 'none' : field === 'country' ? 'characters' : 'words'" class="w-full" />
       </UFormField>
     </section>
 
     <section class="space-y-2">
-      <h3 class="text-base font-semibold text-highlighted">Check-in and checkout</h3>
+      <h3 class="text-base font-semibold text-highlighted">{{ $t('cms.check_in_and_checkout') }}</h3>
       <template v-if="stayTimes">
         <p class="text-base text-highlighted">{{ stayTimes }}</p>
-        <p class="text-sm text-muted">From Airbnb. Change them on Airbnb and they’ll follow.</p>
+        <p class="text-sm text-muted">{{ $t('cms.from_airbnb_change_them_on_airbnb_and_they_ll_follow') }}</p>
       </template>
-      <UAlert v-else color="warning" variant="soft" icon="i-lucide-circle-alert" description="Airbnb has not provided all arrival and departure times. They will stay unset." />
+      <UAlert v-else color="warning" variant="soft" icon="i-lucide-circle-alert" :description="$t('cms.airbnb_has_not_provided_all_arrival_and_departure_times_they_will_stay')" />
     </section>
   </DashboardListItemDialog>
 </template>
@@ -34,6 +35,8 @@
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import { DETAIL_FIELD_TITLES, type DetailField } from '~/shared/airbnb-import'
 import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+const { t } = useI18n()
+
 
 /** GET …/airbnb/listings/:listingId, the part the form reads. */
 export interface AirbnbListingDetails {
@@ -49,6 +52,8 @@ export interface AirbnbListingDetails {
 const props = defineProps<{
   listing: { title: string; subtitle: string | null }
   details: AirbnbListingDetails
+  /** The business's members, from the workspace read: Airbnb never says who looks after a home. */
+  memberOptions: Array<{ value: string; label: string }>
   /** What the host entered before, when they come back to change it. */
   entered: Record<string, string>
 }>()
@@ -67,9 +72,11 @@ watch(() => [props.details, props.entered] as const, ([details, entered]) => {
 
 const LOCATION_FIELDS: DetailField[] = ['country', 'state', 'city', 'address', 'zipCode', 'timezone']
 const CONTACT_FIELDS: DetailField[] = ['email', 'phone']
+const TEAM_FIELDS: DetailField[] = ['assigned_member_id']
 const groups = computed(() => [
-  { title: 'Location', fields: LOCATION_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
-  { title: 'Contact', fields: CONTACT_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
+  { get title() { return t('cms.location') }, fields: LOCATION_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
+  { get title() { return t('cms.contact') }, fields: CONTACT_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
+  { get title() { return t('cms.team') }, fields: TEAM_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
 ].filter(group => group.fields.length))
 
 const timezones = TIMEZONE_OPTIONS.map(zone => ({ value: zone, label: timezoneLabel(zone) }))

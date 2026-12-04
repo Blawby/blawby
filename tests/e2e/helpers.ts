@@ -1,4 +1,5 @@
 import { expect, test, type Frame, type Page, type Request, type Response } from '@playwright/test'
+import { isNonProductionHost } from '../../server/utils/tenant-hosts'
 import { isDocumentOnlyPublicPath } from '../../shared/public-locale-routes'
 import { splitLocalePrefix } from '../../utils/tenant-locale-path'
 
@@ -12,7 +13,7 @@ interface ZarazConsentApi {
 // x-preview-tenant — causing ERR_BLOCKED_BY_ORB and CORS failures.
 export async function openTenantPage(page: Page, url: string, headers: Record<string, string>) {
   const { origin, hostname } = new URL(url)
-  const usesZarazConsent = !['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname)
+  const usesZarazConsent = hostname !== '[::1]' && !isNonProductionHost(hostname)
   if (Object.keys(headers).length) {
     await page.route(`${origin}/**`, async (route) => {
       await route.continue({ headers: { ...route.request().headers(), ...headers } })
@@ -56,7 +57,7 @@ export async function openTenantPage(page: Page, url: string, headers: Record<st
     const response = await page.goto(url, { waitUntil: 'load' })
     stage = 'consent'
     report('loaded')
-    // Zaraz must be ready before a deployed page can present or honor a choice.
+    // Production uses Zaraz for consent. Staging has no Zaraz zone.
     if (usesZarazConsent) {
       await page.waitForFunction(() => {
         const consent = (window as Window & { zaraz?: { consent?: ZarazConsentApi } }).zaraz?.consent

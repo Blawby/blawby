@@ -4,7 +4,7 @@
     color="error"
     variant="soft"
     icon="i-lucide-triangle-alert"
-    title="Article could not be loaded"
+    :title="$t('cms.article_could_not_be_loaded')"
     :description="loadError"
   />
 
@@ -44,6 +44,8 @@ import type { BlogEditorBlock, BlogPost } from '~/lib/components/workspace/blog/
 import { blankBlogLocalizedText, blogLocalizedTextFields, writeBlogLocalizedText, type BlogLocalizedFieldPath } from '~/utils/blog-editor'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { getErrorMessage, isNotFoundError } from '~/utils/errors'
+const { t } = useI18n()
+
 
 // One post. Rendered by `blog.vue`, which owns the frame — this level draws its
 // own panel and navbar because it is the outermost level on screen.
@@ -51,7 +53,7 @@ const route = useRoute()
 const orgSlug = route.params.org_slug as string
 const organizationId = useDashboardOrganizationId()
 const postId = String(route.params.post_id || '')
-if (!postId) throw createError({ statusCode: 400, statusMessage: 'Post ID is required' })
+if (!postId) throw createError({ statusCode: 400, get statusMessage() { return t('cms.post_id_is_required') } })
 
 const organizationLocalizationSettingsPath = `/dashboard/${orgSlug}/website/preferences/localization`
 const level = useRouteLevel()
@@ -60,7 +62,7 @@ const repository = tenantBlogRepository({ organizationId, orgSlug })
 
 // New articles use the same writing canvas; only saved articles have metadata leaves.
 watchEffect(() => {
-  if (isNew && level.child.value) showError(createError({ statusCode: 404, statusMessage: 'Page not found' }))
+  if (isNew && level.child.value) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.page_not_found') } }))
 })
 
 const realtime = useDashboardInvalidations()
@@ -86,11 +88,11 @@ function applyPost(post: BlogPost) {
 // surface shows, because the post may well still exist.
 watchEffect(() => {
   if (postError.value && isNotFoundError(postError.value)) {
-    showError(createError({ statusCode: 404, statusMessage: 'Article not found' }))
+    showError(createError({ statusCode: 404, get statusMessage() { return t('cms.article_not_found') } }))
   }
 })
 const loadError = computed(() => (postError.value && !isNotFoundError(postError.value)
-  ? getErrorMessage(postError.value, 'Failed to load this article')
+  ? getErrorMessage(postError.value, t('cms.failed_to_load_this_article'))
   : null))
 
 const dashboardApi = useDashboardApi()
@@ -115,14 +117,14 @@ function blogBlockFieldKey(blockIndex: number, path: BlogLocalizedFieldPath): st
 
 function blogLocalizationFields(post: BlogPost) {
   const fields: Array<{ key: string; label: string; source: string | null | undefined; multiline?: boolean; rows?: number }> = [
-    { key: 'title', label: 'Title', source: post.title },
-    { key: 'summary', label: 'Excerpt', source: post.excerpt, multiline: true, rows: 4 },
+    { key: 'title', get label() { return t('cms.title') }, source: post.title },
+    { key: 'summary', get label() { return t('cms.excerpt') }, source: post.excerpt, multiline: true, rows: 4 },
   ]
   post.content_document?.blocks.forEach((block, blockIndex) => {
     blogLocalizedTextFields(block).forEach((field) => {
       fields.push({
         key: blogBlockFieldKey(blockIndex, field.path),
-        label: `Article ${blockIndex + 1} · ${field.label}`,
+        get label() { return t('cms.article_value_1_value_2', { value_1: blockIndex + 1, value_2: field.label }) },
         source: field.value,
         multiline: true,
         rows: field.rows,
@@ -133,7 +135,7 @@ function blogLocalizationFields(post: BlogPost) {
 }
 
 function blankTranslationBlocks(post: BlogPost): BlogEditorBlock[] {
-  if (!post.content_document) throw new Error('Blog content document is missing')
+  if (!post.content_document) throw new Error(t('cms.blog_content_document_is_missing'))
   return post.content_document.blocks.map(blankBlogLocalizedText)
 }
 
@@ -166,16 +168,16 @@ async function loadBlogLocalization(locale: string, sourcePost: BlogPost): Promi
 
 async function saveBlogLocalization(locale: string, submitted: Record<string, unknown>, sourcePost: BlogPost): Promise<void> {
   const state = blogLocalizationState
-  if (!state || state.locale !== locale) throw new Error('Choose the language again before saving.')
+  if (!state || state.locale !== locale) throw new Error(t('cms.choose_the_language_again_before_saving'))
   const blocks = structuredClone(state.blocks)
-  if (!sourcePost.content_document) throw new Error('Blog content document is missing')
+  if (!sourcePost.content_document) throw new Error(t('cms.blog_content_document_is_missing'))
   sourcePost.content_document.blocks.forEach((source, blockIndex) => {
     const translated = blocks[blockIndex]
-    if (!translated) throw new Error('The translated article structure is incomplete.')
+    if (!translated) throw new Error(t('cms.the_translated_article_structure_is_incomplete'))
     blogLocalizedTextFields(source).forEach((field) => {
       const value = submitted[blogBlockFieldKey(blockIndex, field.path)]
       if (field.value.trim() && (typeof value !== 'string' || !value.trim())) {
-        throw new Error(`Translate ${field.label.toLowerCase()} in article section ${blockIndex + 1} before saving.`)
+        throw new Error(t('cms.translate_value_1_in_article_section_value_2_before_saving', { value_1: field.label.toLowerCase(), value_2: blockIndex + 1 }))
       }
       if (typeof value === 'string') writeBlogLocalizedText(translated.data, field.path, value)
     })

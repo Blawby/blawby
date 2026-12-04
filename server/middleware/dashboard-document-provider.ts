@@ -86,7 +86,7 @@ export default defineHandler(event => {
           case '/api/dashboard/agenda':
             return readDashboardAgenda(event, query, orgSlug)
           case '/api/dashboard/bookings/calendar':
-            if (query.view === 'scope') return readCalendarPlacePresence(event, orgSlug)
+            if (query.view === 'scope') return readCalendarPlacePresence(event, query, orgSlug)
             if (query.unit !== 'nights' && query.unit !== 'slot') throw new HTTPError({ statusCode: 400, message: 'Calendar unit is required' })
             return dashboardBookingCalendar(event, query, orgSlug)
           case '/api/dashboard/stay-homes':

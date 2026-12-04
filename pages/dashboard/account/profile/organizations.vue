@@ -5,15 +5,15 @@
     Deleting is the list's own edit state, offered on the rows Better Auth lets
     this account delete; a new organization starts here.
   -->
-  <DashboardIndexPanel id="account-organizations" title="Organizations">
-    <UAlert v-if="marksError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(marksError, 'Organization details could not be loaded.')">
-      <template #actions><UButton color="error" variant="soft" size="xs" @click="() => refreshOrganizations()">Retry</UButton></template>
+  <DashboardIndexPanel id="account-organizations" :title="$t('cms.organizations')">
+    <UAlert v-if="marksError" class="mb-6" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="getErrorMessage(marksError, $t('cms.organization_details_could_not_be_loaded'))">
+      <template #actions><UButton color="error" variant="soft" size="xs" @click="() => refreshOrganizations()">{{ $t('cms.retry') }}</UButton></template>
     </UAlert>
     <DashboardListEditor v-if="marksData"
       v-model:editing="editing"
-      title="Organizations"
+      :title="$t('cms.organizations')"
       :items="items"
-      empty-title="No organizations yet"
+      :empty-title="$t('cms.no_organizations_yet')"
       empty-illustration="/images/empty-states/homes.webp"
       :add-label="createAction?.label"
       :addable="Boolean(createAction && !resumeAction)"
@@ -48,9 +48,11 @@
 import DashboardListEditor from '~/components/dashboard/DashboardListEditor.vue'
 import { dashboardScopeHeaderModelKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
 import { organizationRoleLabel } from '~/utils/organization-access'
-import { getVerticalLabel } from '~/utils/vertical-copy'
 import { WEBSITE_ONBOARDING_PATH, type WebsiteSetupAction } from '~/shared/onboarding-flow'
 import { onboardingLink } from '~/composables/useOnboardingFlow'
+import { localizeWorkspaceLabel } from '~/utils/workspace-description'
+const { locale: registryLocale } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -60,10 +62,10 @@ const model = inject(dashboardScopeHeaderModelKey)!
 const editing = ref(false)
 const organizations = computed(() => model.value.peers.filter((peer): peer is typeof peer & { id: string } => Boolean(peer.id) && marks.value.has(peer.id!)).map(peer => ({...peer,label:marks.value.get(peer.id)!.name})))
 // Each organization's mark, as Airbnb's listing rows carry their picture, and what it is to this account: `Vacation rental · Owner`.
-type OrganizationMark = { id: string; name: string; image_url: string | null; vertical: string; role: string; can_delete: boolean }
+type OrganizationMark = { id: string; name: string; image_url: string | null; workspace: { label: string }; role: string; can_delete: boolean }
 type WorkspaceScreen = { organizations: OrganizationMark[]; website_setup_action: WebsiteSetupAction | null }
 const isOrganizationList = (value: unknown): value is WorkspaceScreen => isRecord(value) && Array.isArray(value.organizations)
-  && value.organizations.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.name === 'string' && (row.image_url === null || typeof row.image_url === 'string') && typeof row.vertical === 'string' && typeof row.role === 'string' && typeof row.can_delete === 'boolean')
+  && value.organizations.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.name === 'string' && (row.image_url === null || typeof row.image_url === 'string') && isRecord(row.workspace) && typeof row.workspace.label === 'string' && typeof row.role === 'string' && typeof row.can_delete === 'boolean')
   && (value.website_setup_action === null || isRecord(value.website_setup_action) && typeof value.website_setup_action.label === 'string' && value.website_setup_action.to === WEBSITE_ONBOARDING_PATH && (value.website_setup_action.kind === 'create' || value.website_setup_action.kind === 'resume'))
 const {data:marksData,error:marksError,refresh:refreshOrganizations} = await useAsyncData('account-organizations',()=>applicationFetch<WorkspaceScreen>('/api/account/organizations',{query:{view:'workspaces'},validate:isOrganizationList}))
 const deletable = computed(()=>new Set(marksData.value?.organizations.filter(row=>row.can_delete).map(row=>row.id) ?? []))
@@ -84,7 +86,7 @@ const createAction = computed(() => {
 })
 
 function describe(mark: OrganizationMark | undefined) {
-  return mark ? `${getVerticalLabel(mark.vertical)} · ${organizationRoleLabel(mark.role)}` : null
+  return mark ? `${localizeWorkspaceLabel(mark.workspace.label, registryLocale.value)} · ${organizationRoleLabel(mark.role, registryLocale.value)}` : null
 }
 
 type Row = (typeof items.value)[number]

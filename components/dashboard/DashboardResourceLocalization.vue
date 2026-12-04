@@ -1,10 +1,10 @@
 <template>
-  <UTooltip v-if="!rowTrigger" text="Translations">
+  <UTooltip v-if="!rowTrigger" :text="$t('cms.translations')">
     <UButton
       color="neutral"
       variant="ghost"
       icon="i-lucide-languages"
-      aria-label="Translations"
+      :aria-label="$t('cms.translations')"
       :to="modePath"
       :disabled="disabled || !resourceId"
       class="size-10 rounded-full"
@@ -14,27 +14,27 @@
 
   <UModal
     v-model:open="modalOpen"
-    :title="`Translate ${resourceLabel}`"
-    :description="sourceLanguage ? `${sourceLanguage} is the source language.` : undefined"
+    :title="$t('cms.translate_value_1', { value_1: resourceLabel })"
+    :description="sourceLanguage ? $t('cms.value_1_is_the_source_language', { value_1: sourceLanguage }) : undefined"
     :dismissible="!saving"
     :ui="{ content: 'max-w-3xl' }"
   >
     <template #body>
       <div class="space-y-6">
-        <UFormField label="Language">
+        <UFormField :label="$t('cms.language')">
           <USelect
             v-model="selectedLocale"
             :items="localeOptions"
-            placeholder="Choose a language"
+            :placeholder="$t('cms.choose_a_language')"
             class="w-full"
-            aria-label="Translation language"
+            :aria-label="$t('cms.translation_language')"
             :disabled="loadingLanguages || saving"
             data-testid="localize-language"
           />
         </UFormField>
-        <p v-if="localeOptions.find(option => option.value === locale)?.status === 'disabled'" class="text-sm text-muted" data-testid="translation-publication-state">Not published. Saving this translation keeps the language private.</p>
+        <p v-if="localeOptions.find(option => option.value === locale)?.status === 'disabled'" class="text-sm text-muted" data-testid="translation-publication-state">{{ $t('cms.not_published_saving_this_translation_keeps_the_language_private') }}</p>
 
-        <DashboardContentLoading v-if="loadingLanguages" label="Loading languages" />
+        <DashboardContentLoading v-if="loadingLanguages" :label="$t('cms.loading_languages')" />
         <UAlert
           v-else-if="languageError"
           color="error"
@@ -43,12 +43,12 @@
           :description="languageError"
         />
         <div v-else-if="localeOptions.length === 0" class="space-y-3">
-          <p class="text-sm text-muted">Add another language in Languages before translating this content.</p>
-          <UButton v-if="languageSettingsPath" color="neutral" variant="soft" label="Manage languages" :to="languageSettingsPath" />
+          <p class="text-sm text-muted">{{ $t('cms.add_another_language_in_languages_before_translating_this_content') }}</p>
+          <UButton v-if="languageSettingsPath" color="neutral" variant="soft" :label="$t('cms.manage_languages')" :to="languageSettingsPath" />
         </div>
 
         <template v-else-if="locale">
-          <DashboardContentLoading v-if="loading" label="Loading translation" />
+          <DashboardContentLoading v-if="loading" :label="$t('cms.loading_translation')" />
           <template v-else-if="loaded">
             <UFormField
               v-for="field in fields"
@@ -62,7 +62,7 @@
                   autoresize
                   variant="none"
                   :ui="{ base: 'px-0 py-2' }"
-                  :placeholder="field.kind === 'string-list' ? 'One item per line' : undefined"
+                  :placeholder="field.kind === 'string-list' ? $t('cms.one_item_per_line') : undefined"
                   class="w-full"
                   :disabled="saving"
                   :data-testid="`localize-field-${field.key}`"
@@ -75,22 +75,22 @@
                   :data-testid="`localize-field-${field.key}`"
                 />
                 <details class="mt-3 text-sm">
-                  <summary class="cursor-pointer text-muted">View {{ sourceLanguage }} text</summary>
+                  <summary class="cursor-pointer text-muted">{{ $t('cms.view_value_1_text', { value_1: sourceLanguage }) }}</summary>
                   <p class="mt-2 whitespace-pre-wrap text-highlighted">{{ sourceText(field) }}</p>
                 </details>
             </UFormField>
           </template>
         </template>
         <UAlert v-if="editorError" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="editorError" />
-        <UButton v-if="editorError && locale" label="Use saved translation" color="neutral" variant="outline" :disabled="saving || loading" @click="load" />
+        <UButton v-if="editorError && locale" :label="$t('cms.use_saved_translation')" color="neutral" variant="outline" :disabled="saving || loading" @click="load" />
       </div>
     </template>
 
     <template #footer>
       <div class="flex w-full justify-end gap-3">
-        <UButton color="neutral" variant="ghost" label="Cancel" :disabled="saving" @click="requestClose" />
+        <UButton color="neutral" variant="ghost" :label="$t('cms.cancel')" :disabled="saving" @click="requestClose" />
         <UButton
-          label="Save"
+          :label="$t('cms.save')"
           :loading="saving"
           :disabled="!locale || loading || loadingLanguages || !loaded || !dirty || Boolean(languageError)"
           data-testid="localize-save"
@@ -104,6 +104,8 @@
 <script setup lang="ts">
 import { getErrorMessage } from '~/utils/errors'
 import { isNavigationFailure } from 'vue-router'
+const { t } = useI18n()
+
 
 interface LocalizationField {
   key: string
@@ -181,7 +183,7 @@ async function close() {
     const result = await navigateTo({ path: route.path, query: { ...route.query, editMode: undefined, locale: undefined }, hash: route.hash })
     if (isNavigationFailure(result)) throw result
   } catch (error) {
-    editorError.value = getErrorMessage(error, 'The translation editor could not be closed')
+    editorError.value = getErrorMessage(error, t('cms.the_translation_editor_could_not_be_closed'))
   }
 }
 
@@ -200,7 +202,7 @@ const selectedLocale = computed({
       const result = await navigateTo({ path: route.path, query: { ...route.query, locale: value }, hash: route.hash }, { replace: true })
       if (isNavigationFailure(result)) throw result
     } catch (error) {
-      editorError.value = getErrorMessage(error, 'The language could not be changed')
+      editorError.value = getErrorMessage(error, t('cms.the_language_could_not_be_changed'))
     }
   },
 })
@@ -253,7 +255,7 @@ function serializedValues(): Record<string, unknown> {
   const values: Record<string, unknown> = props.saveValues ? {} : structuredClone(loadedValues)
   for (const field of props.fields) {
     const rawValue = draft[field.key]
-    if (rawValue === undefined) throw new Error(`Translation field ${field.key} is unavailable.`)
+    if (rawValue === undefined) throw new Error(t('cms.translation_field_value_1_is_unavailable', { value_1: field.key }))
     const text = rawValue.trim()
     if (props.saveValues && !text && rawValue === baseline.value[field.key]) continue
     if (!props.saveValues && rawValue === baseline.value[field.key]) continue
@@ -297,14 +299,14 @@ async function loadLanguages(): Promise<void> {
       { validate: isLanguagesResponse },
     )
     const sources = response.languages.filter(item => Boolean(item.is_source) && item.status === 'published')
-    if (sources.length !== 1) throw new Error('The organization source language is not configured correctly.')
-    if (!sources[0]!.label) throw new Error('The source language is missing its display name.')
+    if (sources.length !== 1) throw new Error(t('cms.the_organization_source_language_is_not_configured_correctly'))
+    if (!sources[0]!.label) throw new Error(t('cms.the_source_language_is_missing_its_display_name'))
     sourceLanguage.value = sources[0]!.label
     const secondaryLanguages = response.languages.filter(item => !item.is_source)
-    if (secondaryLanguages.some(item => !item.label)) throw new Error('An added language is missing its display name.')
-    localeOptions.value = secondaryLanguages.map(item => ({ label: `${item.label}${item.status === 'published' ? '' : ' · Not published'}`, value: item.locale, status: item.status }))
+    if (secondaryLanguages.some(item => !item.label)) throw new Error(t('cms.an_added_language_is_missing_its_display_name'))
+    localeOptions.value = secondaryLanguages.map(item => ({ get label() { return `${item.label}${item.status === 'published' ? '' : t('cms.not_published_ec3772')}` }, value: item.locale, status: item.status }))
   } catch (cause) {
-    languageError.value = getErrorMessage(cause, 'Failed to load organization languages')
+    languageError.value = getErrorMessage(cause, t('cms.failed_to_load_organization_languages'))
   } finally {
     loadingLanguages.value = false
   }
@@ -322,7 +324,7 @@ async function load(): Promise<void> {
   loaded.value = false
   if (!requestedLocale || loadingLanguages.value || languageError.value) return
   if (!localeOptions.value.some(option => option.value === requestedLocale)) {
-    editorError.value = `The requested ${requestedLocale} language has not been added to this organization.`
+    editorError.value = t('cms.the_requested_value_1_language_has_not_been_added_to_this_organization', { value_1: requestedLocale })
     return
   }
   loading.value = true
@@ -334,7 +336,7 @@ async function load(): Promise<void> {
     const values = props.loadValues ? await props.loadValues(requestedLocale)
       : props.resourceType === 'content_document' ? response!.localization : response!.localization.values
     if (generation !== requestGeneration || locale.value !== requestedLocale || !open.value) return
-    if (!isRecord(values)) throw new Error('Localized values are unavailable.')
+    if (!isRecord(values)) throw new Error(t('cms.localized_values_are_unavailable'))
     if (response && typeof response.localization.updated_at === 'string') {
       documentRevision = { locale: requestedLocale, updatedAt: response.localization.updated_at }
     }
@@ -344,7 +346,7 @@ async function load(): Promise<void> {
     if (generation !== requestGeneration || locale.value !== requestedLocale || !open.value) return
     const statusCode = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : null
     if (statusCode === 404) loaded.value = true
-    else editorError.value = getErrorMessage(cause, 'Failed to load translation')
+    else editorError.value = getErrorMessage(cause, t('cms.failed_to_load_translation'))
   } finally {
     if (generation === requestGeneration && locale.value === requestedLocale) loading.value = false
   }
@@ -376,7 +378,7 @@ async function save(): Promise<void> {
     markDraftClean()
     await close()
   } catch (cause) {
-    editorError.value = getErrorMessage(cause, 'Failed to save translation')
+    editorError.value = getErrorMessage(cause, t('cms.failed_to_save_translation'))
   } finally {
     saving.value = false
   }

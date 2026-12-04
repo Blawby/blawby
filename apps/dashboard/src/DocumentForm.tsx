@@ -1,0 +1,125 @@
+import React, { useLayoutEffect, useState, useRef } from 'react'
+import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, TextInput, View, useColorScheme } from 'react-native'
+import { Picker } from '@react-native-picker/picker'
+import { taskFormSchema, type TaskForm, type TaskFormField } from '../../../shared/task-form'
+import type { DashboardHost } from './host'
+import { newRequestId } from './requestId'
+
+function visible(f: TaskFormField, values: Record<string, string>) {
+  return f.visible_when?.every(rule => rule.values.includes(values[rule.field] ?? '')) ?? true
+}
+function formBody(doc: TaskForm, values: Record<string, string>, id: string) {
+  const body: Record<string, unknown> = { ...doc.form.body, [doc.form.idempotency_key]: id }
+  for (const field of doc.fields.filter(f => visible(f, values))) {
+    const raw = values[field.key] ?? ''
+    const value = field.trim ? raw.trim() : raw
+    if (!value && !field.optional) throw new Error(field.label)
+    if (field.choices) {
+      const choice = field.choices.find(option => option.value === value)
+      if (!choice && value) throw new Error(field.label)
+      Object.assign(body, choice?.body)
+    } else if (field.submit) {
+      let result: string | null = value
+      if (!value && field.empty_as_null) result = null
+      else if (field.submit.format === 'local_end_of_day') {
+        const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+        if (!parts) throw new Error(field.label)
+        const date = new Date(+parts[1]!, +parts[2]! - 1, +parts[3]!, 23, 59, 59, 999)
+        if (date.getFullYear() !== +parts[1]! || date.getMonth() !== +parts[2]! - 1 || date.getDate() !== +parts[3]!) throw new Error(field.label)
+        result = date.toISOString()
+      }
+      body[field.submit.key] = result
+    }
+  }
+  return body
+}
+function recordId(payload: unknown, key: string) {
+  const row = payload && typeof payload === 'object' && (payload as Record<string, unknown>)[key]
+  if (!row || typeof row !== 'object' || !('id' in row) || typeof row.id !== 'string' || !row.id) throw new Error('The server did not identify the saved record')
+  return row.id
+}
+export function DocumentForm({ host, endpoint, close, colorScheme }: {
+  colorScheme?: 'light' | 'dark'; host: DashboardHost; endpoint: string; close(path?: string, saved?: boolean): Promise<void>
+}) {
+  const [doc, setDoc] = useState<TaskForm>()
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [failure, setFailure] = useState('')
+  const [busy, setBusy] = useState(false)
+  const locked = useRef(false)
+  const [identifier] = useState(newRequestId)
+  const savedId = useRef<string | undefined>(undefined)
+  const activeRead = useRef<AbortSignal | undefined>(undefined)
+  const systemScheme = useColorScheme()
+  const scheme = colorScheme ?? systemScheme
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    activeRead.current = controller.signal
+    host.request(endpoint, 'GET', undefined, controller.signal).then(value => {
+      if (controller.signal.aborted) return
+      const form = taskFormSchema.parse(value)
+      setValues(Object.fromEntries(form.fields.map(field => [field.key, field.value])))
+      setDoc(form)
+    }).catch(cause => { if (!controller.signal.aborted) setFailure(String(cause)) })
+    return () => controller.abort()
+  }, [host, endpoint])
+  async function save() {
+    const signal = activeRead.current
+    if (!doc || locked.current || !signal || signal.aborted) return
+    locked.current = true
+    setBusy(true)
+    setFailure('')
+    try {
+      const { form } = doc
+      if (!savedId.current) {
+        const saved = await host.request(form.path, form.method, formBody(doc, values, identifier))
+        savedId.current = recordId(saved, form.record_key)
+      }
+      if (signal.aborted) return
+      const read = await host.request(form.readback_path_template.replace('{record_id}', encodeURIComponent(savedId.current)), 'GET', undefined, signal)
+      if (signal.aborted) return
+      if (recordId(read, form.record_key) !== savedId.current) throw new Error(form.error)
+      await close(form.return_to, true)
+    } catch (cause) {
+      if (!signal.aborted) setFailure(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      locked.current = false
+      if (!signal.aborted) setBusy(false)
+    }
+  }
+  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const color = ink?.text
+  async function cancel() {
+    if (locked.current) return
+    locked.current = true
+    setBusy(true)
+    try { await close(doc?.form.return_to) }
+    catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)) }
+    finally { locked.current = false; setBusy(false) }
+  }
+  return <Modal visible accessibilityLabel={doc?.title} animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: ink?.background }} contentContainerStyle={{ padding: 24, gap: 16 }}>
+      {doc ? <><Text accessibilityRole="header" style={{ color, fontSize: 24, fontWeight: '600' }}>{doc.title}</Text>
+        {doc.fields.filter(f => visible(f, values)).map(field => <View key={field.key} style={{ gap: 6 }}>
+          <Text style={{ color }}>{field.label}</Text>
+          {field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy || Boolean(savedId.current)}
+            value={values[field.key] === 'true'} onValueChange={on => setValues(v => ({ ...v, [field.key]: String(on) }))} />
+            : field.choices && (busy || savedId.current) ? <Text style={{ color }}>
+              {field.choices.find(choice => choice.value === values[field.key])?.label ?? field.placeholder}
+            </Text>
+            : field.choices ? <Picker accessibilityLabel={field.label} selectedValue={values[field.key]}
+              style={{ color }} onValueChange={value => setValues(v => ({ ...v, [field.key]: String(value) }))}>
+              {field.placeholder && !field.choices.some(c => c.value === '') && <Picker.Item label={field.placeholder} value="" />}
+              {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}
+            </Picker> : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder ?? (field.kind === 'date' ? 'YYYY-MM-DD' : undefined)}
+            placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
+            multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}
+            style={{ color, borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />}
+        </View>)}
+        <Pressable testID="task-create-submit" accessibilityRole="button" disabled={busy} onPress={save} style={{ padding: 14, backgroundColor: color, borderRadius: 8 }}>
+          <Text style={{ color: ink?.background }}>{doc.save_label}</Text></Pressable>
+      </> : !failure && <ActivityIndicator />}
+      {failure ? <Text accessibilityRole="alert" style={{ color }}>{failure}</Text> : null}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={cancel}><Text style={{ color }}>{doc?.cancel_label ?? '×'}</Text></Pressable>
+    </ScrollView>
+  </Modal>
+}

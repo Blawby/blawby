@@ -8,5 +8,8 @@
 </template>
 
 <script setup lang="ts">
-withDefaults(defineProps<{ label?: string }>(), { label: 'Loading' })
+const props = withDefaults(defineProps<{ label?: string }>(), {})
+const { t } = useI18n()
+const label = computed(() => props.label === undefined ? t('cms.loading') : props.label)
+
 </script>

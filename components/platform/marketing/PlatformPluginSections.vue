@@ -1,5 +1,5 @@
 <template>
-  <section :id="block.id" class="kc-mcp-connect" data-parity-section="connect">
+  <section class="kc-mcp-connect" data-parity-section="connect">
     <div class="kc-mcp-connect__inner">
       <div class="kc-mcp-connect__heading">
         <h2>{{ title }}</h2>
@@ -12,12 +12,12 @@
           <TenantPageMarkdown :content="step.text" class="kc-mcp-connect__body" />
           <div v-if="stepUrl(step)" class="kc-mcp-connect__endpoint">
             <code>{{ stepUrl(step) }}</code>
-            <button type="button" aria-label="Copy MCP server URL" @click="copy(stepUrl(step)!)">
+            <button type="button" :aria-label="$t('cms.copy_mcp_server_url')" @click="copy(stepUrl(step)!)">
               <PlatformIcon :name="copyFailed ? 'x' : copied ? 'check' : 'clipboard'" class="size-4" />
             </button>
           </div>
-          <p v-if="copyFailed && stepUrl(step)" class="kc-mcp-connect__status" role="status">Your browser blocked the clipboard — select the URL above and copy it.</p>
-          <p v-else-if="copied && stepUrl(step)" class="kc-mcp-connect__status" role="status">MCP server URL copied.</p>
+          <p v-if="copyFailed && stepUrl(step)" class="kc-mcp-connect__status" role="status">{{ $t('cms.your_browser_blocked_the_clipboard_select_the_url_above_and_copy_it') }}</p>
+          <p v-else-if="copied && stepUrl(step)" class="kc-mcp-connect__status" role="status">{{ $t('cms.mcp_server_url_copied') }}</p>
         </li>
       </ol>
       <slot />

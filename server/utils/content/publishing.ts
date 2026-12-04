@@ -4,6 +4,7 @@ import { HTTPError } from 'nitro';
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import {
+  assertRepresentationCountQuery,
   contentBlockMediaQuery,
   contentBlocksQuery,
   contentBlocksWithMedia,
@@ -28,6 +29,7 @@ import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-re
 import { slugifyTitle } from '~/utils/post-slugs'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
+import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { normalizeBlogSlug } from '~/utils/blog-editor'
 import { creationDedupeKey, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
@@ -864,7 +866,9 @@ export async function updateBlogPost(
   const { article: current, document, rawBlocks, blocks } = snapshot
   const postId = document.id
   if (document.organization_id !== organizationId || (postId !== postIdOrSlug && current.slug !== postIdOrSlug)) notFound('Post not found')
-  if (input.slug !== undefined && input.slug !== current.slug) badRequest('An article keeps its saved slug')
+  if (input.slug === null) badRequest('slug cannot be blank')
+  const nextSlug = input.slug !== undefined ? normalizeBlogSlug(input.slug, '') : current.slug
+  if (!nextSlug) badRequest('slug cannot be blank')
   if (input.content_blocks !== undefined && !input.updated_at) badRequest('updated_at is required with content_blocks')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer' })
@@ -898,6 +902,7 @@ export async function updateBlogPost(
     if (!input.title.trim()) badRequest('title cannot be blank')
     if (input.title !== current.title) { changes.title = input.title; changedFields.push('title') }
   }
+  if (nextSlug !== current.slug) { changes.slug = nextSlug; changedFields.push('slug') }
   for (const field of ['seo_keywords', 'visibility'] as const) {
     if (input[field] !== undefined && input[field] !== current[field]) { changes[field] = input[field]; changedFields.push(field) }
   }
@@ -906,6 +911,29 @@ export async function updateBlogPost(
   if (input.category_id !== undefined && input.category_id !== current.category_id) changedFields.push('category_id')
   if (blocksChanged) changedFields.push('content_blocks')
   const changed = changedFields.length > 0
+  const pathChanged = nextSlug !== current.slug || effectiveCollection !== articleCollectionOf(current.collection)
+  const routeQueries: BatchQuery[] = []
+  if (pathChanged) {
+    const oldArticlePath = tenantBlogPostPath(current.slug, articleCollectionOf(current.collection))
+    const newArticlePath = tenantBlogPostPath(nextSlug, effectiveCollection)
+    const representations = await queryAll<{ id: string; locale: string }>(db,
+      "SELECT id, locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
+      [organizationId, postId])
+    routeQueries.push(assertRepresentationCountQuery(postId, now, representations.length))
+    for (const rep of representations) {
+      routeQueries.push({
+        query: 'UPDATE content_documents SET slug = ?, path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
+        params: [nextSlug, newArticlePath, now, actorId, rep.id, organizationId],
+      })
+    }
+    if (current.status === 'published') {
+      const pairs: SlugRenamePair[] = [
+        { locale: document.locale, oldPath: oldArticlePath, newPath: newArticlePath },
+        ...representations.map(rep => ({ locale: rep.locale, oldPath: `/${rep.locale}${oldArticlePath}`, newPath: `/${rep.locale}${newArticlePath}` })),
+      ]
+      routeQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
+    }
+  }
   try {
     if (changed) {
       changes.updated_by = actorId
@@ -913,6 +941,7 @@ export async function updateBlogPost(
         updated_at: input.updated_at ?? document.updated_at, blocks: blocksChanged ? normalizedBlocks : undefined, changes,
         additionalQueriesAfter: [...placementQueries,
           ...(changedFields.includes('category_id') ? categoryMembership : []),
+          ...routeQueries,
           organizationEventQuery({ organizationId, actorId, eventType: 'article.updated', entityType: 'article', entityId: postId,
             beforeState: { updated_at: current.updated_at },
             metadata: { changed_fields: changedFields, evidence_basis: 'persisted_change', public_visibility: 'unverified' } })],
@@ -925,7 +954,7 @@ export async function updateBlogPost(
     // Title and excerpt are drawn on the card, and the blocks hold its leading
     // picture. An unchanged retry still finishes a card refresh that may have
     // failed after an earlier edit committed, without another article revision.
-    const cardInputChanged = input.title !== undefined || input.excerpt !== undefined || normalizedBlocks !== undefined
+    const cardInputChanged = input.title !== undefined || input.excerpt !== undefined || normalizedBlocks !== undefined || pathChanged
     if (env && cardInputChanged) await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: postId }, actorId })
     return { success: true, changed, admin_edit_url: post.admin_edit_url, edit_url: post.edit_url,
       public_path: post.public_path, public_url: post.public_url, preview_url: post.preview_url, post }

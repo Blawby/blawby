@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "58662801-ec4a-4abe-aef2-ebf8d9115c0e",
+  "id": "0872be7d-cc5a-4826-85c0-9b237e0526ad",
   "prevId": "d26a054a-2478-4a29-8920-b993c340e227",
   "tables": {
     "account": {
@@ -1992,177 +1992,6 @@
         "business_locations_stay_map_sharing_check": {
           "name": "business_locations_stay_map_sharing_check",
           "value": "stay_map_sharing IN ('general', 'specific')"
-        }
-      }
-    },
-    "career_jobs": {
-      "name": "career_jobs",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "summary": {
-          "name": "summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "location": {
-          "name": "location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "employment_type": {
-          "name": "employment_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "workplace_type": {
-          "name": "workplace_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "published_at": {
-          "name": "published_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
-        }
-      },
-      "indexes": {
-        "career_jobs_publication_idx": {
-          "name": "career_jobs_publication_idx",
-          "columns": [
-            "organization_id",
-            "status",
-            "updated_at"
-          ],
-          "isUnique": false
-        },
-        "career_jobs_organization_id_id_unique": {
-          "name": "career_jobs_organization_id_id_unique",
-          "columns": [
-            "organization_id",
-            "id"
-          ],
-          "isUnique": true
-        },
-        "career_jobs_organization_slug_unique": {
-          "name": "career_jobs_organization_slug_unique",
-          "columns": [
-            "organization_id",
-            "slug"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "career_jobs_organization_id_organization_id_fk": {
-          "name": "career_jobs_organization_id_organization_id_fk",
-          "tableFrom": "career_jobs",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "career_jobs_instants_check": {
-          "name": "career_jobs_instants_check",
-          "value": "(published_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', published_at, '+0 days') IS published_at) AND (closed_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', closed_at, '+0 days') IS closed_at) AND strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at"
-        },
-        "career_jobs_slug_check": {
-          "name": "career_jobs_slug_check",
-          "value": "slug GLOB '[a-z0-9]*' AND slug NOT GLOB '*[^a-z0-9-]*' AND slug NOT GLOB '*--*' AND substr(slug, -1) <> '-'"
-        },
-        "career_jobs_fields_check": {
-          "name": "career_jobs_fields_check",
-          "value": "length(trim(title)) BETWEEN 1 AND 150 AND (summary IS NULL OR length(trim(summary)) <= 500) AND (location IS NULL OR length(trim(location)) <= 200) AND length(trim(description)) BETWEEN 1 AND 30000"
-        },
-        "career_jobs_type_check": {
-          "name": "career_jobs_type_check",
-          "value": "employment_type IN ('full_time', 'part_time', 'contract', 'temporary', 'internship') AND workplace_type IN ('on_site', 'hybrid', 'remote')"
-        },
-        "career_jobs_lifecycle_check": {
-          "name": "career_jobs_lifecycle_check",
-          "value": "(status = 'draft' AND published_at IS NULL AND closed_at IS NULL) OR (status = 'published' AND published_at IS NOT NULL AND closed_at IS NULL) OR (status = 'closed' AND published_at IS NOT NULL AND closed_at IS NOT NULL)"
         }
       }
     },
@@ -8312,6 +8141,13 @@
         },
         "tracking_url": {
           "name": "tracking_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ready_at": {
+          "name": "ready_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

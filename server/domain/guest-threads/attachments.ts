@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { buildMediaPlacementInsertQuery, deleteMediaAsset } from '~/server/utils/media-asset-manager'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
@@ -56,11 +57,11 @@ export async function messagePhotoHashes(photos: MessagePhoto[]): Promise<string
 type Uploader = { source: 'uploaded'; userId: string } | { source: 'external'; userId: null }
 
 /** What a message says in a preview line: its words, or what it sent when it has none. */
-export function messagePreview(body: string | null | undefined, photoCount: number): string {
+export function messagePreview(body: string | null | undefined, photoCount: number, locale = 'en'): string {
   if (body?.trim()) return body
-  if (photoCount === 1) return 'Sent a photo'
-  if (photoCount > 1) return `Sent ${photoCount} photos`
-  return 'Sent a file'
+  if (photoCount === 1) return platformText(locale, 'cms.message_sent_photo')
+  if (photoCount > 1) return platformText(locale, 'cms.message_sent_photos', { count: photoCount })
+  return platformText(locale, 'cms.message_sent_file')
 }
 
 /** Whether a file a guest sent can be kept as one of a message's photos. */

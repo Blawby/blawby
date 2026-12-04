@@ -1,23 +1,23 @@
 <template>
   <DefineControls>
     <div class="space-y-3">
-      <UInput v-if="searching" v-model="query" icon="i-lucide-search" placeholder="Search messages" aria-label="Search messages" autofocus size="lg" class="w-full" :ui="{ base: 'rounded-full' }" />
+      <UInput v-if="searching" v-model="query" icon="i-lucide-search" :placeholder="$t('cms.search_messages')" :aria-label="$t('cms.search_messages')" autofocus size="lg" class="w-full" :ui="{ base: 'rounded-full' }" />
       <InboxFilters v-if="!personalScope" />
     </div>
   </DefineControls>
-  <DashboardIndexPanel :id="personalScope ? 'account-messages' : 'organization-messages'" :title="blockedOnly && !route.query.q ? `Blocked ${getVerticalCopy(dashboard.organization.value?.vertical).guestsLabelPlural}` : pastOnly && !route.query.q ? 'Past conversations' : 'Messages'" :auto-open="firstThread" fill>
+  <DashboardIndexPanel :id="personalScope ? 'account-messages' : 'organization-messages'" :title="blockedOnly && !route.query.q ? $t('cms.blocked_value_1', { value_1: getVerticalCopy(dashboard.organization.value?.vertical, registryLocale).guestsLabelPlural }) : pastOnly && !route.query.q ? $t('cms.past_conversations') : $t('cms.messages')" :auto-open="firstThread" fill>
     <!-- Search and settings beside the title, as on Airbnb. -->
     <template #right>
-      <UButton icon="i-lucide-search" color="neutral" variant="soft" class="rounded-full" :aria-label="searching ? 'Close search' : 'Search messages'" :aria-pressed="searching" @click="toggleSearch" />
-      <UButton v-if="!personalScope && canManageMessages" icon="i-lucide-settings" color="neutral" variant="soft" class="rounded-full" aria-label="Messaging settings" @click="settingsOpen = true" />
-      <UButton v-if="!personalScope && hasWorkspaceMembership" :to="`${listPath}/new`" icon="i-lucide-square-pen" color="neutral" variant="soft" class="rounded-full" aria-label="Message your team" />
+      <UButton icon="i-lucide-search" color="neutral" variant="soft" class="rounded-full" :aria-label="searching ? $t('cms.close_search') : $t('cms.search_messages')" :aria-pressed="searching" @click="toggleSearch" />
+      <UButton v-if="!personalScope && canManageMessages" icon="i-lucide-settings" color="neutral" variant="soft" class="rounded-full" :aria-label="$t('cms.messaging_settings')" @click="settingsOpen = true" />
+      <UButton v-if="!personalScope && hasWorkspaceMembership" :to="`${listPath}/new`" icon="i-lucide-square-pen" color="neutral" variant="soft" class="rounded-full" :aria-label="$t('cms.message_your_team')" />
     </template>
     <ConversationList v-if="session.data?.user.id && (personalScope || hasWorkspaceMembership)" ref="conversationList" :personal-scope="personalScope" @first="firstThread = $event">
       <template #filters><ReuseControls /></template>
     </ConversationList>
-    <UAlert v-else-if="!session.isPending" class="m-6" color="error" title="Messages are unavailable" description="Your membership does not allow access to conversations." />
-    <UAlert v-if="accessError" class="m-6" color="error" title="Conversation access changed" :description="accessError" />
-    <UModal v-model:open="settingsOpen" title="Messaging settings">
+    <UAlert v-else-if="!session.isPending" class="m-6" color="error" :title="$t('cms.messages_are_unavailable')" :description="$t('cms.your_membership_does_not_allow_access_to_conversations')" />
+    <UAlert v-if="accessError" class="m-6" color="error" :title="$t('cms.conversation_access_changed')" :description="accessError" />
+    <UModal v-model:open="settingsOpen" :title="$t('cms.messaging_settings')">
       <template #body><MessagingSettings :manage="canManageMessages" @navigate="settingsOpen = false" /></template>
     </UModal>
   </DashboardIndexPanel>
@@ -35,6 +35,8 @@ import type { organizationRoles } from '~/utils/organization-access'
 import { useTeamGroupLeaveRequest } from '~/lib/components/workspace/messages/team-thread-client'
 import { getErrorMessage } from '~/utils/errors'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+const { t } = useI18n()
+
 const route = useRoute()
 const personalScope = route.params.org_slug === undefined
 const router = useRouter()
@@ -81,7 +83,9 @@ watch(realtime.event, async event => {
   if (leaveRequest.value === event.conversation_id) return
   firstThread.value = null
   try { await navigateTo({ path: listPath.value, query: route.query }, { replace: true }) }
-  catch (error) { accessError.value = getErrorMessage(error, 'The conversation could not be closed after access ended') }
+  catch (error) { accessError.value = getErrorMessage(error, t('cms.the_conversation_could_not_be_closed_after_access_ended')) }
 })
-useSeoMeta({ title: 'Messages | Blawby', robots: 'noindex, nofollow' })
+useSeoMeta({ title: () => t('cms.messages_blawby'), robots: 'noindex, nofollow' })
+
+const { locale: registryLocale } = useI18n()
 </script>

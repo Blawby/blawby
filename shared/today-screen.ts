@@ -1,0 +1,27 @@
+import { z } from 'zod'
+import { dashboardLayoutNodeSchema, layoutScreenSchema } from './dashboard-layout'
+import { deviceNotificationStatesSchema } from './device-notifications'
+
+export const agendaScreenSchema = layoutScreenSchema.extend({
+  sheet: z.object({
+    id: z.literal('notification-offer'),
+    role: z.literal('dialog'),
+    accessibility_label: z.string(),
+    close_label: z.string(),
+    compact_below: z.number().int().positive(),
+    max_width: z.number().int().positive(),
+    corner_radius: z.number().nonnegative(),
+    dismiss_action: z.object({ kind: z.literal('dismiss_notification_offer') }),
+    platforms: z.object({ web: z.boolean(), ios: z.boolean(), android: z.boolean() }),
+    states: deviceNotificationStatesSchema,
+    content: dashboardLayoutNodeSchema,
+  }).optional(),
+})
+export type AgendaScreen = z.infer<typeof agendaScreenSchema>
+export type NotificationSheet = NonNullable<AgendaScreen['sheet']>
+
+export const todayScreenResponseSchema = z.object({
+  screen: agendaScreenSchema,
+})
+export type TodayScreenResponse = z.infer<typeof todayScreenResponseSchema>
+export const TODAY_REFRESH_INTERVAL_SECONDS = 60

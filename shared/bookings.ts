@@ -1,5 +1,8 @@
-import { z } from 'zod'
+import type { StayChannel } from './stay-channels.ts'
+import { platformText } from './platform-locales.ts'
 import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation.ts'
+
+export { STAY_CHANNELS, STAY_CHANNEL_LABELS, STAY_CHANNEL_COLORS, type StayChannel } from './stay-channels.ts'
 
 /** Session Bookings support instant confirmation or staff review. */
 
@@ -92,15 +95,10 @@ export function changeNightPrice(priceMinor: number, percent: number): number {
   const scaled = BigInt(priceMinor) * BigInt(100 + percent)
   return Number(scaled / 100n + (scaled % 100n >= 50n ? 1n : 0n))
 }
-export const STAY_CHANNELS = ['airbnb', 'vrbo', 'booking_com', 'direct'] as const
-export type StayChannel = typeof STAY_CHANNELS[number]
-
 /** A migrated OTA reservation stays managed on its channel before its provider revision arrives. */
 export function isChannelManagedStay(stay: { owner: 'app' | 'channel'; channel: StayChannel }): boolean {
   return stay.owner === 'channel' || stay.channel !== 'direct'
 }
-export const STAY_CHANNEL_LABELS: Record<StayChannel, string> = { airbnb: 'Airbnb', vrbo: 'Vrbo', booking_com: 'Booking.com', direct: 'Direct' }
-export const STAY_CHANNEL_COLORS: Record<StayChannel, string> = { airbnb: '#FF385C', vrbo: '#245ABC', booking_com: '#003580', direct: 'var(--kc-navy)' }
 
 /**
  * The guest's first name, as a member looking after the home reads it. A
@@ -112,7 +110,9 @@ export function stayGuestFirstName(name: string | null): string | null {
 }
 export const STAY_PAYMENT_METHODS = ['cash', 'bank_transfer', 'card_external', 'other'] as const
 export type StayPaymentMethod = typeof STAY_PAYMENT_METHODS[number]
-export const STAY_PAYMENT_METHOD_LABELS: Record<StayPaymentMethod, string> = { cash: 'Cash', bank_transfer: 'Bank transfer', card_external: 'Card (outside Blawby)', other: 'Other' }
+export function stayPaymentMethodLabels(locale = 'en'): Record<StayPaymentMethod, string> {
+  return { cash: platformText(locale, 'cms.cash'), bank_transfer: platformText(locale, 'cms.bank_transfer'), card_external: platformText(locale, 'cms.card_outside_blawby'), other: platformText(locale, 'cms.other') }
+}
 
 /** The same rule as SQL, for use inside a capacity-claim predicate. */
 export const CAPACITY_CONSUMING_SQL = `b.status IN ('pending', 'confirmed')`
@@ -136,10 +136,3 @@ export function isBookingComplete(booking: { status: BookingStatus; ends_at: str
 export function occurrenceKey(ruleId: string, localDate: string, localStartTime: string): string {
   return `${ruleId}:${localDate}T${localStartTime}`
 }
-
-export const calendarIndexModeIds = ['bookings', 'availability', 'all_homes', 'homes'] as const
-export const calendarCapabilitiesSchema = z.object({
-  modes: z.array(z.object({ id: z.enum(calendarIndexModeIds), label: z.string(), symbol: z.string(), search_prompt: z.string() })),
-  default_mode: z.enum(calendarIndexModeIds).nullable(), can_create_stay: z.boolean(), has_homes: z.boolean(), has_places: z.boolean(),
-}).refine(value => value.default_mode === null ? value.modes.length === 0 : value.modes.some(mode => mode.id === value.default_mode))
-export type CalendarCapabilities = z.infer<typeof calendarCapabilitiesSchema>

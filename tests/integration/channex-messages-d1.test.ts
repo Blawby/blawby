@@ -234,8 +234,10 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     await assert.rejects(mirrorChannexThread(db, env, 'thread', 'property'), code('INVALID_PROVIDER_RESPONSE'))
     assert.equal(await db.prepare('SELECT count(*) FROM conversations').first('count(*)'), 1)
     provider.propertyId = 'property'
-    provider.messages[0]!.attributes.message = 'Changed after recording'
-    await assert.rejects(mirrorChannexThread(db, env, 'thread', 'property'), code('CHANNEL_MESSAGE_ID_CONFLICT'))
+    // Channex moves a recorded message's updated_at; its id still names the message the conversation has.
+    provider.messages[0]!.attributes.updated_at = '2026-12-01T00:00:00.000000'
+    await mirrorChannexThread(db, env, 'thread', 'property')
+    assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

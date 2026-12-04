@@ -1,3 +1,4 @@
+import { expoDashboard } from './build/expo-dashboard'
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -6,6 +7,7 @@ import { getIcons } from '@iconify/utils'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { DOCS_CATEGORY_ART } from './utils/docs-category-art'
 import { PLATFORM_THEME_STORAGE_KEY, readPlatformThemePreference } from './shared/platform-theme'
+import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from './shared/zaraz-consent-mode'
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
 import { mountBookingRoutes, nodeAt } from './build/booking-routes'
@@ -111,6 +113,11 @@ export default defineNuxtConfig({
           key: 'platform-theme-init',
           innerHTML: `if(document.documentElement.dataset.theme!=='dark'){const p=(${readPlatformThemePreference.toString()})(localStorage,'${PLATFORM_THEME_STORAGE_KEY}')??'system';const d=p==='dark'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}`,
         },
+        {
+          key: 'zaraz-consent-mode-init',
+          tagPosition: 'bodyOpen',
+          innerHTML: `(${initZarazGoogleConsentMode.toString()})(window.zaraz,document.cookie,'${ZARAZ_CONSENT_COOKIE_NAME}','${ZARAZ_ANALYTICS_PURPOSE_ID}')`,
+        },
       ],
       link: [
         // Every tenant hero/content image is served from Cloudflare Images
@@ -200,6 +207,8 @@ export default defineNuxtConfig({
   },
 
   vite: {
+    plugins: [expoDashboard()],
+    optimizeDeps: { exclude: ['@blawby/dashboard/web', '@blawby/dashboard/ssr'] },
     // Preserve Vue's concrete server/client mismatch details in production builds.
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
     build: {

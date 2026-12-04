@@ -4,10 +4,9 @@ import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { BOOKING_RECORDS_SQL, bookedRecordWindow } from '~/server/domain/requests'
 import { firstExperienceSetupPath, firstHomeSetupPath, firstMenuSectionSetupPath, firstPracticeAreaPath, guestConversationPath, locationEditorPath, productEditorPath } from '~/server/utils/dashboard-links'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { addLocalDays, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { productDetailFields, type ProductKind } from '~/shared/product-details'
-import { platformLocale } from '~/shared/platform-locales'
+import { platformLocale, platformText } from '~/shared/platform-locales'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { UPCOMING_RESERVATION_DAYS, todayIcon, type TodayDestination, type TodayIcon } from '~/shared/dashboard-today'
 
@@ -40,12 +39,23 @@ export interface OpportunityView {
 
 /** The offering a business of each vertical starts its catalog with, and where it adds the first one. */
 const FIRST_OFFERING = {
-  lodging: { kind: 'stay', native: 'create-stay', title: 'Add your first home', detail: 'Start your listing.', path: firstHomeSetupPath },
-  experience: { kind: 'experience', native: 'guided-offering', title: 'Add your first experience', detail: 'Give guests something to book.', path: firstExperienceSetupPath },
-  restaurant: { kind: 'dish', native: 'create-offering', title: 'Add your first dish', detail: 'Start your menu.', path: (slug: string) => `${productEditorPath(slug, 'new')}?kind=dish` },
-  service: { kind: 'service', native: 'guided-offering', title: 'Add your first practice area', detail: 'Start with the name clients will see.', path: firstPracticeAreaPath },
+  lodging: { kind: 'stay', native: 'create-stay', title: 'cms_metadata.today.add_your_first_home', detail: 'cms_metadata.today.start_your_listing', path: firstHomeSetupPath },
+  experience: { kind: 'experience', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_experience', detail: 'cms_metadata.today.give_guests_something_to_book', path: firstExperienceSetupPath },
+  restaurant: { kind: 'dish', native: 'create-offering', title: 'cms_metadata.today.add_your_first_dish', detail: 'cms_metadata.today.start_your_menu', path: (slug: string) => `${productEditorPath(slug, 'new')}?kind=dish` },
+  service: { kind: 'service', native: 'guided-offering', title: 'cms_metadata.today.add_your_first_practice_area', detail: 'cms_metadata.today.start_with_the_name_clients_will_see', path: firstPracticeAreaPath },
 } as const
 const FIRST_KINDS = JSON.stringify(Object.fromEntries(Object.entries(FIRST_OFFERING).map(([vertical, offering]) => [vertical, offering.kind])))
+
+/** The publication fact the first-run notification offer needs for a quiet workspace. */
+export function publishedFirstOfferingQuery(organization: { sql: string; params?: unknown[] }): BatchQuery {
+  return {
+    query: `SELECT EXISTS (
+      SELECT 1 FROM products p JOIN product_publications pp ON pp.organization_id = p.organization_id AND pp.product_id = p.id
+      WHERE p.organization_id = o.id AND p.active = 1 AND pp.published = 1 AND p.kind = json_extract(?, '$.' || o.vertical)
+    ) AS published FROM organization o WHERE o.id = ${organization.sql}`,
+    params: [FIRST_KINDS, ...organization.params ?? []],
+  }
+}
 
 interface OrganizationFacts { slug: string; vertical: string; stripe_status: string | null; payments_ready: number | null; has_offering: number; has_post: number; first_menu_progress: string | null }
 
@@ -54,14 +64,14 @@ interface OrganizationFacts { slug: string; vertical: string; stripe_status: str
  * first offering, a price for each experience without one), then each booked
  * guest's welcome. One D1 batch.
  */
-export async function listOpportunities(db: DbClient, principal: MemberAccessPrincipal, input: { now?: Date; locationId?: string } = {}): Promise<{ opportunities: OpportunityView[] }> {
+export async function listOpportunities(db: DbClient, principal: MemberAccessPrincipal, input: { now?: Date; locationId?: string; locale?: string } = {}): Promise<{ opportunities: OpportunityView[] }> {
   // Suggestions are the owner's decisions about the business; a member is given the tasks they lead to.
   await assertRoleAllows({ ...principal, permissions: { task: ['assign'] } })
   const now = input.now ?? new Date(), organization = { sql: '?', params: [principal.organizationId] }
   const [facts, unpriced, improvements, welcomeRows] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }), bookingWelcomesQuery(organization, { now, locationId: input.locationId })])
-  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, { locationId: input.locationId })
+  const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, { locationId: input.locationId, locale: input.locale })
   if (!setup) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
-  return { opportunities: [...setup.opportunities, ...bookingWelcomeViews(welcomeRows!.results, { now, slug: setup.slug, vertical: setup.vertical })] }
+  return { opportunities: [...setup.opportunities, ...bookingWelcomeViews(welcomeRows!.results, { now, slug: setup.slug, vertical: setup.vertical, locale: input.locale })] }
 }
 
 /**
@@ -109,7 +119,8 @@ export function setupQueries(organization: { sql: string; params?: unknown[] }, 
 }
 
 /** `setupQueries`' rows as suggestions, in order: payments, a first offering, a price for each experience without one, then content improvements. Null when the organization row was not read. */
-export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string } = {}): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
+export function setupViews(factRows: unknown[], unpricedRows: unknown[], improvementRows: unknown[], input: { locationId?: string; locale?: string } = {}): { slug: string; vertical: string; opportunities: OpportunityView[] } | null {
+  const locale = input.locale ?? 'en'
   const organization = factRows[0] as (OrganizationFacts & { id: string }) | undefined
   if (!organization) return null
   const slug = organization.slug, organizationId = organization.id
@@ -119,38 +130,39 @@ export function setupViews(factRows: unknown[], unpricedRows: unknown[], improve
 
   // Stripe is reviewing an account that is waiting on it; there is nothing for the owner to do yet.
   if (!organization.payments_ready && organization.stripe_status !== 'pending_review') {
-    offer(`payments.connect:${organizationId}`, 'Payments', organization.stripe_status ? 'Finish setting up payments' : 'Set up payments', 'Connect with Stripe.', `/dashboard/${encodeURIComponent(slug)}/payments/payout-method`, 'i-lucide-credit-card', 'payments', {}, null, { completed: 0, total: 1, label: 'Payments enabled' })
+    offer(`payments.connect:${organizationId}`, platformText(locale, 'cms.payments'), organization.stripe_status ? platformText(locale, 'cms_metadata.today.finish_setting_up_payments') : platformText(locale, 'cms_metadata.today.set_up_payments'), platformText(locale, 'cms_metadata.today.connect_with_stripe'), `/dashboard/${encodeURIComponent(slug)}/payments/payout-method`, 'i-lucide-credit-card', 'payments', {}, null, { completed: 0, total: 1, label: platformText(locale, 'cms_metadata.today.payments_enabled') })
   }
   const first = FIRST_OFFERING[organization.vertical as keyof typeof FIRST_OFFERING]
   const menu = firstMenuProgress(organization.first_menu_progress)
   if (menu) {
-    offer(`product.create:${organizationId}`, 'Catalog', 'Continue your menu', 'Finish your first dish.',
+    offer(`product.create:${organizationId}`, platformText(locale, 'cms.catalog'), platformText(locale, 'cms_metadata.today.continue_your_menu'), platformText(locale, 'cms_metadata.today.finish_your_first_dish'),
       firstMenuSectionSetupPath(slug, menu.location_id), 'i-lucide-list-checks', 'guided-offering',
       { kind: 'dish', location_id: menu.location_id }, menu.product_id, undefined, menu.location_id)
   } else if (first && !organization.has_offering) {
-    offer(`product.create:${organizationId}`, 'Catalog', first.title, first.detail, first.path(slug), 'i-lucide-list-checks', first.native, { kind: first.kind })
+    offer(`product.create:${organizationId}`, platformText(locale, 'cms.catalog'), platformText(locale, first.title), platformText(locale, first.detail), first.path(slug), 'i-lucide-list-checks', first.native, { kind: first.kind })
   }
   for (const product of unpricedRows as Array<{ id: string; name: string }>) {
-    offer(`product.readiness:${product.id}`, 'Catalog', `Set a booking price for “${product.name}”`, 'This experience needs a price before guests can book it on your site.', `${productEditorPath(slug, product.id)}/price`, 'i-lucide-list-checks', 'offering', { product_id: product.id, field: 'price' }, product.id)
+    offer(`product.readiness:${product.id}`, platformText(locale, 'cms.catalog'), platformText(locale, 'cms_metadata.today.set_a_booking_price_for_name', { name: product.name }), platformText(locale, 'cms_metadata.today.this_experience_needs_a_price_before_guests_can_book_it_on_your_site'), `${productEditorPath(slug, product.id)}/price`, 'i-lucide-list-checks', 'offering', { product_id: product.id, field: 'price' }, product.id)
   }
   for (const row of improvementRows as Array<{ id: string; name: string; kind: ProductKind | null; slug: string | null; owner_type: string; missing: string; completed: number; total: number }>) {
     const location = row.owner_type === 'business_location'
     const path = location ? `${locationEditorPath(slug, row.slug!)}/photos` : `${productEditorPath(slug, row.id)}/${row.missing === 'photo' ? 'photo' : 'description'}`
-    offer(`${row.owner_type}.${row.missing}:${row.id}`, location ? 'Location' : 'Catalog',
-      row.missing === 'photo' ? `Add photos of “${row.name}”` : `Describe “${row.name}”`,
-      row.missing === 'photo' ? 'Help people see what to expect.' : 'Help people decide whether it’s right for them.', path,
-      'i-lucide-list-checks', location ? 'business-location-photos' : row.kind === 'stay' ? 'stay' : 'offering', location ? { location_id: row.id } : { product_id: row.id, field: row.missing === 'photo' ? 'photo' : 'description' }, location ? null : row.id, { completed: row.completed, total: row.total, label: location ? 'Photos added' : 'Details completed' })
+    offer(`${row.owner_type}.${row.missing}:${row.id}`, location ? platformText(locale, 'cms.location') : platformText(locale, 'cms.catalog'),
+      row.missing === 'photo' ? platformText(locale, 'cms_metadata.today.add_photos_of_name', { name: row.name }) : platformText(locale, 'cms_metadata.today.describe_name', { name: row.name }),
+      row.missing === 'photo' ? platformText(locale, 'cms_metadata.today.help_people_see_what_to_expect') : platformText(locale, 'cms_metadata.today.help_people_decide_whether_it_s_right_for_them'), path,
+      'i-lucide-list-checks', location ? 'business-location-photos' : row.kind === 'stay' ? 'stay' : 'offering', location ? { location_id: row.id } : { product_id: row.id, field: row.missing === 'photo' ? 'photo' : 'description' }, location ? null : row.id, { completed: row.completed, total: row.total, label: location ? platformText(locale, 'cms_metadata.today.photos_added') : platformText(locale, 'cms_metadata.today.details_completed') })
   }
-  if (!items.length && !organization.has_post) offer(`marketing.post:${organizationId}`, 'Marketing', 'Create a post for your business', 'Share something people can look forward to.', `/dashboard/${encodeURIComponent(slug)}/website/posts/new`, 'i-lucide-list-checks', 'website-content', { kind: 'post' })
+  if (!items.length && !organization.has_post) offer(`marketing.post:${organizationId}`, platformText(locale, 'cms_metadata.today.marketing'), platformText(locale, 'cms_metadata.today.create_a_post_for_your_business'), platformText(locale, 'cms_metadata.today.share_something_people_can_look_forward_to'), `/dashboard/${encodeURIComponent(slug)}/website/posts/new`, 'i-lucide-list-checks', 'website-content', { kind: 'post' })
   return { slug, vertical: organization.vertical, opportunities: items }
 }
 
 /** The welcomes due now among `bookingWelcomesQuery`'s rows, as suggestions: "Share info about your place", "Help Eva get ready". */
-export function bookingWelcomeViews(rows: unknown[], input: { now: Date; slug: string; vertical: string | null }): OpportunityView[] {
-  return bookingWelcomes(rows as WelcomeRow[], input.now).map(welcome => ({
-    id: `booking.welcome:${welcome.requestId}`, status_line: 'Messages',
-    title: welcome.kind === 'stay' ? 'Share info about your place' : 'Share how to prepare',
-    detail: `Help ${welcome.guestFirstName ?? `your ${welcome.kind === 'stay' ? 'guest' : resolveBookingPresentation(welcome.productKind, input.vertical).counterpartyNoun}`} get ready`,
+export function bookingWelcomeViews(rows: unknown[], input: { now: Date; slug: string; vertical: string | null; locale?: string }): OpportunityView[] {
+  const locale = input.locale ?? 'en'
+  return bookingWelcomes(rows as WelcomeRow[], input.now, locale).map(welcome => ({
+    id: `booking.welcome:${welcome.requestId}`, status_line: platformText(locale, 'cms.messages'),
+    title: welcome.kind === 'stay' ? platformText(locale, 'cms_metadata.today.share_info_about_your_place') : platformText(locale, 'cms_metadata.today.share_how_to_prepare'),
+    detail: welcome.guestFirstName ? platformText(locale, 'cms_metadata.today.help_name_get_ready', { name: welcome.guestFirstName }) : welcome.productKind === 'service' ? platformText(locale, 'cms_metadata.today.help_your_client_get_ready') : platformText(locale, 'cms_metadata.today.help_your_guest_get_ready'),
     icon: todayIcon(welcome.productKind), path: guestConversationPath(input.slug, welcome.requestId), destination: null,
     product_id: welcome.productId, location_id: welcome.locationId, conversation_id: welcome.requestId, message: welcome.message,
   }))
@@ -188,24 +200,24 @@ interface WelcomeRow {
   details_json: string | null; directions: string | null; wifi_network: string | null; wifi_password: string | null; house_manual: string | null
 }
 
-const fieldName = (kind: ProductKind, key: 'preparation' | 'what_to_bring') => productDetailFields(kind).find(field => field.key === key)!.name
-const stayLabels = () => {
-  const locale = platformLocale('en')
-  if (!locale) throw new Error('The English platform locale is missing')
-  return locale.messages
+const fieldName = (kind: ProductKind, key: 'preparation' | 'what_to_bring', locale: string) => productDetailFields(kind, locale).find(field => field.key === key)!.name
+const stayLabels = (locale: string) => {
+  const catalog = platformLocale(locale)
+  if (!catalog) throw new Error('The welcome language is unsupported')
+  return catalog.messages
 }
 const filled = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
-function welcomeMessage(row: WelcomeRow): string | null {
+function welcomeMessage(row: WelcomeRow, locale: string): string | null {
   const first = stayGuestFirstName(row.guest_name)
   const sections: string[] = []
   if (row.unit === 'slot') {
     const details = JSON.parse(row.details_json ?? '{}') as Record<string, unknown>
-    if (filled(details.preparation)) sections.push(`${fieldName(row.product_kind, 'preparation')}:\n${details.preparation.trim()}`)
+    if (filled(details.preparation)) sections.push(`${fieldName(row.product_kind, 'preparation', locale)}:\n${details.preparation.trim()}`)
     const items = Array.isArray(details.what_to_bring) ? details.what_to_bring.filter(filled) : []
-    if (items.length) sections.push(`${fieldName(row.product_kind, 'what_to_bring')}:\n${items.map(item => `- ${item.trim()}`).join('\n')}`)
+    if (items.length) sections.push(`${fieldName(row.product_kind, 'what_to_bring', locale)}:\n${items.map(item => `- ${item.trim()}`).join('\n')}`)
   } else {
-    const labels = stayLabels()
+    const labels = stayLabels(locale)
     if (filled(row.directions)) sections.push(`${labels['stay.directions']}:\n${row.directions.trim()}`)
     const wifi = [filled(row.wifi_network) ? `${labels['stay.wifi_network']}: ${row.wifi_network.trim()}` : null, filled(row.wifi_password) ? `${labels['stay.wifi_password']}: ${row.wifi_password.trim()}` : null].filter(Boolean)
     if (wifi.length) sections.push(`${labels['stay.wifi_details']}:\n${wifi.join('\n')}`)
@@ -214,10 +226,10 @@ function welcomeMessage(row: WelcomeRow): string | null {
   if (!sections.length) return null
   const window = bookedRecordWindow({ id: row.record_id, ...row })
   const when = row.unit === 'nights'
-    ? `from ${formatCalendarRange(window.start.date, window.end.date, 'en-US')}`
-    : `on ${formatTimestamp(row.starts_at, 'en-US', row.timezone, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`
-  const opening = row.unit === 'nights' ? `Looking forward to hosting you at ${row.product_name} ${when}.` : `Looking forward to seeing you for ${row.product_name} ${when}.`
-  return [`Hi${first ? ` ${first}` : ''},`, opening, ...sections].join('\n\n')
+    ? formatCalendarRange(window.start.date, window.end.date, locale)
+    : formatTimestamp(row.starts_at, locale, row.timezone, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  const opening = row.unit === 'nights' ? platformText(locale, 'cms_metadata.today.looking_forward_to_hosting_you_at_name_from_dates', { name: row.product_name, dates: when }) : platformText(locale, 'cms_metadata.today.looking_forward_to_seeing_you_for_name_on_when', { name: row.product_name, when })
+  return [first ? platformText(locale, 'cms_metadata.today.hi_name', { name: first }) : platformText(locale, 'cms_metadata.today.hi'), opening, ...sections].join('\n\n')
 }
 
 /**
@@ -252,7 +264,7 @@ export function bookingWelcomesQuery(organization: { sql: string; params?: unkno
 }
 
 /** The welcomes due now among `bookingWelcomesQuery`'s rows. */
-function bookingWelcomes(rows: WelcomeRow[], now: Date): BookingWelcome[] {
+function bookingWelcomes(rows: WelcomeRow[], now: Date, locale: string = 'en'): BookingWelcome[] {
   const instant = now.toISOString()
   return rows.flatMap((row) => {
     // A stay is upcoming in its home's own calendar until its guests arrive; anything else until it starts.
@@ -262,7 +274,7 @@ function bookingWelcomes(rows: WelcomeRow[], now: Date): BookingWelcome[] {
       if (arrival.date < today || arrival.date > addLocalDays(today, UPCOMING_RESERVATION_DAYS)) return []
       if (arrival.instant !== null && arrival.instant <= instant) return []
     } else if (row.starts_at <= instant) return []
-    const message = welcomeMessage(row)
+    const message = welcomeMessage(row, locale)
     if (message === null) return []
     return [{ requestId: row.request_id, kind: row.unit === 'nights' ? 'stay' as const : 'booking' as const, productKind: row.product_kind, recordId: row.record_id, status: row.status, startsAt: row.unit === 'nights' ? arrival.date : row.starts_at, timezone: row.timezone,
       productId: row.product_id, locationId: row.location_id, guestFirstName: stayGuestFirstName(row.guest_name), message }]

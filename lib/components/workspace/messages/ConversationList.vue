@@ -12,16 +12,16 @@
       <DashboardEmptyState
         v-if="threadsError && !threads.length"
         :failure="threadsError"
-        title="Messages could not be loaded"
-        :description="getErrorMessage(threadsError, 'Guest thread request failed')"
+        :title="$t('cms.messages_could_not_be_loaded')"
+        :description="getErrorMessage(threadsError, $t('cms.guest_thread_request_failed'))"
       />
       <UAlert
         v-else-if="threadsError || nextPageError || readAheadError"
         color="error"
         variant="soft"
         class="mb-3"
-        title="Messages could not be loaded"
-        :description="getErrorMessage(threadsError || nextPageError || readAheadError, 'Guest thread request failed')"
+        :title="$t('cms.messages_could_not_be_loaded')"
+        :description="getErrorMessage(threadsError || nextPageError || readAheadError, $t('cms.guest_thread_request_failed'))"
       />
 
       <!-- Reordering animates. New previews and access removals take effect immediately. -->
@@ -49,7 +49,7 @@
             class="relative flex items-start gap-4 rounded-xl py-4 pl-7 pr-3 transition duration-200 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             :class="thread.id === openThreadId ? 'bg-elevated' : 'hover:bg-elevated/60'"
           >
-            <span v-if="thread.unread" class="absolute left-2.5 top-[38px] size-2 rounded-full bg-primary" :aria-label="`${thread.title}: unread`" />
+            <span v-if="thread.unread" class="absolute left-2.5 top-[38px] size-2 rounded-full bg-primary" :aria-label="$t('cms.value_1_unread', { value_1: thread.title })" />
             <!-- Airbnb's row: the listing's photo, its dates, the listing, then who said what last. -->
             <img v-if="thread.image_url" :src="thread.image_url" :alt="thread.home ?? thread.title" class="size-14 shrink-0 rounded-xl object-cover" loading="lazy">
             <InboxAvatar v-else :name="thread.title" :initial="thread.avatar_initial" :support="thread.kind === 'support'" :channel="thread.kind === 'team' ? null : thread.channel" size="lg" />
@@ -65,10 +65,10 @@
         </MessageRowActions>
       </TransitionGroup>
 
-      <DashboardContentLoading v-if="pending && !threads.length" label="Loading messages" />
+      <DashboardContentLoading v-if="pending && !threads.length" :label="$t('cms.loading_messages')" />
 
       <div v-if="page?.pagination.has_more" class="flex justify-center py-3">
-        <UButton color="neutral" variant="ghost" :loading="loadingMore" :disabled="pending" @click="loadMore">Load more conversations</UButton>
+        <UButton color="neutral" variant="ghost" :loading="loadingMore" :disabled="pending" @click="loadMore">{{ $t('cms.load_more_conversations') }}</UButton>
       </div>
 
       <DashboardEmptyState v-if="page && threads.length === 0 && !pending && !threadsError && !nextPageError && !readAheadError" :illustration="search || kind || unreadOnly ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'" :title="emptyTitle" :description="emptyDescription" />
@@ -80,7 +80,7 @@
         :to="{ path: listRoute, query: pastOnly || blockedOnly ? withoutArchived : { ...route.query, archived: '' } }"
         class="-mx-4 mt-2 flex items-center justify-between gap-3 border-t border-default px-4 py-4 text-sm font-medium text-highlighted transition hover:bg-elevated/60 sm:-mx-6 sm:px-6"
       >
-        <span>{{ pastOnly || blockedOnly ? 'Current conversations' : 'Past conversations' }}</span>
+        <span>{{ pastOnly || blockedOnly ? $t('cms.current_conversations') : $t('cms.past_conversations') }}</span>
         <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" />
       </NuxtLink>
     </div>
@@ -98,6 +98,10 @@ import { dashboardGutterClass } from '~/lib/components/workspace/dashboard/dashb
 import InboxAvatar from './InboxAvatar.vue'
 import MessageRowActions from './MessageRowActions.vue'
 import { useInboxUnread, usePersonalInboxUnread } from './inbox-unread'
+const { t } = useI18n()
+
+const { locale: registryLocale } = useI18n()
+
 
 /*
   The one list of conversations: guests', Airbnb Support's and the team's, in
@@ -145,15 +149,16 @@ const inboxUnread = computed({
   set: value => { if (props.personalScope) personalUnread.value = value; else workspaceUnread.value = value },
 })
 
-const emptyTitle = computed(() => search.value ? `No results for “${search.value}”` : kind.value || unreadOnly.value ? 'No conversations match' : 'No conversations yet.')
+const emptyTitle = computed(() => search.value ? t('cms.no_results_for_value_1', { value_1: search.value }) : kind.value || unreadOnly.value ? t('cms.no_conversations_match') : t('cms.no_conversations_yet'))
 const emptyDescription = computed(() => {
   if (search.value) return null
-  if (blockedOnly.value) return 'Guests you block appear here until you unblock them.'
-  if (pastOnly.value) return 'Conversations move here when you archive them, or once they have been quiet for 30 days after the last message and any stay or booking has ended.'
-  return props.personalScope ? 'Your conversations with businesses will appear here.' : `When a ${getVerticalCopy(dashboard.organization.value?.vertical).guestLabel} writes, the conversation appears here.`
+  if (blockedOnly.value) return t('cms.guests_you_block_appear_here_until_you_unblock_them')
+  if (pastOnly.value) return t('cms.conversations_move_here_when_you_archive_them_or_once_they_have_been')
+  return props.personalScope ? t('cms.your_conversations_with_businesses_will_appear_here') : t('cms.when_a_value_1_writes_the_conversation_appears_here', { value_1: getVerticalCopy(dashboard.organization.value?.vertical, registryLocale.value).guestLabel })
 })
 
 const listQuery = computed(() => ({
+  locale: registryLocale.value,
   kind: props.personalScope ? undefined : kind.value ?? undefined,
   q: search.value ?? undefined,
   // A search reads Current and Past together; Blocked is excluded.
@@ -163,6 +168,7 @@ const listQuery = computed(() => ({
 
 const listKey = computed(() => JSON.stringify([
   'messages-list',
+  registryLocale.value,
   reader.value,
   props.personalScope,
   String(route.params.org_slug ?? ''),
@@ -184,10 +190,10 @@ let readConnectionEpoch: number | null = null
 let reuseExpiresAt: number | undefined
 const listScope = computed(() => props.personalScope ? {} : { organization_id: organizationId.value })
 async function loadPage(offset: number, signal?: AbortSignal): Promise<ThreadListPage> {
-  if (!props.personalScope && !organizationId.value) throw createError({ statusCode: 400, statusMessage: 'Messages require a workspace' })
+  if (!props.personalScope && !organizationId.value) throw createError({ statusCode: 400, get statusMessage() { return t('cms.messages_require_a_workspace') } })
   const query = { ...listQuery.value, ...listScope.value, limit: 100, offset, sort_key: '1' }
   const page = await applicationFetch<ThreadListPage>('/api/messages', { query, signal, validate: isThreadListResponse })
-  if (page.pagination.limit !== query.limit || page.pagination.offset !== offset) throw createError({ statusCode: 502, statusMessage: 'Messages returned a different page than requested' })
+  if (page.pagination.limit !== query.limit || page.pagination.offset !== offset) throw createError({ statusCode: 502, get statusMessage() { return t('cms.messages_returned_a_different_page_than_requested') } })
   return page
 }
 /** A conversation already loaded that reappears on a later page means the list moved between reads. */
@@ -214,7 +220,7 @@ async function loadWindow(pages: number, scope: string, signal: AbortSignal): Pr
       return { page, fetched }
     } catch (error) {
       if (!(error instanceof ShiftedPages)) throw error
-      if (attempt === WINDOW_READ_ATTEMPTS) throw createError({ statusCode: 409, statusMessage: 'Conversations kept changing while loading. Reload messages to continue.' })
+      if (attempt === WINDOW_READ_ATTEMPTS) throw createError({ statusCode: 409, get statusMessage() { return t('cms.conversations_kept_changing_while_loading_reload_messages_to_continue') } })
     }
   }
 }
@@ -344,7 +350,7 @@ async function saveRead(thread: ThreadListItem) {
   } catch (error) {
     mark(read)
     reconcile(thread.id)
-    toast.add({ color: 'error', title: read ? 'Could not mark as read' : 'Could not mark as unread', description: getErrorMessage(error, 'Try again') })
+    toast.add({ color: 'error', get title() { return read ? t('cms.could_not_mark_as_read') : t('cms.could_not_mark_as_unread') }, description: getErrorMessage(error, t('cms.try_again')) })
   }
   // A successful save publishes its reader-scoped acknowledgement.
   if (realtime.status.value !== 'open') reconcile(thread.id)
@@ -367,7 +373,7 @@ async function archive(thread: ThreadListItem) {
     removeConversation(thread.id)
   } catch (error) {
     reconcile(thread.id)
-    toast.add({ color: 'error', title: 'Could not archive the conversation', description: getErrorMessage(error, 'Try again') })
+    toast.add({ color: 'error', get title() { return t('cms.could_not_archive_the_conversation') }, description: getErrorMessage(error, t('cms.try_again')) })
   } finally {
     toggling.delete(thread.id)
   }

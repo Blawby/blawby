@@ -2,6 +2,7 @@ import { contentBlockDataSchema, contentBlockSchemaDefinitions, CONTENT_BLOCK_TY
 import { timezoneSchema } from '~/utils/timezone'
 import { POSTAL_REGION_CODE_PATTERN } from '~/utils/postal-address'
 import { openingHoursSchema, specialHoursSchema } from '~/shared/reservation-hours'
+import type { OrganizationPermissions } from '~/utils/organization-access'
 import type { McpToolRole } from '~/server/utils/mcp-auth'
 import { STAY_MAP_SHARING_MODES } from '~/shared/stay-listing'
 import { INDEXED_MEDIA_PLACEMENT_SLOTS, MEDIA_PLACEMENT_SLOTS, isEditableMediaPlacement, isSingleMediaPlacement, type EditableMediaPlacementOwnerType } from '~/shared/media-placement-contract'
@@ -12,6 +13,7 @@ export interface McpToolDefinition {
   description: string
   domain: string
   minimumRole: McpToolRole
+  requiredPermissions?: OrganizationPermissions
   annotations: McpToolAnnotations
   securitySchemes: McpToolSecurityScheme[]
   requiredEntitlement?: string
@@ -651,6 +653,7 @@ export function organizationTool(definition: Omit<RawMcpToolDefinition, 'inputSc
     description: definition.description,
     domain: definition.domain,
     minimumRole: definition.minimumRole,
+    requiredPermissions: definition.requiredPermissions,
     requiredEntitlement: definition.requiredEntitlement,
     inputSchema: {
       type: 'object',
@@ -806,6 +809,9 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_organization: R,
   get_organization_analytics: R,
   query_google_analytics: R,
+  query_google_analytics_realtime: R,
+  get_google_analytics_config: R,
+  reconcile_analytics_tracking: { ...D, openWorldHint: true, idempotentHint: true },
   query_search_console: R,
   list_youtube_videos: R,
   get_youtube_video: R,
@@ -899,9 +905,20 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   get_campaign_bidding_settings: R,
   list_conversion_actions: R,
   get_conversion_tracking_health: R,
+  list_google_ads_ads: R,
+  list_google_ads_keywords: R,
+  list_google_ads_sitelinks: R,
   // Ad copy sent to the provider's ad review cannot be recalled.
   create_google_ads_search_campaign: { ...D, openWorldHint: true },
   update_google_ads_campaign: { ...D, openWorldHint: true },
+  create_google_ads_ad_group: { ...D, openWorldHint: true },
+  update_google_ads_ad_group: { ...D, openWorldHint: true },
+  add_google_ads_keywords: { ...D, openWorldHint: true },
+  update_google_ads_keywords: { ...D, openWorldHint: true },
+  create_google_ads_responsive_search_ad: { ...D, openWorldHint: true },
+  update_google_ads_responsive_search_ad: { ...D, openWorldHint: true },
+  upsert_google_ads_sitelinks: { ...D, openWorldHint: true },
+  update_google_ads_conversion_action: { ...D, openWorldHint: true },
   list_meta_ads_campaigns: R,
   query_meta_ads_report: R,
   create_meta_ads_campaign: { ...D, openWorldHint: true },
@@ -934,6 +951,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   delete_shipping_zone: D,
   set_pickup: D,
   list_orders: R,
+  mark_order_ready: { ...W, openWorldHint: true, idempotentHint: true },
   // Emails the buyer.
   // Closes the order's ship task and takes it off the open list, and tells the buyer.
   fulfill_order: { ...D, openWorldHint: true },

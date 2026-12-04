@@ -44,12 +44,12 @@ import { sessionConversationQueries } from '~/server/domain/conversation-partici
  * alone told a professional-services client's guest about their "booking" while
  * every screen their host saw said consultation.
  */
-async function bookingPresentation(db: DbClient, thread: Pick<GuestThreadRow, 'id' | 'organization_id'>) {
+async function bookingPresentation(db: DbClient, thread: Pick<GuestThreadRow, 'id' | 'organization_id'>, locale = 'en') {
 	const booked = await queryFirst<{ vertical: string; kind: ProductKind }>(db, `SELECT o.vertical, p.kind FROM organization o JOIN conversations c ON c.organization_id = o.id
 	  JOIN bookings b ON b.id = c.booking_id AND b.organization_id = o.id JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
 	  WHERE o.id = ? AND c.id = ? LIMIT 1`, [thread.organization_id, thread.id])
 	if (!booked) throw new HTTPError({ statusCode: 409, message: 'This conversation has no booking to change', data: { code: 'BOOKING_CHANGE_UNSUPPORTED', field: 'kind' } })
-	return resolveBookingPresentation(booked.kind, booked.vertical)
+	return resolveBookingPresentation(booked.kind, booked.vertical, locale)
 }
 
 /**
@@ -301,7 +301,7 @@ async function assignedMemberName(db: DbClient, organizationId: string, memberId
   return member.name
 }
 
-async function changePresentation(db: DbClient, thread: GuestThreadRow, proposal: z.infer<typeof proposalSchema>) {
+async function changePresentation(db: DbClient, thread: GuestThreadRow, proposal: z.infer<typeof proposalSchema>, displayLocale?: string) {
   const organization = await queryFirst<{ name: string; vertical: string | null }>(db, 'SELECT name, vertical FROM organization WHERE id = ?', [thread.organization_id])
   if (!organization?.name) throw new HTTPError({ statusCode: 409, message: 'Organization name is not configured' })
   // Keep the proposed instant immutable. Older entries are rendered from their
@@ -328,12 +328,13 @@ async function changePresentation(db: DbClient, thread: GuestThreadRow, proposal
   const beforeAssignedMemberName = proposal.beforeAssignedMemberName !== undefined ? proposal.beforeAssignedMemberName : await assignedMemberName(db, thread.organization_id, proposal.before.assignedMemberId)
   const afterAssignedMemberId = proposal.afterAssignedMemberId !== undefined ? proposal.afterAssignedMemberId : null
   const afterAssignedMemberName = proposal.afterAssignedMemberName !== undefined ? proposal.afterAssignedMemberName : await assignedMemberName(db, thread.organization_id, afterAssignedMemberId)
-  const labels = platformLocale(guest.locale)!.messages
-  const copy = getVerticalCopy(organization.vertical, guest.locale)
+  const locale = displayLocale ?? guest.locale
+  const labels = platformLocale(locale)!.messages
+  const copy = getVerticalCopy(organization.vertical, locale)
   return {
-    ...guest, fromName: organization.name, vertical: organization.vertical, labels, copy,
-    before: { assigned_member_id: proposal.before.assignedMemberId, assigned_member_name: beforeAssignedMemberName, when_label: formatTimestamp(proposal.before.startsAt, guest.locale, proposal.before.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }), party_size: proposal.before.partySize },
-    after: { assigned_member_id: afterAssignedMemberId, assigned_member_name: afterAssignedMemberName, when_label: formatTimestamp(startsAt, guest.locale, timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }), party_size: proposal.after.party_size },
+    ...guest, locale, fromName: organization.name, vertical: organization.vertical, labels, copy,
+    before: { assigned_member_id: proposal.before.assignedMemberId, assigned_member_name: beforeAssignedMemberName, when_label: formatTimestamp(proposal.before.startsAt, locale, proposal.before.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }), party_size: proposal.before.partySize },
+    after: { assigned_member_id: afterAssignedMemberId, assigned_member_name: afterAssignedMemberName, when_label: formatTimestamp(startsAt, locale, timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }), party_size: proposal.after.party_size },
     location_title: guest.locationName?.trim() || labels['booking.online']!, original_location_title: original.locationName?.trim() || labels['booking.online']!,
     afterStartsAt: startsAt, afterTimezone: timezone,
   }
@@ -623,20 +624,20 @@ export type BookingChangeView = {
   status: BookingChangeStatus; message?: string
 }
 
-async function proposalView(db: DbClient, thread: GuestThreadRow, proposal: z.infer<typeof proposalSchema>, state: Pick<BookingChangeView, 'status' | 'message'>): Promise<BookingChangeView> {
-  const guest = await changePresentation(db, thread, proposal)
+async function proposalView(db: DbClient, thread: GuestThreadRow, proposal: z.infer<typeof proposalSchema>, state: Pick<BookingChangeView, 'status' | 'message'>, locale?: string): Promise<BookingChangeView> {
+  const guest = await changePresentation(db, thread, proposal, locale)
   const summary = await sourceSummary(db, thread)
-  return { type: 'booking', noun: (await bookingPresentation(db, thread)).noun, guest_name: summary.guestName, locale: guest.locale, vertical: guest.vertical, requested_by: 'business',
+  return { type: 'booking', noun: (await bookingPresentation(db, thread, guest.locale)).noun, guest_name: summary.guestName, locale: guest.locale, vertical: guest.vertical, requested_by: 'business',
     before: guest.before, after: guest.after, location_title: guest.location_title, original_location_title: guest.original_location_title, ...state }
 }
 
 /** The booking record reuses the direct change response's immutable terms and state. */
-export async function pendingBookingChangeView(db: DbClient, thread: GuestThreadRow, entry: MessageRow): Promise<BookingChangeView | null> {
+export async function pendingBookingChangeView(db: DbClient, thread: GuestThreadRow, entry: MessageRow, locale = 'en'): Promise<BookingChangeView | null> {
   const state = (await bookingChangeStates(db, [entry.id])).get(entry.id)
   if (!state) throw new Error('The booking change proposal disappeared')
   if (state.status !== 'pending') return null
   const proposal = proposalSchema.parse(JSON.parse(entry.payload_json || '{}'))
-  return proposalView(db, thread, proposal, state)
+  return proposalView(db, thread, proposal, state, locale)
 }
 
 /** GET only reads the immutable proposal. POST records one idempotent guest decision. */

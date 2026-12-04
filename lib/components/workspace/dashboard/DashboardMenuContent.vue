@@ -33,11 +33,24 @@
             </span>
           </span>
         </div>
-        <UIcon v-else-if="!card.figure" :name="card.icon" class="mt-auto size-7 text-muted" />
+        <img v-else-if="card.illustration" :src="card.illustration" alt="" width="48" height="48" class="mt-auto size-12 object-contain" decoding="async">
       </DashboardSurface>
     </div>
 
-    <!-- Airbnb's "Create a new listing": the first thing the plan lacks, offered once, to someone who can take it. -->
+    <NuxtLink
+      v-if="menu?.primary_action?.to"
+      :to="menu.primary_action.to"
+      data-testid="dashboard-menu-add-listing"
+      class="flex items-center gap-4 rounded-2xl bg-elevated p-5 text-highlighted transition-colors hover:bg-accented focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-highlighted"
+    >
+      <img src="/images/offers/create-listing.webp" alt="" width="64" height="64" class="size-16 shrink-0 object-contain" decoding="async">
+      <span class="min-w-0">
+        <span class="block font-semibold">{{ menu.primary_action.label }}</span>
+        <span class="block text-sm text-muted">{{ menu.primary_action.detail }}</span>
+      </span>
+    </NuxtLink>
+
+    <!-- The first plan capability the business can add. -->
     <OfferCard v-if="offer" :offer="offer" :summary="menu?.promo?.summary" :to="menu?.promo?.to" />
 
     <!-- PWA install banner: shown only on browsers offering an install prompt -->
@@ -47,25 +60,36 @@
       data-testid="pwa-install-banner"
     >
       <div class="flex min-w-0 items-center gap-4">
-        <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accented" aria-hidden="true">
-          <UIcon name="i-lucide-smartphone" class="size-6 text-highlighted" />
-        </span>
+        <img src="/images/website/storefront.webp" alt="" width="48" height="48" class="size-12 shrink-0 object-contain" decoding="async">
         <div class="min-w-0">
-          <p class="text-base font-semibold text-highlighted">Install Blawby app</p>
-          <p class="mt-0.5 text-sm text-muted">Add to home screen for full-screen access</p>
+          <p class="text-base font-semibold text-highlighted">{{ $t('cms.install_blawby_app') }}</p>
+          <p class="mt-0.5 text-sm text-muted">{{ $t('cms.add_to_home_screen_for_full_screen_access') }}</p>
         </div>
       </div>
       <UButton
         size="md"
         color="neutral"
         variant="solid"
-        label="Install"
+        :label="$t('cms.install')"
         data-testid="pwa-install-button"
         @click="promptInstall"
       />
     </div>
 
     <EditorNavigationList :groups="groups" :active-item="activeItem" @act="onAct" />
+
+    <UFormField :label="t('legal.language')" name="dashboard-language">
+      <USelect
+        :model-value="locale"
+        :items="locales"
+        value-key="code"
+        label-key="name"
+        :aria-label="t('legal.language')"
+        class="w-full"
+        data-testid="dashboard-language"
+        @update:model-value="setLocale"
+      />
+    </UFormField>
   </div>
 </template>
 
@@ -78,10 +102,13 @@ import OfferCard from '~/components/dashboard/OfferCard.vue'
 import { offer as canonicalOffer, type OfferId } from '~/shared/offers'
 import { isAccountActivityResponse, type AccountActivityResponse } from '~/shared/account-activity'
 import { readActiveWebsiteDraft } from '~/composables/useOnboardingDraft'
+const { locale: registryLocale } = useI18n()
+
 
 // Rendered by both the desktop slideover and the mobile menu page, off one
 // model, so the two surfaces cannot show different menus.
 const { scopeModel, logOut, personal, organization } = useDashboardMenu()
+const { t, locale, locales, setLocale } = useI18n()
 const { canInstall, promptInstall } = usePwaInstall()
 // The shell's organization, whichever route it is drawn on — Account settings included.
 const orgBase = computed(() => organization.value ? `/dashboard/${encodeURIComponent(organization.value.slug)}` : null)
@@ -92,8 +119,10 @@ const organizationSettings = useOrganizationSettingsNavigation(organization, sco
 const { groups, activeItem } = organizationSettings
 await Promise.all([organizationSettings.ready, setup])
 // Menu cards, ratings and chart context arrive in one authorized D1 batch.
-const { menu, menuStatus, error: menuError } = organizationSettings
-const offer = computed(() => menu.value?.promo ? canonicalOffer(menu.value.promo.id as OfferId) : null)
+const { menu: menuData, menuStatus, error: menuError } = organizationSettings
+const menu = computed(() => !personal.value && menuStatus.value === 'success'
+  && menuData.value?.organizationId === organization.value?.id ? menuData.value : undefined)
+const offer = computed(() => menu.value?.promo ? canonicalOffer(menu.value.promo.id as OfferId, registryLocale.value) : null)
 const { data: activity, error: activityError } = await useAsyncData(
   () => `menu-activity:${personal.value}`,
   async () => personal.value ? await applicationFetch<AccountActivityResponse>('/api/account', { validate: isAccountActivityResponse }) : null,
@@ -101,17 +130,17 @@ const { data: activity, error: activityError } = await useAsyncData(
 // A card whose figure or photos could not be read says so, never an empty card standing in for one.
 const cardsError = computed(() => {
   const error = organizationSettings.error.value ?? setup.error.value ?? menuError.value ?? activityError.value
-  return error ? getErrorMessage(error, 'The Menu could not be loaded.') : null
+  return error ? getErrorMessage(error, t('cms.the_menu_could_not_be_loaded_91ed9d')) : null
 })
 const visitPhotos = computed(() => (activity.value?.activities ?? []).filter(item => item.image_url && (item.status === 'cancelled' || (item.ends_at && Date.parse(item.ends_at) < Date.now()) || item.kind === 'payment')).map(item => item.image_url as string))
 const kept = (row: EarningsMonth) => earningsParts(row).filter(part => part.amount > 0).reduce((sum, part) => sum + part.amount, 0)
 const cards = computed(() => personal.value
   ? [
-      { to: '/dashboard/account/activity', label: 'Past activity', subline: 'Visits and purchases', icon: 'i-lucide-history', figure: '', photos: visitPhotos.value, months: [] as EarningsMonth[], testId: 'dashboard-menu-past-activity' },
-      { to: '/dashboard/account/profile/payments', label: 'Payments', subline: 'Payments and refunds', icon: 'i-lucide-credit-card', figure: '', photos: [] as string[], months: [] as EarningsMonth[], testId: 'dashboard-menu-payments' },
+      { to: '/dashboard/account/activity', label: t('cms.past_activity'), subline: t('cms.visits_and_purchases'), illustration: '/images/empty-states/collections.webp', figure: '', photos: visitPhotos.value, months: [] as EarningsMonth[], testId: 'dashboard-menu-past-activity' },
+      { to: '/dashboard/account/profile/payments', label: t('cms.payments'), subline: t('cms.payments_and_refunds'), illustration: '/images/empty-states/payments.webp', figure: '', photos: [] as string[], months: [] as EarningsMonth[], testId: 'dashboard-menu-payments' },
     ]
   : inOrganization.value
-    ? (menuStatus.value === 'success' && menu.value && menu.value.organizationId === organization.value?.id ? menu.value.cards : []).map(card => ({ to: `${orgBase.value}/${card.id}`, label: card.title, subline: card.detail, icon: card.id === 'earnings' ? 'i-lucide-chart-no-axes-column' : 'i-lucide-star', figure: card.value, photos: card.photos, months: card.months, testId: `dashboard-menu-${card.id}` }))
+    ? (menu.value?.cards ?? []).map(card => ({ to: `${orgBase.value}/${card.id}`, label: card.title, subline: card.detail, illustration: null, figure: card.value, photos: card.photos, months: card.months, testId: `dashboard-menu-${card.id}` }))
     : [])
 
 // Airbnb's "Switch to hosting" / "Switch to travelling" is a row above Log out, not a picker.

@@ -2,8 +2,8 @@
   <DashboardLeafPanel
     id="integration-airbnb"
     icon="i-simple-icons-airbnb"
-    title="Airbnb sync"
-    :lead="integrationDefinition('airbnb').purpose"
+    :title="$t('cms.airbnb_sync')"
+    :lead="integrationDefinition('airbnb', registryLocale).purpose"
     :error="panelError"
     :footer="Boolean(applyLabel)"
     :save-label="applyLabel"
@@ -12,7 +12,7 @@
     @save="apply"
   >
     <!-- The sync is Business. A connection made under a lapsed plan, in whatever state, can still be disconnected. -->
-    <OfferCard v-if="!entitled && (!status || status.status === 'not_connected')" :offer="offer('airbnb_sync')" />
+    <OfferCard v-if="!entitled && (!status || status.status === 'not_connected')" :offer="offer('airbnb_sync', registryLocale)" />
     <IntegrationLeaf
       v-else
       v-model:selected="checked"
@@ -22,9 +22,9 @@
       :connecting="starting"
       :disconnecting="disconnecting"
       :items="connected ? rows : null"
-      items-lead="Checked listings keep their calendar, prices and guest messages in sync with Airbnb and take bookings on your site. Uncheck one any time to stop; it stays here as a free draft."
+      :items-lead="$t('cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with')"
       :items-loading="listingsPending"
-      items-empty="Airbnb returned no listings for this account. Check that you connected your hosting account."
+      :items-empty="$t('cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your')"
       :items-status="itemsStatus"
       :applying="applying || pending"
       @connect="startConnection"
@@ -35,34 +35,32 @@
       <!-- Each Airbnb account linked to this business; a host may link several, each disconnected on its own. -->
       <template #account>
         <section class="space-y-3.5">
-          <h2 class="text-lg font-semibold text-highlighted">{{ connectedAccounts.length > 1 ? 'Accounts' : 'Account' }}</h2>
+          <h2 class="text-lg font-semibold text-highlighted">{{ connectedAccounts.length > 1 ? $t('cms.accounts') : $t('cms.account') }}</h2>
           <div v-for="account in connectedAccounts" :key="account.channel_id" class="flex items-center gap-3.5">
             <UAvatar :alt="accountsListingName(account.channel_id)" aria-hidden="true" :ui="{ root: 'size-14 text-xl' }" />
             <div class="min-w-0 flex-1">
               <p class="truncate text-[17px] font-semibold text-highlighted">{{ accountsListingName(account.channel_id) }}</p>
-              <p class="text-sm text-muted">{{ account.listing_count }} linked<template v-if="connection?.note"> · <span class="text-warning">{{ connection.note }}</span></template></p>
+              <p class="text-sm text-muted">{{ $t('cms.value_1_linked', { value_1: account.listing_count }) }}<template v-if="connection?.note"> · <span class="text-warning">{{ connection.note }}</span></template></p>
               <p v-if="account.disconnect_error" class="text-sm text-error">{{ account.disconnect_error }}</p>
             </div>
           </div>
           <UButton v-if="canManage && entitled" icon="i-lucide-plus" color="neutral" variant="soft" :loading="starting" @click="startConnection">
-            {{ connected ? 'Connect another Airbnb account' : 'Continue with Airbnb' }}
+            {{ connected ? $t('cms.connect_another_airbnb_account') : $t('cms.continue_with_airbnb') }}
           </UButton>
         </section>
       </template>
       <template #connected>
         <section v-if="missingListings.length" class="space-y-3.5">
           <div>
-            <h2 class="text-lg font-semibold text-highlighted">Missing from Airbnb</h2>
-            <p class="mt-1 text-sm text-muted">Airbnb no longer lists these homes on this account. Stopping Airbnb sync keeps the home and its reservations in Blawby.</p>
+            <h2 class="text-lg font-semibold text-highlighted">{{ $t('cms.missing_from_airbnb') }}</h2>
+            <p class="mt-1 text-sm text-muted">{{ $t('cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync') }}</p>
           </div>
           <div class="divide-y divide-default">
             <div v-for="listing in missingListings" :key="listing.listing_id" class="flex items-center justify-between gap-3.5 py-3.5">
               <NuxtLink :to="`/dashboard/${String(route.params.org_slug)}/products/${listing.product_id}`" class="font-medium text-highlighted underline underline-offset-4">
                 {{ listing.internal_name }}
               </NuxtLink>
-              <UButton v-if="canManage" color="neutral" variant="soft" :disabled="applying || pending || disconnecting" @click="submitChanges({ stop_listing_ids: [listing.listing_id] })">
-                Stop Airbnb sync
-              </UButton>
+              <UButton v-if="canManage" color="neutral" variant="soft" :disabled="applying || pending || disconnecting" @click="submitChanges({ stop_listing_ids: [listing.listing_id] })"> {{ $t('cms.stop_airbnb_sync') }} </UButton>
             </div>
           </div>
         </section>
@@ -80,7 +78,7 @@
             :disabled="disconnecting || applying || pending"
             @click="disconnect(account)"
           >
-            {{ account.disconnect_error ? 'Retry disconnecting' : 'Disconnect' }} {{ connectedAccounts.length > 1 ? accountsListingName(account.channel_id) : 'Airbnb' }}
+            {{ account.disconnect_error ? $t('cms.retry_disconnecting') : $t('cms.disconnect') }} {{ connectedAccounts.length > 1 ? accountsListingName(account.channel_id) : $t('cms.airbnb') }}
           </UButton>
         </div>
       </template>
@@ -104,6 +102,8 @@ import { offer } from '~/shared/offers'
 import { getErrorMessage } from '~/utils/errors'
 import { organizationRoles } from '~/utils/organization-access'
 import { integrationsKey } from '../integrations.vue'
+const { t } = useI18n()
+
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -197,12 +197,14 @@ type AirbnbWorkspace = {
   connection: AirbnbStatus
   inventory: { listings: AirbnbListing[]; missing_listings: MissingAirbnbListing[] } | null
   listing_details: Array<AirbnbListingDetails & { id: string }>
+  member_options: Array<{ value: string; label: string }>
   jobs: SyncChange[]
 }
 const isAirbnbWorkspace = (value: unknown): value is AirbnbWorkspace =>
   isRecord(value) && isStatus(value.connection) && (value.connection.status === 'connected' ? isListings(value.inventory) : value.inventory === null)
   && Array.isArray(value.listing_details) && value.listing_details.every(detail => isRecord(detail) && typeof detail.id === 'string' && isDetails(detail))
   && (value.inventory === null || isListings(value.inventory) && value.inventory.listings.every(listing => !listing.review_required || (value.listing_details as Array<{ id: string }>).some(detail => detail.id === listing.id)))
+  && Array.isArray(value.member_options) && value.member_options.every(option => isRecord(option) && typeof option.value === 'string' && typeof option.label === 'string')
   && Array.isArray(value.jobs) && value.jobs.every(isChange)
   && isRecord(value.home_context) && Array.isArray(value.home_context.homes) && value.home_context.homes.every(isSyncedHome)
 
@@ -316,14 +318,14 @@ const rows = computed<IntegrationLeafItem[]>(() => listings.value.map((listing) 
   const home = syncedHomes.value.find(candidate => candidate.product_id === assigned.value[listing.id])
   const own = ownHome.value.includes(listing.id)
   const shares = home ? `Shares the calendar for ${home.internal_name}` : own ? 'Gets its own home' : null
-  const choice = canUseExistingHome(listing) ? [home || own ? 'Change home' : 'Use existing home'] : []
-  const price = canManage.value && entitled.value && priceNote(listing) && !home && !own ? ['Price'] : []
-  const actions = [...choice, ...price, ...(fullSyncProduct(listing) && !home && !own ? ['Full sync'] : [])]
-  if (actions.includes('Full sync') && fullSyncStatus.value?.id === listing.id) return { title: listing.title, subtitle, to, actions, ...fullSyncStatus.value }
+  const choice = canUseExistingHome(listing) ? [{ id: home || own ? 'change_home' : 'use_existing_home', label: t(home || own ? 'cms_semantics.change_home' : 'cms_semantics.use_existing_home') }] : []
+  const price = canManage.value && entitled.value && priceNote(listing) && !home && !own ? [{ id: 'price', label: t('cms.price') }] : []
+  const actions = [...choice, ...price, ...(fullSyncProduct(listing) && !home && !own ? [{ id: 'full_sync', label: t('cms_semantics.sync_full_calendar') }] : [])]
+  if (actions.some(action => action.id === 'full_sync') && fullSyncStatus.value?.id === listing.id) return { title: listing.title, subtitle, to, actions, ...fullSyncStatus.value }
   if (job?.status === 'failed') return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: job.error!.message, to, actions }
   if (interrupted(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: 'Setup didn’t finish · it finishes when you apply', to }
-  if (needsDetails(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'not_syncing', note: hint, actions: [...choice, 'Add details'] }
-  return { id: listing.id, title: listing.title, subtitle, status: syncing(listing) ? 'syncing' : 'not_syncing', note: shares ?? (listing.import.status === 'imported' && listing.import.stage === 'draft' ? 'Draft' : priceNote(listing) ?? hint), to, actions }
+  if (needsDetails(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'not_syncing', note: hint, actions: [...choice, { id: 'add_details', label: t('cms.add_details') }] }
+  return { id: listing.id, title: listing.title, subtitle, status: syncing(listing) ? 'syncing' : 'not_syncing', note: shares ?? (listing.import.status === 'imported' && listing.import.stage === 'draft' ? t('cms.draft') : priceNote(listing) ?? hint), to, actions }
 }))
 
 /** Listings whose details are still being read or asked for: nothing applies until each is settled. */
@@ -335,23 +337,23 @@ const itemsStatus = computed<IntegrationLeafItemsStatus | null>(() => {
   // The failure shown is one Retry can clear when there is one; otherwise the first, without Retry.
   const retryable = [...retryBatch.value.sync, ...retryBatch.value.stop]
   const firstFailed = retryable[0] ?? failed.value[0]
-  if (firstFailed) return { text: `Needs attention: ${firstFailed.error!.message}`, tone: 'warning', retryable: retryable.length > 0 }
+  if (firstFailed) return { get text() { return t('cms.needs_attention_value_1', { value_1: firstFailed.error!.message }) }, tone: 'warning', retryable: retryable.length > 0 }
   const running = jobs.value.filter(job => job.status === 'queued' || job.status === 'running').length
-  if (running) return { text: `Updating ${itemsCount(integrationDefinition('airbnb').items!, running)}…`, tone: 'warning' }
-  return { text: `${listings.value.filter(syncing).length} of ${listings.value.length} syncing` }
+  if (running) return { get text() { return t('cms.updating_value_1', { value_1: itemsCount(integrationDefinition('airbnb', registryLocale.value).items!, running, registryLocale.value) }) }, tone: 'warning' }
+  return { get text() { return t('cms.value_1_of_value_2_syncing', { value_1: listings.value.filter(syncing).length, value_2: listings.value.length }) } }
 })
 
 /** Checked listings that are not syncing yet, or whose sync setup stopped part-way, and have every detail the import asks for. */
 const toSync = computed(() => listings.value.filter(listing => checked.value.includes(listing.id) && (!syncing(listing) || interrupted(listing) || assigned.value[listing.id] || ownHome.value.includes(listing.id)) && !needsDetails(listing)))
 /** Syncing listings the host unchecked. */
 const toStop = computed(() => listings.value.filter(listing => !checked.value.includes(listing.id) && syncing(listing)))
-const applyLabel = computed(() => connected.value && !pending.value ? itemsApplyLabel(integrationDefinition('airbnb').items!, toSync.value.length, toStop.value.length) : null)
+const applyLabel = computed(() => connected.value && !pending.value ? itemsApplyLabel(integrationDefinition('airbnb', registryLocale.value).items!, toSync.value.length, toStop.value.length, registryLocale.value) : null)
 
 const starting = ref(false), applying = ref(false), disconnecting = ref(false)
 const failure = ref('')
 const panelError = computed(() => failure.value
-  || (statusError.value ? getErrorMessage(statusError.value, 'Could not load the Airbnb connection.') : '')
-  || (changesError.value ? getErrorMessage(changesError.value, 'Could not read the sync’s progress.') : '')
+  || (statusError.value ? getErrorMessage(statusError.value, t('cms.could_not_load_the_airbnb_connection')) : '')
+  || (changesError.value ? getErrorMessage(changesError.value, t('cms.could_not_read_the_sync_s_progress')) : '')
   || integrations.failure.value)
 
 /**
@@ -371,7 +373,7 @@ async function choose(id: string, chosen: boolean) {
     if (needsDetails(listing)) await addDetails(id)
   } catch (cause) {
     // A home chosen meanwhile needs none of this listing's own details: it stays chosen, and the failure is still said.
-    failure.value = getErrorMessage(cause, `Could not read ${listing.title} from Airbnb.`)
+    failure.value = getErrorMessage(cause, t('cms.could_not_read_value_1_from_airbnb', { value_1: listing.title }))
     if (assigned.value[id]) return
     checked.value = checked.value.filter(value => value !== id)
   } finally {
@@ -391,6 +393,7 @@ async function addDetails(id: string): Promise<boolean> {
     const turn = dialogQueue.then(() => detailsDialog.open({
       listing: { title: listing.title, subtitle: [listing.city, listing.country_code].filter(Boolean).join(', ') || null },
       details: known,
+      memberOptions: workspace.value?.member_options ?? [],
       entered: entered.value[id] ?? {},
     }))
     dialogQueue = turn.then(() => undefined, () => undefined)
@@ -437,7 +440,7 @@ async function setPrice(listing: AirbnbListing) {
     await refreshStatus()
     checked.value = choices.filter(id => listings.value.some(candidate => candidate.id === id))
   } catch (cause) {
-    failure.value = getErrorMessage(cause, `Could not set the price of ${listing.title}.`)
+    failure.value = getErrorMessage(cause, t('cms.could_not_set_the_price_of_value_1', { value_1: listing.title }))
   } finally {
     applying.value = false
   }
@@ -447,9 +450,10 @@ async function actOnListing(id: string, action: string) {
   if (applying.value || pending.value || disconnecting.value) return
   const listing = listings.value.find(candidate => candidate.id === id)
   if (!listing) return
-  if (action === 'Use existing home' || action === 'Change home') { await chooseHome(listing); return }
-  if (action === 'Add details') { await addDetails(id); return }
-  if (action === 'Price') { await setPrice(listing); return }
+  if (action === 'use_existing_home' || action === 'change_home') { await chooseHome(listing); return }
+  if (action === 'add_details') { await addDetails(id); return }
+  if (action === 'price') { await setPrice(listing); return }
+  if (action !== 'full_sync') throw new Error(`Unsupported Airbnb listing action: ${action}`)
   const productId = fullSyncProduct(listing)
   if (!productId) return
   applying.value = true
@@ -463,7 +467,7 @@ async function actOnListing(id: string, action: string) {
     })
     fullSyncStatus.value = { id, status: 'syncing', note: channel.state === 'pushed' ? 'Calendar sent to Channex.' : `Calendar sync queued. ${channel.detail}` }
   } catch (cause) {
-    fullSyncStatus.value = { id, status: 'attention', note: getErrorMessage(cause, 'Could not sync this calendar.') }
+    fullSyncStatus.value = { id, status: 'attention', note: getErrorMessage(cause, t('cms.could_not_sync_this_calendar')) }
   } finally {
     applying.value = false
   }
@@ -477,12 +481,12 @@ async function apply() {
   const linking = toSync.value.some(listing => assigned.value[listing.id])
   const separating = toSync.value.some(listing => ownHome.value.includes(listing.id))
   if ((linking || separating) && !await confirmDialog.open({
-    title: linking ? 'Share a home’s calendar?' : 'Give listings their own home?',
+    get title() { return linking ? t('cms.share_a_home_s_calendar') : t('cms.give_listings_their_own_home') },
     description: [
       linking ? 'Listings linked to an existing home share its calendar. If a listing already has a Blawby home, its reservations and conversations move to the selected home and the duplicate is removed from the calendar and website. A listing leaving a home it shares takes only its reservations that have not ended.' : '',
       separating ? 'A listing given its own home takes its reservations that have not ended, and those nights stay closed on the home it shared until each stay ends. Its past reservations stay with the home it shared.' : '',
     ].filter(Boolean).join(' '),
-    confirmLabel: applyLabel.value, cancelLabel: 'Cancel',
+    confirmLabel: applyLabel.value, get cancelLabel() { return t('cms.cancel') },
   })) return
   return submitChanges({ sync, stop_listing_ids: toStop.value.map(listing => listing.id) })
 }
@@ -495,7 +499,7 @@ async function submitChanges(body: SyncRequest) {
     changes.value = await dashboardApi(`${api}/sync`, { method: 'POST', body, validate: isChanges })
     follow()
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'The change could not be started.')
+    failure.value = getErrorMessage(cause, t('cms.the_change_could_not_be_started'))
   } finally {
     applying.value = false
   }
@@ -525,7 +529,7 @@ async function retryFailed() {
       try {
         details.value[listing.id] ??= await dashboardApi(`${api}/listings/${encodeURIComponent(listing.id)}`, { validate: isDetails })
       } catch (cause) {
-        failure.value = getErrorMessage(cause, `Could not read ${listing.title} from Airbnb.`)
+        failure.value = getErrorMessage(cause, t('cms.could_not_read_value_1_from_airbnb', { value_1: listing.title }))
         return
       }
       if (!needsDetails(listing) && job.error?.code !== 'INVALID_DETAIL') continue
@@ -548,7 +552,7 @@ async function retryFailed() {
     })
     follow()
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'The change could not be started again.')
+    failure.value = getErrorMessage(cause, t('cms.the_change_could_not_be_started_again'))
   } finally {
     applying.value = false
   }
@@ -578,7 +582,7 @@ function follow(delay = 3000) {
     try {
       await refreshSync()
     } catch (cause) {
-      failure.value = getErrorMessage(cause, 'Could not read the sync’s progress.')
+      failure.value = getErrorMessage(cause, t('cms.could_not_read_the_sync_s_progress'))
     }
   }, delay)
 }
@@ -596,7 +600,7 @@ async function startConnection() {
     const started = await dashboardApi(`${api}/start?client=web`, { method: 'POST', validate: isStart })
     window.location.href = started.authorization_url
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'Could not start the Airbnb connection.')
+    failure.value = getErrorMessage(cause, t('cms.could_not_start_the_airbnb_connection'))
     starting.value = false
   }
 }
@@ -616,7 +620,7 @@ onMounted(async () => {
     })
     await Promise.all([refreshStatus(), integrations.refresh()])
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'Could not finish the Airbnb connection.')
+    failure.value = getErrorMessage(cause, t('cms.could_not_finish_the_airbnb_connection'))
   }
 })
 
@@ -629,7 +633,7 @@ async function disconnect(account: AirbnbAccount & { channel_id: string }) {
     if (result.disconnected) await Promise.all([refreshStatus(), integrations.refresh()])
     else await watchDisconnect()
   } catch (cause) {
-    failure.value = getErrorMessage(cause, 'Could not disconnect Airbnb.')
+    failure.value = getErrorMessage(cause, t('cms.could_not_disconnect_airbnb'))
     await refreshWorkspace()
   }
 }
@@ -656,7 +660,9 @@ async function watchDisconnect() {
   }
 }
 onMounted(() => {
-  if (connectedAccounts.value.some(account => account.status === 'disconnecting')) watchDisconnect().catch((cause) => { failure.value = getErrorMessage(cause, 'Could not disconnect Airbnb.') })
+  if (connectedAccounts.value.some(account => account.status === 'disconnecting')) watchDisconnect().catch((cause) => { failure.value = getErrorMessage(cause, t('cms.could_not_disconnect_airbnb')) })
 })
 onBeforeUnmount(() => { watching = false })
+
+const { locale: registryLocale } = useI18n()
 </script>

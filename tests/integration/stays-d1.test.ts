@@ -42,7 +42,7 @@ import { handleStaysTools, STAYS_TOOLS } from '../../server/utils/mcp-tools/stay
 import { BOOKINGS_TOOLS, handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
 import Ajv from 'ajv'
-import { STAY_HOME_ACCESSIBILITY_FEATURES } from '../../shared/stay-accessibility.ts'
+import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { hashPassword } from 'better-auth/crypto'
 import { updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
 import { buyStay } from './support/stay-checkout.ts'
@@ -143,7 +143,7 @@ test('a place to stay is a Product at exactly one location, priced per night', {
     assert.deepEqual(cabin.stay, { internal_name: 'Cabin', location_id: 'cabin-site', check_in_time: '16:00', check_in_end_time: null, check_out_time: '10:00', max_guests: 4, min_nights: 2, calendar_rules: null, deposit_minor: null,
       property_type_group: null, property_type: null, listing_type: null, total_floors: null, listing_floor: null, year_built: null, property_size: null, property_size_unit: null,
       bedrooms: null, beds: null, bathrooms: null, amenities: [], amenity_answers: [], cancellation_policy: 'flexible', long_term_cancellation_policy: 'firm', assigned_member_id: `m-${CLEANER}`, live: false, photo_rooms: [],
-      accessibility: Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).map(feature => ({ feature, available: null, photo_ids: [] })),
+      accessibility: Object.keys(stayHomeAccessibilityDefinitions()).map(feature => ({ feature, available: null, photo_ids: [] })),
       questions: [], questions_revision: formQuestionsRevision([]) })
     // Property classification is either one authored pair or fully unknown.
     // A partial SQL write must refuse the whole edit before canonical readers
@@ -393,6 +393,20 @@ test('the host sets nights apart from the defaults and resets them', { timeout: 
     // A closed night is the host's choice for guests; it does not hold a stay the host takes themselves.
     await setStayNights(db, env, manager, { product_id: cabin.id, from: '2026-11-10', to: '2026-11-11', closed: true })
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'closed', check_in_date: '2026-11-10', check_out_date: '2026-11-11', ...guest })
+    // A stay arriving after the editor selected free nights refuses the whole range, including its free night.
+    const selected = { product_id: cabin.id, from: '2026-11-09', to: '2026-11-11' }
+    const readSelection = () => readHomeCalendar(db, manager, { productId: cabin.id, from: selected.from, to: selected.to })
+    const before = await readSelection()
+    assert(before.nights[1]!.booking_id)
+    for (const patch of [{ closed: false }, { price_minor: 21_000 }, { reset: true }]) {
+      await assert.rejects(setStayNights(db, env, manager, { ...selected, ...patch }, { requireUnbooked: true }),
+        { status: 409, data: { code: 'STAY_NIGHTS_UNAVAILABLE', field: 'from' } })
+    }
+    assert.deepEqual(await readSelection(), before)
+    await setStayNights(db, env, manager, { ...selected, weekdays: [1], price_minor: 21_000 }, { requireUnbooked: true })
+    const after = await readSelection()
+    assert.equal(after.nights[0]!.price_minor, 21_000)
+    assert.deepEqual(after.nights[1], before.nights[1])
     // The explicit home default remains canonical. A dated arrival exception
     // affects only stays starting on that date, not a stay crossing it.
     await assert.rejects(updateStayHome(env, db, manager, cabin.id, { min_nights: null }), code('INVALID_DETAIL'))
@@ -1079,7 +1093,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(cancelledReplay.body.activity_path, second.body.activity_path)
 
     app.post('/api/public/products/:slug/book', publicBookingRoute)
-    const bookFromSameIp = (attempt: number) => app.request(Object.assign(new Request(`https://proof.example/api/public/products/${cabin.slug}/book`, {
+    const bookFromDifferentIp = (attempt: number) => app.request(Object.assign(new Request(`https://proof.example/api/public/products/${cabin.slug}/book`, {
       method: 'POST',
       headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.41' },
       body: JSON.stringify({
@@ -1089,15 +1103,17 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
         check_out_date: date(24 + attempt * 3),
       }),
     }), { runtime: runtimeContext }))
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      const response = await bookFromSameIp(attempt)
+    // The buyer already requested the stay above. Changing networks leaves four attempts.
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const response = await bookFromDifferentIp(attempt)
       assert.equal(response.status, 201, await response.clone().text())
     }
-    const limited = await bookFromSameIp(6)
+    const limited = await bookFromDifferentIp(5)
     assert.equal(limited.status, 429)
     assert.equal((await limited.json()).data?.code, 'RATE_LIMITED')
     const { results: repeatedStays } = await db.prepare("SELECT idempotency_key, status FROM bookings WHERE organization_id=? AND idempotency_key LIKE 'repeat-stay-%' ORDER BY idempotency_key").bind(ORG).all()
-    assert.deepEqual(repeatedStays, Array.from({ length: 5 }, (_, index) => ({ idempotency_key: `repeat-stay-${index + 1}`, status: 'pending' })))
+    assert.deepEqual(repeatedStays, Array.from({ length: 4 }, (_, index) => ({ idempotency_key: `repeat-stay-${index + 1}`, status: 'pending' })))
+    assert.deepEqual(await submitStayRequest(cookie, toWithdraw), cancelledReplay)
   } finally {
     await runtime.dispose()
   }

@@ -8,8 +8,8 @@ import { sqliteTable, sqliteView, integer, text, real, unique, uniqueIndex, inde
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core"
 import type { CONTENT_DOCUMENT_KINDS } from "../../shared/content-registries"
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "../../shared/notification-categories"
-import { STAY_AMENITIES, STAY_MAP_SHARING_MODES, type StayAmenity } from "../../shared/stay-listing"
-import { STAY_PHOTO_ROOM_TYPES, type StayPhotoRoomType } from "../../shared/stay-photos"
+import { stayAmenities, STAY_MAP_SHARING_MODES, type StayAmenity } from "../../shared/stay-listing"
+import { stayPhotoRoomTypes, type StayPhotoRoomType } from "../../shared/stay-photos"
 import { STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES, type StayHomeAccessibilityFeature, type StayRoomAccessibilityFeature } from "../../shared/stay-accessibility"
 
 export const account = sqliteTable("account", {
@@ -1388,7 +1388,7 @@ export const product_stay_photo_rooms = sqliteTable("product_stay_photo_rooms", 
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_stay_photo_rooms_home_fk" }).onDelete("cascade"),
 	unique("product_stay_photo_rooms_scope_id_unique").on(table.organization_id, table.product_id, table.id),
 	unique("product_stay_photo_rooms_scope_order_unique").on(table.organization_id, table.product_id, table.sort_order),
-	check("product_stay_photo_rooms_type_check", sql`type IN (${sql.raw(Object.keys(STAY_PHOTO_ROOM_TYPES).map(type => `'${type}'`).join(', '))})`),
+	check("product_stay_photo_rooms_type_check", sql`type IN (${sql.raw(Object.keys(stayPhotoRoomTypes()).map(type => `'${type}'`).join(', '))})`),
 	check("product_stay_photo_rooms_order_check", sql`sort_order >= 0`),
 	check("product_stay_photo_rooms_created_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at`),
 	check("product_stay_photo_rooms_details_version_check", sql`details_version >= 1`),
@@ -1407,7 +1407,7 @@ export const product_stay_photo_room_amenities = sqliteTable("product_stay_photo
 }, table => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.room_id, table.amenity_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.room_id], foreignColumns: [product_stay_photo_rooms.organization_id, product_stay_photo_rooms.product_id, product_stay_photo_rooms.id], name: "product_stay_photo_room_amenities_room_fk" }).onDelete("cascade"),
-	check("product_stay_photo_room_amenities_code_check", sql`amenity_code IN (${sql.raw(Object.keys(STAY_AMENITIES).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_photo_room_amenities_code_check", sql`amenity_code IN (${sql.raw(Object.keys(stayAmenities()).map(code => `'${code}'`).join(', '))})`),
 ]);
 
 // An absent feature answer is unknown; stored answers are explicit yes/no.
@@ -1420,7 +1420,7 @@ export const product_stay_room_accessibility = sqliteTable("product_stay_room_ac
 }, table => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.room_id, table.feature_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.room_id], foreignColumns: [product_stay_photo_rooms.organization_id, product_stay_photo_rooms.product_id, product_stay_photo_rooms.id], name: "product_stay_room_accessibility_room_fk" }).onDelete("cascade"),
-	check("product_stay_room_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(STAY_ROOM_ACCESSIBILITY_FEATURES).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_room_accessibility_feature_check", sql`feature_code IN (${sql.raw(STAY_ROOM_ACCESSIBILITY_FEATURES.map(code => `'${code}'`).join(', '))})`),
 	check("product_stay_room_accessibility_available_check", sql`available IN (0, 1)`),
 ]);
 
@@ -1433,7 +1433,7 @@ export const product_stay_accessibility = sqliteTable("product_stay_accessibilit
 }, (table) => [
 	primaryKey({ columns: [table.organization_id, table.product_id, table.feature_code] }),
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_stay_accessibility_home_fk" }).onDelete("cascade"),
-	check("product_stay_accessibility_feature_check", sql`feature_code IN (${sql.raw(Object.keys(STAY_HOME_ACCESSIBILITY_FEATURES).map(code => `'${code}'`).join(', '))})`),
+	check("product_stay_accessibility_feature_check", sql`feature_code IN (${sql.raw(STAY_HOME_ACCESSIBILITY_FEATURES.map(code => `'${code}'`).join(', '))})`),
 	check("product_stay_accessibility_available_check", sql`available IN (0, 1)`),
 ]);
 
@@ -2144,7 +2144,6 @@ export const organization = sqliteTable("organization", {
 	updated_by: text(),
 	seo_title: text(),
 	seo_description: text(),
-	canonical_url: text(),
 	// JSON { enabled?: ProductFeature[]; disabled?: ProductFeature[] } delta (config/cms-registry.ts)
 	// layered additively/subtractively on top of the vertical's own module defaults — NULL means
 	// "use vertical defaults as-is." Only real business modules (products/ordering/reservations/
@@ -2401,8 +2400,6 @@ export const organization_redirects = sqliteTable("organization_redirects", {
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" } ),
 	locale: text().notNull(),
-	owner_type: text(),
-	owner_id: text(),
 	from_path: text().notNull(),
 	to_path: text(),
 	status_code: integer().default(301).notNull(),
@@ -2416,9 +2413,7 @@ export const organization_redirects = sqliteTable("organization_redirects", {
 	unique("organization_redirects_org_locale_from_path_unique").on(table.organization_id, table.locale, table.from_path),
 	check("organization_redirects_from_path_check", sql`from_path LIKE '/%'`),
 	check("organization_redirects_redirect_to_path_check", sql`behavior != 'redirect' OR to_path IS NOT NULL`),
-	check("organization_redirects_owner_check", sql`(owner_type IS NULL AND owner_id IS NULL) OR (owner_type IS NOT NULL AND owner_id IS NOT NULL)`),
 	index("organization_redirects_organization_id_idx").on(table.organization_id),
-	index("organization_redirects_owner_idx").on(table.owner_type, table.owner_id),
 ]);
 
 export const organization_domains = sqliteTable("organization_domains", {
@@ -3138,6 +3133,7 @@ export const payments = sqliteTable("payments", {
 //   written with its conversation, stock and fulfilment task; 'released' when
 //   the payment never completed; 'cancelled' by the business after payment.
 // number: the buyer-facing order number, per organization, from 1001.
+// ready_at: staff marked a paid pickup order ready for its buyer.
 // fulfilled_at: shipped (with carrier and tracking) or collected.
 // Deletion: cascades from the organization only.
 // Read/write: server/domain/goods.ts.
@@ -3160,6 +3156,7 @@ export const orders = sqliteTable("orders", {
 	carrier: text(),
 	tracking_number: text(),
 	tracking_url: text(),
+	ready_at: text(),
 	fulfilled_at: text(),
 	paid_at: text(),
 	cancelled_at: text(),

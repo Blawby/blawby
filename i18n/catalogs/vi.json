@@ -26,7 +26,7 @@
   "site.careers.workplace.hybrid": "Kết hợp",
   "site.careers.workplace.remote": "Từ xa",
   "site.careers.seo_index_description": "Khám phá các vị trí đang tuyển trong đội ngũ của chúng tôi.",
-  "site.careers.seo_job_title": "{title} | Tuyển dụng",
+  "site.careers.seo_job_title": "{title} {'|'} Tuyển dụng",
   "site.careers.seo_job_description": "Ứng tuyển vào vị trí {title} và tham gia đội ngũ của chúng tôi.",
   "site.product_detail.description": "Mô tả",
   "booking.request_declined": "Yêu cầu đặt chỗ đã bị từ chối",

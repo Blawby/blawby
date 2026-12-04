@@ -196,7 +196,7 @@
   "site.careers.workplace.hybrid": "Híbrido",
   "site.careers.workplace.remote": "Remoto",
   "site.careers.seo_index_description": "Explora las vacantes disponibles en nuestro equipo.",
-  "site.careers.seo_job_title": "{title} | Vacantes",
+  "site.careers.seo_job_title": "{title} {'|'} Vacantes",
   "site.careers.seo_job_description": "Postúlate a {title} y únete a nuestro equipo.",
   "site.carousel.go_to_item": "Ir al elemento {number}",
   "site.carousel.next": "Siguiente",

@@ -196,7 +196,7 @@
   "site.careers.workplace.hybrid": "Hybride",
   "site.careers.workplace.remote": "À distance",
   "site.careers.seo_index_description": "Découvrez les postes à pourvoir dans notre équipe.",
-  "site.careers.seo_job_title": "{title} | Carrières",
+  "site.careers.seo_job_title": "{title} {'|'} Carrières",
   "site.careers.seo_job_description": "Postulez au poste de {title} et rejoignez notre équipe.",
   "site.carousel.go_to_item": "Aller à l'élément {number}",
   "site.carousel.next": "Suivant",

@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import type { CareerEmploymentType, CareerJob, CareerJobInput, CareerJobStatus, CareerWorkplaceType } from '~/shared/career-jobs'
-import { CAREER_EMPLOYMENT_TYPES, CAREER_WORKPLACE_TYPES, careerJobPath } from '~/shared/career-jobs'
+import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath } from '~/shared/career-jobs'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 
 const conflict = (message: string): never => { throw new HTTPError({ statusCode: 409, statusMessage: message }) }
@@ -24,7 +24,7 @@ function parseJobInput(input: unknown): CareerJobInput {
   const unknown = Object.keys(value).find(key => !['slug', 'title', 'summary', 'location', 'employment_type', 'workplace_type', 'description'].includes(key))
   if (unknown) invalid(`job.${unknown} is not a job field`)
 
-  const slug = text(value.slug, 'job.slug', 120, true)!
+  const slug = text(value.slug, 'job.slug', CAREER_JOB_SLUG_MAX_LENGTH, true)!
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) invalid('job.slug must use lowercase letters, digits and single hyphens')
   const employmentType = value.employment_type
   if (!CAREER_EMPLOYMENT_TYPES.includes(employmentType as CareerEmploymentType)) invalid('job.employment_type is invalid')

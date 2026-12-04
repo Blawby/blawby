@@ -10,6 +10,7 @@ export const CAREER_WORKPLACE_TYPES = ['on_site', 'hybrid', 'remote'] as const
 
 export const CAREER_JOB_STATUSES = ['draft', 'published', 'closed'] as const
 export const CAREERS_PATH = '/careers'
+export const CAREER_JOB_SLUG_MAX_LENGTH = 120
 
 export function careerJobPath(slug: string): string {
   return `${CAREERS_PATH}/${slug}`

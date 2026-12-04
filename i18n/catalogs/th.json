@@ -26,7 +26,7 @@
   "site.careers.workplace.hybrid": "ไฮบริด",
   "site.careers.workplace.remote": "ทำงานทางไกล",
   "site.careers.seo_index_description": "ดูตำแหน่งงานที่เปิดรับกับทีมของเรา",
-  "site.careers.seo_job_title": "{title} | ร่วมงานกับเรา",
+  "site.careers.seo_job_title": "{title} {'|'} ร่วมงานกับเรา",
   "site.careers.seo_job_description": "สมัครตำแหน่ง {title} และมาร่วมงานกับเรา",
   "site.product_detail.description": "รายละเอียด",
   "booking.request_declined": "คำขอจองถูกปฏิเสธ",

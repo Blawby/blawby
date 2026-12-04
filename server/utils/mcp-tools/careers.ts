@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { careerJobPath } from '~/shared/career-jobs'
+import { CAREER_JOB_SLUG_MAX_LENGTH, careerJobPath } from '~/shared/career-jobs'
 import { createCareerJob, getCareerJob, listCareerJobs, setCareerJobStatus, updateCareerJob } from '~/server/domain/career-jobs'
 import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
@@ -8,7 +8,7 @@ import { NOT_HANDLED, requiredString } from './execution'
 import { organizationTool, type McpToolDefinition } from './shared'
 
 const jobFields = {
-  slug: { type: 'string', minLength: 1, maxLength: 120 },
+  slug: { type: 'string', minLength: 1, maxLength: CAREER_JOB_SLUG_MAX_LENGTH },
   title: { type: 'string', minLength: 1, maxLength: 150 },
   summary: { type: 'string', maxLength: 500 },
   location: { type: 'string', maxLength: 200 },

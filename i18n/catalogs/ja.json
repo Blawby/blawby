@@ -26,7 +26,7 @@
   "site.careers.workplace.hybrid": "ハイブリッド勤務",
   "site.careers.workplace.remote": "リモート",
   "site.careers.seo_index_description": "チームの募集中の職種をご覧ください。",
-  "site.careers.seo_job_title": "{title} | 採用情報",
+  "site.careers.seo_job_title": "{title} {'|'} 採用情報",
   "site.careers.seo_job_description": "{title}に応募して、チームに参加しませんか。",
   "site.product_detail.description": "説明",
   "booking.request_declined": "予約リクエストは承認されませんでした",

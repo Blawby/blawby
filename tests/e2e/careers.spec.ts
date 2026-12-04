@@ -4,6 +4,7 @@ import { seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import type { ConversationPage } from '../../shared/messages-contract'
+import { CAREER_JOB_SLUG_MAX_LENGTH } from '../../shared/career-jobs'
 
 test('the Careers editor preserves draft edits and publishes the saved listing', async ({ page, browser }) => {
   const tenant = seededTenant('legal')
@@ -52,10 +53,16 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
     await dashboard.getByLabel('Job description').fill(updatedDescription)
     await dashboard.getByRole('button', { name: 'Publish listing', exact: true }).click()
     await expect(dashboard.getByLabel('Job description')).toHaveValue(updatedDescription)
+    const saveResponsePromise = dashboard.waitForResponse(response =>
+      response.request().method() === 'PATCH'
+      && /^\/api\/dashboard\/career-jobs\/[a-f0-9-]{36}$/.test(new URL(response.url()).pathname))
     await dashboard.getByRole('button', { name: 'Save changes', exact: true }).click()
+    const saveResponse = await saveResponsePromise
+    expect(saveResponse.status(), await saveResponse.text()).toBe(200)
     await expect(dashboard.getByRole('button', { name: 'Close listing', exact: true })).toBeVisible()
 
     await openTenantPage(page, `${seededSiteURL('legal')}/careers/${slug}`, seededSiteHeaders('legal'))
+    await expect(page).toHaveTitle(`${title} | Careers`)
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
     await dashboard.getByRole('button', { name: 'Close listing', exact: true }).click()
@@ -91,6 +98,22 @@ test('a published seeded Careers role accepts a role-linked application in the e
       return { status: response.status, code: body.code }
     })
     expect(malformedApplication).toEqual({ status: 400, code: 'CAREER_JOB_SLUG_INVALID' })
+    const overlongApplication = await page.evaluate(async (careerJobSlug) => {
+      const response = await fetch('/api/public/contact', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Careers Applicant',
+          email: 'careers-overlong@playwright.example',
+          message: 'This request has an overlong role identifier.',
+          consent: true,
+          career_job_slug: careerJobSlug,
+        }),
+      })
+      const body = await response.json() as { code?: string }
+      return { status: response.status, code: body.code }
+    }, `${job.slug}${'x'.repeat(CAREER_JOB_SLUG_MAX_LENGTH)}`)
+    expect(overlongApplication).toEqual({ status: 400, code: 'CAREER_JOB_SLUG_INVALID' })
     await page.getByLabel(/your name/i).fill('Careers Applicant')
     await page.getByLabel(/email/i).fill(`careers-${Date.now()}@playwright.example`)
     await page.locator('[data-testid="inquiry-form"] textarea').fill('I am interested in applying for this position.')

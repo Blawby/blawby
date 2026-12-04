@@ -571,7 +571,7 @@ export default {
         "remote": "Remote"
       },
       "seo_index_description": "Explore open positions with our team.",
-      "seo_job_title": "{title} | Careers",
+      "seo_job_title": "{title} {'|'} Careers",
       "seo_job_description": "Apply for {title} and join our team."
     },
     "hero": {

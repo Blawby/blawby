@@ -196,7 +196,7 @@
   "site.careers.workplace.hybrid": "混合办公",
   "site.careers.workplace.remote": "远程",
   "site.careers.seo_index_description": "查看我们团队的开放职位。",
-  "site.careers.seo_job_title": "{title} | 招聘职位",
+  "site.careers.seo_job_title": "{title} {'|'} 招聘职位",
   "site.careers.seo_job_description": "申请 {title}，加入我们的团队。",
   "site.carousel.go_to_item": "前往第 {number} 项",
   "site.carousel.next": "下一项",

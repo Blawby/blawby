@@ -10,7 +10,7 @@
       </label>
       <label class="block space-y-1.5">
         <span class="text-sm font-medium text-highlighted">URL slug</span>
-        <UInput v-model.trim="form.slug" required maxlength="120" placeholder="associate-attorney" class="w-full" />
+        <UInput v-model.trim="form.slug" required :maxlength="CAREER_JOB_SLUG_MAX_LENGTH" placeholder="associate-attorney" class="w-full" />
         <span class="text-xs text-muted">Your public listing will be at /careers/{{ form.slug || 'job-title' }}.</span>
       </label>
       <label class="block space-y-1.5">
@@ -50,7 +50,7 @@
 <script setup lang="ts">
 import { isRecord } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
-import { careerJobPath, type CareerJob, type CareerJobInput, type CareerJobStatus } from '~/shared/career-jobs'
+import { CAREER_JOB_SLUG_MAX_LENGTH, careerJobPath, type CareerJob, type CareerJobInput, type CareerJobStatus } from '~/shared/career-jobs'
 
 type CareerJobDraft = Omit<CareerJobInput, 'summary' | 'location'> & { summary: string; location: string }
 

@@ -15,6 +15,7 @@ import { assertExactCanonicalLocale, assertPublicOrganizationLanguage, getPersis
 import { formAnswersFingerprint } from '~/shared/form-questions'
 import { toE164 } from '~/utils/phone'
 import { getPublishedCareerJob } from '~/server/domain/career-jobs'
+import { CAREER_JOB_SLUG_MAX_LENGTH } from '~/shared/career-jobs'
 
 const VALID_SUBJECTS = ['general', 'press', 'partnerships', 'catering', 'careers']
 
@@ -72,10 +73,14 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   const phone = enteredPhone ? toE164(enteredPhone) : null
   const message = cleanString(body.message, 2000)
   const subject = cleanString(body.subject, 30)
-  if (body.career_job_slug !== undefined && body.career_job_slug !== null && typeof body.career_job_slug !== 'string') {
+  const careerJobSlugInput = body.career_job_slug
+  if (careerJobSlugInput !== undefined && careerJobSlugInput !== null && typeof careerJobSlugInput !== 'string') {
     return result({ error: 'career_job_slug must be a string.', code: 'CAREER_JOB_SLUG_INVALID', field: 'career_job_slug' }, 400)
   }
-  const careerJobSlug = cleanString(body.career_job_slug, 120)
+  if (typeof careerJobSlugInput === 'string' && careerJobSlugInput.trim().length > CAREER_JOB_SLUG_MAX_LENGTH) {
+    return result({ error: `career_job_slug must be ${CAREER_JOB_SLUG_MAX_LENGTH} characters or fewer.`, code: 'CAREER_JOB_SLUG_INVALID', field: 'career_job_slug' }, 400)
+  }
+  const careerJobSlug = cleanString(careerJobSlugInput, CAREER_JOB_SLUG_MAX_LENGTH)
   // Free-text context the Blawby contact form and support escalations attach.
   const topic = cleanString(body.topic, 200)
   const source = operator?.source ?? cleanString(body.source, 100)

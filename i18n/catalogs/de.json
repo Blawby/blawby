@@ -196,7 +196,7 @@
   "site.careers.workplace.hybrid": "Hybrid",
   "site.careers.workplace.remote": "Remote",
   "site.careers.seo_index_description": "Entdecken Sie die offenen Stellen in unserem Team.",
-  "site.careers.seo_job_title": "{title} | Karriere",
+  "site.careers.seo_job_title": "{title} {'|'} Karriere",
   "site.careers.seo_job_description": "Bewerben Sie sich auf {title} und werden Sie Teil unseres Teams.",
   "site.carousel.go_to_item": "Zu Artikel {number}",
   "site.carousel.next": "Weiter",

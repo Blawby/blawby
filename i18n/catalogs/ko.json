@@ -196,7 +196,7 @@
   "site.careers.workplace.hybrid": "하이브리드",
   "site.careers.workplace.remote": "원격",
   "site.careers.seo_index_description": "우리 팀의 채용 공고를 확인하세요.",
-  "site.careers.seo_job_title": "{title} | 채용 정보",
+  "site.careers.seo_job_title": "{title} {'|'} 채용 정보",
   "site.careers.seo_job_description": "{title}에 지원하고 우리 팀에 합류하세요.",
   "site.carousel.go_to_item": "{number}번 항목으로 이동",
   "site.carousel.next": "다음",

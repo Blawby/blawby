@@ -196,7 +196,7 @@
   "site.careers.workplace.hybrid": "Ibrido",
   "site.careers.workplace.remote": "Da remoto",
   "site.careers.seo_index_description": "Scopri le posizioni aperte nel nostro team.",
-  "site.careers.seo_job_title": "{title} | Posizioni aperte",
+  "site.careers.seo_job_title": "{title} {'|'} Posizioni aperte",
   "site.careers.seo_job_description": "Candidati per {title} e unisciti al nostro team.",
   "site.carousel.go_to_item": "Vai all'elemento {number}",
   "site.carousel.next": "Successivo",

@@ -10,7 +10,7 @@ import { homeCalendarViewportSchema } from '../../../../shared/home-calendar-vie
 import { calendarCapabilitiesSchema, type CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays } from '../../../../shared/calendar-date'
 import { BookingSearch } from './BookingSearch'
-import { useHomeCalendar } from './data'
+import { stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
 
@@ -123,7 +123,7 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset
   for (const column of columns) {
     const night = nights.get(column.date)
     const booking = night?.booking_id ? bookings.get(night.booking_id) : undefined
-    if (booking) {
+    if (stayCoversNight(booking, home.product_id, column.date)) {
       cells.push(<View key={column.date} style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border }]}>
         {column.today && <View style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
       </View>)
@@ -154,7 +154,7 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset
       } : {})}
       style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
         backgroundColor: active ? colors.accent : colors.background }]}>
-      {!active && !booking && blocked && <View pointerEvents="none"
+      {!active && blocked && <View pointerEvents="none"
         style={[StyleSheet.absoluteFill, styles.blockedTint, { backgroundColor: colors.secondary }]} />}
       {!active && column.today && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
       <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} />
@@ -505,7 +505,8 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     const row = rows.find(entry => entry.home.product_id === target.home)
     const night = row?.nights.get(target.date)
     if (!night) return
-    const bookingId = night.booking_id && data.bookings.has(night.booking_id) ? night.booking_id : undefined
+    const stay = night.booking_id ? data.bookings.get(night.booking_id) : undefined
+    const bookingId = stayCoversNight(stay, target.home, target.date) ? stay.booking_id : undefined
     const id = bookingId ? 'stay-' + bookingId : nightId(target.home, target.date)
     const element = globalThis.document?.getElementById(id)
     element?.focus({ preventScroll: true })

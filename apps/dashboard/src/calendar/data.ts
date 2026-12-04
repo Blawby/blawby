@@ -33,6 +33,10 @@ interface CalendarCache extends CalendarData {
 
 const emptyData: CalendarData = { rows: [], bookings: new Map() }
 
+export function stayCoversNight(stay: CalendarStay | undefined, productId: string, date: string): stay is CalendarStay {
+  return stay?.product_id === productId && stay.check_in_date <= date && date < stay.check_out_date
+}
+
 function overlaps(a: CalendarWindow, b: CalendarWindow): boolean {
   return a.from < b.to && b.from < a.to
 }
@@ -92,34 +96,79 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
   // The latest response owns row order and access. Permission changes retire older dates.
   const trusted = previous?.manage === payload.manage ? previous : undefined
   const previousRows = new Map(trusted?.rows.map(row => [row.home.product_id, row.nights]))
+  const productIds = new Set(payload.homes.map(row => row.home.product_id))
+  const incoming = new Map(payload.bookings.map(stay => [stay.booking_id, stay]))
+  const bookings = new Map<string, CalendarStay>()
+  const departures = new Map<string, { before: CalendarStay; after?: CalendarStay }>()
+  // The server includes departures on the first morning when it lists bookings.
+  const reportedInWindow = (stay: CalendarStay) => stay.check_in_date < payload.to && stay.check_out_date >= payload.from
+  for (const before of trusted?.bookings.values() ?? []) {
+    const after = incoming.get(before.booking_id)
+    if (after) {
+      if (after.product_id !== before.product_id || after.check_in_date > before.check_in_date || after.check_out_date < before.check_out_date) {
+        departures.set(before.booking_id, { before, after })
+      }
+    } else if (productIds.has(before.product_id)) {
+      if (reportedInWindow(before)) departures.set(before.booking_id, { before })
+      else if (before.check_in_date < limit.to && before.check_out_date >= limit.from) bookings.set(before.booking_id, before)
+    }
+  }
+
+  // A stay record can describe dates beyond the nights returned in the same response.
+  const retainedDate = (date: string) => date >= limit.from && date < limit.to && (date < payload.from || date >= payload.to)
+  const arrivals = new Map<string, Set<string>>()
+  for (const stay of incoming.values()) {
+    bookings.set(stay.booking_id, stay)
+    const earlierNights = previousRows.get(stay.product_id)
+    if (!earlierNights || (stay.check_in_date >= payload.from && stay.check_out_date <= payload.to)) continue
+    const before = trusted?.bookings.get(stay.booking_id)
+    if (before?.product_id === stay.product_id && before.check_in_date <= stay.check_in_date && before.check_out_date >= stay.check_out_date) continue
+    for (const [date, night] of earlierNights) {
+      if (!retainedDate(date) || night.booking_id === stay.booking_id ||
+        !stayCoversNight(stay, stay.product_id, date) || stayCoversNight(before, stay.product_id, date)) continue
+      const dates = arrivals.get(stay.product_id) ?? new Set<string>()
+      dates.add(date)
+      arrivals.set(stay.product_id, dates)
+    }
+  }
+  const invalidDates = new Set<string>()
   const rows = payload.homes.map(({ nights, ...entry }) => {
+    const productId = entry.home.product_id
+    const claimed = arrivals.get(productId)
     const byDate = new Map<string, CalendarNight>()
-    for (const [date, night] of previousRows.get(entry.home.product_id) ?? []) {
-      if (date >= limit.from && date < limit.to) byDate.set(date, night)
+    for (const [date, night] of previousRows.get(productId) ?? []) {
+      if (!retainedDate(date)) continue
+      const departure = departures.size && night.booking_id ? departures.get(night.booking_id) : undefined
+      const released = departure && stayCoversNight(departure.before, departure.before.product_id, date) &&
+        !stayCoversNight(departure.after, departure.before.product_id, date)
+      if (released || claimed?.has(date)) invalidDates.add(date)
+      else byDate.set(date, night)
     }
     for (const night of nights) byDate.set(night.date, night)
     return { ...entry, nights: byDate }
   })
-  const productIds = new Set(rows.map(row => row.home.product_id))
-  const bookings = new Map<string, CalendarStay>()
-  for (const stay of trusted?.bookings.values() ?? []) {
-    if (productIds.has(stay.product_id) && stay.check_in_date < limit.to && stay.check_out_date >= limit.from &&
-      (stay.check_in_date >= payload.to || stay.check_out_date < payload.from)) {
-      bookings.set(stay.booking_id, stay)
-    }
-  }
-  for (const stay of payload.bookings) bookings.set(stay.booking_id, stay)
 
   // Dates read before a home became visible do not satisfy that home's viewport.
   const earlier = rows.every(row => previousRows.has(row.home.product_id)) ? trusted?.windows ?? [] : []
+  const invalid = [...invalidDates].sort()
   const windows: CalendarWindow[] = []
-  for (const window of [...earlier, { from: payload.from, to: payload.to }].sort((a, b) => a.from.localeCompare(b.from))) {
-    if (!overlaps(window, limit)) continue
-    const from = window.from < limit.from ? limit.from : window.from
-    const to = window.to > limit.to ? limit.to : window.to
+  const cover = (from: string, to: string) => {
+    if (from >= to) return
     const last = windows.at(-1)
     if (!last || last.to < from) windows.push({ from, to })
     else if (last.to < to) last.to = to
+  }
+  for (const window of [...earlier, { from: payload.from, to: payload.to }].sort((a, b) => a.from.localeCompare(b.from))) {
+    if (!overlaps(window, limit)) continue
+    let from = window.from < limit.from ? limit.from : window.from
+    const to = window.to > limit.to ? limit.to : window.to
+    for (const date of invalid) {
+      if (date < from) continue
+      if (date >= to) break
+      cover(from, date)
+      from = addLocalDays(date, 1)
+    }
+    cover(from, to)
   }
   return { key, rows, bookings, windows, manage: payload.manage,
     can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation }

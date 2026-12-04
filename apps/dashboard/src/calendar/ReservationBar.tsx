@@ -37,9 +37,9 @@ export function staysInView(bookings: ReadonlyMap<string, CalendarStay>, columns
 }
 
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
-export function ReservationBar({ bar, height, inset, home, reserved, neutral, neutralText, open, onKeyDown }: {
+export function ReservationBar({ bar, height, inset, home, reserved, neutral, neutralText, open, onKeyDown, onBlur }: {
   bar: VisibleStay; height: number; inset?: Animated.AnimatedInterpolation<number>
-  home: string; reserved: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler
+  home: string; reserved: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
   const { stay, day, left, right, startsHere, endsHere } = bar
   const channel = stay.channel
@@ -48,7 +48,7 @@ export function ReservationBar({ bar, height, inset, home, reserved, neutral, ne
   return <Pressable nativeID={'stay-' + stay.booking_id} testID={'stay-' + stay.booking_id}
     accessibilityRole="button" accessibilityLabel={[home, day.label, name].join(', ')}
     accessibilityHint={[channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', ')}
-    onPress={open} {...(Platform.OS === 'web' ? { onKeyDown } : {})}
+    onPress={open} {...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {})}
     style={[styles.bar, { left, width: right - left, height: height - 8, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
       borderTopLeftRadius: startsHere ? 16 : 0, borderBottomLeftRadius: startsHere ? 16 : 0,
       borderTopRightRadius: endsHere ? 16 : 0, borderBottomRightRadius: endsHere ? 16 : 0 }]}>

@@ -58,7 +58,7 @@ const showAll = ref(false), showIssues = ref(false), showIndex = ref(false)
 const { data: reading, error, status } = await useAsyncData(() => `insights-overview:${route.params.org_slug}:${days.value}:${locale.value}`, async () => {
   const organization = String(route.params.org_slug)
   const requestedLocale = locale.value
-  const overview = await api<InsightsOverview>('/api/dashboard/insights/overview', { query: { days: days.value, locale: requestedLocale }, validate: (value): value is InsightsOverview => insightsOverviewSchema.safeParse(value).success })
+  const overview = await api<InsightsOverview>('/api/dashboard/insights/overview', { query: { days: days.value }, validate: (value): value is InsightsOverview => insightsOverviewSchema.safeParse(value).success })
   return { organization, locale: requestedLocale, overview }
 })
 const data = computed(() => reading.value?.organization === String(route.params.org_slug) && reading.value.locale === locale.value ? reading.value.overview : null)

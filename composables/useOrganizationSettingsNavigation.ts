@@ -29,7 +29,7 @@ export function useOrganizationSettingsNavigation(
     async (_app, { signal }) => {
       const target = organization.value
       if (!target) return null
-      return { ...await dashboardFetch<DashboardMenu>('/api/dashboard/menu', { orgSlug: target.slug }, { signal, query: { locale: locale.value }, validate: (value): value is DashboardMenu => dashboardMenuSchema.safeParse(value).success }), organizationId: target.id }
+      return { ...await dashboardFetch<DashboardMenu>('/api/dashboard/menu', { orgSlug: target.slug }, { signal, validate: (value): value is DashboardMenu => dashboardMenuSchema.safeParse(value).success }), organizationId: target.id }
     }, { dedupe: 'defer' },
   )
   const permissions = computed(() => permissionLoad.data.value?.organizationId === organization.value?.id ? permissionLoad.data.value?.permissions ?? null : null)

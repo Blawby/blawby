@@ -16,6 +16,7 @@ const calendarOperation = z.object({
 export const homeCalendarViewportSchema = z.object({
   organization_id: z.string().min(1),
   timezone: z.string().min(1),
+  locale: z.string().min(1),
   today: calendarDate,
   search: z.string().optional(),
   booking_search: z.object({

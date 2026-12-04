@@ -195,6 +195,33 @@ function configureZarazConsentManagement(config: ZarazConfig, platformOrigin: st
       order: 0,
     },
   }
+  // Cloudflare Zaraz omits the client Consent API (`window.zaraz.consent`) unless at
+  // least one enabled tool binds the consent purpose. Keep GA4 tools under Consent Mode v2
+  // (no `defaultPurpose`) while anchoring `kc_analytics` on a non-firing custom-html tool.
+  config.triggers ||= {}
+  config.triggers['kc-consent-never'] = {
+    name: 'Consent purpose anchor (never fires)',
+    loadRules: [{ id: 'kc-consent-never-rule', match: '{{ client.__zarazTrack }}', op: 'MATCH_REGEX', value: '^__kc_consent_anchor_never__$' }],
+    excludeRules: [],
+  }
+  config.tools ||= {}
+  config.tools['kc-consent-anchor'] = {
+    component: 'custom-html',
+    name: 'Analytics Consent Purpose',
+    enabled: true,
+    settings: {},
+    defaultPurpose: ZARAZ_ANALYTICS_PURPOSE_ID,
+    blockingTriggers: [],
+    actions: {
+      Noop: {
+        actionType: 'custom-html',
+        enabled: true,
+        firingTriggers: ['kc-consent-never'],
+        blockingTriggers: [],
+        data: { html: '' },
+      },
+    },
+  }
 }
 
 function makeTenantPageviewTrigger(name: string, hostnames: string[]): ZarazTrigger {
@@ -454,7 +481,12 @@ export function reconcileZarazAnalyticsConfig(
   // reach the GA4 tools' ecommerce action only when the zone enables Zaraz's
   // ecommerce API.
   config.settings = { ...(config.settings as Record<string, unknown> | undefined), ecommerce: true }
-  if (input.tenants.length) configureZarazConsentManagement(config, input.platformOrigin)
+  if (input.tenants.length) {
+    configureZarazConsentManagement(config, input.platformOrigin)
+  } else {
+    delete config.tools?.['kc-consent-anchor']
+    delete config.triggers?.['kc-consent-never']
+  }
   if (input.platformTemplate && !config.triggers.AllTracks) {
     config.triggers.AllTracks = structuredClone(input.platformTemplate.allTracks)
   }

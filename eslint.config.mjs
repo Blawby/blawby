@@ -65,9 +65,9 @@ export default withNuxt(
     }
   },
   {
-    files: ['apps/dashboard/**/*.{ts,tsx}'],
+    files: ['apps/dashboard/src/calendar/ReservationBar.tsx'],
     rules: {
-      // Metro registers bundled image assets through a literal require.
+      // The reservation bar registers its bundled channel marks with Metro.
       '@typescript-eslint/no-require-imports': ['error', { allow: [String.raw`^\.\.?/.*\.png$`] }]
     }
   },

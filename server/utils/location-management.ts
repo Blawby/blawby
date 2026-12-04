@@ -726,11 +726,7 @@ export async function deleteLocation(
     // Deleting a location does NOT delete the products it offered: the
     // catalog belongs to the organization and other locations may still sell
     // them. The membership row goes (cascaded by the foreign key) and the
-    // product stays. Only the location's own media and redirects are removed.
-    { query: `DELETE FROM organization_redirects WHERE organization_id = ? AND (
-        (owner_type = 'business_location' AND owner_id = ?) OR
-        (owner_type = 'review' AND owner_id IN (SELECT id FROM reviews WHERE location_id = ?))
-      )`, params: [organizationId, locationId, locationId] },
+    // product stays. Only the location's own media is removed.
     { query: `DELETE FROM media_placements WHERE organization_id = ? AND
         owner_type = 'review' AND owner_id IN (SELECT id FROM reviews WHERE location_id = ?)
       `, params: [organizationId, locationId] },

@@ -1509,7 +1509,7 @@ export function prepareStayCalendar(
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
       const stays = calendarStays(records, manage, { from: addLocalDays(window.from, -1), to: window.to },
-        record => record.status !== 'cancelled' && shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
+        record => shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
         stays, records,

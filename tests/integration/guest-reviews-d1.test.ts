@@ -237,7 +237,7 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     }
 
     // The guest is asked the dining questions, and may be named by first name or in full.
-    const opened = await call('GET', `/api/public/review-requests/validate?token=${encodeURIComponent(dinnerToken)}`)
+    const opened = await call('GET', `/api/public/review-requests/validate?locale=en&token=${encodeURIComponent(dinnerToken)}`)
     assert.equal(opened.status, 200, JSON.stringify(opened.body))
     assert.deepEqual((opened.body.questions as Array<{ key: string }>).map(question => question.key), ['food', 'service', 'atmosphere'])
     assert.deepEqual(opened.body.display_names, ['Guest', 'Guest dinner'])
@@ -248,7 +248,7 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     assert.equal(googleClick.body.recorded, true)
     const googleEvent = await db.prepare("SELECT event_name, body FROM messages WHERE conversation_id = ? AND event_name = 'review.google_clicked'").bind(T.dinner!).first()
     assert.deepEqual(googleEvent, { event_name: 'review.google_clicked', body: 'Opened Google Maps to review' })
-    assert.equal((await call('GET', `/api/public/review-requests/validate?token=${encodeURIComponent(lessonToken)}`)).status, 404, 'a revoked link is not available')
+    assert.equal((await call('GET', `/api/public/review-requests/validate?locale=en&token=${encodeURIComponent(lessonToken)}`)).status, 404, 'a revoked link is not available')
 
     // Refusals: a question this visit was not asked, public text without consent, consent without text.
     for (const [body, error] of [

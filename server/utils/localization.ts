@@ -1,9 +1,9 @@
-import { getCookie, getQuery } from 'nitro/h3'
+import { getCookie } from 'nitro/h3'
 import { parseSiteNavigation, siteNavigationLabels } from '~/utils/site-navigation'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { HTTPError, type H3Event } from 'nitro'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { platformLocale } from '~/shared/platform-locales'
+import { negotiatePlatformLocale, platformLocale } from '~/shared/platform-locales'
 import { parseSiteProductPath } from '~/utils/product-presentation'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -95,9 +95,16 @@ export function canonicalizeLocale(value: unknown): string {
   }
 }
 
-/** The viewer's UI language; API clients without a preference retain English. */
+/** The viewer's UI language: the chosen language, else the best supported Accept-Language match, else English. */
 export function applicationLocale(event: H3Event): string {
-  const locale = assertExactCanonicalLocale((new URL(event.req.url).pathname.startsWith('/api/') ? getQuery(event).locale : undefined) ?? getCookie(event, 'blawby-language') ?? 'en')
+  const chosen = getCookie(event, 'blawby-language')
+  let locale: string
+  try {
+    locale = chosen === undefined ? negotiatePlatformLocale(event.req.headers.get('accept-language')) : assertExactCanonicalLocale(chosen)
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    throw new HTTPError({ statusCode: 400, message: 'Accept-Language is not a list of language tags', data: { code: 'INVALID_LOCALE', field: 'accept-language' } })
+  }
   if (!platformLocale(locale)) throw new HTTPError({ statusCode: 400, message: 'Unsupported application language', data: { code: 'INVALID_LOCALE', field: 'locale' } })
   return locale
 }

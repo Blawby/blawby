@@ -55,7 +55,9 @@ export async function buildHtmlCacheKey(event: H3Event | HTTPEvent, organization
   return `html:${host}:${buildId}:${encodeURIComponent(revision ?? '')}:${path}`
 }
 
-const HTML_CACHE_SKIP_PREFIXES = ['/api/', '/dashboard', '/auth/', '/signup', '/login', '/_nuxt/', '/assets/', '/_ipx/']
+// Account pages render in the visitor's own language, which the cache key does not carry.
+const HTML_CACHE_SKIP_PREFIXES = ['/api/', '/dashboard', '/auth/', '/signup', '/login', '/reset-password', '/forgot-password', '/unsubscribe',
+  '/messages/invite', '/oauth/', '/app/return/', '/accept-invitation/', '/_nuxt/', '/assets/', '/_ipx/']
 
 /**
  * The cached HTML this request is served, read once per request. Tenant

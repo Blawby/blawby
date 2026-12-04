@@ -13,7 +13,6 @@ import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot }
 interface NativeProps extends Omit<DashboardProps, 'host'> {
   hostId: string
   apiBaseUrl: string
-  language: string
   calendarModeSelection?: boolean
 }
 
@@ -26,7 +25,7 @@ function readAppearance() {
   return Brownfield.getSharedStateValue<'light' | 'dark'>(appearanceKey)
 }
 
-function connect({ hostId, apiBaseUrl, language, calendarModeSelection }: NativeProps) {
+function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
   const refresh = new Set<() => void>()
   const deviceListeners = new Set<() => void>()
@@ -54,7 +53,7 @@ function connect({ hostId, apiBaseUrl, language, calendarModeSelection }: Native
     })
   }
   const host: DashboardHost = {
-    apiBaseUrl, language,
+    apiBaseUrl,
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
     async openRoute(action) { await rpc('openRoute', { action }) },
@@ -98,7 +97,7 @@ function NativeToday(props: DashboardProps) {
 
 export function NativeDashboard(props: NativeProps) {
   const appearance = useSyncExternalStore(subscribeAppearance, readAppearance)
-  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.language, props.calendarModeSelection])
+  const connection = useMemo(() => connect(props), [props.hostId, props.apiBaseUrl, props.calendarModeSelection])
   const [active, setActive] = React.useState<typeof connection>()
   useEffect(() => {
     const stop = connection.start()

@@ -96,8 +96,7 @@ function useDashboardReservationReads(scope: DashboardRequestScope) {
     : undefined
 
   async function read(bookingId: string, signal?: AbortSignal): Promise<DashboardBooking> {
-    const language = locale.value
-    const fetchBooking = () => dashboardFetch(dashboardBookingPath(bookingId), scope, { signal, query: { locale: language }, validate: isDashboardBooking })
+    const fetchBooking = () => dashboardFetch(dashboardBookingPath(bookingId), scope, { signal, validate: isDashboardBooking })
     if (!reader() || realtime.status.value !== 'open') return fetchBooking()
     const cacheKey = key(bookingId)
     const pending = realtime.held.pending(cacheKey)

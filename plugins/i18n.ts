@@ -1,4 +1,4 @@
-import { createPlatformI18n, platformLocale } from '~/shared/platform-locales'
+import { createPlatformI18n, negotiatePlatformLocale, platformLocale } from '~/shared/platform-locales'
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 
 export default defineNuxtPlugin((nuxtApp) => {
@@ -7,12 +7,14 @@ export default defineNuxtPlugin((nuxtApp) => {
   const sourceLocale = useState<string | null>('public-source-locale', () => null)
   const platform_messages = useState<Record<string, string> | null>('platform-locale-messages', () => null)
   const dashboardLanguage = useCookie<string | null>('blawby-language', { sameSite: 'lax', maxAge: 31_536_000 })
+  // The server negotiates the same Accept-Language list the browser sends, so both pick one language.
+  const acceptLanguage = import.meta.server ? useRequestHeaders(['accept-language'])['accept-language'] : navigator.languages.join(',')
   const i18n = createPlatformI18n('en')
 
   const setAppLocale = (locale: string, messages: Record<string, string> | null) => {
     const dashboard = /^\/dashboard(?:\/|$)/.test(route.path)
     const application = dashboard || route.meta.layout === 'access'
-    const selected = application ? dashboardLanguage.value ?? 'en' : locale
+    const selected = application ? dashboardLanguage.value ?? negotiatePlatformLocale(acceptLanguage) : locale
     const catalog = platformLocale(selected)
     if (!catalog) throw createError({ statusCode: 422, statusMessage: 'Application language is unsupported' })
     i18n.global.setLocaleMessage(selected, { ...(!application && messages ? messages : catalog.messages) })

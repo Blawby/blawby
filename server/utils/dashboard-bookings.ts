@@ -14,9 +14,9 @@ import { getRouterParam } from 'nitro/h3'
 import { executeBatch, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
-import { dashboardMemberQuery, dashboardOrgQueryParam, getDashboardMemberContext, readDashboardMemberResources, prepareOrganizationLocations } from '~/server/utils/dashboard-context'
+import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, getDashboardMemberContext, readDashboardMemberResources, prepareOrganizationLocations } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
-import { assignedMemberSql, BATCH_VIEWER, memberAccessPrincipal, membershipBySlugQuery, roleAllows, withViewer } from '~/server/utils/member-access'
+import { assignedMemberSql, BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
@@ -46,13 +46,6 @@ export function nightBooking<T extends { id: string }>({ id, ...record }: T) {
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
 export function dashboardCalendarNight(night: StayNight) {
   return { ...night, held_until: null, calendar: null }
-}
-
-async function dashboardBookingsContext(event: H3Event) {
-  const context = await getDashboardMemberContext(event)
-  const principal = memberAccessPrincipal(context.organization, { env: context.env, event })
-  const access = await stayAccessFor(principal)
-  return { ...context, principal, access }
 }
 
 function bookingPatchChangesStay(body: Record<string, unknown>) {
@@ -280,13 +273,19 @@ export async function dashboardBookingSearch(event: H3Event, query: { q?: unknow
   const offset = query.offset === undefined ? 0 : Number(query.offset)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HTTPError({ statusCode: 422, message: 'limit must be 1 to 50', data: { code: 'INVALID_LIMIT', field: 'limit' } })
   if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 422, message: 'offset must be 0 or more', data: { code: 'INVALID_OFFSET', field: 'offset' } })
-  const { db, organization, userId, access } = await dashboardBookingsContext(event)
-  const [records] = await executeBatch(db, [withViewer(membershipBySlugQuery(organization.slug, userId),
-    bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true }))], { operation: 'Search bookings' })
+  const slug = dashboardOrgQueryParam(event)
+  if (!slug) throw dashboardOrganizationRequired()
+  const { env, organization, rows: [records] } = await readDashboardMemberResources(event, { slug }, [
+    bookedRecordsInRange(BATCH_VIEWER, { search: { q, limit: limit + 1, offset }, cancelled: true, includeAssignedStays: true }),
+  ])
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const { items, pagination } = messageListPage(records!.results as BookedRecordInRange[], { limit, offset })
+  const locale = applicationLocale(event)
   return {
     bookings: items.map(record => ({
       booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
+      status_label: record.status === 'confirmed' ? null : platformText(locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
+      to: bookingEditorPath(organization.slug, record.id),
       location_title: record.location_title,
       // A member who looks after a home reads its guest by first name, as its turnover does.
       guest_name: record.unit === 'nights' && !access.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
@@ -445,6 +444,12 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
     organization_id: organization.id,
     timezone, today,
     ...(search ? { search } : {}),
+    booking_search: {
+      endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),
+      label: text('search'), results_label: text('bookings_found'), loading_label: text('searching_bookings'),
+      empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
+      error_label: text('bookings_could_not_be_searched'), more_label: text('more_bookings'),
+    },
     ...(connection ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
       label: text(connection.status === 'not_connected' ? 'continue_with_airbnb' : 'airbnb_sync') } } : {}),
     viewport: {

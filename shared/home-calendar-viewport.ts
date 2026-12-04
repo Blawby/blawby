@@ -18,6 +18,10 @@ export const homeCalendarViewportSchema = z.object({
   timezone: z.string().min(1),
   today: calendarDate,
   search: z.string().optional(),
+  booking_search: z.object({
+    endpoint: path, label: z.string(), results_label: z.string(), loading_label: z.string(),
+    empty_label: z.string(), error_label: z.string(), more_label: z.string(),
+  }),
   airbnb_setup: z.object({ to: path, label: z.string() }).optional(),
   viewport: calendarOperation,
   presentation: calendarPresentationSchema,
@@ -30,6 +34,14 @@ export const homeCalendarViewportSchema = z.object({
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
     month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),
   }),
+})
+
+export const homeCalendarBookingSearchSchema = z.object({
+  bookings: z.array(z.object({
+    booking_id: z.string().min(1), unit: z.enum(['nights', 'slot']), guest_name: z.string().nullable(),
+    product_name: z.string(), status: z.string(), status_label: z.string().nullable(), day: calendarDate, to: path,
+  })),
+  pagination: z.object({ next_offset: amount.nullable() }),
 })
 
 const calendarHome = z.object({
@@ -70,6 +82,7 @@ export const homeCalendarWindowSchema = calendarWindow.extend({
 export type CalendarWindow = z.infer<typeof calendarWindow>
 export type HomeCalendarOperation = z.infer<typeof calendarOperation>
 export type HomeCalendarViewport = z.infer<typeof homeCalendarViewportSchema>
+export type HomeCalendarBookingSearch = z.infer<typeof homeCalendarBookingSearchSchema>
 export type HomeCalendarWindow = z.infer<typeof homeCalendarWindowSchema>
 export type CalendarHome = z.infer<typeof calendarHome>
 export type CalendarNight = z.infer<typeof calendarNight>

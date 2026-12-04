@@ -1,8 +1,115 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a80dac102d43a2d77c9867a12e41a06b6bfdf2895c32044ca0e169a565aa8c86",
-  "documentationFingerprint": "sha256:3868fa0dd3a3b8b772dda34791c8eae8fb4f7dece2247d27c24d94a063d8269e",
+  "fingerprint": "sha256:54ffe48af9229e5fa2d2889e42f590e66ab0f118b8276d4b6de00fe21f7ce532",
+  "documentationFingerprint": "sha256:de6bf74ac6d0c3e0a5b2582f9849e741abc18b89098600b372783287248cc0e2",
   "tools": [
+    {
+      "name": "add_google_ads_keywords",
+      "title": "Add Google Ads keywords",
+      "description": "Add positive or negative keywords to an ad group (supply ad_group_id), or negative keywords to a campaign (supply campaign_id with negative: true on each keyword).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_group_id": {
+            "description": "Target ad group ID (mutually exclusive with campaign_id).",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "campaign_id": {
+            "description": "Target campaign ID for campaign-level negative keywords (all keywords must set negative: true).",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "match_type": {
+                  "enum": [
+                    "EXACT",
+                    "PHRASE",
+                    "BROAD"
+                  ],
+                  "type": "string"
+                },
+                "negative": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "enum": [
+                    "ENABLED",
+                    "PAUSED"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keywords"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "added_count": {
+            "type": "integer"
+          },
+          "resource_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "resource_names",
+          "added_count"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Add Google Ads keywords"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
     {
       "name": "add_organization_language",
       "title": "Add organization language",
@@ -21535,6 +21642,259 @@
       "domain": "products",
       "minimumRole": "admin",
       "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "create_google_ads_ad_group",
+      "title": "Create Google Ads ad group",
+      "description": "Create a Search ad group in an existing Google Ads campaign, optionally with initial positive or negative keywords. Enabling an ad group in an active campaign can serve ads and spend budget once it has approved keywords and ads.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "campaign_id": {
+            "description": "Numeric campaign ID from list_google_ads_campaigns.",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "cpc_bid_micros": {
+            "description": "Optional max CPC bid in account micros.",
+            "minimum": 10000,
+            "type": "integer"
+          },
+          "keywords": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "match_type": {
+                  "enum": [
+                    "EXACT",
+                    "PHRASE",
+                    "BROAD"
+                  ],
+                  "type": "string"
+                },
+                "negative": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "enum": [
+                    "ENABLED",
+                    "PAUSED"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "name": {
+            "description": "Ad group name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "status": {
+            "description": "Default ENABLED.",
+            "enum": [
+              "ENABLED",
+              "PAUSED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaign_id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "ad_group_id": {
+            "type": "string"
+          },
+          "campaign_id": {
+            "type": "string"
+          },
+          "keyword_resource_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resource_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaign_id",
+          "ad_group_id",
+          "resource_name",
+          "name",
+          "status",
+          "keyword_resource_names"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Create Google Ads ad group"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "create_google_ads_responsive_search_ad",
+      "title": "Create Google Ads responsive search ad",
+      "description": "Create a Responsive Search Ad inside an existing ad group with final URL, optional display paths (path1/path2 <= 15 chars), 3 to 15 unique headlines (<= 30 chars each) and 2 to 4 unique descriptions (<= 90 chars each). Ad copy is sent for Google ad review.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_group_id": {
+            "description": "Numeric ad group ID.",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "descriptions": {
+            "items": {
+              "maxLength": 90,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 2,
+            "type": "array"
+          },
+          "final_url": {
+            "description": "Destination landing page URL (http or https).",
+            "format": "uri",
+            "type": "string"
+          },
+          "headlines": {
+            "items": {
+              "maxLength": 30,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 15,
+            "minItems": 3,
+            "type": "array"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "path1": {
+            "description": "Optional display URL path 1 (up to 15 chars).",
+            "maxLength": 15,
+            "type": "string"
+          },
+          "path2": {
+            "description": "Optional display URL path 2 (up to 15 chars).",
+            "maxLength": 15,
+            "type": "string"
+          },
+          "status": {
+            "description": "Default ENABLED.",
+            "enum": [
+              "ENABLED",
+              "PAUSED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ad_group_id",
+          "final_url",
+          "headlines",
+          "descriptions"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "ad_group_id": {
+            "type": "string"
+          },
+          "ad_id": {
+            "type": "string"
+          },
+          "resource_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ad_group_id",
+          "ad_id",
+          "resource_name",
+          "status"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Create Google Ads responsive search ad"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
       "fileParams": [],
       "uiResourceUri": null
     },
@@ -53132,6 +53492,250 @@
       "uiResourceUri": null
     },
     {
+      "name": "get_google_analytics_config",
+      "title": "Get Google analytics config",
+      "description": "Inspect the connected Google Analytics 4 property configuration via Admin API: property metadata, web data streams (including measurement IDs), configured key events (conversions), Google Ads links and Blawby’s stored GA4 integration.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "data_streams": {
+            "items": {
+              "properties": {
+                "default_uri": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "display_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "measurement_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stream_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "stream_id",
+                "display_name",
+                "type",
+                "measurement_id",
+                "default_uri"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "google_ads_links": {
+            "items": {
+              "properties": {
+                "ads_personalization_enabled": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "create_time": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "customer_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resource_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "resource_name",
+                "customer_id",
+                "ads_personalization_enabled",
+                "create_time"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "integration": {
+            "properties": {
+              "measurement_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "property_id": {
+                "type": "string"
+              },
+              "property_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "property_id",
+              "property_name",
+              "measurement_id"
+            ],
+            "type": "object"
+          },
+          "key_events": {
+            "items": {
+              "properties": {
+                "counting_method": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "create_time": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "default_currency": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "default_value": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "event_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "event_name",
+                "counting_method",
+                "default_value",
+                "default_currency",
+                "create_time"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "property": {
+            "properties": {
+              "currency_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "industry_category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "property_id": {
+                "type": "string"
+              },
+              "time_zone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "property_id",
+              "display_name",
+              "time_zone",
+              "currency_code",
+              "industry_category"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "integration",
+          "property",
+          "data_streams",
+          "key_events",
+          "google_ads_links"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get Google analytics config"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "analytics",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "get_guest_messaging_context",
       "title": "Get guest messaging context",
       "description": "Read what a canonical guest conversation is about: its booked record (a stay or booking, or a class or experience date with everyone booked into it: what, where, for how many and when, in its own timezone), and for a home its listing and stay, including private check-in instructions the host may choose to share. An inquiry has no record; a channel inquiry can have a home without a booked stay.",
@@ -74718,6 +75322,196 @@
       "uiResourceUri": null
     },
     {
+      "name": "list_google_ads_ads",
+      "title": "List Google Ads Ads",
+      "description": "List individual Responsive Search Ads in the connected Google Ads account with per-ad strength, approval status, policy topics, final URLs, display paths, headlines, descriptions and delivery metrics. Filter optionally by campaign_id, ad_group_id or status.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_group_id": {
+            "description": "Filter to one numeric ad group ID.",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "campaign_id": {
+            "description": "Numeric campaign ID from list_google_ads_campaigns.",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "status": {
+            "description": "Default ALL non-removed ads.",
+            "enum": [
+              "ENABLED",
+              "PAUSED",
+              "ALL"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "ads": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "adGroupId": {
+                  "type": "string"
+                },
+                "adGroupName": {
+                  "type": "string"
+                },
+                "adId": {
+                  "type": "string"
+                },
+                "adStrength": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "approvalStatus": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "campaignId": {
+                  "type": "string"
+                },
+                "campaignName": {
+                  "type": "string"
+                },
+                "clicks": {
+                  "type": "number"
+                },
+                "conversions": {
+                  "type": "number"
+                },
+                "costMicros": {
+                  "type": "number"
+                },
+                "descriptions": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "finalUrls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "headlines": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "impressions": {
+                  "type": "number"
+                },
+                "path1": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "path2": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "policyTopics": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "resourceName": {
+                  "type": "string"
+                },
+                "reviewStatus": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "campaignId",
+                "campaignName",
+                "adGroupId",
+                "adGroupName",
+                "adId",
+                "resourceName",
+                "status",
+                "adStrength",
+                "approvalStatus",
+                "reviewStatus",
+                "policyTopics",
+                "finalUrls",
+                "path1",
+                "path2",
+                "headlines",
+                "descriptions",
+                "impressions",
+                "clicks",
+                "costMicros",
+                "conversions"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "customer_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "ads"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List Google Ads Ads"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "list_google_ads_campaigns",
       "title": "List Google Ads campaigns",
       "description": "List up to 100 campaigns in the connected Google Ads account, most spend first, with status, daily budget, spend, impressions, clicks and conversions. With start_date and end_date the metrics cover those days in the account time zone and include campaigns removed since; without them they are all-time for campaigns not removed. Reading is free with the connection.",
@@ -74849,6 +75643,293 @@
         "openWorldHint": false,
         "readOnlyHint": true,
         "title": "List Google Ads campaigns"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_google_ads_keywords",
+      "title": "List Google Ads keywords",
+      "description": "List keywords and negative keywords in the connected Google Ads account with criterion_id, scope (ad_group or campaign), match type, status and metrics.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_group_id": {
+            "description": "Filter to one numeric ad group ID (omits campaign-level negatives).",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "campaign_id": {
+            "description": "Numeric campaign ID from list_google_ads_campaigns.",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "include_negatives": {
+            "description": "Include negative keywords (default true).",
+            "type": "boolean"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "status": {
+            "description": "Default ALL non-removed keywords.",
+            "enum": [
+              "ENABLED",
+              "PAUSED",
+              "ALL"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "customer_id": {
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "adGroupId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "adGroupName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "campaignId": {
+                  "type": "string"
+                },
+                "campaignName": {
+                  "type": "string"
+                },
+                "clicks": {
+                  "type": "number"
+                },
+                "conversions": {
+                  "type": "number"
+                },
+                "costMicros": {
+                  "type": "number"
+                },
+                "criterionId": {
+                  "type": "string"
+                },
+                "impressions": {
+                  "type": "number"
+                },
+                "matchType": {
+                  "type": "string"
+                },
+                "negative": {
+                  "type": "boolean"
+                },
+                "resourceName": {
+                  "type": "string"
+                },
+                "scope": {
+                  "enum": [
+                    "ad_group",
+                    "campaign"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "criterionId",
+                "resourceName",
+                "campaignId",
+                "campaignName",
+                "adGroupId",
+                "adGroupName",
+                "text",
+                "matchType",
+                "status",
+                "negative",
+                "impressions",
+                "clicks",
+                "costMicros",
+                "conversions"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "customer_id",
+          "keywords"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List Google Ads keywords"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_google_ads_sitelinks",
+      "title": "List Google Ads sitelinks",
+      "description": "List sitelink assets in the connected Google Ads account and their campaign links, optionally filtered by campaign_id.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "campaign_id": {
+            "description": "Numeric campaign ID from list_google_ads_campaigns.",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "customer_id": {
+            "type": "string"
+          },
+          "sitelinks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "assetId": {
+                  "type": "string"
+                },
+                "campaignLinks": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "campaignAssetResourceName": {
+                        "type": "string"
+                      },
+                      "campaignId": {
+                        "type": "string"
+                      },
+                      "campaignName": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "campaignId",
+                      "campaignName",
+                      "campaignAssetResourceName",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "description1": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description2": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "finalUrls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "linkText": {
+                  "type": "string"
+                },
+                "resourceName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "assetId",
+                "resourceName",
+                "linkText",
+                "description1",
+                "description2",
+                "finalUrls",
+                "campaignLinks"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "customer_id",
+          "sitelinks"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List Google Ads sitelinks"
       },
       "securitySchemes": [
         {
@@ -93412,6 +94493,174 @@
       "uiResourceUri": null
     },
     {
+      "name": "query_google_analytics_realtime",
+      "title": "Query Google analytics realtime",
+      "description": "Run a realtime report (last 30 minutes) on the connected Google Analytics 4 property for activeUsers, screenPageViews, eventCount or keyEvents by eventName, unifiedScreenName, country, platform or minutesAgo.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "dimensions": {
+            "items": {
+              "pattern": "^[A-Za-z0-9_:]+$",
+              "type": "string"
+            },
+            "maxItems": 9,
+            "type": "array"
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "dimension": {
+                  "pattern": "^[A-Za-z0-9_:]+$",
+                  "type": "string"
+                },
+                "match": {
+                  "enum": [
+                    "EXACT",
+                    "BEGINS_WITH",
+                    "ENDS_WITH",
+                    "CONTAINS",
+                    "FULL_REGEXP"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "maxLength": 500,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "dimension",
+                "match",
+                "value"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "metrics": {
+            "items": {
+              "pattern": "^[A-Za-z0-9_:]+$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "minute_ranges": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "end_minutes_ago": {
+                  "maximum": 29,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "name": {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "start_minutes_ago": {
+                  "maximum": 29,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metrics"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "property_id": {
+            "type": "string"
+          },
+          "property_quota": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "properties": {
+                "dimensions": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "metrics": {
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "dimensions",
+                "metrics"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "property_id",
+          "row_count",
+          "property_quota",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Query Google analytics realtime"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "analytics",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "query_meta_ads_report",
       "title": "Query Meta Ads report",
       "description": "Query Meta Ads performance summary (spend, impressions, reach, clicks, conversions) for a given date range.",
@@ -93716,6 +94965,106 @@
         "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Query search console"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "analytics",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "reconcile_analytics_tracking",
+      "title": "Reconcile analytics tracking",
+      "description": "Reconcile Cloudflare Zaraz analytics triggers and host isolation for this organization, and return this organization’s configured measurement ID, active public hostnames and 7-day native GA4 delivery status summary.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "hostnames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "measurement_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "pageview_delivery_7d": {
+            "items": {
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "count"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "zaraz": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "updated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "status",
+              "updated"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "organization_id",
+          "measurement_id",
+          "hostnames",
+          "zaraz",
+          "pageview_delivery_7d"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Reconcile analytics tracking"
       },
       "securitySchemes": [
         {
@@ -121900,6 +123249,87 @@
       "uiResourceUri": null
     },
     {
+      "name": "update_google_ads_ad_group",
+      "title": "Update Google Ads ad group",
+      "description": "Rename, pause, enable or update the CPC bid of an existing Google Ads ad group.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_group_id": {
+            "description": "Numeric Google Ads ad group ID.",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "cpc_bid_micros": {
+            "minimum": 10000,
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ENABLED",
+              "PAUSED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ad_group_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "ad_group_id": {
+            "type": "string"
+          },
+          "resource_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ad_group_id",
+          "resource_names"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Update Google Ads ad group"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "update_google_ads_campaign",
       "title": "Update Google Ads campaign",
       "description": "Pause, enable or change the daily budget of a selected campaign in the connected Google Ads account. Supply status, the budget_id/daily_budget_micros pair, or both. Read get_google_ads_campaign or list_google_ads_campaigns for the current budget ID and account currency first. Enabling or raising a budget can increase advertising spend; changing a shared budget affects every campaign using it.",
@@ -122004,6 +123434,302 @@
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Google Ads campaign"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "update_google_ads_conversion_action",
+      "title": "Update Google Ads conversion action",
+      "description": "Update a Google Ads conversion action’s goal setting (primary_for_goal: true for Primary, false for Secondary) or name.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "conversion_action_id": {
+            "description": "Numeric conversion action ID from list_conversion_actions.",
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "primary_for_goal": {
+            "description": "True for Primary conversion action, false for Secondary.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversion_action_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "conversion_action_id": {
+            "type": "string"
+          },
+          "resource_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversion_action_id",
+          "resource_names"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Update Google Ads conversion action"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "update_google_ads_keywords",
+      "title": "Update Google Ads keywords",
+      "description": "Pause, enable or remove existing ad-group keywords or remove campaign-level negative keywords using parent_id and criterion_id from list_google_ads_keywords.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "update",
+                    "remove"
+                  ],
+                  "type": "string"
+                },
+                "criterion_id": {
+                  "description": "Numeric criterion_id from list_google_ads_keywords.",
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                },
+                "parent_id": {
+                  "description": "Numeric ad_group_id (when scope=ad_group) or campaign_id (when scope=campaign).",
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                },
+                "scope": {
+                  "enum": [
+                    "ad_group",
+                    "campaign"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "description": "Required when action=update on ad_group scope.",
+                  "enum": [
+                    "ENABLED",
+                    "PAUSED"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "parent_id",
+                "criterion_id",
+                "action"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operations"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "resource_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "resource_names",
+          "updated_count"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Update Google Ads keywords"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "update_google_ads_responsive_search_ad",
+      "title": "Update Google Ads responsive search ad",
+      "description": "Update an existing Responsive Search Ad in place: change final_url, path1, path2, headlines (full replacement list), descriptions (full replacement list), and/or status (ENABLED, PAUSED, REMOVED). Updated copy re-enters Google ad review.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_group_id": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "ad_id": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "descriptions": {
+            "items": {
+              "maxLength": 90,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 2,
+            "type": "array"
+          },
+          "final_url": {
+            "format": "uri",
+            "type": "string"
+          },
+          "headlines": {
+            "items": {
+              "maxLength": 30,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 15,
+            "minItems": 3,
+            "type": "array"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "path1": {
+            "maxLength": 15,
+            "type": "string"
+          },
+          "path2": {
+            "maxLength": 15,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ENABLED",
+              "PAUSED",
+              "REMOVED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ad_group_id",
+          "ad_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "ad_group_id": {
+            "type": "string"
+          },
+          "ad_id": {
+            "type": "string"
+          },
+          "resource_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ad_group_id",
+          "ad_id",
+          "resource_names"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Update Google Ads responsive search ad"
       },
       "securitySchemes": [
         {
@@ -142459,6 +144185,118 @@
       "domain": "tasks",
       "minimumRole": "member",
       "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "upsert_google_ads_sitelinks",
+      "title": "Upsert Google Ads sitelinks",
+      "description": "Create sitelink assets and attach them to a campaign, attach existing account sitelink asset IDs, or detach sitelinks by campaignAsset resource_name.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "attach_asset_ids": {
+            "items": {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "campaign_id": {
+            "description": "Numeric campaign ID from list_google_ads_campaigns.",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "create_and_attach": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "description1": {
+                  "maxLength": 35,
+                  "type": "string"
+                },
+                "description2": {
+                  "maxLength": 35,
+                  "type": "string"
+                },
+                "final_url": {
+                  "format": "uri",
+                  "type": "string"
+                },
+                "link_text": {
+                  "maxLength": 25,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "link_text",
+                "final_url"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "detach_resource_names": {
+            "items": {
+              "pattern": "^customers/[0-9]+/campaignAssets/[0-9]+~[0-9]+~SITELINK$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "campaign_id": {
+            "type": "string"
+          },
+          "resource_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "campaign_id",
+          "resource_names"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Upsert Google Ads sitelinks"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
       "fileParams": [],
       "uiResourceUri": null
     }

@@ -376,23 +376,71 @@ export interface CreateCampaignResult {
   requestId: string | null
 }
 
+export function requireNumericId(value: string, label: string): string {
+  if (!/^\d+$/u.test(value)) throw new HTTPError({ statusCode: 400, message: `${label} must be a numeric Google Ads ID` })
+  return value
+}
+
+function validateHttpUrl(value: string, label = 'targetUrl'): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch (error) {
+    throw new HTTPError({ statusCode: 400, message: `${label} must be a valid http or https URL`, cause: error })
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new HTTPError({ statusCode: 400, message: `${label} must be a valid http or https URL` })
+  }
+  return parsed
+}
+
+export interface KeywordSpec {
+  text: string
+  matchType?: 'EXACT' | 'PHRASE' | 'BROAD'
+  negative?: boolean
+  status?: 'ENABLED' | 'PAUSED'
+}
+
+function validateKeywordsInput(keywords: readonly KeywordSpec[]) {
+  if (keywords.some(keyword => !keyword.text.trim()
+    || (keyword.matchType !== undefined && !['EXACT', 'PHRASE', 'BROAD'].includes(keyword.matchType))
+    || (keyword.status !== undefined && !['ENABLED', 'PAUSED'].includes(keyword.status)))) {
+    throw new HTTPError({ statusCode: 400, message: 'Keywords require nonempty text, EXACT/PHRASE/BROAD matchType, and optional ENABLED/PAUSED status' })
+  }
+}
+
+export function validateResponsiveSearchAdCopy(input: {
+  finalUrl?: string
+  headlines?: readonly string[]
+  descriptions?: readonly string[]
+  path1?: string
+  path2?: string
+}) {
+  if (input.finalUrl !== undefined) validateHttpUrl(input.finalUrl, 'finalUrl')
+  if (input.headlines !== undefined) {
+    if (input.headlines.length < 3 || input.headlines.length > 15 || new Set(input.headlines).size !== input.headlines.length || input.headlines.some(text => !text.trim() || text.length > 30)) {
+      throw new HTTPError({ statusCode: 400, message: 'Google Responsive Search Ads require 3 to 15 unique nonempty headlines of at most 30 characters each' })
+    }
+  }
+  if (input.descriptions !== undefined) {
+    if (input.descriptions.length < 2 || input.descriptions.length > 4 || new Set(input.descriptions).size !== input.descriptions.length || input.descriptions.some(text => !text.trim() || text.length > 90)) {
+      throw new HTTPError({ statusCode: 400, message: 'Google Responsive Search Ads require 2 to 4 unique nonempty descriptions of at most 90 characters each' })
+    }
+  }
+  for (const [label, path] of [['path1', input.path1], ['path2', input.path2]] as const) {
+    if (path !== undefined && path.length > 15) {
+      throw new HTTPError({ statusCode: 400, message: `${label} must be at most 15 characters` })
+    }
+  }
+}
+
 export function validateGoogleAdsSearchCampaign(input: CreateSearchCampaignInput): void {
   if (!input.name.trim()) throw new HTTPError({ statusCode: 400, message: 'Campaign name is required' })
   if (!Number.isSafeInteger(input.dailyBudgetAmountMicros) || input.dailyBudgetAmountMicros < 1000000) throw new HTTPError({ statusCode: 400, message: 'dailyBudgetAmountMicros must be an integer of at least 1000000' })
   if (typeof input.containsEuPoliticalAdvertising !== 'boolean') throw new HTTPError({ statusCode: 400, message: 'The advertiser must declare whether the campaign contains EU political advertising' })
   if (input.status !== undefined && input.status !== 'ENABLED' && input.status !== 'PAUSED') throw new HTTPError({ statusCode: 400, message: 'Campaign status must be ENABLED or PAUSED' })
-  if (input.headlines.length < 3 || input.headlines.length > 15 || new Set(input.headlines).size !== input.headlines.length || input.headlines.some(text => !text.trim() || text.length > 30)) {
-    throw new HTTPError({ statusCode: 400, message: 'Google Responsive Search Ads require 3 to 15 unique nonempty headlines of at most 30 characters each' })
-  }
-  if (input.descriptions.length < 2 || input.descriptions.length > 4 || new Set(input.descriptions).size !== input.descriptions.length || input.descriptions.some(text => !text.trim() || text.length > 90)) {
-    throw new HTTPError({ statusCode: 400, message: 'Google Responsive Search Ads require 2 to 4 unique nonempty descriptions of at most 90 characters each' })
-  }
-  let target: URL
-  try { target = new URL(input.targetUrl) } catch (error) { throw new HTTPError({ statusCode: 400, message: 'targetUrl must be a valid http or https URL', cause: error }) }
-  if (!['http:', 'https:'].includes(target.protocol)) throw new HTTPError({ statusCode: 400, message: 'targetUrl must be a valid http or https URL' })
-  if (input.keywords.some(keyword => !keyword.text.trim() || (keyword.matchType !== undefined && !['EXACT', 'PHRASE', 'BROAD'].includes(keyword.matchType)))) {
-    throw new HTTPError({ statusCode: 400, message: 'Keywords require nonempty text and an EXACT, PHRASE or BROAD match type' })
-  }
+  validateResponsiveSearchAdCopy({ finalUrl: input.targetUrl, headlines: input.headlines, descriptions: input.descriptions })
+  validateKeywordsInput(input.keywords)
 }
 
 /** Atomically creates a Search Campaign with Budget, Ad Group, Keywords, and RSA */
@@ -802,4 +850,723 @@ async function geoTargetNames(accessToken: string, developerToken: string | unde
   const unnamed = ids.filter(id => !names.has(id))
   if (unnamed.length) throw new Error(`Google Ads did not name geo targets ${unnamed.join(', ')}`)
   return names
+}
+
+type MutateOperationResponse = {
+  campaignBudgetResult?: { resourceName: string }
+  campaignResult?: { resourceName: string }
+  adGroupResult?: { resourceName: string }
+  adGroupAdResult?: { resourceName: string }
+  adResult?: { resourceName: string }
+  adGroupCriterionResult?: { resourceName: string }
+  campaignCriterionResult?: { resourceName: string }
+  assetResult?: { resourceName: string }
+  campaignAssetResult?: { resourceName: string }
+  conversionActionResult?: { resourceName: string }
+}
+
+function receiptResourceName(response: MutateOperationResponse): string | undefined {
+  return (
+    response.adGroupResult?.resourceName
+    ?? response.adGroupAdResult?.resourceName
+    ?? response.adResult?.resourceName
+    ?? response.adGroupCriterionResult?.resourceName
+    ?? response.campaignCriterionResult?.resourceName
+    ?? response.assetResult?.resourceName
+    ?? response.campaignAssetResult?.resourceName
+    ?? response.conversionActionResult?.resourceName
+    ?? response.campaignBudgetResult?.resourceName
+    ?? response.campaignResult?.resourceName
+  )
+}
+
+/** Sends an atomic `googleAds:mutate` batch and verifies every operation produced a receipt. */
+async function mutateGoogleAds(
+  connection: GoogleAdsConnection,
+  mutateOperations: Array<Record<string, unknown>>,
+  label: string,
+): Promise<{ resourceNames: string[]; responses: MutateOperationResponse[]; requestId: string | null }> {
+  const cid = cleanCustomerId(connection.customerId)
+  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cid}/googleAds:mutate`, {
+    method: 'POST',
+    headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
+    body: JSON.stringify({ mutateOperations }),
+  })
+  if (!response.ok) throw await googleAdsFailure(label, response)
+  const result = await response.json() as { mutateOperationResponses?: MutateOperationResponse[] }
+  const responses = result.mutateOperationResponses ?? []
+  const resourceNames = responses.map(receiptResourceName).filter((name): name is string => Boolean(name))
+  if (responses.length !== mutateOperations.length || resourceNames.length !== mutateOperations.length) {
+    throw new Error(`${label} did not return a complete mutation receipt; inspect the account before retrying`)
+  }
+  return { resourceNames, responses, requestId: response.headers.get('request-id') }
+}
+
+export interface GoogleAdsAdItem {
+  campaignId: string
+  campaignName: string
+  adGroupId: string
+  adGroupName: string
+  adId: string
+  resourceName: string
+  status: string
+  adStrength: string | null
+  approvalStatus: string | null
+  reviewStatus: string | null
+  policyTopics: string[]
+  finalUrls: string[]
+  path1: string | null
+  path2: string | null
+  headlines: string[]
+  descriptions: string[]
+  impressions: number
+  clicks: number
+  costMicros: number
+  conversions: number
+}
+
+/** Lists individual Responsive Search Ads with per-ad strength, policy state, URLs and copy. */
+export async function listGoogleAdsAds(
+  connection: GoogleAdsConnection,
+  input: { campaignId?: string; adGroupId?: string; status?: 'ENABLED' | 'PAUSED' | 'ALL' } = {},
+): Promise<GoogleAdsAdItem[]> {
+  const filters = ["ad_group_ad.status != 'REMOVED'", "ad_group.status != 'REMOVED'", "campaign.status != 'REMOVED'"]
+  if (input.campaignId) filters.push(`campaign.id = ${requireNumericId(input.campaignId, 'campaign_id')}`)
+  if (input.adGroupId) filters.push(`ad_group.id = ${requireNumericId(input.adGroupId, 'ad_group_id')}`)
+  if (input.status && input.status !== 'ALL') filters.push(`ad_group_ad.status = '${input.status}'`)
+
+  type Row = {
+    campaign?: { id?: string; name?: string }
+    adGroup?: { id?: string; name?: string }
+    adGroupAd?: {
+      resourceName?: string
+      status?: string
+      adStrength?: string
+      policySummary?: { approvalStatus?: string; reviewStatus?: string; policyTopicEntries?: Array<{ topic?: string }> }
+      ad?: {
+        id?: string
+        finalUrls?: string[]
+        responsiveSearchAd?: {
+          headlines?: Array<{ text?: string }>
+          descriptions?: Array<{ text?: string }>
+          path1?: string
+          path2?: string
+        }
+      }
+    }
+    metrics?: { impressions?: string | number; clicks?: string | number; costMicros?: string | number; conversions?: string | number }
+  }
+
+  const rows = await searchGoogleAdsRows<Row>(connection, `
+    SELECT campaign.id, campaign.name, ad_group.id, ad_group.name,
+      ad_group_ad.resource_name, ad_group_ad.status, ad_group_ad.ad_strength,
+      ad_group_ad.policy_summary.approval_status, ad_group_ad.policy_summary.review_status, ad_group_ad.policy_summary.policy_topic_entries,
+      ad_group_ad.ad.id, ad_group_ad.ad.final_urls,
+      ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions,
+      ad_group_ad.ad.responsive_search_ad.path1, ad_group_ad.ad.responsive_search_ad.path2,
+      metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions
+    FROM ad_group_ad
+    WHERE ${filters.join(' AND ')}
+    ORDER BY metrics.impressions DESC, ad_group_ad.ad.id DESC
+    LIMIT 200
+  `, 'Google Ads list ads failed')
+
+  return rows.map((row) => {
+    const ad = row.adGroupAd?.ad
+    if (!row.campaign?.id || !row.adGroup?.id || !ad?.id || !row.adGroupAd?.status) {
+      throw new Error('Google Ads returned an incomplete ad row')
+    }
+    return {
+      campaignId: String(row.campaign.id),
+      campaignName: row.campaign.name ?? '',
+      adGroupId: String(row.adGroup.id),
+      adGroupName: row.adGroup.name ?? '',
+      adId: String(ad.id),
+      resourceName: row.adGroupAd.resourceName ?? `customers/${cleanCustomerId(connection.customerId)}/adGroupAds/${row.adGroup.id}~${ad.id}`,
+      status: row.adGroupAd.status,
+      adStrength: row.adGroupAd.adStrength ?? null,
+      approvalStatus: row.adGroupAd.policySummary?.approvalStatus ?? null,
+      reviewStatus: row.adGroupAd.policySummary?.reviewStatus ?? null,
+      policyTopics: (row.adGroupAd.policySummary?.policyTopicEntries ?? []).map(entry => entry.topic).filter((topic): topic is string => Boolean(topic)),
+      finalUrls: ad.finalUrls ?? [],
+      path1: ad.responsiveSearchAd?.path1 ?? null,
+      path2: ad.responsiveSearchAd?.path2 ?? null,
+      headlines: (ad.responsiveSearchAd?.headlines ?? []).map(item => item.text).filter((text): text is string => Boolean(text)),
+      descriptions: (ad.responsiveSearchAd?.descriptions ?? []).map(item => item.text).filter((text): text is string => Boolean(text)),
+      impressions: Number(row.metrics?.impressions ?? 0),
+      clicks: Number(row.metrics?.clicks ?? 0),
+      costMicros: Number(row.metrics?.costMicros ?? 0),
+      conversions: Number(row.metrics?.conversions ?? 0),
+    }
+  })
+}
+
+export interface GoogleAdsKeywordItem {
+  scope: 'ad_group' | 'campaign'
+  criterionId: string
+  resourceName: string
+  campaignId: string
+  campaignName: string
+  adGroupId: string | null
+  adGroupName: string | null
+  text: string
+  matchType: string
+  status: string
+  negative: boolean
+  impressions: number
+  clicks: number
+  costMicros: number
+  conversions: number
+}
+
+/** Lists positive and negative ad-group keywords and optional campaign-level negatives. */
+export async function listGoogleAdsKeywords(
+  connection: GoogleAdsConnection,
+  input: { campaignId?: string; adGroupId?: string; status?: 'ENABLED' | 'PAUSED' | 'ALL'; includeNegatives?: boolean } = {},
+): Promise<GoogleAdsKeywordItem[]> {
+  const filters = ["ad_group_criterion.type = 'KEYWORD'", "ad_group_criterion.status != 'REMOVED'", "ad_group.status != 'REMOVED'", "campaign.status != 'REMOVED'"]
+  if (input.campaignId) filters.push(`campaign.id = ${requireNumericId(input.campaignId, 'campaign_id')}`)
+  if (input.adGroupId) filters.push(`ad_group.id = ${requireNumericId(input.adGroupId, 'ad_group_id')}`)
+  if (input.status && input.status !== 'ALL') filters.push(`ad_group_criterion.status = '${input.status}'`)
+  if (input.includeNegatives === false) filters.push('ad_group_criterion.negative = FALSE')
+
+  type AdGroupKwRow = {
+    campaign?: { id?: string; name?: string }
+    adGroup?: { id?: string; name?: string }
+    adGroupCriterion?: {
+      criterionId?: string | number
+      resourceName?: string
+      status?: string
+      negative?: boolean
+      keyword?: { text?: string; matchType?: string }
+    }
+  }
+  type KeywordMetricRow = {
+    adGroupCriterion?: { criterionId?: string | number }
+    metrics?: { impressions?: string | number; clicks?: string | number; costMicros?: string | number; conversions?: string | number }
+  }
+
+  // Google Ads v25 rejects metrics.* on FROM ad_group_criterion, so criteria metadata and
+  // positive-keyword metrics from keyword_view are queried cleanly and joined by criterionId.
+  const metricFilters = ["ad_group_criterion.type = 'KEYWORD'", "ad_group_criterion.status != 'REMOVED'", "ad_group.status != 'REMOVED'", "campaign.status != 'REMOVED'"]
+  if (input.campaignId) metricFilters.push(`campaign.id = ${requireNumericId(input.campaignId, 'campaign_id')}`)
+  if (input.adGroupId) metricFilters.push(`ad_group.id = ${requireNumericId(input.adGroupId, 'ad_group_id')}`)
+  if (input.status && input.status !== 'ALL') metricFilters.push(`ad_group_criterion.status = '${input.status}'`)
+
+  const [agRows, metricRows] = await Promise.all([
+    searchGoogleAdsRows<AdGroupKwRow>(connection, `
+      SELECT campaign.id, campaign.name, ad_group.id, ad_group.name,
+        ad_group_criterion.criterion_id, ad_group_criterion.resource_name, ad_group_criterion.status, ad_group_criterion.negative,
+        ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type
+      FROM ad_group_criterion
+      WHERE ${filters.join(' AND ')}
+      ORDER BY ad_group_criterion.criterion_id DESC
+      LIMIT 500
+    `, 'Google Ads list keywords failed'),
+    searchGoogleAdsRows<KeywordMetricRow>(connection, `
+      SELECT ad_group_criterion.criterion_id,
+        metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions
+      FROM keyword_view
+      WHERE ${metricFilters.join(' AND ')}
+      ORDER BY metrics.impressions DESC
+      LIMIT 500
+    `, 'Google Ads list keyword metrics failed'),
+  ])
+
+  const metricsByCriterion = new Map<string, { impressions: number; clicks: number; costMicros: number; conversions: number }>()
+  for (const row of metricRows) {
+    const id = row.adGroupCriterion?.criterionId ? String(row.adGroupCriterion.criterionId) : null
+    if (!id) continue
+    metricsByCriterion.set(id, {
+      impressions: Number(row.metrics?.impressions ?? 0),
+      clicks: Number(row.metrics?.clicks ?? 0),
+      costMicros: Number(row.metrics?.costMicros ?? 0),
+      conversions: Number(row.metrics?.conversions ?? 0),
+    })
+  }
+
+  const items: GoogleAdsKeywordItem[] = agRows.map((row) => {
+    const criterion = row.adGroupCriterion
+    if (!row.campaign?.id || !row.adGroup?.id || !criterion?.criterionId || !criterion.keyword?.text || !criterion.keyword.matchType || !criterion.status) {
+      throw new Error('Google Ads returned an incomplete keyword row')
+    }
+    const criterionId = String(criterion.criterionId)
+    const m = metricsByCriterion.get(criterionId)
+    return {
+      scope: 'ad_group',
+      criterionId,
+      resourceName: criterion.resourceName ?? `customers/${cleanCustomerId(connection.customerId)}/adGroupCriteria/${row.adGroup.id}~${criterion.criterionId}`,
+      campaignId: String(row.campaign.id),
+      campaignName: row.campaign.name ?? '',
+      adGroupId: String(row.adGroup.id),
+      adGroupName: row.adGroup.name ?? '',
+      text: criterion.keyword.text,
+      matchType: criterion.keyword.matchType,
+      status: criterion.status,
+      negative: criterion.negative ?? false,
+      impressions: m?.impressions ?? 0,
+      clicks: m?.clicks ?? 0,
+      costMicros: m?.costMicros ?? 0,
+      conversions: m?.conversions ?? 0,
+    }
+  })
+
+  if (input.includeNegatives !== false && !input.adGroupId) {
+    const campFilters = ["campaign_criterion.type = 'KEYWORD'", 'campaign_criterion.negative = TRUE', "campaign_criterion.status != 'REMOVED'", "campaign.status != 'REMOVED'"]
+    if (input.campaignId) campFilters.push(`campaign.id = ${requireNumericId(input.campaignId, 'campaign_id')}`)
+    type CampKwRow = {
+      campaign?: { id?: string; name?: string }
+      campaignCriterion?: { criterionId?: string | number; resourceName?: string; status?: string; negative?: boolean; keyword?: { text?: string; matchType?: string } }
+    }
+    const campRows = await searchGoogleAdsRows<CampKwRow>(connection, `
+      SELECT campaign.id, campaign.name, campaign_criterion.criterion_id, campaign_criterion.resource_name,
+        campaign_criterion.status, campaign_criterion.negative, campaign_criterion.keyword.text, campaign_criterion.keyword.match_type
+      FROM campaign_criterion
+      WHERE ${campFilters.join(' AND ')}
+      LIMIT 500
+    `, 'Google Ads list campaign negative keywords failed')
+    for (const row of campRows) {
+      const criterion = row.campaignCriterion
+      if (!row.campaign?.id || !criterion?.criterionId || !criterion.keyword?.text || !criterion.keyword.matchType) continue
+      items.push({
+        scope: 'campaign',
+        criterionId: String(criterion.criterionId),
+        resourceName: criterion.resourceName ?? `customers/${cleanCustomerId(connection.customerId)}/campaignCriteria/${row.campaign.id}~${criterion.criterionId}`,
+        campaignId: String(row.campaign.id),
+        campaignName: row.campaign.name ?? '',
+        adGroupId: null,
+        adGroupName: null,
+        text: criterion.keyword.text,
+        matchType: criterion.keyword.matchType,
+        status: criterion.status ?? 'ENABLED',
+        negative: true,
+        impressions: 0,
+        clicks: 0,
+        costMicros: 0,
+        conversions: 0,
+      })
+    }
+  }
+
+  return items
+}
+
+/** Creates an ad group in an existing Search campaign with optional initial keywords. */
+export async function createGoogleAdsAdGroup(
+  connection: GoogleAdsConnection,
+  input: { campaignId: string; name: string; status?: 'ENABLED' | 'PAUSED'; cpcBidMicros?: number; keywords?: KeywordSpec[] },
+) {
+  requireNumericId(input.campaignId, 'campaign_id')
+  const name = input.name.trim()
+  if (!name) throw new HTTPError({ statusCode: 400, message: 'Ad group name is required' })
+  if (input.status !== undefined && input.status !== 'ENABLED' && input.status !== 'PAUSED') {
+    throw new HTTPError({ statusCode: 400, message: 'Ad group status must be ENABLED or PAUSED' })
+  }
+  if (input.cpcBidMicros !== undefined && (!Number.isSafeInteger(input.cpcBidMicros) || input.cpcBidMicros < 10000)) {
+    throw new HTTPError({ statusCode: 400, message: 'cpc_bid_micros must be an integer of at least 10000' })
+  }
+  const keywords = input.keywords ?? []
+  validateKeywordsInput(keywords)
+
+  const cid = cleanCustomerId(connection.customerId)
+  const tempAdGroup = `customers/${cid}/adGroups/-1`
+  const operations: Array<Record<string, unknown>> = [{
+    adGroupOperation: {
+      create: {
+        resourceName: tempAdGroup,
+        name,
+        campaign: `customers/${cid}/campaigns/${input.campaignId}`,
+        status: input.status ?? 'ENABLED',
+        type: 'SEARCH_STANDARD',
+        ...(input.cpcBidMicros !== undefined ? { cpcBidMicros: String(input.cpcBidMicros) } : {}),
+      },
+    },
+  }]
+  for (const kw of keywords) {
+    operations.push({
+      adGroupCriterionOperation: {
+        create: {
+          adGroup: tempAdGroup,
+          status: kw.status ?? 'ENABLED',
+          ...(kw.negative ? { negative: true } : {}),
+          keyword: { text: kw.text.trim(), matchType: kw.matchType ?? 'PHRASE' },
+        },
+      },
+    })
+  }
+
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, operations, 'Google Ads ad group creation failed')
+  const adGroupResourceName = resourceNames[0]!
+  return {
+    campaignId: input.campaignId,
+    adGroupId: adGroupResourceName.split('/').pop()!,
+    resourceName: adGroupResourceName,
+    name,
+    status: input.status ?? 'ENABLED',
+    keywordResourceNames: resourceNames.slice(1),
+    requestId,
+  }
+}
+
+/** Updates an ad group's name, status or CPC bid. */
+export async function updateGoogleAdsAdGroup(
+  connection: GoogleAdsConnection,
+  input: { adGroupId: string; name?: string; status?: 'ENABLED' | 'PAUSED'; cpcBidMicros?: number },
+) {
+  requireNumericId(input.adGroupId, 'ad_group_id')
+  const update: Record<string, unknown> = { resourceName: `customers/${cleanCustomerId(connection.customerId)}/adGroups/${input.adGroupId}` }
+  const mask: string[] = []
+  if (input.name !== undefined) {
+    const trimmed = input.name.trim()
+    if (!trimmed) throw new HTTPError({ statusCode: 400, message: 'Ad group name cannot be empty' })
+    update.name = trimmed
+    mask.push('name')
+  }
+  if (input.status !== undefined) {
+    if (input.status !== 'ENABLED' && input.status !== 'PAUSED') throw new HTTPError({ statusCode: 400, message: 'Ad group status must be ENABLED or PAUSED' })
+    update.status = input.status
+    mask.push('status')
+  }
+  if (input.cpcBidMicros !== undefined) {
+    if (!Number.isSafeInteger(input.cpcBidMicros) || input.cpcBidMicros < 10000) throw new HTTPError({ statusCode: 400, message: 'cpc_bid_micros must be an integer of at least 10000' })
+    update.cpcBidMicros = String(input.cpcBidMicros)
+    mask.push('cpcBidMicros')
+  }
+  if (!mask.length) throw new HTTPError({ statusCode: 400, message: 'Supply name, status or cpc_bid_micros to update' })
+
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, [{ adGroupOperation: { update, updateMask: mask.join(',') } }], 'Google Ads ad group update failed')
+  return { adGroupId: input.adGroupId, resourceNames, requestId }
+}
+
+/** Adds positive or negative keywords to an ad group, or negative keywords to a campaign. */
+export async function addGoogleAdsKeywords(
+  connection: GoogleAdsConnection,
+  input: { adGroupId?: string; campaignId?: string; keywords: KeywordSpec[] },
+) {
+  if (Boolean(input.adGroupId) === Boolean(input.campaignId)) {
+    throw new HTTPError({ statusCode: 400, message: 'Supply exactly one of ad_group_id or campaign_id' })
+  }
+  if (!input.keywords.length || input.keywords.length > 100) {
+    throw new HTTPError({ statusCode: 400, message: 'Supply between 1 and 100 keywords' })
+  }
+  validateKeywordsInput(input.keywords)
+  const cid = cleanCustomerId(connection.customerId)
+  if (input.campaignId) {
+    requireNumericId(input.campaignId, 'campaign_id')
+    if (input.keywords.some(kw => !kw.negative)) {
+      throw new HTTPError({ statusCode: 400, message: 'Campaign-level keywords must set negative: true' })
+    }
+    const operations = input.keywords.map(kw => ({
+      campaignCriterionOperation: {
+        create: {
+          campaign: `customers/${cid}/campaigns/${input.campaignId}`,
+          negative: true,
+          keyword: { text: kw.text.trim(), matchType: kw.matchType ?? 'PHRASE' },
+        },
+      },
+    }))
+    const { resourceNames, requestId } = await mutateGoogleAds(connection, operations, 'Google Ads add campaign negative keywords failed')
+    return { resourceNames, addedCount: resourceNames.length, requestId }
+  }
+
+  requireNumericId(input.adGroupId!, 'ad_group_id')
+  const operations = input.keywords.map(kw => ({
+    adGroupCriterionOperation: {
+      create: {
+        adGroup: `customers/${cid}/adGroups/${input.adGroupId}`,
+        status: kw.status ?? 'ENABLED',
+        ...(kw.negative ? { negative: true } : {}),
+        keyword: { text: kw.text.trim(), matchType: kw.matchType ?? 'PHRASE' },
+      },
+    },
+  }))
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, operations, 'Google Ads add keywords failed')
+  return { resourceNames, addedCount: resourceNames.length, requestId }
+}
+
+/** Pauses, enables or removes existing ad-group or campaign-level keyword criteria. */
+export async function updateGoogleAdsKeywords(
+  connection: GoogleAdsConnection,
+  input: { operations: Array<{ scope: 'ad_group' | 'campaign'; parentId: string; criterionId: string; action: 'update' | 'remove'; status?: 'ENABLED' | 'PAUSED' }> },
+) {
+  if (!input.operations.length || input.operations.length > 100) {
+    throw new HTTPError({ statusCode: 400, message: 'Supply between 1 and 100 keyword operations' })
+  }
+  const cid = cleanCustomerId(connection.customerId)
+  const mutateOperations = input.operations.map((op) => {
+    const parentId = requireNumericId(op.parentId, op.scope === 'campaign' ? 'campaign_id' : 'ad_group_id')
+    const criterionId = requireNumericId(op.criterionId, 'criterion_id')
+    if (op.scope === 'campaign') {
+      if (op.action !== 'remove') throw new HTTPError({ statusCode: 400, message: 'Campaign negative keywords only support action: remove' })
+      return { campaignCriterionOperation: { remove: `customers/${cid}/campaignCriteria/${parentId}~${criterionId}` } }
+    }
+    const resourceName = `customers/${cid}/adGroupCriteria/${parentId}~${criterionId}`
+    if (op.action === 'remove') return { adGroupCriterionOperation: { remove: resourceName } }
+    if (op.status !== 'ENABLED' && op.status !== 'PAUSED') {
+      throw new HTTPError({ statusCode: 400, message: 'Ad group keyword update requires status ENABLED or PAUSED' })
+    }
+    return { adGroupCriterionOperation: { update: { resourceName, status: op.status }, updateMask: 'status' } }
+  })
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, mutateOperations, 'Google Ads keyword update failed')
+  return { resourceNames, updatedCount: resourceNames.length, requestId }
+}
+
+/** Creates a Responsive Search Ad inside an existing ad group. */
+export async function createGoogleAdsResponsiveSearchAd(
+  connection: GoogleAdsConnection,
+  input: { adGroupId: string; finalUrl: string; path1?: string; path2?: string; headlines: string[]; descriptions: string[]; status?: 'ENABLED' | 'PAUSED' },
+) {
+  requireNumericId(input.adGroupId, 'ad_group_id')
+  if (input.status !== undefined && input.status !== 'ENABLED' && input.status !== 'PAUSED') {
+    throw new HTTPError({ statusCode: 400, message: 'Ad status must be ENABLED or PAUSED' })
+  }
+  validateResponsiveSearchAdCopy({
+    finalUrl: input.finalUrl, headlines: input.headlines, descriptions: input.descriptions, path1: input.path1, path2: input.path2,
+  })
+  const cid = cleanCustomerId(connection.customerId)
+  const rsa: Record<string, unknown> = {
+    headlines: input.headlines.map(text => ({ text })),
+    descriptions: input.descriptions.map(text => ({ text })),
+  }
+  if (input.path1 !== undefined) rsa.path1 = input.path1
+  if (input.path2 !== undefined) rsa.path2 = input.path2
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, [{
+    adGroupAdOperation: {
+      create: {
+        adGroup: `customers/${cid}/adGroups/${input.adGroupId}`,
+        status: input.status ?? 'ENABLED',
+        ad: { finalUrls: [input.finalUrl], responsiveSearchAd: rsa },
+      },
+    },
+  }], 'Google Ads create RSA failed')
+  const resourceName = resourceNames[0]!
+  return {
+    adGroupId: input.adGroupId,
+    adId: resourceName.split('~').pop()!,
+    resourceName,
+    status: input.status ?? 'ENABLED',
+    requestId,
+  }
+}
+
+/** Updates an existing Responsive Search Ad's copy, paths, final URL or status. */
+export async function updateGoogleAdsResponsiveSearchAd(
+  connection: GoogleAdsConnection,
+  input: { adGroupId: string; adId: string; status?: 'ENABLED' | 'PAUSED' | 'REMOVED'; finalUrl?: string; path1?: string; path2?: string; headlines?: string[]; descriptions?: string[] },
+) {
+  requireNumericId(input.adGroupId, 'ad_group_id')
+  requireNumericId(input.adId, 'ad_id')
+  if (input.status !== undefined && input.status !== 'ENABLED' && input.status !== 'PAUSED' && input.status !== 'REMOVED') {
+    throw new HTTPError({ statusCode: 400, message: 'Ad status must be ENABLED, PAUSED or REMOVED' })
+  }
+  validateResponsiveSearchAdCopy({
+    finalUrl: input.finalUrl, headlines: input.headlines, descriptions: input.descriptions, path1: input.path1, path2: input.path2,
+  })
+
+  const cid = cleanCustomerId(connection.customerId)
+  const mutateOperations: Array<Record<string, unknown>> = []
+  const adUpdate: Record<string, unknown> = { resourceName: `customers/${cid}/ads/${input.adId}` }
+  const adMask: string[] = []
+  const rsaUpdate: Record<string, unknown> = {}
+  if (input.finalUrl !== undefined) {
+    adUpdate.finalUrls = [input.finalUrl]
+    adMask.push('finalUrls')
+  }
+  if (input.headlines !== undefined) {
+    rsaUpdate.headlines = input.headlines.map(text => ({ text }))
+    adMask.push('responsiveSearchAd.headlines')
+  }
+  if (input.descriptions !== undefined) {
+    rsaUpdate.descriptions = input.descriptions.map(text => ({ text }))
+    adMask.push('responsiveSearchAd.descriptions')
+  }
+  if (input.path1 !== undefined) {
+    rsaUpdate.path1 = input.path1
+    adMask.push('responsiveSearchAd.path1')
+  }
+  if (input.path2 !== undefined) {
+    rsaUpdate.path2 = input.path2
+    adMask.push('responsiveSearchAd.path2')
+  }
+  if (adMask.length) {
+    if (Object.keys(rsaUpdate).length) adUpdate.responsiveSearchAd = rsaUpdate
+    mutateOperations.push({ adOperation: { update: adUpdate, updateMask: adMask.join(',') } })
+  }
+  const adGroupAdResource = `customers/${cid}/adGroupAds/${input.adGroupId}~${input.adId}`
+  if (input.status === 'REMOVED') {
+    mutateOperations.push({ adGroupAdOperation: { remove: adGroupAdResource } })
+  } else if (input.status !== undefined) {
+    mutateOperations.push({ adGroupAdOperation: { update: { resourceName: adGroupAdResource, status: input.status }, updateMask: 'status' } })
+  }
+  if (!mutateOperations.length) {
+    throw new HTTPError({ statusCode: 400, message: 'Supply at least one ad field (status, final_url, path1, path2, headlines or descriptions) to update' })
+  }
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, mutateOperations, 'Google Ads update RSA failed')
+  return { adGroupId: input.adGroupId, adId: input.adId, resourceNames, requestId }
+}
+
+export interface GoogleAdsSitelinkAsset {
+  assetId: string
+  resourceName: string
+  linkText: string
+  description1: string | null
+  description2: string | null
+  finalUrls: string[]
+  campaignLinks: Array<{ campaignId: string; campaignName: string; campaignAssetResourceName: string; status: string }>
+}
+
+/** Lists sitelink assets in the account and which campaigns each sitelink is attached to. */
+export async function listGoogleAdsSitelinks(
+  connection: GoogleAdsConnection,
+  input: { campaignId?: string } = {},
+): Promise<GoogleAdsSitelinkAsset[]> {
+  if (input.campaignId) requireNumericId(input.campaignId, 'campaign_id')
+  type AssetRow = {
+    asset?: { id?: string | number; resourceName?: string; finalUrls?: string[]; sitelinkAsset?: { linkText?: string; description1?: string; description2?: string } }
+  }
+  type CampaignAssetRow = {
+    campaign?: { id?: string; name?: string }
+    asset?: { id?: string | number }
+    campaignAsset?: { resourceName?: string; status?: string }
+  }
+  const [assetRows, linkRows] = await Promise.all([
+    searchGoogleAdsRows<AssetRow>(connection, `
+      SELECT asset.id, asset.resource_name, asset.final_urls,
+        asset.sitelink_asset.link_text, asset.sitelink_asset.description1, asset.sitelink_asset.description2
+      FROM asset WHERE asset.type = 'SITELINK' LIMIT 200
+    `, 'Google Ads list sitelink assets failed'),
+    searchGoogleAdsRows<CampaignAssetRow>(connection, `
+      SELECT campaign.id, campaign.name, asset.id, campaign_asset.resource_name, campaign_asset.status
+      FROM campaign_asset
+      WHERE campaign_asset.field_type = 'SITELINK' AND campaign_asset.status != 'REMOVED'
+        ${input.campaignId ? `AND campaign.id = ${input.campaignId}` : ''}
+      LIMIT 500
+    `, 'Google Ads list campaign sitelinks failed'),
+  ])
+
+  const linksByAsset = new Map<string, GoogleAdsSitelinkAsset['campaignLinks']>()
+  for (const row of linkRows) {
+    const assetId = row.asset?.id ? String(row.asset.id) : null
+    if (!assetId || !row.campaign?.id || !row.campaignAsset?.resourceName) continue
+    const list = linksByAsset.get(assetId) ?? []
+    list.push({
+      campaignId: String(row.campaign.id),
+      campaignName: row.campaign.name ?? '',
+      campaignAssetResourceName: row.campaignAsset.resourceName,
+      status: row.campaignAsset.status ?? 'ENABLED',
+    })
+    linksByAsset.set(assetId, list)
+  }
+
+  return assetRows.flatMap((row) => {
+    const id = row.asset?.id ? String(row.asset.id) : null
+    const sl = row.asset?.sitelinkAsset
+    if (!id || !sl?.linkText) return []
+    const campaignLinks = linksByAsset.get(id) ?? []
+    if (input.campaignId && !campaignLinks.length) return []
+    return [{
+      assetId: id,
+      resourceName: row.asset?.resourceName ?? `customers/${cleanCustomerId(connection.customerId)}/assets/${id}`,
+      linkText: sl.linkText,
+      description1: sl.description1 ?? null,
+      description2: sl.description2 ?? null,
+      finalUrls: row.asset?.finalUrls ?? [],
+      campaignLinks,
+    }]
+  })
+}
+
+/** Creates new sitelink assets, attaches existing sitelink assets, or detaches sitelinks from a campaign. */
+export async function upsertGoogleAdsCampaignSitelinks(
+  connection: GoogleAdsConnection,
+  input: {
+    campaignId: string
+    createAndAttach?: Array<{ linkText: string; description1?: string; description2?: string; finalUrl: string }>
+    attachAssetIds?: string[]
+    detachResourceNames?: string[]
+  },
+) {
+  requireNumericId(input.campaignId, 'campaign_id')
+  const createList = input.createAndAttach ?? []
+  const attachList = input.attachAssetIds ?? []
+  const detachList = input.detachResourceNames ?? []
+  if (!createList.length && !attachList.length && !detachList.length) {
+    throw new HTTPError({ statusCode: 400, message: 'Supply create_and_attach, attach_asset_ids or detach_resource_names' })
+  }
+  const cid = cleanCustomerId(connection.customerId)
+  const campaignResource = `customers/${cid}/campaigns/${input.campaignId}`
+  const operations: Array<Record<string, unknown>> = []
+
+  for (let i = 0; i < createList.length; i += 1) {
+    const sl = createList[i]!
+    const linkText = sl.linkText.trim()
+    if (!linkText || linkText.length > 25) throw new HTTPError({ statusCode: 400, message: 'Sitelink link_text must be 1 to 25 characters' })
+    for (const [label, desc] of [['description1', sl.description1], ['description2', sl.description2]] as const) {
+      if (desc !== undefined && desc.length > 35) throw new HTTPError({ statusCode: 400, message: `Sitelink ${label} must be at most 35 characters` })
+    }
+    validateHttpUrl(sl.finalUrl, 'finalUrl')
+    const tempAsset = `customers/${cid}/assets/-${i + 1}`
+    operations.push({
+      assetOperation: {
+        create: {
+          resourceName: tempAsset,
+          finalUrls: [sl.finalUrl],
+          sitelinkAsset: {
+            linkText,
+            ...(sl.description1 !== undefined ? { description1: sl.description1 } : {}),
+            ...(sl.description2 !== undefined ? { description2: sl.description2 } : {}),
+          },
+        },
+      },
+    })
+    operations.push({
+      campaignAssetOperation: {
+        create: { asset: tempAsset, campaign: campaignResource, fieldType: 'SITELINK' },
+      },
+    })
+  }
+
+  for (const assetId of attachList) {
+    requireNumericId(assetId, 'asset_id')
+    operations.push({
+      campaignAssetOperation: {
+        create: { asset: `customers/${cid}/assets/${assetId}`, campaign: campaignResource, fieldType: 'SITELINK' },
+      },
+    })
+  }
+
+  const expectedPrefix = `customers/${cid}/campaignAssets/${input.campaignId}~`
+  for (const resourceName of detachList) {
+    if (!resourceName.startsWith(expectedPrefix)) {
+      throw new HTTPError({ statusCode: 400, message: `detach_resource_names entries must belong to campaign ${input.campaignId}` })
+    }
+    operations.push({ campaignAssetOperation: { remove: resourceName } })
+  }
+
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, operations, 'Google Ads campaign sitelinks update failed')
+  return { campaignId: input.campaignId, resourceNames, requestId }
+}
+
+/** Updates a Google Ads conversion action's goal priority (`primaryForGoal`) or name. */
+export async function updateGoogleAdsConversionAction(
+  connection: GoogleAdsConnection,
+  input: { conversionActionId: string; primaryForGoal?: boolean; name?: string },
+) {
+  requireNumericId(input.conversionActionId, 'conversion_action_id')
+  const cid = cleanCustomerId(connection.customerId)
+  const update: Record<string, unknown> = { resourceName: `customers/${cid}/conversionActions/${input.conversionActionId}` }
+  const mask: string[] = []
+  if (input.primaryForGoal !== undefined) {
+    update.primaryForGoal = input.primaryForGoal
+    mask.push('primaryForGoal')
+  }
+  if (input.name !== undefined) {
+    const trimmed = input.name.trim()
+    if (!trimmed) throw new HTTPError({ statusCode: 400, message: 'Conversion action name cannot be empty' })
+    update.name = trimmed
+    mask.push('name')
+  }
+  if (!mask.length) throw new HTTPError({ statusCode: 400, message: 'Supply primary_for_goal or name to update' })
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, [{ conversionActionOperation: { update, updateMask: mask.join(',') } }], 'Google Ads update conversion action failed')
+  return { conversionActionId: input.conversionActionId, resourceNames, requestId }
 }

@@ -40,6 +40,7 @@ test('reconciliation removes duplicate GA senders and gates pageviews without a 
 test('a blank platform zone inherits the linked tool’s events and withdraws it when disconnected', () => {
   const tool = {
     component: 'google-analytics_v4', name: 'Existing platform GA4', enabled: true,
+    defaultPurpose: 'kc_analytics',
     settings: { tid: 'G-LINKED', ecommerce: true },
     actions: {
       AllPageviews: { actionType: 'pageview', enabled: true, firingTriggers: ['blawby-native-pageview'] },
@@ -58,7 +59,12 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.deepEqual(installed.actions.AllTracks, { ...tool.actions.AllTracks, firingTriggers: ['ga-tenant-platform-tracks'], blockingTriggers: [] })
   assert.deepEqual(installed.actions.AllPageviews!.firingTriggers, ['ga-tenant-platform'])
   assert.deepEqual(installed.actions.AllPageviews!.blockingTriggers, [])
-  assert.equal(installed.defaultPurpose, 'kc_analytics')
+  assert.equal(installed.defaultPurpose, undefined)
+  assert.equal(config.tools['kc-consent-anchor']?.type, 'component')
+  assert.deepEqual(config.tools['kc-consent-anchor']?.permissions, [])
+  assert.equal(config.tools['kc-consent-anchor']?.defaultPurpose, 'kc_analytics')
+  assert.deepEqual(config.tools['kc-consent-anchor']?.defaultFields, {})
+  assert.deepEqual(config.tools['kc-consent-anchor']?.actions.Noop?.firingTriggers, ['kc-consent-never'])
   assert.equal(config.settings?.ecommerce, true)
   assert.deepEqual(config.triggers.AllTracks!.loadRules, [
     ...platformTemplate.allTracks.loadRules,
@@ -76,6 +82,8 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.equal(reconcileZarazAnalyticsConfig(config, input).updated, false)
   assert.equal(reconcileZarazAnalyticsConfig(config, { platformOrigin, tenants: [] }).removedAnalyticsTools, 1)
   assert.equal(config.tools['ga-tenant-platform'], undefined)
+  assert.equal(config.tools['kc-consent-anchor'], undefined)
+  assert.equal(config.triggers['kc-consent-never'], undefined)
   assert.equal(config.triggers['ga-tenant-platform'], undefined)
   assert.equal(config.triggers['ga-tenant-platform-tracks'], undefined)
 })
@@ -100,6 +108,15 @@ test('multiple tenants receive isolated firing triggers and cannot execute each 
   assert.deepEqual(config.tools['ga-tenant-ncls']!.actions.AllPageviews.firingTriggers, ['ga-tenant-ncls'])
   assert.deepEqual(config.tools['ga-tenant-cedar']!.actions.AllPageviews.firingTriggers, ['ga-tenant-cedar'])
   assert.deepEqual(config.tools['ga-tenant-platform']!.actions.AllPageviews.firingTriggers, ['ga-tenant-platform'])
+  assert.deepEqual(config.tools['ga-tenant-ncls']!.blockingTriggers, ['ga-tenant-ncls-other-hosts'])
+  assert.deepEqual(config.tools['ga-tenant-cedar']!.blockingTriggers, ['ga-tenant-cedar-other-hosts'])
+  assert.deepEqual(config.tools['ga-tenant-platform']!.blockingTriggers, ['ga-tenant-platform-other-hosts'])
+
+  const nclsBlockTrigger = config.triggers['ga-tenant-ncls-other-hosts'] as { loadRules: Array<{ match: string; op: string; value: string }> }
+  assert.equal(nclsBlockTrigger.loadRules[0]?.op, 'NOT_MATCH_REGEX')
+  const nclsBlockRegex = new RegExp(nclsBlockTrigger.loadRules[0]!.value)
+  assert.equal(nclsBlockRegex.test('www.potteryhousekrabi.com'), false)
+  assert.equal(nclsBlockRegex.test('www.northcarolinalegalservices.org'), true)
 
   // Check NCLS host rule
   const nclsHostRule = nclsPageviewTrigger.loadRules.find(r => r.match === '{{ system.page.url.hostname }}')!
@@ -122,4 +139,34 @@ test('multiple tenants receive isolated firing triggers and cannot execute each 
   assert.equal(platformRegex.test('blawby.com'), true)
   assert.equal(platformRegex.test('www.northcarolinalegalservices.org'), false)
   assert.equal(platformRegex.test('cedar-legal.blawby.com'), false)
+})
+
+test('reconciliation strips legacy conversion flag from AllTracks.data and cleans up host-guard triggers on disconnect', () => {
+  const config: ZarazConfig = {
+    tools: {
+      'ga-tenant-ncls': {
+        component: 'google-analytics_v4',
+        name: 'NCLS',
+        enabled: true,
+        settings: { tid: 'G-NCLS', ecommerce: true },
+        actions: {
+          AllPageviews: { actionType: 'pageview', enabled: true, firingTriggers: [] },
+          AllTracks: { actionType: 'event', enabled: true, firingTriggers: [], data: { conversion: true, en: '{{ client.__zarazTrack }}' } },
+        },
+      },
+    },
+    triggers: {},
+  }
+  reconcileZarazAnalyticsConfig(config, {
+    platformOrigin: 'https://blawby.com',
+    tenants: [{ organizationId: 'ncls', measurementId: 'G-NCLS', hostnames: ['www.northcarolinalegalservices.org'] }],
+  })
+  assert.deepEqual(config.tools['ga-tenant-ncls']!.actions.AllTracks.data, { en: '{{ client.__zarazTrack }}' })
+  assert.ok(config.triggers['ga-tenant-ncls-other-hosts'])
+  assert.equal(reconcileZarazAnalyticsConfig(config, {
+    platformOrigin: 'https://blawby.com',
+    tenants: [{ organizationId: 'ncls', measurementId: 'G-NCLS', hostnames: ['www.northcarolinalegalservices.org'] }],
+  }).removedAnalyticsTools, 0)
+  reconcileZarazAnalyticsConfig(config, { platformOrigin: 'https://blawby.com', tenants: [] })
+  assert.equal(config.triggers['ga-tenant-ncls-other-hosts'], undefined)
 })

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import Ajv from 'ajv'
 import { GOOGLE_ADS_TOOLS } from '../../server/utils/mcp-tools/google-ads.ts'
+import { ANALYTICS_TOOLS } from '../../server/utils/mcp-tools/analytics.ts'
 import { getCampaignBiddingSettings, getCampaignDeliveryDiagnostics, getConversionTrackingHealth, listConversionActions, queryGoogleAdsChangeHistory } from '../../server/utils/google-ads-diagnostics.ts'
 import { getGoogleAdsReport } from '../../server/utils/google-ads.ts'
-import { runGa4Report } from '../../server/utils/google-analytics.ts'
+import { getGa4PropertyConfig, runGa4RealtimeReport, runGa4Report } from '../../server/utils/google-analytics.ts'
 import { querySearchAnalytics } from '../../server/utils/google-search-console.ts'
 
 test('a Google Ads report asks GAQL for the chosen days and maps each row', async (t) => {
@@ -194,4 +195,36 @@ test('conversion diagnostics separate Ads goal settings from recorded activity a
   assertAdsToolOutput('get_conversion_tracking_health', health)
   denied = true
   await assert.rejects(getConversionTrackingHealth(adsConnection, october), /\(403\): Access to the connected customer was denied/)
+})
+
+test('GA4 realtime and config Admin API readers match analytics MCP schemas', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = String(input)
+    if (url.endsWith(':runRealtimeReport')) {
+      const body = JSON.parse(String(init?.body))
+      assert.deepEqual(body.metrics, [{ name: 'activeUsers' }, { name: 'eventCount' }])
+      return Response.json({
+        dimensionHeaders: [{ name: 'eventName' }],
+        metricHeaders: [{ name: 'activeUsers' }, { name: 'eventCount' }],
+        rows: [{ dimensionValues: [{ value: 'consultation_cta_click' }], metricValues: [{ value: '2' }, { value: '3' }] }],
+        rowCount: 1,
+        propertyQuota: { tokensPerDay: { consumed: 1, remaining: 199999 } },
+      })
+    }
+    if (url.endsWith('/properties/356115887')) return Response.json({ displayName: 'NCLS', timeZone: 'America/New_York', currencyCode: 'USD', industryCategory: 'LAW_AND_GOVERNMENT' })
+    if (url.includes('/dataStreams')) return Response.json({ dataStreams: [{ name: 'properties/356115887/dataStreams/4669188730', displayName: 'Web', type: 'WEB_DATA_STREAM', webStreamData: { measurementId: 'G-08FKZD9LN2', defaultUri: 'https://www.northcarolinalegalservices.org' } }] })
+    if (url.includes('/keyEvents')) return Response.json({ keyEvents: [{ name: 'properties/356115887/keyEvents/1', eventName: 'consultation_cta_click', countingMethod: 'ONCE_PER_EVENT', createTime: '2026-12-01T00:00:00Z' }] })
+    if (url.includes('/googleAdsLinks')) return Response.json({ googleAdsLinks: [{ name: 'properties/356115887/googleAdsLinks/2', customerId: '6495293607', adsPersonalizationEnabled: true, createTime: '2026-11-01T00:00:00Z' }] })
+    throw new Error(`Unexpected URL: ${url}`)
+  })
+
+  const realtime = await runGa4RealtimeReport('token', '356115887', { dimensions: ['eventName'], metrics: ['activeUsers', 'eventCount'], filters: [], limit: 50 })
+  const ajv = new Ajv({ strict: false })
+  const realtimeTool = ANALYTICS_TOOLS.find(tool => tool.name === 'query_google_analytics_realtime')!
+  assert.equal(ajv.validate(realtimeTool.outputSchema, { property_id: '356115887', row_count: realtime.rowCount, property_quota: realtime.propertyQuota, rows: realtime.rows }), true, ajv.errorsText())
+
+  const cfg = await getGa4PropertyConfig('token', '356115887')
+  const configTool = ANALYTICS_TOOLS.find(tool => tool.name === 'get_google_analytics_config')!
+  assert.equal(ajv.validate(configTool.outputSchema, { integration: { property_id: '356115887', property_name: 'NCLS', measurement_id: 'G-08FKZD9LN2' }, ...cfg }), true, ajv.errorsText())
+  assert.equal(cfg.google_ads_links[0]?.customer_id, '6495293607')
 })

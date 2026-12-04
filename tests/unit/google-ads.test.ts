@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  addGoogleAdsKeywords,
+  createGoogleAdsAdGroup,
+  createGoogleAdsResponsiveSearchAd,
   formatGoogleAdsCustomerId,
   listGoogleAdsAccounts,
+  listGoogleAdsAds,
+  listGoogleAdsKeywords,
+  listGoogleAdsSitelinks,
   getGoogleAdsCampaignDetail,
   createGoogleAdsSearchCampaign,
+  updateGoogleAdsAdGroup,
   updateGoogleAdsCampaign,
+  updateGoogleAdsConversionAction,
+  updateGoogleAdsKeywords,
+  updateGoogleAdsResponsiveSearchAd,
+  upsertGoogleAdsCampaignSitelinks,
   getGoogleAdsPerformanceSummary,
 } from '../../server/utils/google-ads.ts'
 
@@ -252,5 +263,117 @@ test('getGoogleAdsPerformanceSummary reads the customer by day and totals it wit
     { date: '2026-09-01', clicks: 60, impressions: 1200, costMicros: 30000000, conversions: 6 },
     { date: '2026-09-03', clicks: 40, impressions: 800, costMicros: 20000000, conversions: 4 },
   ])
+})
+
+const testConn = { accessToken: 'test-token', developerToken: 'dev-tok', customerId: '649-529-3607' }
+
+test('listGoogleAdsAds, listGoogleAdsKeywords and listGoogleAdsSitelinks map GAQL resources', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (_input, init) => {
+    const { query } = JSON.parse(String(init?.body))
+    if (query.includes('FROM ad_group_ad')) {
+      return Response.json({ results: [{
+        campaign: { id: '11', name: 'IEP Campaign' },
+        adGroup: { id: '22', name: 'IEP vs 504' },
+        adGroupAd: {
+          resourceName: 'customers/6495293607/adGroupAds/22~33', status: 'ENABLED', adStrength: 'EXCELLENT',
+          policySummary: { approvalStatus: 'APPROVED', reviewStatus: 'REVIEWED', policyTopicEntries: [] },
+          ad: { id: '33', finalUrls: ['https://www.northcarolinalegalservices.org/blog/iep-vs-504'], responsiveSearchAd: {
+            headlines: [{ text: 'IEP vs 504 Plan' }], descriptions: [{ text: 'Compare IEP and 504 protections.' }], path1: 'IEP', path2: '504-Plan',
+          } },
+        },
+        metrics: { impressions: '50', clicks: '4', costMicros: '8000000', conversions: 1 },
+      }] })
+    }
+    if (query.includes('FROM ad_group_criterion')) {
+      assert.equal(query.includes('metrics.'), false, 'ad_group_criterion GAQL rejects metrics fields')
+      return Response.json({ results: [{
+        campaign: { id: '11', name: 'IEP Campaign' }, adGroup: { id: '22', name: 'IEP vs 504' },
+        adGroupCriterion: { criterionId: '44', resourceName: 'customers/6495293607/adGroupCriteria/22~44', status: 'ENABLED', negative: false, keyword: { text: 'iep vs 504', matchType: 'EXACT' } },
+      }] })
+    }
+    if (query.includes('FROM keyword_view')) {
+      return Response.json({ results: [{
+        adGroupCriterion: { criterionId: '44' },
+        metrics: { impressions: '50', clicks: '4', costMicros: '8000000', conversions: 1 },
+      }] })
+    }
+    if (query.includes('FROM campaign_criterion')) {
+      return Response.json({ results: [{
+        campaign: { id: '11', name: 'IEP Campaign' },
+        campaignCriterion: { criterionId: '55', resourceName: 'customers/6495293607/campaignCriteria/11~55', status: 'ENABLED', negative: true, keyword: { text: 'free lawyer', matchType: 'PHRASE' } },
+      }] })
+    }
+    if (query.includes('FROM asset')) {
+      return Response.json({ results: [{
+        asset: { id: '66', resourceName: 'customers/6495293607/assets/66', finalUrls: ['https://www.northcarolinalegalservices.org/schedule'], sitelinkAsset: { linkText: 'Schedule Consultation', description1: 'Speak with an attorney', description2: 'Confidential review' } },
+      }] })
+    }
+    return Response.json({ results: [{
+      campaign: { id: '11', name: 'IEP Campaign' }, asset: { id: '66' },
+      campaignAsset: { resourceName: 'customers/6495293607/campaignAssets/11~66~SITELINK', status: 'ENABLED' },
+    }] })
+  })
+
+  const ads = await listGoogleAdsAds(testConn, { campaignId: '11' })
+  assert.equal(ads[0]?.adId, '33')
+  assert.equal(ads[0]?.adStrength, 'EXCELLENT')
+  assert.equal(ads[0]?.path2, '504-Plan')
+
+  const keywords = await listGoogleAdsKeywords(testConn, { campaignId: '11' })
+  assert.equal(keywords.length, 2)
+  assert.equal(keywords[1]?.scope, 'campaign')
+  assert.equal(keywords[1]?.negative, true)
+
+  const sitelinks = await listGoogleAdsSitelinks(testConn, { campaignId: '11' })
+  assert.equal(sitelinks[0]?.linkText, 'Schedule Consultation')
+  assert.equal(sitelinks[0]?.campaignLinks[0]?.campaignId, '11')
+})
+
+test('Google Ads ad-group, keyword, RSA, sitelink and conversion mutations build valid v25 operations', async (t) => {
+  const sentBodies: Array<{ mutateOperations: Array<Record<string, unknown>> }> = []
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    assert.match(String(input), /\/customers\/6495293607\/googleAds:mutate$/)
+    const body = JSON.parse(String(init?.body)) as { mutateOperations: Array<Record<string, unknown>> }
+    sentBodies.push(body)
+    return Response.json({
+      mutateOperationResponses: body.mutateOperations.map((op, i) => {
+        if (op.adGroupOperation) return { adGroupResult: { resourceName: 'customers/6495293607/adGroups/901' } }
+        if (op.adGroupCriterionOperation) return { adGroupCriterionResult: { resourceName: `customers/6495293607/adGroupCriteria/901~${i}` } }
+        if (op.campaignCriterionOperation) return { campaignCriterionResult: { resourceName: `customers/6495293607/campaignCriteria/11~${i}` } }
+        if (op.adGroupAdOperation) return { adGroupAdResult: { resourceName: 'customers/6495293607/adGroupAds/901~701' } }
+        if (op.adOperation) return { adResult: { resourceName: 'customers/6495293607/ads/701' } }
+        if (op.assetOperation) return { assetResult: { resourceName: 'customers/6495293607/assets/801' } }
+        if (op.campaignAssetOperation) return { campaignAssetResult: { resourceName: 'customers/6495293607/campaignAssets/11~801~SITELINK' } }
+        return { conversionActionResult: { resourceName: 'customers/6495293607/conversionActions/501' } }
+      }),
+    })
+  })
+
+  const ag = await createGoogleAdsAdGroup(testConn, { campaignId: '11', name: 'Informal Removals', keywords: [{ text: 'shortened school day', matchType: 'PHRASE' }] })
+  assert.equal(ag.adGroupId, '901')
+  assert.equal(ag.keywordResourceNames.length, 1)
+
+  await updateGoogleAdsAdGroup(testConn, { adGroupId: '901', status: 'PAUSED' })
+  await addGoogleAdsKeywords(testConn, { campaignId: '11', keywords: [{ text: 'criminal law', matchType: 'PHRASE', negative: true }] })
+  await updateGoogleAdsKeywords(testConn, { operations: [{ scope: 'ad_group', parentId: '901', criterionId: '1', action: 'update', status: 'PAUSED' }] })
+
+  const rsa = await createGoogleAdsResponsiveSearchAd(testConn, {
+    adGroupId: '901', finalUrl: 'https://www.northcarolinalegalservices.org/blog/test',
+    path1: 'Education', path2: 'Removals',
+    headlines: ['Shortened School Day Help', 'Informal School Removals', 'NC Education Lawyers'],
+    descriptions: ['Protect your child from illegal shortened school days.', 'Speak with an education attorney today.'],
+  })
+  assert.equal(rsa.adId, '701')
+
+  await updateGoogleAdsResponsiveSearchAd(testConn, { adGroupId: '901', adId: '701', finalUrl: 'https://www.northcarolinalegalservices.org/blog/fixed' })
+  await upsertGoogleAdsCampaignSitelinks(testConn, {
+    campaignId: '11',
+    createAndAttach: [{ linkText: 'Book Consultation', description1: 'Talk with our team', finalUrl: 'https://www.northcarolinalegalservices.org/schedule' }],
+  })
+  await updateGoogleAdsConversionAction(testConn, { conversionActionId: '501', primaryForGoal: true, name: 'Consultation CTA' })
+
+  assert.equal(sentBodies.length, 8)
+  await assert.rejects(addGoogleAdsKeywords(testConn, { campaignId: '11', keywords: [{ text: 'positive', negative: false }] }), /must set negative: true/)
+  await assert.rejects(upsertGoogleAdsCampaignSitelinks(testConn, { campaignId: '11', detachResourceNames: ['customers/6495293607/campaignAssets/99~1~SITELINK'] }), /must belong to campaign 11/)
 })
 

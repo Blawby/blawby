@@ -51,26 +51,25 @@ async function recordGa4Delivery(db: DbClient, eventId: string, delivery: Ga4Del
 }
 
 /**
- * Whether the browser hands this recorded pageview to Zaraz: only when the
- * visitor consented and the organization has a GA4 property. A pageview that
- * is not handed over records why; one that is records nothing until the
- * browser's receipt says Zaraz took it or did not.
+ * Whether the browser hands this recorded pageview to Zaraz: whenever the
+ * organization has a GA4 property. Zaraz enforces Google Consent Mode v2 in
+ * the browser (cookieless pings when denied, full storage when accepted).
  */
-export async function zarazPageviewDelivery(db: DbClient, input: { eventId: string; organizationId: string; sessionId: string; cookieHeader: string }): Promise<{ dispatch: boolean; status?: Ga4DeliveryStatus }> {
+export async function zarazPageviewDelivery(db: DbClient, input: { eventId: string; organizationId: string; sessionId: string }): Promise<{ dispatch: boolean; status?: Ga4DeliveryStatus }> {
   const destination = await resolveGa4Destination(db, input.organizationId)
-  const consent = readAnalyticsConsent(input.cookieHeader)
-  if (!('status' in destination) && consent === 'accepted') return { dispatch: true }
-  const status: Ga4DeliveryStatus = 'status' in destination ? destination.status : consent === 'rejected' ? 'consent_rejected' : 'no_consent_context'
+  if (!('status' in destination)) return { dispatch: true }
+  const status: Ga4DeliveryStatus = destination.status
   const recorded = await execute(db, `UPDATE analytics_events SET payload_json = json_set(payload_json, '$.ga4_delivery', json(?))
     WHERE id = ? AND organization_id = ? AND session_id = ? AND kind = 'pageview'`, [JSON.stringify({ transport: 'zaraz', status } satisfies Ga4Delivery), input.eventId, input.organizationId, input.sessionId])
   if (!recorded.meta.changes) throw new Error('Native pageview does not match the GA4 delivery context')
   return { dispatch: false, status }
 }
 
-/** The browser's receipt for a handed-over pageview: dispatched means Zaraz accepted it, not Google acknowledgement. One receipt per pageview. */
+/** The browser's receipt for a handed-over pageview: dispatched means Zaraz accepted it, not Google acknowledgement. */
 export async function recordZarazPageviewReceipt(db: DbClient, input: { eventId: string; organizationId: string; sessionId: string; status: 'dispatched' | 'failed' }): Promise<boolean> {
   const result = await execute(db, `UPDATE analytics_events SET payload_json = json_set(payload_json, '$.ga4_delivery', json(?))
-    WHERE id = ? AND organization_id = ? AND session_id = ? AND kind = 'pageview' AND json_extract(payload_json, '$.ga4_delivery') IS NULL`,
+    WHERE id = ? AND organization_id = ? AND session_id = ? AND kind = 'pageview'
+      AND json_extract(payload_json, '$.ga4_delivery') IS NULL`,
   [JSON.stringify({ transport: 'zaraz', status: input.status } satisfies Ga4Delivery), input.eventId, input.organizationId, input.sessionId])
   return result.meta.changes === 1
 }

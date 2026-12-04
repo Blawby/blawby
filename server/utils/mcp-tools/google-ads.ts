@@ -6,16 +6,28 @@ import { NOT_HANDLED, optionalString, requiredBoolean, requiredString } from './
 import { readIntegration } from '~/server/utils/organization-integrations'
 import { linkedAccountAccessToken } from '~/server/utils/auth'
 import { executeBatch } from '~/server/db'
-import { organizationEventQuery } from '~/server/utils/organization-events'
+import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import {
+  addGoogleAdsKeywords,
+  createGoogleAdsAdGroup,
+  createGoogleAdsResponsiveSearchAd,
   listGoogleAdsCampaigns,
   getGoogleAdsCampaignDetail,
   createGoogleAdsSearchCampaign,
+  listGoogleAdsAds,
+  listGoogleAdsKeywords,
+  listGoogleAdsSitelinks,
+  updateGoogleAdsAdGroup,
   updateGoogleAdsCampaign,
+  updateGoogleAdsConversionAction,
+  updateGoogleAdsKeywords,
+  updateGoogleAdsResponsiveSearchAd,
+  upsertGoogleAdsCampaignSitelinks,
   getGoogleAdsCustomer,
   getGoogleAdsReport,
   GOOGLE_ADS_REPORTS,
   type GoogleAdsReport,
+  type KeywordSpec,
   validateGoogleAdsSearchCampaign,
   validateGoogleAdsCampaignUpdate,
   type CreateSearchCampaignInput,
@@ -395,7 +407,282 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
       required: ['campaign_id'],
     },
   }),
+  organizationTool({
+    name: 'list_google_ads_ads',
+    description: 'List individual Responsive Search Ads in the connected Google Ads account with per-ad strength, approval status, policy topics, final URLs, display paths, headlines, descriptions and delivery metrics. Filter optionally by campaign_id, ad_group_id or status.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    inputSchema: {
+      campaign_id: campaignIdInput,
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Filter to one numeric ad group ID.' },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED', 'ALL'], description: 'Default ALL non-removed ads.' },
+    },
+    outputSchema: object({
+      customer_id: string,
+      ads: array(object({
+        campaignId: string, campaignName: string, adGroupId: string, adGroupName: string, adId: string, resourceName: string,
+        status: string, adStrength: nullableString, approvalStatus: nullableString, reviewStatus: nullableString,
+        policyTopics: array(string), finalUrls: array(string), path1: nullableString, path2: nullableString,
+        headlines: array(string), descriptions: array(string),
+        impressions: number, clicks: number, costMicros: number, conversions: number,
+      })),
+    }),
+  }),
+  organizationTool({
+    name: 'list_google_ads_keywords',
+    description: 'List keywords and negative keywords in the connected Google Ads account with criterion_id, scope (ad_group or campaign), match type, status and metrics.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    inputSchema: {
+      campaign_id: campaignIdInput,
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Filter to one numeric ad group ID (omits campaign-level negatives).' },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED', 'ALL'], description: 'Default ALL non-removed keywords.' },
+      include_negatives: { type: 'boolean', description: 'Include negative keywords (default true).' },
+    },
+    outputSchema: object({
+      customer_id: string,
+      keywords: array(object({
+        scope: { type: 'string', enum: ['ad_group', 'campaign'] },
+        criterionId: string, resourceName: string, campaignId: string, campaignName: string,
+        adGroupId: nullableString, adGroupName: nullableString, text: string, matchType: string,
+        status: string, negative: boolean, impressions: number, clicks: number, costMicros: number, conversions: number,
+      })),
+    }),
+  }),
+  organizationTool({
+    name: 'create_google_ads_ad_group',
+    description: 'Create a Search ad group in an existing Google Ads campaign, optionally with initial positive or negative keywords. Enabling an ad group in an active campaign can serve ads and spend budget once it has approved keywords and ads.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['campaign_id', 'name'],
+    inputSchema: {
+      campaign_id: campaignIdInput,
+      name: { type: 'string', minLength: 1, maxLength: 255, description: 'Ad group name.' },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Default ENABLED.' },
+      cpc_bid_micros: { type: 'integer', minimum: 10000, description: 'Optional max CPC bid in account micros.' },
+      keywords: {
+        type: 'array',
+        maxItems: 50,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['text'],
+          properties: {
+            text: { type: 'string', minLength: 1, maxLength: 80 },
+            match_type: { type: 'string', enum: ['EXACT', 'PHRASE', 'BROAD'] },
+            negative: { type: 'boolean' },
+            status: { type: 'string', enum: ['ENABLED', 'PAUSED'] },
+          },
+        },
+      },
+    },
+    outputSchema: object({
+      campaign_id: string, ad_group_id: string, resource_name: string, name: string, status: string, keyword_resource_names: array(string),
+    }),
+  }),
+  organizationTool({
+    name: 'update_google_ads_ad_group',
+    description: 'Rename, pause, enable or update the CPC bid of an existing Google Ads ad group.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['ad_group_id'],
+    inputSchema: {
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric Google Ads ad group ID.' },
+      name: { type: 'string', minLength: 1, maxLength: 255 },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED'] },
+      cpc_bid_micros: { type: 'integer', minimum: 10000 },
+    },
+    outputSchema: object({ ad_group_id: string, resource_names: array(string) }),
+  }),
+  organizationTool({
+    name: 'add_google_ads_keywords',
+    description: 'Add positive or negative keywords to an ad group (supply ad_group_id), or negative keywords to a campaign (supply campaign_id with negative: true on each keyword).',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['keywords'],
+    inputSchema: {
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Target ad group ID (mutually exclusive with campaign_id).' },
+      campaign_id: { ...campaignIdInput, description: 'Target campaign ID for campaign-level negative keywords (all keywords must set negative: true).' },
+      keywords: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 100,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['text'],
+          properties: {
+            text: { type: 'string', minLength: 1, maxLength: 80 },
+            match_type: { type: 'string', enum: ['EXACT', 'PHRASE', 'BROAD'] },
+            negative: { type: 'boolean' },
+            status: { type: 'string', enum: ['ENABLED', 'PAUSED'] },
+          },
+        },
+      },
+    },
+    outputSchema: object({ resource_names: array(string), added_count: { type: 'integer' } }),
+  }),
+  organizationTool({
+    name: 'update_google_ads_keywords',
+    description: 'Pause, enable or remove existing ad-group keywords or remove campaign-level negative keywords using parent_id and criterion_id from list_google_ads_keywords.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['operations'],
+    inputSchema: {
+      operations: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 100,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['scope', 'parent_id', 'criterion_id', 'action'],
+          properties: {
+            scope: { type: 'string', enum: ['ad_group', 'campaign'] },
+            parent_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric ad_group_id (when scope=ad_group) or campaign_id (when scope=campaign).' },
+            criterion_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric criterion_id from list_google_ads_keywords.' },
+            action: { type: 'string', enum: ['update', 'remove'] },
+            status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Required when action=update on ad_group scope.' },
+          },
+        },
+      },
+    },
+    outputSchema: object({ resource_names: array(string), updated_count: { type: 'integer' } }),
+  }),
+  organizationTool({
+    name: 'create_google_ads_responsive_search_ad',
+    description: 'Create a Responsive Search Ad inside an existing ad group with final URL, optional display paths (path1/path2 <= 15 chars), 3 to 15 unique headlines (<= 30 chars each) and 2 to 4 unique descriptions (<= 90 chars each). Ad copy is sent for Google ad review.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['ad_group_id', 'final_url', 'headlines', 'descriptions'],
+    inputSchema: {
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric ad group ID.' },
+      final_url: { type: 'string', format: 'uri', description: 'Destination landing page URL (http or https).' },
+      path1: { type: 'string', maxLength: 15, description: 'Optional display URL path 1 (up to 15 chars).' },
+      path2: { type: 'string', maxLength: 15, description: 'Optional display URL path 2 (up to 15 chars).' },
+      headlines: { type: 'array', minItems: 3, maxItems: 15, items: { type: 'string', minLength: 1, maxLength: 30 } },
+      descriptions: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 90 } },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Default ENABLED.' },
+    },
+    outputSchema: object({ ad_group_id: string, ad_id: string, resource_name: string, status: string }),
+  }),
+  organizationTool({
+    name: 'update_google_ads_responsive_search_ad',
+    description: 'Update an existing Responsive Search Ad in place: change final_url, path1, path2, headlines (full replacement list), descriptions (full replacement list), and/or status (ENABLED, PAUSED, REMOVED). Updated copy re-enters Google ad review.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['ad_group_id', 'ad_id'],
+    inputSchema: {
+      ad_group_id: { type: 'string', pattern: '^[0-9]+$' },
+      ad_id: { type: 'string', pattern: '^[0-9]+$' },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED', 'REMOVED'] },
+      final_url: { type: 'string', format: 'uri' },
+      path1: { type: 'string', maxLength: 15 },
+      path2: { type: 'string', maxLength: 15 },
+      headlines: { type: 'array', minItems: 3, maxItems: 15, items: { type: 'string', minLength: 1, maxLength: 30 } },
+      descriptions: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 90 } },
+    },
+    outputSchema: object({ ad_group_id: string, ad_id: string, resource_names: array(string) }),
+  }),
+  organizationTool({
+    name: 'list_google_ads_sitelinks',
+    description: 'List sitelink assets in the connected Google Ads account and their campaign links, optionally filtered by campaign_id.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    inputSchema: {
+      campaign_id: campaignIdInput,
+    },
+    outputSchema: object({
+      customer_id: string,
+      sitelinks: array(object({
+        assetId: string, resourceName: string, linkText: string, description1: nullableString, description2: nullableString,
+        finalUrls: array(string),
+        campaignLinks: array(object({ campaignId: string, campaignName: string, campaignAssetResourceName: string, status: string })),
+      })),
+    }),
+  }),
+  organizationTool({
+    name: 'upsert_google_ads_sitelinks',
+    description: 'Create sitelink assets and attach them to a campaign, attach existing account sitelink asset IDs, or detach sitelinks by campaignAsset resource_name.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['campaign_id'],
+    inputSchema: {
+      campaign_id: campaignIdInput,
+      create_and_attach: {
+        type: 'array',
+        maxItems: 20,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['link_text', 'final_url'],
+          properties: {
+            link_text: { type: 'string', minLength: 1, maxLength: 25 },
+            description1: { type: 'string', maxLength: 35 },
+            description2: { type: 'string', maxLength: 35 },
+            final_url: { type: 'string', format: 'uri' },
+          },
+        },
+      },
+      attach_asset_ids: { type: 'array', maxItems: 20, items: { type: 'string', pattern: '^[0-9]+$' } },
+      detach_resource_names: { type: 'array', maxItems: 20, items: { type: 'string', pattern: '^customers/[0-9]+/campaignAssets/[0-9]+~[0-9]+~SITELINK$' } },
+    },
+    outputSchema: object({ campaign_id: string, resource_names: array(string) }),
+  }),
+  organizationTool({
+    name: 'update_google_ads_conversion_action',
+    description: 'Update a Google Ads conversion action’s goal setting (primary_for_goal: true for Primary, false for Secondary) or name.',
+    domain: 'google_ads',
+    minimumRole: 'admin',
+    requiredEntitlement: 'google_ads_management',
+    required: ['conversion_action_id'],
+    inputSchema: {
+      conversion_action_id: { type: 'string', pattern: '^[0-9]+$', description: 'Numeric conversion action ID from list_conversion_actions.' },
+      primary_for_goal: { type: 'boolean', description: 'True for Primary conversion action, false for Secondary.' },
+      name: { type: 'string', minLength: 1, maxLength: 100 },
+    },
+    outputSchema: object({ conversion_action_id: string, resource_names: array(string) }),
+  }),
 ]
+
+async function recordGoogleAdsMutationEvent(
+  ctx: McpExecutorContext,
+  input: {
+    customerId: string
+    eventType: OrganizationEventType
+    entityType: string
+    entityId: string
+    beforeState?: Record<string, unknown> | null
+    afterState?: Record<string, unknown> | null
+    requestId: string | null
+    resourceNames: string[]
+    changedFields?: string[]
+  },
+) {
+  await executeBatch(ctx.organization.db, [organizationEventQuery({
+    organizationId: ctx.organization.organizationId,
+    actorId: ctx.organization.userId,
+    eventType: input.eventType,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    beforeState: input.beforeState ?? null,
+    afterState: input.afterState ?? null,
+    metadata: {
+      provider: 'google_ads',
+      customer_id: input.customerId,
+      ...(input.changedFields ? { changed_fields: input.changedFields } : {}),
+      provider_request_id: input.requestId,
+      provider_resource_names: input.resourceNames,
+    },
+  })])
+}
 
 export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unknown> {
   const { toolName, args } = ctx
@@ -501,6 +788,211 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
       metadata: { provider: 'google_ads', customer_id: customerId, currency: account.currencyCode, changed_fields: changedFields, provider_request_id: requestId, provider_resource_names: resourceNames },
     })])
     return result
+  }
+
+  if (toolName === 'list_google_ads_ads') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const ads = await listGoogleAdsAds(connection, {
+      campaignId: optionalString(args, 'campaign_id') ?? undefined,
+      adGroupId: optionalString(args, 'ad_group_id') ?? undefined,
+      status: (optionalString(args, 'status') ?? undefined) as 'ENABLED' | 'PAUSED' | 'ALL' | undefined,
+    })
+    return { customer_id: connection.customerId, ads }
+  }
+
+  if (toolName === 'list_google_ads_keywords') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const keywords = await listGoogleAdsKeywords(connection, {
+      campaignId: optionalString(args, 'campaign_id') ?? undefined,
+      adGroupId: optionalString(args, 'ad_group_id') ?? undefined,
+      status: (optionalString(args, 'status') ?? undefined) as 'ENABLED' | 'PAUSED' | 'ALL' | undefined,
+      includeNegatives: typeof args.include_negatives === 'boolean' ? args.include_negatives : undefined,
+    })
+    return { customer_id: connection.customerId, keywords }
+  }
+
+  if (toolName === 'list_google_ads_sitelinks') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const sitelinks = await listGoogleAdsSitelinks(connection, {
+      campaignId: optionalString(args, 'campaign_id') ?? undefined,
+    })
+    return { customer_id: connection.customerId, sitelinks }
+  }
+
+  if (toolName === 'create_google_ads_ad_group') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const keywords = ((args.keywords as Array<{ text: string; match_type?: 'EXACT' | 'PHRASE' | 'BROAD'; negative?: boolean; status?: 'ENABLED' | 'PAUSED' }>) ?? [])
+      .map((kw): KeywordSpec => ({ text: kw.text, matchType: kw.match_type ?? 'PHRASE', negative: kw.negative, status: kw.status }))
+    const created = await createGoogleAdsAdGroup(connection, {
+      campaignId: requiredString(args, 'campaign_id'),
+      name: requiredString(args, 'name'),
+      status: (optionalString(args, 'status') ?? undefined) as 'ENABLED' | 'PAUSED' | undefined,
+      cpcBidMicros: args.cpc_bid_micros === undefined ? undefined : Number(args.cpc_bid_micros),
+      keywords,
+    })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.ad_group_created',
+      entityType: 'google_ads_ad_group',
+      entityId: created.adGroupId,
+      afterState: { campaign_id: created.campaignId, name: created.name, status: created.status },
+      requestId: created.requestId,
+      resourceNames: [created.resourceName, ...created.keywordResourceNames],
+    })
+    return {
+      campaign_id: created.campaignId,
+      ad_group_id: created.adGroupId,
+      resource_name: created.resourceName,
+      name: created.name,
+      status: created.status,
+      keyword_resource_names: created.keywordResourceNames,
+    }
+  }
+
+  if (toolName === 'update_google_ads_ad_group') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const updated = await updateGoogleAdsAdGroup(connection, {
+      adGroupId: requiredString(args, 'ad_group_id'),
+      name: optionalString(args, 'name') ?? undefined,
+      status: (optionalString(args, 'status') ?? undefined) as 'ENABLED' | 'PAUSED' | undefined,
+      cpcBidMicros: args.cpc_bid_micros === undefined ? undefined : Number(args.cpc_bid_micros),
+    })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.ad_group_updated',
+      entityType: 'google_ads_ad_group',
+      entityId: updated.adGroupId,
+      afterState: args as Record<string, unknown>,
+      requestId: updated.requestId,
+      resourceNames: updated.resourceNames,
+    })
+    return { ad_group_id: updated.adGroupId, resource_names: updated.resourceNames }
+  }
+
+  if (toolName === 'add_google_ads_keywords') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const keywords = ((args.keywords as Array<{ text: string; match_type?: 'EXACT' | 'PHRASE' | 'BROAD'; negative?: boolean; status?: 'ENABLED' | 'PAUSED' }>) ?? [])
+      .map((kw): KeywordSpec => ({ text: kw.text, matchType: kw.match_type ?? 'PHRASE', negative: kw.negative, status: kw.status }))
+    const added = await addGoogleAdsKeywords(connection, {
+      adGroupId: optionalString(args, 'ad_group_id') ?? undefined,
+      campaignId: optionalString(args, 'campaign_id') ?? undefined,
+      keywords,
+    })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.keywords_added',
+      entityType: 'google_ads_keyword',
+      entityId: optionalString(args, 'ad_group_id') ?? requiredString(args, 'campaign_id'),
+      afterState: { count: added.addedCount },
+      requestId: added.requestId,
+      resourceNames: added.resourceNames,
+    })
+    return { resource_names: added.resourceNames, added_count: added.addedCount }
+  }
+
+  if (toolName === 'update_google_ads_keywords') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const operations = ((args.operations as Array<{ scope: 'ad_group' | 'campaign'; parent_id: string; criterion_id: string; action: 'update' | 'remove'; status?: 'ENABLED' | 'PAUSED' }>) ?? [])
+      .map(op => ({ scope: op.scope, parentId: op.parent_id, criterionId: op.criterion_id, action: op.action, status: op.status }))
+    const updated = await updateGoogleAdsKeywords(connection, { operations })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.keywords_updated',
+      entityType: 'google_ads_keyword',
+      entityId: operations[0]?.parentId ?? 'batch',
+      afterState: { count: updated.updatedCount },
+      requestId: updated.requestId,
+      resourceNames: updated.resourceNames,
+    })
+    return { resource_names: updated.resourceNames, updated_count: updated.updatedCount }
+  }
+
+  if (toolName === 'create_google_ads_responsive_search_ad') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const created = await createGoogleAdsResponsiveSearchAd(connection, {
+      adGroupId: requiredString(args, 'ad_group_id'),
+      finalUrl: requiredString(args, 'final_url'),
+      path1: optionalString(args, 'path1') ?? undefined,
+      path2: optionalString(args, 'path2') ?? undefined,
+      headlines: (args.headlines as string[]) ?? [],
+      descriptions: (args.descriptions as string[]) ?? [],
+      status: (optionalString(args, 'status') ?? undefined) as 'ENABLED' | 'PAUSED' | undefined,
+    })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.rsa_created',
+      entityType: 'google_ads_ad',
+      entityId: created.adId,
+      afterState: { ad_group_id: created.adGroupId, status: created.status, final_url: args.final_url },
+      requestId: created.requestId,
+      resourceNames: [created.resourceName],
+    })
+    return { ad_group_id: created.adGroupId, ad_id: created.adId, resource_name: created.resourceName, status: created.status }
+  }
+
+  if (toolName === 'update_google_ads_responsive_search_ad') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const updated = await updateGoogleAdsResponsiveSearchAd(connection, {
+      adGroupId: requiredString(args, 'ad_group_id'),
+      adId: requiredString(args, 'ad_id'),
+      status: (optionalString(args, 'status') ?? undefined) as 'ENABLED' | 'PAUSED' | 'REMOVED' | undefined,
+      finalUrl: optionalString(args, 'final_url') ?? undefined,
+      path1: args.path1 === undefined ? undefined : String(args.path1),
+      path2: args.path2 === undefined ? undefined : String(args.path2),
+      headlines: args.headlines as string[] | undefined,
+      descriptions: args.descriptions as string[] | undefined,
+    })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.rsa_updated',
+      entityType: 'google_ads_ad',
+      entityId: updated.adId,
+      afterState: args as Record<string, unknown>,
+      requestId: updated.requestId,
+      resourceNames: updated.resourceNames,
+    })
+    return { ad_group_id: updated.adGroupId, ad_id: updated.adId, resource_names: updated.resourceNames }
+  }
+
+  if (toolName === 'upsert_google_ads_sitelinks') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const createAndAttach = ((args.create_and_attach as Array<{ link_text: string; description1?: string; description2?: string; final_url: string }>) ?? [])
+      .map(sl => ({ linkText: sl.link_text, description1: sl.description1, description2: sl.description2, finalUrl: sl.final_url }))
+    const updated = await upsertGoogleAdsCampaignSitelinks(connection, {
+      campaignId: requiredString(args, 'campaign_id'),
+      createAndAttach,
+      attachAssetIds: args.attach_asset_ids as string[] | undefined,
+      detachResourceNames: args.detach_resource_names as string[] | undefined,
+    })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.sitelinks_updated',
+      entityType: 'google_ads_campaign',
+      entityId: updated.campaignId,
+      afterState: { resource_names: updated.resourceNames },
+      requestId: updated.requestId,
+      resourceNames: updated.resourceNames,
+    })
+    return { campaign_id: updated.campaignId, resource_names: updated.resourceNames }
+  }
+
+  if (toolName === 'update_google_ads_conversion_action') {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    const updated = await updateGoogleAdsConversionAction(connection, {
+      conversionActionId: requiredString(args, 'conversion_action_id'),
+      primaryForGoal: typeof args.primary_for_goal === 'boolean' ? args.primary_for_goal : undefined,
+      name: optionalString(args, 'name') ?? undefined,
+    })
+    await recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId,
+      eventType: 'google_ads.conversion_action_updated',
+      entityType: 'google_ads_conversion_action',
+      entityId: updated.conversionActionId,
+      afterState: args as Record<string, unknown>,
+      requestId: updated.requestId,
+      resourceNames: updated.resourceNames,
+    })
+    return { conversion_action_id: updated.conversionActionId, resource_names: updated.resourceNames }
   }
 
   return NOT_HANDLED

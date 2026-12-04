@@ -264,10 +264,16 @@ async function saveArticle(): Promise<BlogPost | null> {
       ? await props.repository.update(persistedPostId.value, { ...payload, updated_at: serverPostUpdatedAt })
       : await props.repository.create({ ...payload, title: form.title.trim(), content_blocks: payload.content_blocks ?? [], idempotency_key: draft.value.idempotency_key })
     syncServerVersion(updated)
+    // A new article gets its slug from the server; later saves send it back, so the form takes it now.
+    const created = !post.value
+    if (created) {
+      if (!updated.slug) throw new Error('The saved article has no slug')
+      form.slug = updated.slug
+    }
     post.value = updated
     if (!updated.content_document) throw new Error(t('cms.the_saved_article_content_document_is_missing'))
     adoptServerBlockIds(payload.content_blocks ?? [], updated.content_document.blocks)
-    savedSignature.value = JSON.stringify(payload)
+    savedSignature.value = JSON.stringify(created ? { title: payload.title, slug: updated.slug, ...payload } : payload)
     saveState.value = 'saved'
     return updated
   } catch (error: unknown) {

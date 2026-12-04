@@ -5,7 +5,7 @@ import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import type { ConversationPage } from '../../shared/messages-contract'
 
-test('a published Careers role accepts a role-linked application in the existing inbox', async ({ page, browser }) => {
+test('the Careers editor preserves draft edits and publishes the saved listing', async ({ page, browser }) => {
   const tenant = seededTenant('legal')
   const baseURL = testBaseUrl()
   const slug = `careers-${Date.now()}`
@@ -58,6 +58,23 @@ test('a published Careers role accepts a role-linked application in the existing
     await openTenantPage(page, `${seededSiteURL('legal')}/careers/${slug}`, seededSiteHeaders('legal'))
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
+    await dashboard.getByRole('button', { name: 'Close listing', exact: true }).click()
+    await expect(dashboard.getByRole('button', { name: 'Reopen listing', exact: true })).toBeVisible()
+  } finally {
+    await owner.close()
+  }
+})
+
+test('a published seeded Careers role accepts a role-linked application in the existing inbox', async ({ page, browser }) => {
+  const tenant = seededTenant('legal')
+  const job = tenant.careerJobs.staffAttorney
+  const baseURL = testBaseUrl()
+  const owner = await browser.newContext()
+  try {
+    await loginAs(owner.request, baseURL, 'user-e2e-ncls-owner')
+    await openTenantPage(page, `${seededSiteURL('legal')}/careers/${job.slug}`, seededSiteHeaders('legal'))
+    await expect(page.getByRole('heading', { name: job.title, exact: true })).toBeVisible()
+
     const malformedApplication = await page.evaluate(async () => {
       const response = await fetch('/api/public/contact', {
         method: 'POST',
@@ -88,7 +105,7 @@ test('a published Careers role accepts a role-linked application in the existing
     expect(transcriptResponse.status(), await transcriptResponse.text()).toBe(200)
     const transcript = await transcriptResponse.json() as ConversationPage
     const application = transcript.entries.find(entry => entry.type === 'message' && entry.body?.includes('I am interested in applying for this position.'))
-    expect(application?.body).toContain(`Position: ${title}`)
+    expect(application?.body).toContain(`Position: ${job.title}`)
   } finally {
     await owner.close()
   }

@@ -26,6 +26,22 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
 
     // Its buttons use the site's accent colour.
     await tool('update_organization_settings', { button_color: 'accent' })
+    const { job: staffAttorneyDraft } = await tool<{ job: { id: string; slug: string; title: string; updated_at: string } }>('create_career_job', {
+      job: {
+        slug: 'staff-attorney',
+        title: 'Staff Attorney',
+        summary: 'Join our legal team.',
+        location: 'Raleigh, NC',
+        employment_type: 'full_time',
+        workplace_type: 'hybrid',
+        description: 'Represent clients and support the legal team.',
+      },
+    })
+    const { job: staffAttorney } = await tool<{ job: { id: string; slug: string; title: string; status: string; updated_at: string } }>('set_career_job_status', {
+      job_id: staffAttorneyDraft.id, updated_at: staffAttorneyDraft.updated_at, status: 'published',
+    })
+    if (staffAttorney.status !== 'published') throw new Error('The seeded staff attorney role was not published')
+    tenant.careerJobs.staffAttorney = { id: staffAttorney.id, slug: staffAttorney.slug, title: staffAttorney.title }
     const logo = await seedMedia(owner, tenant, 'logo', 'office.avif', 'Harbor Legal Aid')
     await tool('set_media', { placement: { owner_type: 'organization', owner_id: tenant.organizationId, slot: 'logo' }, asset_id: logo.id })
     const officeImage = await seedMedia(owner, tenant, 'office', 'office.avif', 'The Raleigh office reception')

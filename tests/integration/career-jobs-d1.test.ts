@@ -45,6 +45,9 @@ test('career jobs are tenant-scoped and move through draft, published and closed
 
     const otherTenant = await createCareerJob(db, { organizationId: 'two', job: jobInput })
     assert.equal(otherTenant.slug, draft.slug)
+    const persistedOtherTenant = await getCareerJob(db, { organizationId: 'two', jobId: otherTenant.id })
+    assert.equal(persistedOtherTenant?.slug, jobInput.slug)
+    assert.equal(persistedOtherTenant?.organization_id, 'two')
     assert.equal(await getCareerJob(db, { organizationId: 'two', jobId: draft.id }), null)
     await assert.rejects(createCareerJob(db, { organizationId: 'one', job: jobInput }), (error: unknown) =>
       error instanceof HTTPError && error.statusCode === 409)
@@ -63,9 +66,15 @@ test('career jobs are tenant-scoped and move through draft, published and closed
       updatedAt: draft.updated_at,
       job: jobInput,
     }), (error: unknown) => error instanceof HTTPError && error.statusCode === 409)
+    const afterStaleEdit = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })
+    assert.equal(afterStaleEdit?.title, edited.title)
+    assert.equal(afterStaleEdit?.updated_at, edited.updated_at)
     await assert.rejects(setCareerJobStatus(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: edited.updated_at, status: 'closed',
     }), (error: unknown) => error instanceof HTTPError && error.statusCode === 409)
+    const afterInvalidClose = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })
+    assert.equal(afterInvalidClose?.status, 'draft')
+    assert.equal(afterInvalidClose?.updated_at, edited.updated_at)
 
     const published = await setCareerJobStatus(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: edited.updated_at, status: 'published',
@@ -108,7 +117,10 @@ test('career jobs are tenant-scoped and move through draft, published and closed
     const monotonicClose = await setCareerJobStatus(db, {
       organizationId: 'one', jobId: draft.id, updatedAt: monotonicEdit.updated_at, status: 'closed',
     })
+    const persistedMonotonicClose = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })
     assert.equal(monotonicClose.updated_at, '2100-01-01T00:00:00.001Z')
+    assert.equal(persistedMonotonicClose?.status, 'closed')
+    assert.equal(persistedMonotonicClose?.updated_at, '2100-01-01T00:00:00.001Z')
   } finally {
     await miniflare.dispose()
   }

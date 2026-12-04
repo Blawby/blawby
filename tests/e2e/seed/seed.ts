@@ -112,7 +112,7 @@ async function createTenant(baseURL: string, plan: TenantPlan): Promise<{ owner:
   const memberIds = Object.fromEntries(roster.map(member => [member.userId, member.id]))
   return {
     owner, location_id: provisioned.location_id,
-    tenant: { key: plan.key, organizationId: organization.id, name: plan.name, slug: plan.slug, subdomain: plan.subdomain, vertical: plan.vertical, currency: plan.currency, timezone: plan.timezone, memberIds, locations: {}, products: {}, media: {}, collections: {}, categories: {} },
+    tenant: { key: plan.key, organizationId: organization.id, name: plan.name, slug: plan.slug, subdomain: plan.subdomain, vertical: plan.vertical, currency: plan.currency, timezone: plan.timezone, memberIds, locations: {}, products: {}, media: {}, collections: {}, categories: {}, careerJobs: {} },
   }
 }
 

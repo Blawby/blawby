@@ -95,8 +95,8 @@ watch(data, (value) => {
     }
     return
   }
-  job.value = loadedJob
   if (loadedJob.id === formJobId.value) return
+  job.value = loadedJob
   formJobId.value = loadedJob.id
   Object.assign(form, {
     slug: loadedJob.slug, title: loadedJob.title, summary: loadedJob.summary ?? '', location: loadedJob.location ?? '',

@@ -50,6 +50,13 @@
           </span>
         </NuxtLink>
       </nav>
+
+      <section v-if="relatedArticles.length" :aria-labelledby="relatedHeadingId" class="mt-16 border-t border-default pt-10" data-parity-section="related-articles">
+        <h2 :id="relatedHeadingId" class="text-xl font-semibold text-highlighted">{{ t('site.posts.related') }}</h2>
+        <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <ArticleCard v-for="item in relatedArticles" :key="item.id" :article="item" compact />
+        </div>
+      </section>
     </div>
 
     <aside v-if="hasToc" class="hidden xl:block">
@@ -61,6 +68,7 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue'
 import ArticleBreadcrumb from '~/components/blog/ArticleBreadcrumb.vue'
+import ArticleCard from '~/components/blog/ArticleCard.vue'
 import ArticleToc from '~/components/blog/ArticleToc.vue'
 import BlogArticleRenderer from '~/components/blog/BlogArticleRenderer.vue'
 import { decodeHtmlEntities, headingAnchor, markdownHeadings, type MarkdownHeading } from '~/utils/markdown'
@@ -103,6 +111,16 @@ const breadcrumbs = computed(() => [
 const currentIndex = computed(() => articles.value.findIndex(item => item.id === post.value.id || item.slug === post.value.slug))
 const previousArticle = computed(() => currentIndex.value > 0 ? articles.value[currentIndex.value - 1] : null)
 const nextArticle = computed(() => currentIndex.value >= 0 && currentIndex.value < articles.value.length - 1 ? articles.value[currentIndex.value + 1] : null)
+
+// Related: the article's own category first, then the rest of the collection, newest first, never the article itself.
+const relatedHeadingId = 'related-articles-heading'
+const relatedArticles = computed(() => {
+  const newestFirst = (list: typeof articles.value) => [...list].sort((left, right) => (right.published_at ?? '').localeCompare(left.published_at ?? ''))
+  const others = articles.value.filter(item => item.id !== post.value.id)
+  const categoryId = post.value.category?.id
+  const own = categoryId ? newestFirst(others.filter(item => item.category?.id === categoryId)) : []
+  return [...own, ...newestFirst(others.filter(item => !own.includes(item)))].slice(0, 3)
+})
 
 // The h2 and h3 headings, with the ids the body renders them with: read from the blocks, not by rendering the article a second time.
 const tocHeadings = computed<MarkdownHeading[]>(() => post.value.content_blocks.flatMap((block, index): MarkdownHeading[] => {

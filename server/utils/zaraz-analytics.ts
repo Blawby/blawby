@@ -206,9 +206,11 @@ function configureZarazConsentManagement(config: ZarazConfig, platformOrigin: st
   }
   config.tools ||= {}
   config.tools['kc-consent-anchor'] = {
+    type: 'component',
     component: 'custom-html',
     name: 'Analytics Consent Purpose',
     enabled: true,
+    permissions: [],
     settings: {},
     defaultFields: {},
     defaultPurpose: ZARAZ_ANALYTICS_PURPOSE_ID,

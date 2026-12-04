@@ -18,7 +18,7 @@ import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_D
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { assertResponsibleMember, assertRoleAllows, assignedMemberSql, BATCH_VIEWER, bookingOperationsScope, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows, assignedMemberSql, BATCH_VIEWER, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { organizationEventQuery, type OrganizationEvent } from '~/server/utils/organization-events'
 import { createLocation, updateLocation, type UpdateLocationInput } from '~/server/utils/location-management'
@@ -1429,7 +1429,9 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
   from: string; to: string; homes: Array<{ home: StayCalendarHome; nights: StayNight[] }>; stays: StayCalendarStay[]
 }> {
   const { from, to } = range(input)
-  const viewer: BatchQuery = { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide', params: [access.organizationId, access.actorId, access.manage ? null : access.memberId ?? null, access.manage ? '' : access.role ?? 'member', access.manage ? 1 : 0] }
+  const viewer = access.manage
+    ? { query: "SELECT ? AS organization_id, ? AS user_id, NULL AS member_id, '' AS role, 1 AS organization_wide", params: [access.organizationId, access.actorId] }
+    : membershipByIdQuery(access.organizationId, access.userId)
   const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null })
   const rows = await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read homes calendar' })
   const { homes, stays } = plan.read(rows, access.manage)
@@ -3247,7 +3249,7 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
   return completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
     await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
     // The home's calendar as the host Calendar reads it, after the write.
-    return readHomeCalendar(db, access, { productId: home.product_id, from, to })
+    return readHomeCalendar(db, inputAccess, { productId: home.product_id, from, to })
   })
 }
 
@@ -3671,10 +3673,9 @@ export function publicStayHomeQueries(organizationId: string | BatchQuery, produ
 }
 
 export function publicStayHomeFrom(rows: D1Result, prices: D1Result) {
-  const data = rows.results as Array<Record<string, unknown>>
-  const [home] = stayHomesFrom(data, prices.results as Array<Price & { product_id: string }>)
+  const [home] = stayHomesFrom(rows, prices, stayHomeDetailsFrom)
   if (!home) fail(404, 'STAY_NOT_FOUND', 'That place to stay is not open for booking', 'slug')
-  const row = data[0]!
+  const row = rows.results[0]!
   const guestTerms = bookingPolicy({
     advance_notice_minutes: nullableNumber(row.advance_notice_minutes),
     party_size_min: nullableNumber(row.party_size_min),

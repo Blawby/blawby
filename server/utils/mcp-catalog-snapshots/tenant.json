@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:54ffe48af9229e5fa2d2889e42f590e66ab0f118b8276d4b6de00fe21f7ce532",
-  "documentationFingerprint": "sha256:de6bf74ac6d0c3e0a5b2582f9849e741abc18b89098600b372783287248cc0e2",
+  "fingerprint": "sha256:e09998b8ec5f47f0676d502d29601a91b669ec56a2bf96cb4dd01d154114e658",
+  "documentationFingerprint": "sha256:ad16fb922011bb46fb303ab618600fef20d33eed6a718a6c9717aca952951cd5",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -56198,12 +56198,6 @@
                   "sharp"
                 ],
                 "type": "string"
-              },
-              "canonical_url": {
-                "type": [
-                  "string",
-                  "null"
-                ]
               },
               "careers_email": {
                 "type": [
@@ -116827,7 +116821,7 @@
     {
       "name": "update_article_category",
       "title": "Update article category",
-      "description": "Rename a category, change its description, or move it under another category (parent_id; null moves it to the top level, where it goes last). Its page's address (slug) stays the same. Omitted fields stay unchanged; returns the updated category without moving its articles.",
+      "description": "Rename a category, change its slug or description, or move it under another category (parent_id; null moves it to the top level, where it goes last). Changing slug automatically creates 301 redirects from the old category URL. Omitted fields stay unchanged.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -116839,6 +116833,11 @@
           {
             "required": [
               "name"
+            ]
+          },
+          {
+            "required": [
+              "slug"
             ]
           },
           {
@@ -116875,6 +116874,12 @@
               "string",
               "null"
             ]
+          },
+          "slug": {
+            "description": "Optional new URL slug for the category page. Automatically creates 301 redirects from the old URL.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [
@@ -117701,6 +117706,11 @@
           {
             "required": [
               "category_id"
+            ]
+          },
+          {
+            "required": [
+              "slug"
             ]
           },
           {
@@ -118562,6 +118572,10 @@
               "string",
               "null"
             ]
+          },
+          "slug": {
+            "description": "URL slug for the article. Changing it on a published article automatically creates a 301 redirect from the old URL.",
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -124913,6 +124927,12 @@
               "null"
             ]
           },
+          "slug": {
+            "description": "Optional new URL slug for the location. Changing it automatically creates 301 redirects from the old location URLs.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
           "special_hours": {
             "anyOf": [
               {
@@ -125048,7 +125068,7 @@
             "type": "string"
           },
           "title": {
-            "description": "Location name shown to guests. Renaming keeps its saved public address.",
+            "description": "Location name shown to guests. Renaming keeps its saved public address unless slug is also supplied.",
             "maxLength": 200,
             "minLength": 1,
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
@@ -128281,12 +128301,6 @@
                 ],
                 "type": "string"
               },
-              "canonical_url": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "careers_email": {
                 "type": [
                   "string",
@@ -129179,6 +129193,11 @@
           },
           {
             "required": [
+              "slug"
+            ]
+          },
+          {
+            "required": [
               "location_id"
             ]
           },
@@ -129253,6 +129272,17 @@
           },
           "post_id": {
             "type": "string"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional route segment for /posts/<slug>. Allocated from the title or body when omitted, and fixed when the post is created."
           },
           "title": {
             "anyOf": [
@@ -130824,6 +130854,10 @@
             ]
           },
           "product_id": {
+            "type": "string"
+          },
+          "slug": {
+            "description": "Optional new URL slug for the product. Changing it automatically creates 301 redirects from the old product URL(s).",
             "type": "string"
           },
           "stay": {
@@ -135052,7 +135086,7 @@
     {
       "name": "update_site_page",
       "title": "Update site page",
-      "description": "Replace a page’s metadata and complete ordered blocks using its current timestamp. Omitted summary and product binding retain their values; removing blocks requires their exact IDs.",
+      "description": "Replace a page’s metadata and complete ordered blocks using its current timestamp. Omitted summary and product binding retain their values; removing blocks requires their exact IDs. Changing path on a custom source page automatically creates a 301 redirect from the old path.",
       "inputSchema": {
         "$defs": {
           "content_block_media": {
@@ -144328,7 +144362,7 @@
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63"
+        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
       }
     },
     {
@@ -144425,7 +144459,7 @@
         "remove_media": "sha256:23168bee1b144a987235a664e4d2859b8223fb6fe25090e567f63b521420a00a",
         "reorder_media": "sha256:1215c6898d27f602f9ee80ab5955e70bffddc054e114ce684a8ae8c66c616a3e",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_site_page": "sha256:d501900024ca84fe925b63ff2faac00082fe6beb8e1772fcc4dc628662abb9cf"
+        "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
     {
@@ -144468,8 +144502,8 @@
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_organization_settings": "sha256:775fcb911657f82a7f9157afdc4a71f1532b10f8732a07e8c496f44b21fdcb78",
-        "update_site_page": "sha256:d501900024ca84fe925b63ff2faac00082fe6beb8e1772fcc4dc628662abb9cf"
+        "update_organization_settings": "sha256:75e12c12265e388740651428d033fa917e5df666be233c779b00786c46d46e5f",
+        "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
     {
@@ -144489,7 +144523,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:4e62e20e1df99062c81b1fee74b2d0c9c8fa6aa9451a48702bf19e059374b5b3",
-        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63"
+        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
       }
     },
     {
@@ -144508,8 +144542,8 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63",
-        "update_site_page": "sha256:d501900024ca84fe925b63ff2faac00082fe6beb8e1772fcc4dc628662abb9cf"
+        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93",
+        "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
     {
@@ -144531,7 +144565,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
-        "update_product": "sha256:c78a13d1f39aa8e5c68c1794c50d148a381ba8550e9cd3e2db6a3107ddec2a63"
+        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
       }
     }
   ]

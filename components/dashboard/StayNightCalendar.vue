@@ -156,7 +156,7 @@ import EditorNavigationList from './EditorNavigationList.vue'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
-import { addLocalDays, formatCalendarDate, isValidCalendarDate, isValidTimezone } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { CHANNEL_MARKS, channelNote, isStayNight, nightMinimumLabel, stayNightSource, useStayNightEditor } from '~/composables/useStayNightEditor'
 import { getErrorMessage } from '~/utils/errors'
 const { t } = useI18n()
@@ -332,8 +332,7 @@ function stayLabel(day: DateValue) {
 const selectedNights = computed(() => selectedDates.value.flatMap(day => nightsByDate.value.get(day.toString()) ?? []))
 const selectedKeys = computed(() => new Set(selectedDates.value.map(day => day.toString())))
 const timezones = computed(() => new Set(data.value?.entries.map(row => row.home.timezone)))
-const latestLocalDay = () => Array.from(timezones.value, zone => today(zone)).sort((a, b) => b.compare(a))[0]
-const currentDay = computed(latestLocalDay)
+const currentDay = computed(() => Array.from(timezones.value, zone => today(zone)).sort((a, b) => a.compare(b))[0])
 const targets = computed(() => {
   const entries = data.value?.entries ?? []
   const rows = entries.map(row => ({ home: row.home, nights: row.nights.filter(day => selectedKeys.value.has(day.date)) }))
@@ -377,7 +376,7 @@ const editor = useStayNightEditor({
   orgSlug,
   targets,
   weekdays,
-  firstEditableNight: () => latestLocalDay()?.toString(),
+  firstEditableNight: (home, now) => localDateAt(now, home.timezone),
   manage: () => mayEdit.value,
   loading: () => status.value === 'pending',
   refresh: async () => {

@@ -154,7 +154,7 @@ export function useStayNightEditor<R extends { name: string }, S extends Calenda
   source: (api: ReturnType<typeof useDashboardApi>, signal: AbortSignal, locale: () => string) => EditorSource<R, S>
   targets: ComputedRef<EditorTarget<R, S>[]>
   weekdays: Ref<number[] | null>
-  firstEditableNight?: () => string | undefined
+  firstEditableNight?: (home: R, now: Date) => string
   manage: () => boolean
   loading: () => boolean
   /** Reads the calendar again; the targets then hold what was saved. */
@@ -233,8 +233,12 @@ export function useStayNightEditor<R extends { name: string }, S extends Calenda
   async function write(patch: NightPatch) {
     const targets = options.targets.value
     if (busy.value || !options.manage() || !nights.value.length) return
-    const firstNight = options.firstEditableNight?.()
-    if (firstNight && nights.value.some(night => night.date < firstNight)) {
+    const now = new Date()
+    const firstEditableNight = options.firstEditableNight
+    if (firstEditableNight && targets.some(({ home, nights }) => {
+      const firstNight = firstEditableNight(home, now)
+      return nights.some(night => chosen(night) && night.date < firstNight)
+    })) {
       errorMessage.value = () => text(targets.length > 1 ? 'cms.choose_today_or_a_future_night_in_the_selected_homes_timezones' : 'cms.choose_today_or_a_future_night_in_the_home_s_timezone')
       return
     }
@@ -244,7 +248,10 @@ export function useStayNightEditor<R extends { name: string }, S extends Calenda
     const failures: { home: R; message: () => string }[] = []
     const saved: EditorTarget<R, S>[] = []
     let savedSlots = 0
-    const attempted = targets.flatMap(target => runs(target).length ? [{ target, ranges: runs(target) }] : [])
+    const attempted = targets.flatMap((target) => {
+      const ranges = runs(target)
+      return ranges.length ? [{ target, ranges }] : []
+    })
     for (const { target, ranges } of attempted) {
       try {
         for (const range of ranges) {

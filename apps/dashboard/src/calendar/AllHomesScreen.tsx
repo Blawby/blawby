@@ -579,7 +579,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     if (refreshing || mode === 'all_homes' || !host.selectCalendarMode) return
     setActionError('')
     try {
-      await host.selectCalendarMode(mode)
+      await host.selectCalendarMode(mode, firstDay)
     } catch (cause) {
       if (mounted.current) setActionError(cause instanceof Error ? cause.message : String(cause))
     }

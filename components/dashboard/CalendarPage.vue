@@ -394,13 +394,14 @@ function requestedView(): CalendarView {
 }
 const view = ref(requestedView())
 watch(() => route.query.view, () => { view.value = requestedView() })
-const selectCalendarMode: NonNullable<DashboardHost['selectCalendarMode']> = async (mode) => {
+const selectCalendarMode: NonNullable<DashboardHost['selectCalendarMode']> = async (mode, date) => {
   if (mode === 'all_homes') return
   if (mode === 'homes') {
     await router.push({ path: `/dashboard/${route.params.org_slug}/products`, query: { kind: 'stay', location_id: route.query.location_id } })
     return
   }
   if (mode === 'places' && !placesView.value) throw new Error(t('cms.calendar_request_failed'))
+  shownMonth.value = parseDate(date).set({ day: 1 })
   view.value = mode === 'bookings' ? 'list' : mode === 'availability' ? 'month' : 'places'
 }
 const gridView = computed(() => view.value === 'homes' || view.value === 'places')

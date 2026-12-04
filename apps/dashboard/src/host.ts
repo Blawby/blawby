@@ -18,7 +18,7 @@ export interface DashboardHost {
   language: string
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
-  selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places'): Promise<void>
+  selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>
   subscribeRefresh(listener: () => void): () => void

@@ -11,7 +11,6 @@ export function renderToday(document: TodayScreenResponse, origin: string, docum
   const host: DashboardHost = {
     apiBaseUrl: origin,
     embeddingOrigin: origin,
-    language: '',
     request: interactive,
     openRoute: interactive,
     device: interactive,

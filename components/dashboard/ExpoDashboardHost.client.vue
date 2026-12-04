@@ -25,11 +25,10 @@ function snapshot(): DeviceSnapshot {
 const host: DashboardHost = {
   apiBaseUrl: window.location.origin,
   embeddingOrigin: window.location.origin,
-  get language() { return locale.value },
   get selectCalendarMode() { return props.selectCalendarMode },
   request(path, method = 'GET', body, signal) {
     return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), {
-      method, body, signal, headers: { 'Accept-Language': locale.value },
+      method, body, signal,
       validate: (value): value is Record<string, unknown> => isRecord(value),
     }))
   },

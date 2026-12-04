@@ -15,7 +15,6 @@ export interface DeviceSnapshot {
 export interface DashboardHost {
   apiBaseUrl: string
   embeddingOrigin?: string
-  language: string
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
   selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>

@@ -8,7 +8,7 @@ import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 import { getNotificationCategoryLabels, getNotificationPreferences } from '~/server/domain/notification-preferences'
 import { queryFirst } from '~/server/db'
-import { getQuery } from 'nitro/h3'
+import { applicationLocale } from '~/server/utils/localization'
 
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
@@ -17,8 +17,7 @@ export default defineHandler(async (event) => {
 
   const session = await getAuthSession(event, env)
   if (!session?.user?.id) return jsonResponse({ error: 'Authentication required' }, { status: 401 })
-  const query = getQuery(event)
-  const locale = typeof query.locale === 'string' ? query.locale : 'en'
+  const locale = applicationLocale(event)
 
   const [preferences, labels, bounced] = await Promise.all([
     getNotificationPreferences(db, session.user.id),

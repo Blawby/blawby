@@ -73,6 +73,27 @@ export function platformLocale(locale: string): PlatformLocale | null {
   return PLATFORM_LOCALES.find(candidate => candidate.locale === locale) ?? null
 }
 
+/** The supported application language an Accept-Language list prefers, matched on language and script, else English. */
+export function negotiatePlatformLocale(acceptLanguage: string | null | undefined): string {
+  const preferred = (acceptLanguage ?? '').split(',')
+    .map((entry, index) => {
+      const [tag = '', ...params] = entry.trim().split(';')
+      const q = params.map(param => param.trim()).find(param => param.startsWith('q='))
+      return { tag: tag.trim(), q: q ? Number(q.slice(2)) : 1, index }
+    })
+    .filter(entry => entry.tag && entry.tag !== '*' && entry.q > 0)
+    .sort((a, b) => b.q - a.q || a.index - b.index)
+  for (const { tag } of preferred) {
+    const wanted = new Intl.Locale(tag).maximize()
+    const match = PLATFORM_LOCALES.find(({ locale }) => {
+      const candidate = new Intl.Locale(locale).maximize()
+      return candidate.language === wanted.language && candidate.script === wanted.script
+    })
+    if (match) return match.locale
+  }
+  return 'en'
+}
+
 /** One provider configuration for component and shared-domain wording. Each instance owns its locale. */
 export function createPlatformI18n(locale: string) {
   const catalog = platformLocale(locale)

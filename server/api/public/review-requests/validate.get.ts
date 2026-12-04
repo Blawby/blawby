@@ -1,5 +1,6 @@
-import { applicationLocale } from '~/server/utils/localization'
-import { defineHandler } from 'nitro'
+import { assertExactCanonicalLocale } from '~/server/utils/localization'
+import { platformLocale } from '~/shared/platform-locales'
+import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { cleanString, cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getReviewRequestByToken, resolveGoogleReviewUrl } from '~/server/utils/review-requests'
@@ -11,8 +12,10 @@ export default defineHandler(async (event) => {
   const db = env.DB
   if (!db) return jsonResponse({ error: 'Database not available' }, { status: 500 })
 
-  const locale = applicationLocale(event)
   const query = getQuery(event)
+  // The guest reads this on the business's site, so the site's language comes with the request.
+  const locale = assertExactCanonicalLocale(query.locale)
+  if (!platformLocale(locale)) throw new HTTPError({ statusCode: 400, message: 'Unsupported review language', data: { code: 'INVALID_LOCALE', field: 'locale' } })
   const token = cleanString(query.token as string, 300)
   if (!token) return jsonResponse({ error: 'Token required' }, { status: 400 })
 

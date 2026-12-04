@@ -474,7 +474,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const today = localDateAt(new Date(), timezone)
   const all_homes = {
     organization_id: organization.id,
-    timezone, today,
+    timezone, locale, today,
     ...(search ? { search } : {}),
     booking_search: {
       endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),

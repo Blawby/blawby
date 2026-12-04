@@ -540,7 +540,7 @@ async function sendReply() {
   void scrollToLatest('instant')
   try {
     const { message } = await applicationFetch(path.value, {
-      method: 'POST', query: { locale: locale.value },
+      method: 'POST',
       body: photos.length ? messageReplyForm(body, photos, current.key, usedSuggestion.value)
         : { body, idempotency_key: current.key, ...(usedSuggestion.value && { suggestion: usedSuggestion.value }) },
       validate: (value): value is { message: MessageItem } => isRecord(value) && isConversationEntry(value.message) && value.message.type === 'message',

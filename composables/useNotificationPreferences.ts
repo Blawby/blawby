@@ -61,7 +61,7 @@ export function useNotificationPreferences(userId: MaybeRefOrGetter<string | nul
     try {
       const response = await applicationFetch<PreferencesResponse>(
         '/api/user/notification-preferences',
-        { query: { locale: language }, validate: isPreferencesResponse },
+        { validate: isPreferencesResponse },
       )
       write(owner, { preferences: response.preferences, labels: { ...accounts.value[owner]?.labels, [language]: response.labels }, bounced_email: response.bounced_email ?? null })
     } catch (cause) {
@@ -74,7 +74,7 @@ export function useNotificationPreferences(userId: MaybeRefOrGetter<string | nul
     const language = locale.value
     const response = await applicationFetch<PreferencesResponse>(
       '/api/user/notification-preferences',
-      { method: 'PATCH', query: { locale: language }, body: { category, ...setting }, validate: isPreferencesResponse },
+      { method: 'PATCH', body: { category, ...setting }, validate: isPreferencesResponse },
     )
     write(owner, { preferences: response.preferences, labels: { ...accounts.value[owner]?.labels, [language]: response.labels } })
   }

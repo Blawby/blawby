@@ -590,8 +590,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     }
     if (earnings) earnings.apply(event, panelRows, organization)
     if (menu) event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows) }
-    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, locale: applicationLocale(event), days: '7', value: insightsOverview.read(await insightsReader(organization, userId, applicationLocale(event)), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
-    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, locale: applicationLocale(event), resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId, applicationLocale(event)), panelRows) }
+    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, days: '7', value: insightsOverview.read(await insightsReader(organization, userId, applicationLocale(event)), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
+    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId, applicationLocale(event)), panelRows) }
     if (bookingValue) event.context.dashboardBookingValue = { slug, year: bookingValueYear, value: bookingValue.read(panelRows.slice(earnings?.queries.length ?? 0), organization.id, organization.vertical) }
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {

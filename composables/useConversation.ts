@@ -44,7 +44,7 @@ export function useConversationPrefetch(personalScope = false) {
     const reading = beginConversation(realtime.held, conversationId, userId.value, locale.value)
     let page: ConversationPage
     try {
-      page = await applicationFetch<ConversationPage>(`/api/messages/${encodeURIComponent(conversationId)}`, { query: { locale: locale.value }, signal, validate: isConversationPage })
+      page = await applicationFetch<ConversationPage>(`/api/messages/${encodeURIComponent(conversationId)}`, { signal, validate: isConversationPage })
     } catch (error) {
       if (signal.aborted) return undefined
       reads.delete(conversationId)
@@ -81,7 +81,7 @@ export function useConversation(threadId: Ref<string> | ComputedRef<string>, per
   const key = computed(() => `messages:${personalScope ? 'account:' + (userId.value ?? '') : organizationId.value}:${threadId.value}:${locale.value}`)
   const path = computed(() => `/api/messages/${encodeURIComponent(threadId.value)}`)
   const readPage = (before: number, signal?: AbortSignal) => applicationFetch<ConversationEntriesPage>(path.value, {
-    query: { before, locale: locale.value }, signal, validate: isConversationEntriesPage,
+    query: { before }, signal, validate: isConversationEntriesPage,
   })
   let readConnectionEpoch = 0
   let holding: HeldRead | undefined
@@ -91,7 +91,7 @@ export function useConversation(threadId: Ref<string> | ComputedRef<string>, per
     holding = beginConversation(realtime.held, threadId.value, userId.value, locale.value)
     // A head the list is already reading is this conversation's read; a failed or ended one is read here.
     const reading = realtime.conversationReads.get(threadId.value)
-    const open = () => applicationFetch<ConversationPage>(path.value, { query: { locale: locale.value }, signal, validate: isConversationPage })
+    const open = () => applicationFetch<ConversationPage>(path.value, { signal, validate: isConversationPage })
     return reading ? reading.then(page => page ?? open(), open) : open()
   }, { server: !personalScope })
 

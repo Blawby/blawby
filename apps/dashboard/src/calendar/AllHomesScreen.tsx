@@ -301,20 +301,20 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
   const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, read, revision })
   const rows = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase(host.language)
-    return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(host.language).includes(term)) : data.rows
-  }, [data.rows, search, host.language])
+    const term = search.trim().toLocaleLowerCase(document.locale)
+    return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
+  }, [data.rows, search, document.locale])
   const selectedRows = selected ? data.rows.filter(row => selected.ids.includes(row.home.product_id) && row.night_editor) : []
   const format = useMemo(() => ({
-    weekday: new Intl.DateTimeFormat(host.language, { weekday: 'short', timeZone: 'UTC' }),
-    monthBoundary: new Intl.DateTimeFormat(host.language, { month: 'short', timeZone: 'UTC' }),
-    day: new Intl.DateTimeFormat(host.language, { day: 'numeric', timeZone: 'UTC' }),
-    date: new Intl.DateTimeFormat(host.language, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
-    month: new Intl.DateTimeFormat(host.language, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-    compactMonth: new Intl.DateTimeFormat(host.language, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
-    bookingDay: new Intl.DateTimeFormat(host.language, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
-    year: new Intl.DateTimeFormat(host.language, { year: 'numeric', timeZone: 'UTC' }),
-  }), [host.language])
+    weekday: new Intl.DateTimeFormat(document.locale, { weekday: 'short', timeZone: 'UTC' }),
+    monthBoundary: new Intl.DateTimeFormat(document.locale, { month: 'short', timeZone: 'UTC' }),
+    day: new Intl.DateTimeFormat(document.locale, { day: 'numeric', timeZone: 'UTC' }),
+    date: new Intl.DateTimeFormat(document.locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
+    month: new Intl.DateTimeFormat(document.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    compactMonth: new Intl.DateTimeFormat(document.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    bookingDay: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
+    year: new Intl.DateTimeFormat(document.locale, { year: 'numeric', timeZone: 'UTC' }),
+  }), [document.locale])
   const columns = useMemo(() => Array.from({ length: count }, (_, index) => {
     const date = addLocalDays(firstDay, index)
     const instant = new Date(date + 'T00:00:00Z')
@@ -658,7 +658,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError || searchWriteError?.message}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError ? retryScope : data.reload} />}
     </View>}
-    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, host.language, revision, searchQuery])}
+    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, revision, searchQuery])}
       query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
       fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
       open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}

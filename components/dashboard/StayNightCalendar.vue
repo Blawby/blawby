@@ -193,8 +193,9 @@ const requestedDate = isValidCalendarDate(route.query.date) ? parseDate(route.qu
 const first = route.query.from
 const last = route.query.to
 const selectionError = () => createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_date') } })
-const productIds = route.query.product_ids === undefined ? [props.productId] : parseCalendarEditorHomeIds(route.query.product_ids)
-if (!productIds || !productIds.includes(props.productId)) throw selectionError()
+const requestedHomes = route.query.product_ids === undefined ? [props.productId] : parseCalendarEditorHomeIds(route.query.product_ids)
+if (!requestedHomes?.includes(props.productId)) throw selectionError()
+const productIds = requestedHomes
 const bulk = productIds.length > 1
 const span = isValidCalendarDate(first) && isValidCalendarDate(last) ? parseDate(last).compare(parseDate(first)) : 0
 if ((first !== undefined || last !== undefined) && (requestedDate && requestedDate.toString() !== first || span < 1 || span > STAY_CALENDAR_DAYS)) {

@@ -92,7 +92,7 @@ const computedTarget = computed(() => props.target || (isHttp.value ? '_blank' :
 const computedRel = computed(() => props.rel || (isHttp.value ? 'noopener noreferrer' : undefined))
 const linkTag = computed(() => (isExternal.value ? 'a' : NuxtLink))
 // A button that leads to the contact page, in any language, or to an email address carries an envelope.
-const contact = computed(() => targetUrl.value.startsWith('mailto:') || /^(?:\/[a-z]{2}(?:-[A-Za-z]+)?)?\/contact\/?(?:[?#].*)?$/.test(targetUrl.value))
+const contact = computed(() => targetUrl.value.startsWith('mailto:') || /^(?:\/[a-z]{2,3}(?:-[A-Za-z0-9]+)*)?\/contact\/?(?:[?#].*)?$/.test(targetUrl.value))
 
 function activateControl(event: KeyboardEvent) {
   if (!props.disabled && !props.loading) {

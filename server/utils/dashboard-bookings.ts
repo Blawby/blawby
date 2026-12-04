@@ -12,6 +12,7 @@ import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { executeBatch, type BatchQuery } from '~/server/db'
+import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { dashboardMemberQuery, dashboardOrgQueryParam, getDashboardMemberContext, readDashboardMemberResources, prepareOrganizationLocations } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
@@ -252,8 +253,11 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
   const locations = prepareOrganizationLocations(BATCH_VIEWER, true)
+  const calendarHomes = window.productIds
+    ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(window.productIds)] }
+    : undefined
   const { env, organization, rows: [booked, ...placeRows] } = await readDashboardMemberResources(event, { slug }, [
-    bookedRecordsInRange(BATCH_VIEWER, { ...window, cancelled: window.includeCancelled, includeAssignedStays: true, includePayments: true }),
+    bookedRecordsInRange(BATCH_VIEWER, { ...window, calendarHomes, cancelled: window.includeCancelled, includeAssignedStays: true, includePayments: true }),
     ...locations.queries, capabilities.query,
   ])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))

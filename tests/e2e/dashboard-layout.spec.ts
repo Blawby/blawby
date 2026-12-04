@@ -59,7 +59,13 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await refresh
+  await expect(page.getByText('Agenda unavailable', { exact: true })).toBeAttached()
   await expect(description).toHaveValue('Keep this unsaved task')
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended' } }), { times: 1 })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByText('Workspace access ended', { exact: true })).toBeVisible()
+  await expect(description).toHaveCount(0)
+  await expect(title).toHaveCount(0)
 })
 
 test('leaving a saved task during readback keeps the new destination', async ({ page, baseURL }) => {

@@ -10,6 +10,7 @@ import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { homeCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { localDateAt } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
@@ -270,6 +271,15 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     expect(await listBookings({ product_ids: JSON.stringify([cabin.id]) })).toEqual(singleHome)
     const bothHomes = await listBookings({ product_ids: JSON.stringify([cabin.id, niran.product_id]) })
     expect(bothHomes.map(stay => stay.booking_id).sort()).toEqual([june.booking_id, niran.booking_id].sort())
+
+    const cabinInventory = opening.payload.homes.find(row => row.home.product_id === cabin.id)
+    if (!cabinInventory?.night_editor) throw new Error('The signed calendar did not authorize editing Cabin 64')
+    const cabinToday = localDateAt(new Date(), cabinInventory.home.timezone)
+    const staleWrite = await page.request.put(cabinInventory.night_editor.path, {
+      data: { from: addLocalDays(cabinToday, -1), to: cabinToday, closed: true },
+    })
+    expect(staleWrite.status(), await staleWrite.text()).toBe(422)
+    expect((await staleWrite.json()).data.code).toBe('STAY_NIGHT_IN_PAST')
 
     const search = page.getByRole('textbox', { name: 'Search', exact: true })
     await search.fill('June Park')

@@ -268,6 +268,17 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     expect(await listBookings({ product_ids: JSON.stringify([cabin.id]) })).toEqual(singleHome)
     const bothHomes = await listBookings({ product_ids: JSON.stringify([cabin.id, niran.product_id]) })
     expect(bothHomes.map(stay => stay.booking_id).sort()).toEqual([june.booking_id, niran.booking_id].sort())
+
+    const search = page.getByRole('textbox', { name: 'Search', exact: true })
+    await search.fill('June Park')
+    const result = page.getByTestId('calendar-booking-result-' + june.booking_id)
+    await expect(result).toContainText('June Park')
+    await expect(page).toHaveURL(url => url.searchParams.get('q') === 'June Park')
+    await result.click()
+    await expect(page).toHaveURL(june.to)
+    await page.goBack()
+    await expect(search).toHaveValue('')
+    await expect(page).toHaveURL(url => url.pathname === path && !url.searchParams.has('q') && url.searchParams.get('date') === june.check_in_date)
     expect(errors).toEqual([])
   } finally {
     await testInfo.attach('calendar-viewport-reads.json', {

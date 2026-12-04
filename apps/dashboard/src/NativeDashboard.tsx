@@ -7,6 +7,7 @@ import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular'
 import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
 import * as Brownfield from 'expo-brownfield'
 import { Dashboard } from './Dashboard'
+import { newRequestId } from './requestId'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
 
 interface NativeProps extends Omit<DashboardProps, 'host'> {
@@ -29,13 +30,12 @@ function connect({ hostId, apiBaseUrl, language, calendarModeSelection }: Native
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
   const refresh = new Set<() => void>()
   const deviceListeners = new Set<() => void>()
-  let sequence = 0
   let connected = false
 
   function rpc(type: string, data: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
     if (!connected) return Promise.reject(new Error('Dashboard host is closed'))
     return new Promise((resolve, reject) => {
-      const id = hostId + ':' + ++sequence
+      const id = newRequestId()
       const cancel = () => { pending.delete(id); reject(new Error('Dashboard request cancelled')) }
       if (signal?.aborted) { cancel(); return }
       signal?.addEventListener('abort', cancel, { once: true })

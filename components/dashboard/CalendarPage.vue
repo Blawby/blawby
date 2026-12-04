@@ -13,7 +13,7 @@
   >
     <template v-if="view !== 'homes'" #right>
       <div class="flex items-center gap-1">
-        <UButton v-if="!personalScope && !sessionProduct && view !== 'homes' && canCreateStay" :label="$t('cms.add_stay')" icon="i-lucide-plus" :to="`/dashboard/${route.params.org_slug}/bookings/stay/new`" :disabled="Boolean(level.child.value)" />
+        <UButton v-if="!personalScope && !sessionProduct && canCreateStay" :label="$t('cms.add_stay')" icon="i-lucide-plus" :to="`/dashboard/${route.params.org_slug}/bookings/stay/new`" :disabled="Boolean(level.child.value)" />
         <UButton v-if="sessionProduct && !providerHours && canCreate" :label="$t('cms.add_availability')" icon="i-lucide-plus" :to="addAvailabilityTo" :disabled="Boolean(level.child.value)" />
         <UButton v-else-if="providerHours && sessionProduct?.booking" :label="$t('cms.bookable_times')" icon="i-lucide-clock" :to="sessionProduct.booking.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${sessionProduct.booking.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team`" />
         <UButton
@@ -31,7 +31,7 @@
         </UDropdownMenu>
         <!-- The gear opens this location's availability settings, as Airbnb's opens the listing's. -->
         <UButton
-          v-if="!personalScope && !sessionProduct && view !== 'homes' && chosenLocation"
+          v-if="!personalScope && !sessionProduct && chosenLocation"
           icon="i-lucide-settings"
           color="neutral"
           variant="soft"

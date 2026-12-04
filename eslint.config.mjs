@@ -65,6 +65,13 @@ export default withNuxt(
     }
   },
   {
+    files: ['apps/dashboard/**/*.{ts,tsx}'],
+    rules: {
+      // Metro registers bundled image assets through a literal require.
+      '@typescript-eslint/no-require-imports': ['error', { allow: [String.raw`^\.\.?/.*\.png$`] }]
+    }
+  },
+  {
     files: [
       'components/**/*.{js,mjs,ts,vue}',
       'composables/**/*.{js,mjs,ts}',

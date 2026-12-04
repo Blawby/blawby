@@ -41,13 +41,15 @@ function nativeLabel(locale: string): string {
   return label
 }
 
-// Validating a catalog walks every key, so it happens the first time that
-// language's messages are read rather than for all eleven at Worker startup,
+// Validating a catalog walks every key and naming a language builds an
+// Intl.DisplayNames, so both happen the first time that language is read rather than for all eleven at Worker startup,
 // which Cloudflare caps in CPU time.
 function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>): PlatformLocale {
   let messages: Readonly<Record<string, string>> | undefined
+  let label: string | undefined
   return Object.freeze({
-    locale, label: nativeLabel(locale), direction: 'ltr' as const,
+    locale, direction: 'ltr' as const,
+    get label() { return label ??= nativeLabel(locale) },
     get messages() { return messages ??= read() },
   })
 }

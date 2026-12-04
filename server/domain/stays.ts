@@ -3132,7 +3132,7 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
   }
 }
 
-export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> {
+export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
   if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
@@ -3219,7 +3219,12 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
     params: [...priceParams, nights],
   })
   await executeBatch(db, [
-    listingGuard, audit.before,
+    listingGuard,
+    ...(options?.requireUnbooked ? [assertBookingBatchWrite({
+      query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql}))`,
+      params: [access.organizationId, home.product_id, nights],
+    })] : []),
+    audit.before,
     reset
       ? { query: `DELETE FROM product_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql})`, params: [access.organizationId, home.product_id, nights] }
       : {
@@ -3232,6 +3237,7 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
     audit.after,
     pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= channelToday), now),
   ], { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
+    if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
     if (percent !== null && String(cause).includes('Night price too large')) fail(422, 'INVALID_AMOUNT', 'A night’s price would be too large', 'price_change_percent')
     if ((await readStayHome(db, access, home.product_id)).updated_at !== home.updated_at) {
       fail(409, 'STAY_HOME_CHANGED', 'The listing changed while its nights were being edited. Reload the calendar and try again.', 'product_id')

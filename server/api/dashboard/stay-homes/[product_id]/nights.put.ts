@@ -25,6 +25,6 @@ export default defineHandler(async (event) => {
   }
   const { stays, ...calendar } = await setStayNights(db, env, access, {
     ...body, product_id, from: body.from, to: body.to, location_id: location_id ?? body.location_id,
-  })
+  }, { requireUnbooked: true })
   return jsonResponse({ ...calendar, nights: calendar.nights.map(dashboardCalendarNight), bookings: stays })
 })

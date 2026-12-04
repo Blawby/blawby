@@ -250,7 +250,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_site_page',
-      description: 'Replace a page’s metadata and complete ordered blocks using its current timestamp. Omitted summary and product binding retain their values; removing blocks requires their exact IDs.',
+      description: 'Replace a page’s metadata and complete ordered blocks using its current timestamp. Omitted summary and product binding retain their values; removing blocks requires their exact IDs. Changing path on a custom source page automatically creates a 301 redirect from the old path.',
       domain: 'content',
       minimumRole: 'admin',
       inputSchema: {

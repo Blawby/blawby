@@ -2,6 +2,16 @@ import { expect, test } from '@playwright/test'
 import { openTenantPage, waitForNuxtHydration } from '../e2e/helpers'
 import { testBaseUrl } from '../e2e/test-env'
 
+test('platform articles declare their language in the server-rendered document', async ({ request }) => {
+  const path = '/blog/how-to-turn-google-reviews-into-website-faqs-social-posts-and-seo-pages'
+  for (const [prefix, locale] of [['', 'en'], ['/ko', 'ko']]) {
+    const response = await request.get(`${prefix}${path}`)
+    expect(response.status()).toBe(200)
+    const htmlTag = (await response.text()).match(/<html\b[^>]*>/)?.[0]
+    expect(htmlTag).toMatch(new RegExp(`\\slang="${locale}"`))
+  }
+})
+
 test('Blawby pricing retains its billing plans after hydration', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await page.addInitScript(() => localStorage.setItem('blawby-theme', 'light'))

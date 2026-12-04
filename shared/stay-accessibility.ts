@@ -50,7 +50,16 @@ export const stayHomeAccessibilityDefinitions = useMemoize((locale: string = 'en
   },
 } as const), { getKey: (locale: string = 'en') => locale })
 
-export type StayHomeAccessibilityFeature = keyof ReturnType<typeof stayHomeAccessibilityDefinitions>
+export const STAY_HOME_ACCESSIBILITY_FEATURES = [
+  'disabled_parking_spot',
+  'path_to_entrance_lit_at_night',
+  'home_step_free_access',
+  'home_wide_doorway',
+  'pool_hoist',
+  'ceiling_hoist',
+] as const
+
+export type StayHomeAccessibilityFeature = (typeof STAY_HOME_ACCESSIBILITY_FEATURES)[number]
 export interface StayHomeAccessibility {
   feature: StayHomeAccessibilityFeature
   available: boolean | null
@@ -58,7 +67,8 @@ export interface StayHomeAccessibility {
   photo_ids: string[]
 }
 
-export type StayRoomAccessibilityFeature = keyof ReturnType<typeof stayRoomAccessibilityDefinitions>
+export const STAY_ROOM_ACCESSIBILITY_FEATURES = ['step_free_access', 'wide_doorway'] as const
+export type StayRoomAccessibilityFeature = (typeof STAY_ROOM_ACCESSIBILITY_FEATURES)[number]
 export interface StayRoomAccessibility {
   feature: StayRoomAccessibilityFeature
   available: boolean | null

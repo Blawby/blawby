@@ -88,6 +88,7 @@ export function platformText(locale: string, key: string, values: Record<string,
   const catalog = platformLocale(locale)
   if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
   if (!Object.hasOwn(catalog.messages, key)) throw new Error(`Platform locale ${locale} is missing ${key}`)
+  if (Object.keys(values).length === 0) return catalog.messages[key]!
   let translate = translators.get(locale)
   if (!translate) translators.set(locale, translate = createPlatformI18n(locale).global.t)
   return translate(key, values)

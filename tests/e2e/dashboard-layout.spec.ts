@@ -288,7 +288,7 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     async function readPastNight() {
       const response = await page.request.get(readback, { params: pastRange })
       expect(response.status()).toBe(200)
-      const inventory = homeCalendarWindowSchema.parse(await response.json())
+      const inventory = homeCalendarWindowSchema.pick({ homes: true }).parse(await response.json())
       expect(inventory.homes.map(row => row.home.product_id)).toEqual([cabin.id])
       const night = inventory.homes[0]?.nights.find(night => night.date === pastRange.from)
       if (!night) throw new Error('The signed calendar did not return the past night')

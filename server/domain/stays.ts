@@ -3132,7 +3132,7 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
   }
 }
 
-export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> {
+export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
   if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
@@ -3183,9 +3183,13 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
       if (listed !== null) listing.set(night.date, changeNightPrice(listed, percent))
     }
   }
+  const instant = new Date()
+  const now = instant.toISOString()
+  const localToday = homeToday(home.timezone, instant)
+  if (options?.requireCurrentOrFuture && dates[0]! < localToday) {
+    fail(422, 'STAY_NIGHT_IN_PAST', 'Choose today or a future night in the home’s timezone', 'from')
+  }
   await requireChannelPush(db, env, access.organizationId, home.product_id)
-  const now = new Date().toISOString()
-  const channelToday = homeToday(home.timezone, new Date(now))
   const columns = Object.keys(patch)
   const nights = JSON.stringify(dates.map(date => ({
     id: crypto.randomUUID(), date, price_minor: percent === null ? price ?? null : listing.get(date) ?? null,
@@ -3235,7 +3239,7 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
         },
     ...prices,
     audit.after,
-    pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= channelToday), now),
+    pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now),
   ], { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
     if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
     if (percent !== null && String(cause).includes('Night price too large')) fail(422, 'INVALID_AMOUNT', 'A night’s price would be too large', 'price_change_percent')

@@ -9,6 +9,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, X
 import { homeCalendarViewportSchema } from '../../../../shared/home-calendar-viewport'
 import { calendarCapabilitiesSchema, type CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays } from '../../../../shared/calendar-date'
+import { BookingSearch } from './BookingSearch'
 import { useHomeCalendar } from './data'
 import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
@@ -25,7 +26,7 @@ type Column = { date: string; weekday: string; day: string; label: string; today
 type NightPrice = { visible: string; spoken: string }
 const todayTintColor = '#38BDF8'
 // Only the originating workspace and route can restore the pending Back destination.
-let returnTo: { scope: string; position: Position; selected: Selected | null; search: string } | undefined
+let returnTo: { scope: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
 
 function descriptor(value: unknown) {
   const response = value as { all_homes?: unknown; calendar?: unknown } | null | undefined
@@ -65,9 +66,9 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
     return error ? <View style={styles.notice}><Text accessibilityRole="alert">{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={retry}><Text>↻</Text></Pressable></View> : <ActivityIndicator />
   }
   const scope = JSON.stringify([host.apiBaseUrl, document.value.organization_id, document.value.viewport.endpoint, documentPath])
-  const webSearch = Platform.OS === 'web' && route !== undefined ? new URL(route, host.apiBaseUrl).searchParams.get('q') ?? '' : undefined
+  const webRoute = Platform.OS === 'web' ? route : undefined
   return <Calendar key={scope} scope={scope} host={host} document={document.value} capabilities={document.capabilities} revision={attempt}
-    refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webSearch={webSearch} />
+    refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
 }
 
 function Control({ label, icon: Icon, action, colors, size = 44, round = false, selected, disabled = false }: {
@@ -179,14 +180,16 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, revision, refreshing, scopeError, retryScope, colorScheme, webSearch }: {
+function Calendar({ host, document, capabilities, scope, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
   host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope: () => void; colorScheme?: Props['colorScheme']; webSearch?: string
+  scopeError?: string; retryScope: () => void; colorScheme?: Props['colorScheme']; webRoute?: string
 }) {
-  const { viewport, presentation: p, labels } = document
+  const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
   const colors = p.theme[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
-  const [restored] = useState(() => returnTo?.scope === scope && (webSearch === undefined || webSearch === returnTo.search) ? returnTo : undefined)
+  const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
+  const [restored] = useState(() => returnTo?.scope === scope
+    && (returnTo.reveal || routeSearch === returnTo.routeSearch || routeSearch === returnTo.search.trim()) ? returnTo : undefined)
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -194,13 +197,54 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     return () => { mounted.current = false }
   }, [restored])
   const rowPosition = useRef(restored?.position.row)
-  const [nativeSearch, setNativeSearch] = useState(() => webSearch === undefined ? restored?.search ?? document.search ?? '' : '')
-  const search = webSearch ?? nativeSearch
+  const [search, setSearch] = useState(() => restored?.search ?? routeSearch ?? document.search ?? '')
+  const searchQuery = search.trim()
   const [showSearch, setShowSearch] = useState(false)
+  const openingResult = useRef(false)
+  const committedSearch = useRef<{ to: string } | undefined>(undefined)
+  const observedSearch = useRef({ route: webRoute, query: routeSearch })
   const [picker, setPicker] = useState<'month' | 'view'>()
   const [pickerYear, setPickerYear] = useState(() => Number(document.today.slice(0, 4)))
   const [selected, select] = useState<Selected | null>(restored?.selected ?? null)
   const [actionError, setActionError] = useState('')
+  useEffect(() => {
+    if (routeSearch === undefined || webRoute === observedSearch.current.route) return
+    const previous = observedSearch.current.query
+    observedSearch.current = { route: webRoute, query: routeSearch }
+    const wasLocal = committedSearch.current?.to === webRoute
+    committedSearch.current = undefined
+    if (!wasLocal && routeSearch !== previous) setSearch(routeSearch)
+  }, [routeSearch, webRoute])
+  useEffect(() => {
+    if (!webRoute || openingResult.current) return
+    const url = new URL(webRoute, host.apiBaseUrl)
+    if (!url.pathname.endsWith('/calendar') && !url.pathname.endsWith('/calendar/')) return
+    const reveal = restored?.reveal
+    if (!reveal && searchQuery === routeSearch) return
+    if (searchQuery) url.searchParams.set('q', searchQuery)
+    else url.searchParams.delete('q')
+    if (reveal) {
+      url.searchParams.delete('from')
+      url.searchParams.set('date', reveal)
+      url.searchParams.set('month', reveal.slice(0, 7))
+    }
+    const to = url.pathname + url.search + url.hash
+    if (to === webRoute) return
+    const timer = setTimeout(async () => {
+      if (openingResult.current || committedSearch.current) return
+      const write = { to }
+      committedSearch.current = write
+      try {
+        await host.openRoute({ to, presentation: 'page', replace: true })
+      } catch (cause) {
+        if (committedSearch.current === write) {
+          committedSearch.current = undefined
+          if (mounted.current && !openingResult.current) setActionError(cause instanceof Error ? cause.message : String(cause))
+        }
+      }
+    }, reveal ? 0 : 250)
+    return () => clearTimeout(timer)
+  }, [host, restored?.reveal, routeSearch, searchQuery, webRoute])
   const [layout, setLayout] = useState({ width: 0, height: 0 })
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
@@ -262,6 +306,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     date: new Intl.DateTimeFormat(host.language, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
     month: new Intl.DateTimeFormat(host.language, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
     compactMonth: new Intl.DateTimeFormat(host.language, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    bookingDay: new Intl.DateTimeFormat(host.language, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
     year: new Intl.DateTimeFormat(host.language, { year: 'numeric', timeZone: 'UTC' }),
   }), [host.language])
   const columns = useMemo(() => Array.from({ length: count }, (_, index) => {
@@ -377,21 +422,34 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     measurement[axis] = size
     restoreRow()
   }, [restoreRow])
-  const open = useCallback(async (to: string, query?: Record<string, string>) => {
+  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: string) => {
+    if (reveal && openingResult.current) return
+    if (reveal) openingResult.current = true
     const index = Math.floor(liveColumn.current)
-    const position = { firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, row: pendingRow.current ?? rowPosition.current }
-    const saved = { scope, position, selected, search }
+    const position = reveal ? { firstDay: reveal, dayFraction: 0 } : {
+      firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, row: pendingRow.current ?? rowPosition.current,
+    }
+    const saved = { scope, position, selected: reveal ? null : selected, search: reveal ? '' : search, routeSearch, reveal }
     returnTo = saved
     setActionError('')
     try {
       const url = new URL(to, host.apiBaseUrl)
       for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value)
       await host.openRoute({ to: url.pathname + url.search, presentation: 'page' })
+      if (reveal && Platform.OS !== 'web' && mounted.current) {
+        setSearch('')
+        setShowSearch(false)
+        select(null)
+        jump(reveal)
+        if (returnTo === saved) returnTo = undefined
+      }
     } catch (cause) {
       if (returnTo === saved) returnTo = undefined
       if (mounted.current) setActionError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (reveal) openingResult.current = false
     }
-  }, [host, scope, search, selected])
+  }, [host, jump, routeSearch, scope, search, selected])
   const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
     const first = rows.findIndex(row => row.home.product_id === anchor.home)
     const last = rows.findIndex(row => row.home.product_id === target.home)
@@ -499,6 +557,8 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   ]
   const hasViewPicker = Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
   const addStay = !refreshing && document.add_stay_to
+  const searchingBookings = Boolean(searchQuery && !refreshing)
+  const bookingOnly = searchingBookings && !rows.length
   const previousSearch = useRef(search)
   useEffect(() => {
     if (previousSearch.current === search) return
@@ -512,12 +572,12 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     minHeight: controlSize, borderColor: colors.border, backgroundColor: colors.card,
   }]}>
     <Search size={16} color={colors.secondary} />
-    <TextInput value={search} onChangeText={setNativeSearch} autoFocus={!wide && showSearch}
-      autoCapitalize="none" returnKeyType="search"
-      placeholder={labels.search_homes} accessibilityLabel={labels.search_homes} placeholderTextColor={colors.secondary}
+    <TextInput value={search} onChangeText={setSearch} autoFocus={!wide && showSearch}
+      autoCapitalize="none" returnKeyType="search" maxLength={200}
+      placeholder={bookingSearch.label} accessibilityLabel={bookingSearch.label} placeholderTextColor={colors.secondary}
       style={[styles.searchInput, { color: colors.text }]} />
-    {!wide && <Control label={labels.close} icon={X} colors={colors} size={controlSize}
-      action={() => { setNativeSearch(''); setShowSearch(false) }} />}
+    {(!wide || search.length > 0) && <Control label={labels.close} icon={X} colors={colors} size={controlSize}
+      action={() => { setSearch(''); setShowSearch(false) }} />}
   </View>
   const dismissPicker = () => setPicker(undefined)
   function pickDate(day: string) {
@@ -544,7 +604,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     onPointerDown={() => { focused.current = undefined; selectionAnchor.current = undefined }}
     onPointerUp={() => { dragStart.current = null }} onPointerCancel={() => { dragStart.current = null }}>
     <View style={styles.header}>
-      {webSearch === undefined && !wide && (showSearch || search.length > 0) ? searchField :
+      {!wide && (showSearch || search.length > 0) ? searchField :
         <View style={styles.headerLine}>
           <View style={styles.period}>
             <Pressable accessibilityRole="button" accessibilityLabel={format.month.format(monthDate)}
@@ -562,7 +622,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
               disabled={refreshing} action={() => setPicker('view')} />}
             {wide && addStay && <Control label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
             {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
-            {webSearch === undefined && (wide ? searchField : <Control round label={labels.search_homes} icon={Search} colors={colors} size={controlSize} action={() => setShowSearch(true)} />)}
+            {wide ? searchField : <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} action={() => setShowSearch(true)} />}
           </View>
         </View>
       }
@@ -608,7 +668,11 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
       <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError ? retryScope : data.reload} />}
     </View>}
-    <View style={styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
+    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, host.language, revision, searchQuery])}
+      query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
+      fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
+      open={booking => { void open(booking.to, undefined, booking.day) }} />}
+    <View style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
         setColumn(liveColumn.current)
         setLayout({ width: box.width, height: box.height })
@@ -647,7 +711,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
           />}
         </View>
       </Animated.ScrollView>}
-      {!rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
+      {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
         {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} /> : <Text style={{color: colors.secondary}}>{labels.empty}</Text>}
         {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
@@ -665,6 +729,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
 
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0, minWidth: 0 },
+  collapsedCalendar: { height: 0, overflow: 'hidden' },
   toolbar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', paddingHorizontal: 8, gap: 4 },
   header: { paddingHorizontal: 16, paddingVertical: 8 },
   headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },

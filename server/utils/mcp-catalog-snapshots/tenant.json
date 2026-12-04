@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:14cfd2fe3afd5517fbed4435b69524d359890dbd013eaf299bf1861bd03cd306",
-  "documentationFingerprint": "sha256:3d92b6e8050f13cd195afecb4bb7b77d6ffd23a3dfe9d225af4d53876dfe393e",
+  "fingerprint": "sha256:79b7f040614bcef4185d91116556cc945f963d7fa8daba08938aa68061e75417",
+  "documentationFingerprint": "sha256:7d3fefadcf95f6e26e8b2817c5c3b69ca6669c7cf64e8ab9449d1df806c9b60c",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -56196,6 +56196,14 @@
                   "pill",
                   "rounded",
                   "sharp"
+                ],
+                "type": "string"
+              },
+              "card_style": {
+                "description": "Feature and picture cards: outlined (bordered cards, the section button below) or plain (no border, the section link beside its title). Absent when the site uses the Default.",
+                "enum": [
+                  "outlined",
+                  "plain"
                 ],
                 "type": "string"
               },
@@ -127647,6 +127655,14 @@
             ],
             "type": "string"
           },
+          "card_style": {
+            "description": "Feature and picture cards: outlined (bordered cards, the section button below) or plain (no border, the section link beside its title).",
+            "enum": [
+              "outlined",
+              "plain"
+            ],
+            "type": "string"
+          },
           "careers_email": {
             "type": "string"
           },
@@ -128330,6 +128346,14 @@
                   "pill",
                   "rounded",
                   "sharp"
+                ],
+                "type": "string"
+              },
+              "card_style": {
+                "description": "Feature and picture cards: outlined (bordered cards, the section button below) or plain (no border, the section link beside its title). Absent when the site uses the Default.",
+                "enum": [
+                  "outlined",
+                  "plain"
                 ],
                 "type": "string"
               },
@@ -144550,7 +144574,7 @@
         "publish_website": "sha256:e6856cc57434225006a35c794253cbd35a838569f2dd13bdf7698da06dc73507",
         "save_website_draft": "sha256:99eca6e87c35fc558ea59ef670eded72d9b5c7c7d40ac4dd07ac3d6cfb024b13",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_organization_settings": "sha256:689208d5f0f8e77e93b65fbfaa1495fd29f101926c07f4253c857fc673312d80",
+        "update_organization_settings": "sha256:7f6c1ee2b4fafae8885ba74c790c70f8cb8bc2b3bbca0aa151cebf20e5ac4853",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },

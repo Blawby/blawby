@@ -210,9 +210,9 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   const [offset] = useState(() => new Animated.Value(initialOffset.x))
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const list = useRef<FlatList<CalendarRow>>(null)
-  const needsAlignment = useRef(true)
+  const alignedCellWidth = useRef<number | null>(null)
   const setScroll = useCallback((next: React.ComponentRef<typeof ScrollView> | null) => {
-    if (!next) needsAlignment.current = true
+    if (!next) alignedCellWidth.current = null
     scroll.current = next
   }, [])
   const pendingRow = useRef(restored?.position.row)
@@ -300,7 +300,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     trackOrigin.current = addLocalDays(day, -runway)
     setOrigin(trackOrigin.current)
     setColumn(liveColumn.current)
-    needsAlignment.current = !scroll.current
+    alignedCellWidth.current = scroll.current ? cellWidth : null
     if (scroll.current) {
       const x = liveColumn.current * cellWidth
       scroll.current.scrollTo({ x, animated: false })
@@ -308,8 +308,8 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     }
   }, [runway, cellWidth, offset])
   function align() {
-    if (!needsAlignment.current || !scroll.current || !layout.width) return
-    needsAlignment.current = false
+    if (alignedCellWidth.current === cellWidth || !scroll.current) return
+    alignedCellWidth.current = cellWidth
     const x = liveColumn.current * cellWidth
     scroll.current.scrollTo({ x, animated: false })
     offset.setValue(x)
@@ -317,7 +317,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (needsAlignment.current) return
+      if (alignedCellWidth.current !== cellWidth) return
       const next = Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth
       const index = Math.floor(next)
       if (Platform.OS === 'web' && (index === 0 || index + dayCount >= trackDays)) {
@@ -330,6 +330,7 @@ function Calendar({ host, document, capabilities, scope, revision, refreshing, s
     },
   }), [cellWidth, dayCount, offset, jump, trackDays, viewportColumns])
   function settle(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (alignedCellWidth.current !== cellWidth) return
     const next = Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth
     const index = Math.floor(next)
     if (index < dayCount || index + 2 * dayCount > trackDays) jump(addLocalDays(trackOrigin.current, index), next - index)

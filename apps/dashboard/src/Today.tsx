@@ -63,7 +63,6 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
   }, [host, path])
   // A late action completion refreshes whatever document is on screen now.
   const current = useRef({ refresh, readDevice: async () => {}, available: false })
-  current.current.refresh = refresh
   useEffect(() => {
     if (seededScope.current?.host !== host || seededScope.current.path !== path) {
       seededScope.current = undefined
@@ -94,8 +93,7 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
       }
     }
   }, [host])
-  current.current.readDevice = readDevice
-  current.current.available = available
+  useEffect(() => { current.current = { refresh, readDevice, available } }, [refresh, readDevice, available])
   useEffect(() => {
     if (!available) { setDevice(undefined); setDeviceError(''); return }
     const unsubscribe = host.subscribeDevice(() => void readDevice())

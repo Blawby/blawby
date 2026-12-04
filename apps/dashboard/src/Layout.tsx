@@ -81,11 +81,12 @@ export function Layout(props: Props) {
     source={{ uri: new URL(node.url!, props.origin).href }} resizeMode={s.image_fit} style={{
       width: frame.width, height: frame.height, aspectRatio: frame.aspectRatio, borderRadius: s.radius,
     }} />
-  if (node.kind === 'icon') {
+  const glyph = () => {
     const Icon = icons[node.icon as keyof typeof icons]
     if (!Icon) throw new Error('Unrecognized dashboard icon ' + node.icon)
-    return <Icon size={s.width} color={label.color as string} />
+    return <Icon size={s.width ?? s.font_size ?? 20} color={label.color as string} />
   }
+  if (node.kind === 'icon') return glyph()
   if (node.kind === 'preview') {
     const viewport = s.preview_viewport_width
     if (!viewport || !s.image_ratio) throw new Error('The website preview requires a viewport width and aspect ratio')
@@ -115,7 +116,7 @@ export function Layout(props: Props) {
     ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
     : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
-  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{children}</ActionDisclosure>
+  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{node.icon && !node.children?.length ? glyph() : children}</ActionDisclosure>
   if (node.action) return <Pressable {...aria} role={node.role ?? (node.action.kind === 'route' && node.action.presentation !== 'dialog' ? 'link' : 'button')} disabled={busy}
     style={layout} onPress={() => props.action(node.action!)}>{children}</Pressable>
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>

@@ -15,6 +15,7 @@
       <h3 class="text-base font-semibold text-highlighted">{{ group.title }}</h3>
       <UFormField v-for="field in group.fields" :key="field" :label="DETAIL_FIELD_TITLES[field]">
         <USelectMenu v-if="field === 'timezone'" v-model="values.timezone" :items="timezones" value-key="value" :placeholder="$t('cms.choose')" class="w-full" />
+        <USelect v-else-if="field === 'assigned_member_id'" v-model="values.assigned_member_id" :items="memberOptions" :placeholder="$t('cms.choose_a_team_member')" class="w-full" />
         <UInput v-else v-model="values[field]" :type="field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'" :autocapitalize="field === 'email' ? 'none' : field === 'country' ? 'characters' : 'words'" class="w-full" />
       </UFormField>
     </section>
@@ -51,6 +52,8 @@ export interface AirbnbListingDetails {
 const props = defineProps<{
   listing: { title: string; subtitle: string | null }
   details: AirbnbListingDetails
+  /** The business's members, from the workspace read: Airbnb never says who looks after a home. */
+  memberOptions: Array<{ value: string; label: string }>
   /** What the host entered before, when they come back to change it. */
   entered: Record<string, string>
 }>()
@@ -69,9 +72,11 @@ watch(() => [props.details, props.entered] as const, ([details, entered]) => {
 
 const LOCATION_FIELDS: DetailField[] = ['country', 'state', 'city', 'address', 'zipCode', 'timezone']
 const CONTACT_FIELDS: DetailField[] = ['email', 'phone']
+const TEAM_FIELDS: DetailField[] = ['assigned_member_id']
 const groups = computed(() => [
   { get title() { return t('cms.location') }, fields: LOCATION_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
   { get title() { return t('cms.contact') }, fields: CONTACT_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
+  { get title() { return t('cms.team') }, fields: TEAM_FIELDS.filter(field => props.details.missing_fields.includes(field)) },
 ].filter(group => group.fields.length))
 
 const timezones = TIMEZONE_OPTIONS.map(zone => ({ value: zone, label: timezoneLabel(zone) }))

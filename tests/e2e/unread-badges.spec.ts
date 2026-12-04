@@ -53,7 +53,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await openTenantPage(page, `${origin}/dashboard/${slug}/messages/${conversationId}`, {})
       const socket = await socketReady
       await socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
-      const listRow = page.locator(`[data-thread-row="${conversationId}"]`)
+      const listRow = page.getByTestId(`inbox-open:${conversationId}`)
       await expect(listRow).toContainText(message)
       const offlineClosed = socket.waitForEvent('close')
       await page.context().setOffline(true)
@@ -111,7 +111,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const connected = ownerPage.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
       await ownerPage.goto(`/dashboard/${slug}/messages/${conversationId}`)
       const ownerSocket = await connected
-      const ownerRow = ownerPage.locator(`[data-thread-row="${conversationId}"]`)
+      const ownerRow = ownerPage.getByTestId(`inbox-open:${conversationId}`)
       await expect(ownerRow).toContainText(missedMessage)
       const disconnected = ownerSocket.waitForEvent('close')
       const deleted = await owner.post('/api/auth/organization/delete', { headers, data: { organizationId } })

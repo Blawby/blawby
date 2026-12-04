@@ -399,6 +399,6 @@ The server's Today document owns the workspace and personal agenda, including
 card ordering, empty states, the website preview on an eligible empty workspace
 Today, and the optional first-run notification sheet. Change content,
 eligibility, controls and destinations in the document. The Expo workspace at
-`apps/dashboard` renders Today on web, iOS and Android and owns shared
-interactions. Hosts supply their existing authenticated transport, navigation
+`apps/dashboard` renders Today, the Inbox and every other server layout
+document on web, iOS and Android and owns shared interactions. Hosts supply their existing authenticated transport, navigation
 and device APIs.

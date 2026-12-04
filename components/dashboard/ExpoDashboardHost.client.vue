@@ -6,8 +6,11 @@ import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
 import { authClient } from '~/lib/auth-client'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
+import { useSuggestedReplies } from '~/lib/components/workspace/messages/guest-messaging-client'
 
-const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement; selectCalendarMode?: DashboardHost['selectCalendarMode'] }>()
+const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement; selectCalendarMode?: DashboardHost['selectCalendarMode']; refreshKey?: number }>()
+const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>> }>()
+const suggestedReplies = useSuggestedReplies(useDashboardOrganization().organizationId)
 const surface = useTemplateRef('surface')
 const app = useNuxtApp()
 const route = useRoute()
@@ -26,6 +29,8 @@ const host: DashboardHost = {
   apiBaseUrl: window.location.origin,
   embeddingOrigin: window.location.origin,
   get selectCalendarMode() { return props.selectCalendarMode },
+  loaded: document => emit('loaded', document),
+  suggestedReplies: { read: () => suggestedReplies.value, write: value => { suggestedReplies.value = value } },
   request(path, method = 'GET', body, signal) {
     return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), {
       method, body, signal,
@@ -55,10 +60,11 @@ const host: DashboardHost = {
   subscribeRefresh(fn) {
     const stop = watch(invalidations.event, event => { if (event && event.type !== 'access.changed' && businessChanged(event)) fn() })
     const stopReconnect = watch(invalidations.reconnectEpoch, epoch => { if (epoch > 0) fn() })
+    const stopSignal = watch(() => props.refreshKey, fn)
     const resume = () => { if (document.visibilityState === 'visible') fn() }
     window.addEventListener('focus', resume)
     document.addEventListener('visibilitychange', resume)
-    return () => { stop(); stopReconnect(); window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume) }
+    return () => { stop(); stopReconnect(); stopSignal(); window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume) }
   },
 }
 onMounted(() => {
@@ -75,7 +81,7 @@ onMounted(() => {
   watch(invalidations.event, event => { if (event?.type === 'access.changed') revoke() }, { flush: 'sync' })
   watch(invalidations.accessEnded, revoke, { flush: 'sync' })
   const activeSession = computed(() => session.value.isPending ? undefined : session.value.data?.session.id ?? null)
-  const stop = watch([() => props.screen, () => props.documentPath, locale, activeSession, accessRevision], ([screen, documentPath, language, sessionId], _, cleanup) => {
+  const stop = watch([() => props.screen, locale, activeSession, accessRevision], ([screen, language, sessionId], _, cleanup) => {
     const element = props.mountTarget ?? surface.value
     if (!element) return
     if (sessionId === undefined) return
@@ -84,12 +90,12 @@ onMounted(() => {
       element.replaceChildren()
       return
     }
-    const first = initialScreen === screen && initialPath === documentPath && initialLocale === language
+    const first = initialScreen === screen && initialPath === props.documentPath && initialLocale === language
       && props.initialDocument === initialDocument && isRecord(initialDocument)
       && initialDocument.session_id === sessionId ? initialDocument : undefined
     initialDocument = undefined
     const readProps = (): DashboardProps => ({
-      screen, documentPath, initialDocument: first, host,
+      screen, documentPath: props.documentPath, initialDocument: first, host,
       route: route.fullPath, colorScheme: colorMode.value === 'dark' ? 'dark' : 'light',
     })
     const hydrate = Boolean(first && props.mountTarget?.hasChildNodes())

@@ -61,3 +61,50 @@ export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>
 
 export const layoutScreenSchema = z.object({ title: z.string(), auto_open: z.string().startsWith('/dashboard/').optional(), dismiss_label: z.string().optional(), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_interval_seconds: z.number().int().positive().optional() })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>
+
+/** A layout screen response: the screen, the reader's unread state when it has one, and the session it was read for. */
+export const layoutDocumentSchema = z.object({ screen: layoutScreenSchema, has_unread: z.boolean().optional(), session_id: z.string().min(1).optional() })
+export type LayoutDocument = z.infer<typeof layoutDocumentSchema>
+type Append = Extract<DashboardLayoutAction, { kind: 'append' }>
+
+/** Whether a submit's response carries every field its action expects. */
+export function matchesExpectedFields(value: unknown, expected: ExpectedFields): boolean {
+  if (!value || typeof value !== 'object') return false
+  return Object.entries(expected).every(([key, field]) => Object.hasOwn(value, key) &&
+    (typeof field === 'object' ? matchesExpectedFields((value as Record<string, unknown>)[key], field) : (value as Record<string, unknown>)[key] === field))
+}
+
+function findNode(root: DashboardLayoutNode, id: string): DashboardLayoutNode | undefined {
+  if (root.id === id) return root
+  for (const child of root.children ?? []) {
+    const match = findNode(child, id)
+    if (match) return match
+  }
+}
+
+/** The list's next page, when the screen offers one. */
+export function nextLayoutPage(root: DashboardLayoutNode): Append | undefined {
+  if (root.action?.kind === 'append') return root.action
+  for (const child of root.children ?? []) {
+    const action = nextLayoutPage(child)
+    if (action) return action
+  }
+}
+
+function replaceNode(node: DashboardLayoutNode, id: string, replacement?: DashboardLayoutNode): DashboardLayoutNode {
+  if (!node.children) return node
+  return { ...node, children: node.children.flatMap(child => child.id === id ? (replacement ? [replacement] : []) : [replaceNode(child, id, replacement)]) }
+}
+
+/** The first page with the next page's rows appended to its list and its paging control replaced. */
+export function appendLayoutPage(first: LayoutDocument, next: LayoutDocument, action: Append): LayoutDocument {
+  const body = first.screen.layout.body
+  const list = findNode(body, action.list_id)
+  const following = next.screen.layout.body
+  const extra = findNode(following, action.list_id)
+  if (!list?.children || !extra?.children) throw new Error('The server returned an incomplete list page')
+  const ids = new Set(list.children.map(child => child.id))
+  if (extra.children.some(child => ids.has(child.id))) throw new Error('The list changed while loading. Refresh to read its current order.')
+  const combined = replaceNode(body, action.list_id, { ...list, children: [...list.children, ...extra.children] })
+  return { ...next, screen: { ...first.screen, layout: { ...first.screen.layout, body: replaceNode(combined, action.control_id, findNode(following, action.control_id)) } } }
+}

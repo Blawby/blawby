@@ -45,9 +45,9 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   const parsed = parseGuestThreadListQuery(params)
   if (settings !== undefined) {
     if (settings !== '1' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
-    const { organization } = await readDashboardMemberResources(event, { slug: org })
+    const { organization, session } = await readDashboardMemberResources(event, { slug: org })
     const manage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { operations: ['update'] } })
-    return { screen: messagingSettings(organization.slug, organization.vertical, manage) }
+    return { screen: messagingSettings(organization.slug, organization.vertical, manage), session_id: session.session.id }
   }
   if (org === undefined && (parsed.locationId || parsed.kind || parsed.mailbox === 'blocked')) throw bad('That filter requires a workspace')
   const values = Object.fromEntries(Object.entries({ ...params, search }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
@@ -57,14 +57,16 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   if (parsed.q) values.q = parsed.q
   const options = { ...parsed, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   let scope: Scope | null = null
+  let sessionId: string
   let inbox: ReturnType<ReturnType<typeof prepareInboxRead>['read']>
   if (typeof org === 'string') {
     const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user })
-    const { rows, userId, organization } = await readDashboardMemberResources(event, { slug: org }, [
+    const { rows, userId, organization, session } = await readDashboardMemberResources(event, { slug: org }, [
       ...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }),
     ])
     const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
     scope = { slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }
+    sessionId = session.session.id
     inbox = plan.read(rows, userId)
   } else {
     const env = cloudflareEnv(event)
@@ -73,11 +75,12 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
     const auth: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
     const session = await getAuthSession(event, env, { document: auth, forwardCookies: true })
     if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
+    sessionId = session.session.id
     inbox = plan.read(auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' }), session.user.id)
   }
   const page = guestThreadListPage(inbox, parsed)
   const screen = inboxScreen(scope, values, page)
-  return { screen, has_unread: page.has_unread }
+  return { screen, has_unread: page.has_unread, session_id: sessionId }
 }
 
 const p = dashboardPresentation
@@ -136,7 +139,7 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   const headerLine: Node[] = [{ ...label('inbox-title', title, 'heading'), role: 'heading' },
     { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? 'Close search' : 'Search messages', action: target({ search: searchOpen ? undefined : '1', q: undefined }) }]
   if (scope) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
-    accessibility_label: 'Messaging settings', action: { ...target({ settings: '1' }), presentation: 'dialog' } })
+    accessibility_label: 'Messaging settings', action: { ...target({ settings: '1' }), presentation: 'dialog', return_to: target({}).to } })
   if (scope) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: 'Message your team', action: link(base + '/new', 'message_team') })
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: 'Search messages', text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
@@ -195,7 +198,7 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
 
-export async function readAutomaticMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen }> {
+export async function readAutomaticMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen; session_id: string }> {
   if (typeof path !== 'string' || !path.startsWith('/dashboard/')) throw bad('Invalid automatic messages link')
   const url = new URL(path, 'https://blawby.invalid')
   const match = /^\/dashboard\/([^/]+)\/messages\/automatic$/.exec(url.pathname)
@@ -205,7 +208,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const page = parseMessageListQuery({ limit: '50', offset: url.searchParams.get('offset') ?? '0' })
   const slug = decodeURIComponent(match[1]!)
   const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, page, productId)
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [plan.statement])
+  const { env, organization, rows, session } = await readDashboardMemberResources(event, { slug }, [plan.statement])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const { templates, pagination } = plan.read(rows[0]!.results as Parameters<typeof plan.read>[0])
   const base = automaticMessagesLink(slug).to
@@ -240,17 +243,17 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   } })
   body.push({ ...label('automatic-outbox', 'Sent and upcoming', 'action'),
     action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
-  return { screen: { title, presentation: p, layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
+  return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
 }
 
-export async function readMessageTemplateScreen(event: H3Event, slug: string, templateId: string): Promise<{ screen: LayoutScreen }> {
+export async function readMessageTemplateScreen(event: H3Event, slug: string, templateId: string): Promise<{ screen: LayoutScreen; session_id: string }> {
   const statement = messageTemplateQuery({ sql: BATCH_VIEWER.organization }, templateId)
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [statement, messageOfferingsQuery({ sql: BATCH_VIEWER.organization })])
+  const { env, organization, rows, session } = await readDashboardMemberResources(event, { slug }, [statement, messageOfferingsQuery({ sql: BATCH_VIEWER.organization })])
   await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const template = messageTemplate(requireMessageTemplate(rows[0]!.results[0] as MessageTemplateRow | undefined))
   const { offerings } = readMessageOfferings(rows[1]!.results as MessageOfferingRow[])
   const names = new Map(offerings.map(offering => [offering.id, offering.name]))
-  return { screen: {
+  return { session_id: session.session.id, screen: {
     title: template.title, presentation: p, layout: { styles,
       header: { ...label('automatic-name', template.title, 'heading'), role: 'heading' },
       body: group('column', 'automatic-detail', 'body', [

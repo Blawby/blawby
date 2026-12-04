@@ -107,8 +107,8 @@ test('a service, its default variant, its page and their binding commit together
     const productBefore = await db.prepare('SELECT * FROM products WHERE id = ?').bind(created.id).first()
     await assert.rejects(updateProduct(db, {
       organizationId: ORG, productId: created.id, actor: ACTOR, env,
-      patch: { name: 'Must not be saved', slug: 'a-different-address' } as never,
-    }), { statusCode: 400, message: 'A product keeps its saved slug' })
+      patch: { name: 'Must not be saved', slug: '   ' } as never,
+    }), { statusCode: 400, message: 'slug must contain at least one letter or digit' })
     assert.deepEqual(await db.prepare('SELECT * FROM products WHERE id = ?').bind(created.id).first(), productBefore)
 
     // Renaming and changing the offering's kind are content edits. The saved

@@ -2,7 +2,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { assertLocationAccess, assertProductAccess, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertLocationAccess, assertProductAccess, locationAccessSql, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { updateLocation } from '~/server/utils/location-management'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -94,17 +94,17 @@ export function placesCalendarQueries(organization: BatchQuery, userId: string |
 
   const products: BatchQuery = {
     query: `SELECT p.id FROM products p JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-      WHERE p.organization_id = ${org.query} AND ${assignedPlaceSql('p', false, user)} AND ${only?.kind === 'location' ? "p.kind = 'table' AND p.id IN (SELECT product_id FROM product_locations WHERE location_id = ?)"
+      WHERE p.organization_id = ${org.query} AND ${assignedPlaceSql('p', false, user)} AND ${only?.kind === 'location' ? "p.kind = 'table' AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?)"
         : only ? "p.kind IN ('experience', 'service') AND p.id = ?" : "p.kind IN ('experience', 'service', 'table')"}`,
     params: [...org.params!, ...userParams, ...(only ? [only.id] : [])],
   }
   return [...placesIdentityQueries(org, userId, only), ...slotReadQueries({ organization: org, products, ...instants(window), scope: 'editor', now: new Date().toISOString() })]
 }
 
-const assignedPlaceSql = (product: string, location = false, user = '?') => `EXISTS (SELECT 1 FROM member m
+const assignedPlaceSql = (product: string, location = false, user = '?', exactLocation = false) => `EXISTS (SELECT 1 FROM member m
     WHERE m.organizationId = ${product}.organization_id AND m.userId = ${user} AND (
       ${roleMatchesSql('m.role', workspaceOperationsRoles)}
-      OR ${location ? `EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
+      OR ${location ? `${exactLocation ? `${locationAccessSql({ role: 'm.role', user: 'm.userId', member: 'm.id', organization: 'm.organizationId', organizationWide: '0' }, product)} OR ` : ''}EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
         JOIN products p ON p.organization_id = cfg.organization_id AND p.id = cfg.product_id
         WHERE pl.organization_id = ${product}.organization_id AND pl.location_id = ${product}.id
           AND ((${roleMatchesSql('m.role', assignedOperationsRoles)} AND cfg.assigned_member_id = m.id)
@@ -112,12 +112,16 @@ const assignedPlaceSql = (product: string, location = false, user = '?') => `EXI
       : `(${roleMatchesSql('m.role', assignedOperationsRoles)} AND c.assigned_member_id = m.id)
         OR ${listingGrantSql(`${product}.organization_id`, `${product}.id`, 'm.id', 'calendar', 'm.role')}`}))`
 
+export function calendarLocationAccessSql(location: string, user: string) {
+  return assignedPlaceSql(location, true, user, true)
+}
+
 function placesIdentityQueries(org: BatchQuery, userId: string | { sql: string }, only?: { kind: PlaceKind; id: string }): BatchQuery[] {
   const user = typeof userId === 'string' ? '?' : userId.sql
   const params = typeof userId === 'string' ? [userId] : []
   return [{
     query: only && only.kind !== 'location' ? 'SELECT NULL WHERE 0' : `
-    SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.opening_hours, l.special_hours, l.updated_at, ${assignedPlaceSql('l', true, user)} AS assigned
+    SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.opening_hours, l.special_hours, l.updated_at, ${only ? calendarLocationAccessSql('l', user) : assignedPlaceSql('l', true, user)} AS assigned
     FROM business_locations l
     WHERE l.organization_id = ${org.query} AND (? IS NULL OR l.id = ?)
       ${only ? '' : `AND EXISTS (SELECT 1 FROM product_locations pl JOIN products p ON p.id = pl.product_id AND p.organization_id = pl.organization_id

@@ -4,7 +4,7 @@ import { Miniflare } from 'miniflare'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { memberAccessPrincipal, membershipBySlugQuery, withViewer } from '../../server/utils/member-access.ts'
 import { executeBatch } from '../../server/db/index.ts'
-import { stayCalendarQueries } from '../../server/domain/stays.ts'
+import { prepareStayCalendar } from '../../server/domain/stays.ts'
 import { readPlacesCalendar, setPlaceDates, type PlaceDay } from '../../server/domain/places.ts'
 import { localDateAt } from '../../utils/timezone.ts'
 import { readPublicProductAvailability } from '../../server/utils/public-session-booking.ts'
@@ -109,8 +109,9 @@ test('the places calendar reads each location, experience and consultation with 
     // The combined calendar reuses this plan: include_cancelled must keep the
     // cancelled table booking already present in the canonical booked records.
     const records = async (cancelled: boolean) => {
-      const rows = await executeBatch(db, stayCalendarQueries({ from: FROM, to: TO, productId: null, cancelled }).map(query => withViewer(membershipBySlugQuery('ember', OWNER), query)), { operation: 'Read combined calendar records' })
-      return rows[3]!.results as Array<{ id: string; status: string }>
+      const plan = prepareStayCalendar({ from: FROM, to: TO, productId: null, cancelled, includeTimed: true })
+      const rows = await executeBatch(db, plan.queries.map(query => withViewer(membershipBySlugQuery('ember', OWNER), query)), { operation: 'Read combined calendar records' })
+      return plan.read(rows, true).records
     }
     assert.deepEqual((await records(false)).map(record => record.id).sort(), ['b1', 'b2', 'r1', 'r2', 'r4'])
     const includingCancelled = await records(true)

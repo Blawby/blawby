@@ -183,6 +183,8 @@ is reported as that failure, not as success.
 
 ## Evidence
 
+Embed screenshots showing the result directly in every pull request description. After publishing or updating the PR, check the rendered description on GitHub and confirm the images are visible inline.
+
 A claim about data comes from querying the data.
 
 A claim about a surface comes from loading the surface.
@@ -374,3 +376,13 @@ Product facts and voice are in `.agents/skills/blawby-marketing/product-profile.
 
 The marketing skill uses the official HyperFrames skills. Install them with
 `npx skills add heygen-com/hyperframes --all`; they are not committed.
+
+## Shared dashboard screens
+
+The server's Today document owns the workspace and personal agenda, including
+card ordering, empty states, the website preview on an eligible empty workspace
+Today, and the optional first-run notification sheet. Change content,
+eligibility, controls and destinations in the document. The Expo workspace at
+`apps/dashboard` renders Today on web, iOS and Android and owns shared
+interactions. Hosts supply their existing authenticated transport, navigation
+and device APIs.

@@ -28,8 +28,8 @@ export default defineHandler(async event => {
         .items.filter(item => item.day_key > localDateAt(now, item.timezone))
   const feed = todayFeedSchema.parse({ cards: items.map(item => agendaToTodayCard(item, { resolved_at, locale })), resolved_at })
   const today = document === 'true' ? {
+    session_id: session.session.id,
     screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items),
-    notification_offer: null,
   } : feed
   return jsonResponse(finalizeRequestMetrics(event, 'account-today', today), {
     headers: { 'cache-control': 'private, no-store' },

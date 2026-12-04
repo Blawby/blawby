@@ -64,7 +64,7 @@ import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rende
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { prepareDashboardCatalog, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
-import { prepareDashboardBookingRead, readDashboardBookingDocument } from '~/server/utils/dashboard-bookings'
+import { calendarAirbnbSetupQuery, prepareDashboardBookingRead, readDashboardBookingDocument } from '~/server/utils/dashboard-bookings'
 import { publicBaseColumns, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
 import { placesPresenceQuery } from '~/server/domain/places'
 import { prepareDashboardAgendaDocument } from '~/server/utils/dashboard-agenda-reader'
@@ -398,9 +398,10 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true)
+  const todayPresentation = { env, event, notificationOffers: false }
   const today = panel === '' ? prepareToday({
     slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
-    staffAccessWrites: staffAccessWritesEnabled(env), presentation: { env, event },
+    staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
   const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
   const connections = /^\/integrations(?:\/|$)/.test(panel) ? prepareConnectionSummary(managedOrg) : null
@@ -510,7 +511,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(homeQuote?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(homeSetup?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(booking?.queries ?? []),
-    ...(calendar ? [calendar, ...agenda?.queries ?? []] : []),
+    ...(calendar ? [calendar, withViewer(membership, calendarAirbnbSetupQuery()), ...agenda?.queries ?? []] : []),
     ...(earnings?.queries ?? []),
     ...(menu?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(insightsOverview?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -539,7 +540,13 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     await readDashboardMembership(event, slug, async () => viewer)
     const access = await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
-    if (today) await readDashboardTodayDocument(event, slug, () => today.read([viewerResult!, ...panelRows]))
+    if (today) {
+      todayPresentation.notificationOffers = !session.session.impersonatedBy
+      await readDashboardTodayDocument(event, slug, {
+        session_id: session.session.id,
+        read: () => today.read([viewerResult!, ...panelRows]),
+      })
+    }
     if (connections && (viewer as { organization_wide: number }).organization_wide === 1) {
       await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))
       if (google) await readCalendarSettingsDocument(event, slug, () => calendarSettingsFromRows(panelRows.slice(connections.queries.length)))
@@ -577,8 +584,9 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     if (homeSetup) event.context.dashboardHomeSetup = { organization_id: organization.id, read: () => homeSetup.read(panelRows.slice(0, homeSetup.queries.length)) }
     if (booking && bookingId) await readDashboardBookingDocument(event, { orgSlug: slug, bookingId }, [viewerResult!, ...panelRows])
     if (calendar) {
-      event.context.dashboardCalendarPresence = { slug, calendar: access.calendar, has_places: (panelRows[0]!.results[0] as { has_places: number }).has_places === 1 }
-      if (agenda) await agenda.apply(event, panelRows.slice(1), { env, organization })
+      event.context.dashboardCalendarPresence = { slug, calendar: access.calendar, has_places: (panelRows[0]!.results[0] as { has_places: number }).has_places === 1,
+        airbnb_setup: panelRows[1]!.results[0] as { started: 0 | 1 } | undefined }
+      if (agenda) await agenda.apply(event, panelRows.slice(2), { env, organization })
     }
     if (earnings) earnings.apply(event, panelRows, organization)
     if (menu) event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows) }

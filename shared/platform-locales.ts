@@ -10,6 +10,7 @@ import vietnameseMessages from '../i18n/catalogs/vi.json' with { type: 'json' }
 import simplifiedChineseMessages from '../i18n/catalogs/zh-Hans.json' with { type: 'json' }
 import traditionalChineseMessages from '../i18n/catalogs/zh-Hant.json' with { type: 'json' }
 import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
+import { effectScope } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 export interface PlatformLocale {
@@ -63,6 +64,11 @@ export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
   })),
 ])
 
+/** The build validates every catalog before request-time loading. */
+export function validateBundledPlatformLocales() {
+  for (const locale of PLATFORM_LOCALES) void locale.messages
+}
+
 export function platformLocale(locale: string): PlatformLocale | null {
   return PLATFORM_LOCALES.find(candidate => candidate.locale === locale) ?? null
 }
@@ -81,7 +87,8 @@ export function createPlatformI18n(locale: string) {
   })
 }
 
-// These composers only read bundled catalogs. No request can change their locale or messages.
+// These shared composers outlive the Vue component that first asks for a translation.
+const translatorScope = effectScope(true)
 const translators = new Map<string, ReturnType<typeof createPlatformI18n>['global']['t']>()
 
 export function platformText(locale: string, key: string, values: Record<string, string | number> = {}): string {
@@ -90,6 +97,9 @@ export function platformText(locale: string, key: string, values: Record<string,
   if (!Object.hasOwn(catalog.messages, key)) throw new Error(`Platform locale ${locale} is missing ${key}`)
   if (Object.keys(values).length === 0) return catalog.messages[key]!
   let translate = translators.get(locale)
-  if (!translate) translators.set(locale, translate = createPlatformI18n(locale).global.t)
+  if (!translate) {
+    translate = translatorScope.run(() => createPlatformI18n(locale).global.t)!
+    translators.set(locale, translate)
+  }
   return translate(key, values)
 }

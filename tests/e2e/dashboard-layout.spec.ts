@@ -8,6 +8,9 @@ import type { DashboardLocation } from '../../composables/useDashboardOrganizati
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
+import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
+import { homeCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { localDateAt } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
@@ -28,6 +31,312 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
   await waitForNuxtHydration(page)
 }
+
+test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const sheet = page.getByTestId('notification-offer')
+  await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
+  let startClient!: () => void
+  const scripts = new Promise<void>(resolve => { startClient = resolve })
+  await page.route('**/_nuxt/*.js*', async route => { await scripts; await route.continue() })
+  await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'commit' })
+  const title = page.getByTestId('today-title')
+  const serverTitle = await title.elementHandle({ timeout: 10000 }).finally(startClient)
+  await waitForNuxtHydration(page)
+  const add = page.getByTestId('today-add')
+  await add.click()
+  const option = page.getByRole('button', { name: 'Add task', exact: true })
+  await option.focus()
+  await option.press('Escape')
+  await expect(option).toHaveCount(0)
+  await expect(add).toBeFocused()
+  expect(await title.evaluate((current, original) => current === original, serverTitle)).toBe(true)
+  await add.press('Enter')
+  await option.click()
+  const description = page.getByLabel(/^What needs doing/)
+  await description.fill('Keep this unsaved task')
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 503, json: { message: 'Agenda unavailable' } }), { times: 1 })
+  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await refresh
+  await expect(page.getByText('Agenda unavailable', { exact: true })).toBeAttached()
+  await expect(description).toHaveValue('Keep this unsaved task')
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended' } }), { times: 1 })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByText('Workspace access ended', { exact: true })).toBeVisible()
+  await expect(description).toHaveCount(0)
+  await expect(title).toHaveCount(0)
+})
+
+test('leaving a saved task during readback keeps the new destination', async ({ page, baseURL }) => {
+  const tenant = seededTenant('agency')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const pagePath = `/dashboard/${tenant.slug}`
+  const tasks = `/api/organizations/${tenant.organizationId}/tasks`
+  const sheet = page.getByTestId('notification-offer')
+  await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
+  await open(page, pagePath)
+  await page.getByRole('button', { name: 'Add task', exact: true }).click()
+  await page.getByLabel(/^What needs doing/).fill('Review outstanding inquiries')
+  let release!: () => void
+  const delay = new Promise<void>(resolve => { release = resolve })
+  const readback = new RegExp(tasks + '/[a-f0-9-]+$')
+  await page.route(readback, async route => {
+    const saved = await route.fetch()
+    await delay
+    await route.fulfill({ response: saved })
+  })
+  const pending = page.waitForRequest(readback)
+  const write = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === tasks)
+  await page.getByTestId('task-create-submit').click()
+  const response = await write
+  expect(response.status()).toBe(201)
+  const { task } = await response.json()
+  try {
+    await pending
+    await page.goBack()
+    await page.getByTestId('today-range-upcoming').click()
+    await expect(page).toHaveURL(/[?&]range=upcoming(?:&|$)/)
+    const destination = page.url()
+    expect(new URL(destination).searchParams.get('range')).toBe('upcoming')
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+    await expect(page).toHaveURL(destination)
+    const persisted = await page.request.get(`${tasks}/${task.id}`)
+    expect(persisted.status()).toBe(200)
+    await expect(persisted.json()).resolves.toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries' } })
+  } finally {
+    release()
+    const done = await page.request.post(`${tasks}/${task.id}/complete`, { data: {} })
+    expect(done.status()).toBe(200)
+    const completed = await page.request.get(`${tasks}/${task.id}`)
+    expect(completed.status()).toBe(200)
+    await expect(completed.json()).resolves.toMatchObject({ task: { id: task.id, status: 'done' } })
+  }
+})
+
+test('All Homes reads visible dates and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const cabin = tenant.products['cabin-64']
+  if (!cabin) throw new Error('The lodging fixture is missing Cabin 64')
+  const path = `/dashboard/${tenant.slug}/calendar`
+  const reads: Array<{ from: string; to: string; days: number; bytes: number; timing: string | null }> = []
+  const errors: string[] = []
+  const frameTimings: Array<{ axis: 'vertical' | 'horizontal'; frames: number; p95_ms: number | null; max_ms: number | null; intervals_ms: number[] }> = []
+  const viewport: { width?: number; visibleDays?: number; top?: number; before?: { x: number; y: number }; after?: { x: number; y: number } } = {}
+  page.on('pageerror', error => errors.push(error.message))
+  async function measureFrames<T>(axis: 'vertical' | 'horizontal', gesture: () => Promise<T>): Promise<T> {
+    await page.evaluate(async () => {
+      const state = { id: 0, timestamps: [] as number[] }
+      Object.defineProperty(window, '__calendarAcceptanceFrames', { value: state, configurable: true })
+      await new Promise<void>(resolve => {
+        const frame = (timestamp: number) => {
+          state.timestamps.push(timestamp)
+          state.id = requestAnimationFrame(frame)
+          resolve()
+        }
+        state.id = requestAnimationFrame(frame)
+      })
+    })
+    try {
+      return await gesture()
+    } finally {
+      const timestamps = await page.evaluate(async () => {
+        const state = (window as unknown as { __calendarAcceptanceFrames: { id: number; timestamps: number[] } }).__calendarAcceptanceFrames
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        cancelAnimationFrame(state.id)
+        Reflect.deleteProperty(window, '__calendarAcceptanceFrames')
+        return state.timestamps
+      })
+      const intervals = timestamps.slice(1).map((timestamp, index) => Number((timestamp - timestamps[index]!).toFixed(2)))
+      const ordered = [...intervals].sort((left, right) => left - right)
+      frameTimings.push({ axis, frames: intervals.length, p95_ms: ordered[Math.ceil(ordered.length * 0.95) - 1] ?? null,
+        max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
+    }
+  }
+  const isInventory = (response: import('@playwright/test').Response) => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights'
+  }
+  async function read(response: import('@playwright/test').Response) {
+    const url = new URL(response.url())
+    const from = url.searchParams.get('from')
+    const to = url.searchParams.get('to')
+    expect(response.status(), await response.text()).toBe(200)
+    expect(url.searchParams.get('org')).toBe(tenant.slug)
+    expect(url.searchParams.has('include_homes')).toBe(false)
+    expect(url.searchParams.has('product_id')).toBe(false)
+    if (!from || !to) throw new Error('The viewport request did not specify both dates')
+    const body = await response.body()
+    const payload = homeCalendarWindowSchema.parse(JSON.parse(body.toString()))
+    expect([payload.from, payload.to]).toEqual([from, to])
+    const days = calendarDayOffset(from, to)
+    expect(days).toBeGreaterThan(0)
+    expect(payload.homes).toHaveLength(64)
+    const exactDates = Array.from({ length: days }, (_, index) => addLocalDays(from, index))
+    for (const { nights } of payload.homes) expect(nights.map(night => night.date)).toEqual(exactDates)
+    reads.push({ from, to, days, bytes: body.length, timing: await response.headerValue('server-timing') })
+    return { from, to, days, payload }
+  }
+
+  await page.setViewportSize(WIDE)
+  const horizontal = page.getByTestId('all-homes-date-scroll')
+  const vertical = page.getByTestId('all-homes-grid')
+  try {
+    const [openingResponse] = await Promise.all([page.waitForResponse(isInventory), open(page, path)])
+    const opening = await read(openingResponse)
+    await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
+    const pricedNight = firstHome?.nights.find(night => night.available && !night.booking_id && night.price_minor !== null)
+    if (!firstHome || pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night in the opening window')
+    const price = opening.payload.price_labels[firstHome.home.currency]?.[pricedNight.price_minor]
+    if (!price) throw new Error('The inventory is missing the displayed nightly price')
+    const cell = vertical.getByTestId(`night-${firstHome.home.product_id}-${pricedNight.date}`)
+    await expect(cell).toContainText(price.visible)
+    expect(await cell.getAttribute('aria-label')).toContain(price.spoken)
+    const width = await horizontal.evaluate(element => element.clientWidth)
+    const { day_column_width: dayWidth, home_column_width: homeWidth, row_height: rowHeight } = opening.payload.presentation
+    const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
+    viewport.width = width
+    viewport.visibleDays = visibleDays
+    expect(opening.days).toBe(visibleDays)
+    expect(opening.days).toBeLessThan(31)
+
+    const gridBox = await horizontal.boundingBox()
+    if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
+    await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
+    await measureFrames('vertical', async () => {
+      await page.mouse.wheel(0, 6_000)
+      await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
+    })
+    const original = await vertical.evaluate(element => element.scrollTop)
+    viewport.top = original
+    expect(original).toBeGreaterThan(0)
+    const startX = await horizontal.evaluate(element => element.scrollLeft)
+    await measureFrames('horizontal', async () => {
+      const [nextResponse] = await Promise.all([page.waitForResponse(isInventory), page.mouse.wheel(dayWidth * 2 + 1, 0)])
+      const next = await read(nextResponse)
+      expect(next.from).toBe(opening.to)
+      expect(next.days).toBeLessThanOrEqual(3)
+      await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
+    })
+
+    const june = opening.payload.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
+    if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')
+    const stay = vertical.getByRole('button', { name: /^Cabin 64,.*June Park/ })
+    await expect(stay).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('calendar-cabin64.png') })
+    const before = await stay.boundingBox()
+    if (!before) throw new Error('The Cabin 64 reservation had no visible position')
+    viewport.before = { x: before.x, y: before.y }
+    await stay.click()
+    await expect(page).toHaveURL(june.to)
+    await expect(page.getByTestId('reservation-panel').getByRole('heading', { name: cabin.name, exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(path)
+    await expect(stay).toBeInViewport()
+    const after = await stay.boundingBox()
+    if (!after) throw new Error('The Cabin 64 reservation did not return to its visible position')
+    viewport.after = { x: after.x, y: after.y }
+    expect(Math.abs(after.x - before.x)).toBeLessThan(dayWidth)
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(rowHeight)
+    await page.screenshot({ path: testInfo.outputPath('calendar-cabin64-after-back.png') })
+
+    // Bring June's entire stay into view so its last night differs from the date shown on the bar.
+    await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
+    await page.mouse.wheel(-3 * dayWidth, 0)
+    const adjacentHome = tenant.products['cabin-63']
+    if (!adjacentHome) throw new Error('The lodging fixture is missing Cabin 63')
+    const nightInCabin63 = (date: string) => vertical.getByTestId(`night-${adjacentHome.id}-${date}`)
+    await expect(nightInCabin63(june.check_in_date)).toBeInViewport()
+    const lastNight = addLocalDays(june.check_out_date, -1)
+    const fromCell = nightInCabin63(lastNight)
+    await fromCell.press('ArrowDown')
+    await expect(stay).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(fromCell).toBeFocused()
+
+    await page.keyboard.press('Shift+ArrowLeft')
+    await expect(nightInCabin63(addLocalDays(lastNight, -1))).toBeFocused()
+    await page.keyboard.press('Shift+ArrowLeft')
+    await expect(page.getByText(`${addLocalDays(lastNight, -2)} – ${lastNight}`, { exact: true })).toBeVisible()
+
+    const niran = opening.payload.bookings.find(stay => stay.product_id === tenant.products['cabin-02']?.id && stay.guest_name === 'Niran Chai')
+    if (!niran) throw new Error('The signed calendar did not include the overlapping Cabin 02 stay')
+    const listBookings = async (selection: Record<string, string>): Promise<Array<{ booking_id: string; product_id: string }>> => {
+      const response = await page.request.get('/api/dashboard/bookings', { params: {
+        org: tenant.slug, unit: 'nights', from: june.check_in_date, to: june.check_out_date, ...selection,
+      } })
+      expect(response.status()).toBe(200)
+      return (await response.json()).bookings
+    }
+    const singleHome = await listBookings({ product_id: cabin.id })
+    expect(singleHome).toHaveLength(1)
+    expect(singleHome[0]).toMatchObject({ booking_id: june.booking_id, product_id: cabin.id })
+    expect(await listBookings({ product_ids: JSON.stringify([cabin.id]) })).toEqual(singleHome)
+    const bothHomes = await listBookings({ product_ids: JSON.stringify([cabin.id, niran.product_id]) })
+    expect(bothHomes.map(stay => stay.booking_id).sort()).toEqual([june.booking_id, niran.booking_id].sort())
+
+    const cabinInventory = opening.payload.homes.find(row => row.home.product_id === cabin.id)
+    if (!cabinInventory?.night_editor) throw new Error('The signed calendar did not authorize editing Cabin 64')
+    const cabinToday = localDateAt(new Date(), cabinInventory.home.timezone)
+    const pastRange = { from: addLocalDays(cabinToday, -1), to: cabinToday }
+    const readback = cabinInventory.night_editor.readback
+    async function readPastNight() {
+      const response = await page.request.get(readback, { params: pastRange })
+      expect(response.status()).toBe(200)
+      const inventory = homeCalendarWindowSchema.pick({ homes: true }).parse(await response.json())
+      expect(inventory.homes.map(row => row.home.product_id)).toEqual([cabin.id])
+      const night = inventory.homes[0]?.nights.find(night => night.date === pastRange.from)
+      if (!night) throw new Error('The signed calendar did not return the past night')
+      return { available: night.available, closed: night.closed, price_minor: night.price_minor }
+    }
+    const beforeRejectedWrite = await readPastNight()
+    const staleWrite = await page.request.put(cabinInventory.night_editor.path, {
+      data: { ...pastRange, closed: !beforeRejectedWrite.closed },
+    })
+    expect(staleWrite.status(), await staleWrite.text()).toBe(422)
+    expect((await staleWrite.json()).data.code).toBe('STAY_NIGHT_IN_PAST')
+    expect(await readPastNight()).toEqual(beforeRejectedWrite)
+
+    const search = page.getByRole('textbox', { name: 'Search', exact: true })
+    await search.fill('June Park')
+    const result = page.getByTestId('calendar-booking-result-' + june.booking_id)
+    await expect(result).toContainText('June Park')
+    await expect(page).toHaveURL(url => url.searchParams.get('q') === 'June Park')
+    await result.click()
+    await expect(page).toHaveURL(june.to)
+    await page.goBack()
+    await expect(search).toHaveValue('')
+    await expect(page).toHaveURL(url => url.pathname === path && !url.searchParams.has('q') && url.searchParams.get('date') === june.check_in_date)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.setViewportSize(PHONE)
+    await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible()
+    await expect(vertical.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'View: Homes', exact: true })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('calendar-shared-header-compact.png') })
+    const currentMonth = june.check_in_date.slice(0, 7)
+    const nextMonth = addLocalDays(currentMonth + '-01', 31).slice(0, 7)
+    const monthLabel = (month: string, monthStyle: 'short' | 'long', year?: 'numeric') =>
+      new Intl.DateTimeFormat('en', { month: monthStyle, year, timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'))
+    await page.getByRole('button', { name: monthLabel(currentMonth, 'long', 'numeric'), exact: true }).click()
+    if (nextMonth.slice(0, 4) !== currentMonth.slice(0, 4)) await page.getByRole('button', { name: 'Next year', exact: true }).click()
+    await page.getByRole('button', { name: monthLabel(nextMonth, 'short'), exact: true }).click()
+    await expect(page.getByRole('button', { name: monthLabel(nextMonth, 'long', 'numeric'), exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'All homes', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Bookings', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'list' && url.searchParams.get('month') === nextMonth)
+    expect(errors).toEqual([])
+  } finally {
+    await testInfo.attach('calendar-viewport-reads.json', {
+      body: JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2), contentType: 'application/json',
+    })
+  }
+})
 
 test.describe('dashboard pane hierarchy', () => {
   test.beforeEach(async ({ page, baseURL }) => {
@@ -216,22 +525,32 @@ test.describe('dashboard pane hierarchy', () => {
 
   test('task creation uses one form and team messaging names its recipients', async ({ page }, testInfo) => {
     const tenant = seededTenant('restaurant')
+    const permissionSheet = page.getByTestId('notification-offer')
+    await page.addLocatorHandler(permissionSheet, () => permissionSheet.getByTestId('notification-dismiss').click())
     await page.setViewportSize(PHONE)
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.setViewportSize(WIDE)
-      await open(page, `/dashboard/${tenant.slug}`)
-      await expect(page.getByTestId('today-item').first()).toBeVisible()
-      await page.screenshot({ path: testInfo.outputPath(`today-cards-${colorScheme}.png`), fullPage: true })
-    }
-    await page.setViewportSize(PHONE)
+    await open(page, `/dashboard/${tenant.slug}`)
     await page.getByRole('button', { name: 'Add task', exact: true }).click()
     const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
     await expect(task.getByLabel(/^What needs doing/)).toBeVisible()
-    await task.getByRole('checkbox', { name: 'This task is a repair', exact: true }).check()
+    const repair = task.getByRole('switch', { name: 'This task is a repair', exact: true })
+    await repair.click()
     await expect(task.getByRole('combobox', { name: /^Where/ })).toBeVisible()
     await expect(task.getByRole('combobox', { name: /^Assigned/ })).toHaveCount(1)
-    await task.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await repair.click()
+    const title = 'Review the guest arrival message ' + testInfo.retry
+    await task.getByLabel(/^What needs doing/).fill(title)
+    await task.getByTestId('task-create-submit').click()
+    const item = page.getByTestId('today-list').getByRole('listitem').filter({ hasText: title })
+    await page.setViewportSize(WIDE)
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await expect(item).toBeVisible()
+      await expect(page.getByTestId('today-website')).toHaveCount(0)
+      await page.screenshot({ path: testInfo.outputPath(`today-cards-${colorScheme}.png`), fullPage: true })
+    }
+    await item.getByRole('button').click()
+    await expect(item).toHaveCount(0)
+    await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${tenant.slug}/messages/new`)
     const conversation = page.locator('#dashboard-panel-new-team-conversation')
     await expect(conversation.getByRole('heading', { name: 'Message your team', exact: true })).toBeVisible()

@@ -1,4 +1,7 @@
 import { parseDateTime } from '@internationalized/date'
+import { assertCalendarDate, CALENDAR_DATE_PATTERN, isValidCalendarDate } from '../shared/calendar-date.ts'
+
+export { addLocalDays, assertCalendarDate, CALENDAR_DATE_PATTERN, isValidCalendarDate } from '../shared/calendar-date.ts'
 
 const UTC_ALIASES = new Set(['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT'])
 
@@ -51,7 +54,6 @@ export function isValidTimezone(value: string | null | undefined): value is stri
 
 // Calendar dates and local times are civil values, never timestamp instants.
 // UTC below anchors civil formatting so neither SSR nor the browser moves them.
-export const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 export const MINUTE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 export const PRECISE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?$/
 export const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
@@ -59,14 +61,6 @@ export const calendarDateSchema = { type: 'string', format: 'date', pattern: CAL
 export const minuteTimeSchema = { type: 'string', pattern: MINUTE_TIME_PATTERN.source, description: 'Local wall-clock time, HH:mm (24-hour), in the explicitly selected location timezone.' } as const
 export const timezoneSchema = { type: 'string', minLength: 1, description: 'Explicit IANA timezone identifier, such as Asia/Bangkok. Missing timezone is an error, never the browser timezone.' } as const
 
-export function isValidCalendarDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !CALENDAR_DATE_PATTERN.test(value)) return false
-  const date = new Date(`${value}T00:00:00Z`)
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
-}
-export function assertCalendarDate(value: unknown): asserts value is string {
-  if (!isValidCalendarDate(value)) throw new Error('A valid Gregorian YYYY-MM-DD calendar date is required')
-}
 export function isValidInstant(value: unknown): value is string {
   return typeof value === 'string' && INSTANT_PATTERN.test(value) && isValidCalendarDate(value.slice(0, 10)) && Number.isFinite(Date.parse(value))
 }
@@ -125,14 +119,6 @@ export function localNow(timeZone: string, now: Date = new Date()): { date: stri
   const p = localPartsAt(now, timeZone)
   return { date: localDateAt(now, timeZone), time: `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}` }
 }
-export function addLocalDays(value: string, days: number): string {
-  assertCalendarDate(value)
-  if (!Number.isInteger(days)) throw new Error('Calendar day offset must be an integer')
-  const date = new Date(`${value}T00:00:00Z`)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
-}
-
 // Bookings must identify exactly one instant. Calendar-day boundaries explicitly
 // include the whole day: the earlier repeated midnight or the end of a gap.
 export function localDateTimeToInstant(date: string, time: string, timeZone: string, disambiguation: 'reject' | 'compatible' | 'earlier' | 'later' = 'reject'): Date {

@@ -393,6 +393,20 @@ test('the host sets nights apart from the defaults and resets them', { timeout: 
     // A closed night is the host's choice for guests; it does not hold a stay the host takes themselves.
     await setStayNights(db, env, manager, { product_id: cabin.id, from: '2026-11-10', to: '2026-11-11', closed: true })
     await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'closed', check_in_date: '2026-11-10', check_out_date: '2026-11-11', ...guest })
+    // A stay arriving after the editor selected free nights refuses the whole range, including its free night.
+    const selected = { product_id: cabin.id, from: '2026-11-09', to: '2026-11-11' }
+    const readSelection = () => readHomeCalendar(db, manager, { productId: cabin.id, from: selected.from, to: selected.to })
+    const before = await readSelection()
+    assert(before.nights[1]!.booking_id)
+    for (const patch of [{ closed: false }, { price_minor: 21_000 }, { reset: true }]) {
+      await assert.rejects(setStayNights(db, env, manager, { ...selected, ...patch }, { requireUnbooked: true }),
+        { status: 409, data: { code: 'STAY_NIGHTS_UNAVAILABLE', field: 'from' } })
+    }
+    assert.deepEqual(await readSelection(), before)
+    await setStayNights(db, env, manager, { ...selected, weekdays: [1], price_minor: 21_000 }, { requireUnbooked: true })
+    const after = await readSelection()
+    assert.equal(after.nights[0]!.price_minor, 21_000)
+    assert.deepEqual(after.nights[1], before.nights[1])
     // The explicit home default remains canonical. A dated arrival exception
     // affects only stays starting on that date, not a stay crossing it.
     await assert.rejects(updateStayHome(env, db, manager, cabin.id, { min_nights: null }), code('INVALID_DETAIL'))

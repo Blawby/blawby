@@ -1,0 +1,772 @@
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ActivityIndicator, Animated, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet,
+  Text, TextInput, View, useColorScheme, useWindowDimensions,
+} from 'react-native'
+import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
+import type { DashboardHost } from '../host'
+import { ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, X } from '../Glyphs'
+import { homeCalendarViewportSchema } from '../../../../shared/home-calendar-viewport'
+import { calendarCapabilitiesSchema, type CalendarCapabilities } from '../../../../shared/calendar-capabilities'
+import { addLocalDays } from '../../../../shared/calendar-date'
+import { BookingSearch } from './BookingSearch'
+import { stayCoversNight, useHomeCalendar } from './data'
+import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
+import type { CalendarRow, CalendarStay } from './data'
+
+type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
+type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
+type Colors = Document['presentation']['theme']['light']
+type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string }
+type RowPosition = { home: string; fraction: number; atEnd: boolean }
+type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
+type GridPosition = { home: string; date: string }
+type Selected = { ids: string[]; start: string; end: string }
+type Column = { date: string; weekday: string; day: string; label: string; today: boolean }
+const todayTintColor = '#38BDF8'
+// Only the originating session, workspace, and route can restore the pending Back destination.
+let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
+
+function descriptor(value: unknown) {
+  const response = value as { all_homes?: unknown; calendar?: unknown; session_id?: unknown } | null | undefined
+  if (typeof response?.session_id !== 'string' || !response.session_id) throw new Error('Calendar scope is missing its session.')
+  return {
+    value: homeCalendarViewportSchema.parse(response.all_homes),
+    capabilities: calendarCapabilitiesSchema.parse(response.calendar),
+    session_id: response.session_id,
+  }
+}
+
+export function AllHomesScreen({ host, documentPath, initialDocument, colorScheme, route }: Props) {
+  const [document, setDocument] = useState<ReturnType<typeof descriptor> & {
+    host: DashboardHost; path: string; revision: number
+  }>()
+  const [failure, setFailure] = useState<{ host: DashboardHost; path: string; revision: number; message: string }>()
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt(n => n + 1), [])
+  useEffect(() => host.subscribeRefresh(retry), [host, retry])
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const raw = initialDocument !== undefined && attempt === 0 ? initialDocument : await host.request(documentPath, 'GET', undefined, controller.signal)
+        const calendar = descriptor(raw)
+        if (!controller.signal.aborted) setDocument({ host, path: documentPath, revision: attempt, ...calendar })
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setFailure({ host, path: documentPath, revision: attempt, message: cause instanceof Error ? cause.message : String(cause) })
+        }
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [host, documentPath, attempt, initialDocument])
+  const error = failure?.host === host && failure.path === documentPath && failure.revision === attempt
+    ? failure.message : undefined
+  if (document?.host !== host || document.path !== documentPath) {
+    return error ? <View style={styles.notice}><Text accessibilityRole="alert">{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={retry}><Text>↻</Text></Pressable></View> : <ActivityIndicator />
+  }
+  const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])
+  const webRoute = Platform.OS === 'web' ? route : undefined
+  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities} revision={attempt}
+    refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
+}
+
+function Control({ label, icon: Icon, action, colors, size = 44, round = false, selected, disabled = false }: {
+  label: string; icon?: typeof ChevronLeft; action: () => void; colors: Colors; size?: number;
+  round?: boolean; selected?: boolean; disabled?: boolean
+}) {
+  const color = disabled ? colors.secondary : colors.text
+  return <Pressable accessibilityRole="button" accessibilityLabel={label}
+    accessibilityState={selected === undefined ? undefined : { selected }} disabled={disabled}
+    style={({ pressed }) => [styles.control, Icon && styles.iconControl, {
+      minHeight: size, minWidth: size, borderRadius: size / 2,
+      backgroundColor: pressed || round || selected ? colors.border : undefined,
+    }]} onPress={action}>
+    {Icon ? <Icon size={round ? 23 : 19} color={color} /> : <Text style={[styles.controlLabel, { color }]}>{label}</Text>}
+  </Pressable>
+}
+
+type RowProps = {
+  row: CalendarRow; columns: Column[]; bookings: ReadonlyMap<string, CalendarStay>; bars?: VisibleStay[]
+  labelInset: { arrival: Animated.AnimatedInterpolation<number>; continuing: Animated.AnimatedInterpolation<number> }
+  left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
+  offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end'> | null
+  press: (row: CalendarRow, day?: string, stay?: CalendarStay) => void
+  drag: (phase: 'start' | 'extend', row: CalendarRow, day: string) => void
+  keyDown: (event: GridKeyEvent, row: CalendarRow, day: string, stay?: CalendarStay) => void
+  blurStay: (bookingId: string) => void
+}
+type GridKeyEvent = Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]
+const nightId = (id: string, date: string) => 'night-' + id + '-' + date
+const homeKey = (row: CalendarRow) => row.home.product_id
+
+function NightValue({ value, minimum, strike, active, colors }: {
+  value: string; minimum?: string; strike: boolean; active: boolean; colors: Colors
+}) {
+  const textColor = active ? colors.background : colors.secondary
+  return <View style={styles.nightValue}>
+    {minimum && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
+      style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{minimum}</Text>}
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+      style={[styles.nightAmount, strike && styles.struckPrice, { color: textColor }]}>{value}</Text>
+  </View>
+}
+
+const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+  const { home, nights } = row
+  const picked = selected !== null
+  const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
+  const cells: React.ReactNode[] = []
+  for (const column of columns) {
+    const night = nights.get(column.date)
+    const booking = night?.booking_id ? bookings.get(night.booking_id) : undefined
+    if (stayCoversNight(booking, home.product_id, column.date)) {
+      cells.push(<View key={column.date} style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border }]}>
+        {column.today && <View style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+      </View>)
+      continue
+    }
+    const blocked = night?.closed || night?.available === false
+    const price = night?.priceLabel
+    const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== home.min_nights
+      ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
+    const blockedLabel = blocked ? (night?.closed ? labels.blocked : labels.held) : undefined
+    const value = night?.booking_id ? labels.held
+      : !night ? '…' : price?.visible ?? blockedLabel ?? labels.no_price
+    const active = selected !== null && column.date >= selected.start && column.date <= selected.end
+    cells.push(<Pressable key={column.date} nativeID={nightId(home.product_id, column.date)} testID={nightId(home.product_id, column.date)}
+      accessibilityRole="button" accessibilityLabel={[home.internal_name, column.label, minimum,
+        price?.spoken ?? value, price ? blockedLabel : undefined].filter(Boolean).join(', ')}
+      accessibilityState={{ selected: active, disabled: !night }}
+      disabled={!night} onPress={() => press(row, column.date)}
+      {...(Platform.OS === 'web' ? {
+        onKeyDown: (e: GridKeyEvent) => keyDown(e, row, column.date),
+        onPointerDown: ({ nativeEvent }) => {
+          if (nativeEvent.pointerType === 'mouse' && nativeEvent.button === 0) drag('start', row, column.date)
+        },
+        onPointerEnter: ({ nativeEvent }) => {
+          if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', row, column.date)
+        },
+      } : {})}
+      style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
+        backgroundColor: active ? colors.accent : colors.background }]}>
+      {!active && blocked && <View pointerEvents="none"
+        style={[StyleSheet.absoluteFill, styles.blockedTint, { backgroundColor: colors.secondary }]} />}
+      {!active && column.today && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+      <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} />
+    </Pressable>)
+  }
+  return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
+    <View style={[styles.cells, { left }]}>{cells}{bars?.map(bar => <ReservationBar key={bar.stay.booking_id}
+      bar={bar} height={rowHeight} inset={bar.left < cellWidth ? (bar.startsHere ? labelInset.arrival : labelInset.continuing) : undefined}
+      home={home.internal_name} reserved={labels.held} neutral={colors.secondary} neutralText={colors.background}
+      open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
+      onBlur={() => blurStay(bar.stay.booking_id)} />)}</View>
+    <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight - StyleSheet.hairlineWidth,
+      backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
+      <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
+        accessibilityHint={homeMinimum} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
+        <View style={[styles.cover, { backgroundColor: colors.border }]}>
+          {home.photos[0] && <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />}
+        </View>
+        <View style={styles.homeText}>
+          <Text numberOfLines={1} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
+        </View>
+      </Pressable>
+    </Animated.View>
+  </View>
+})
+
+function Calendar({ host, document, capabilities, scope, documentPath, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
+  host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; revision: number; refreshing: boolean;
+  scopeError?: string; retryScope: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string
+}) {
+  const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
+  const systemScheme = useColorScheme()
+  const colors = p.theme[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
+  const routeSearch = webRoute === undefined ? undefined : new URL(webRoute, host.apiBaseUrl).searchParams.get('q') ?? ''
+  const documentDay = webRoute === undefined ? undefined : new URL(documentPath, host.apiBaseUrl).searchParams.get('from')
+  const [restored] = useState(() => returnTo?.scope === scope
+    && (returnTo.documentPath === documentPath || returnTo.reveal && returnTo.reveal === documentDay)
+    && (returnTo.reveal || routeSearch === returnTo.routeSearch || routeSearch === returnTo.search.trim()) ? returnTo : undefined)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    if (restored && returnTo === restored && (!webRoute || !restored.reveal || restored.reveal === documentDay)) returnTo = undefined
+    return () => { mounted.current = false }
+  }, [documentDay, restored, webRoute])
+  const rowPosition = useRef(restored?.position.row)
+  const [search, setSearch] = useState(() => restored?.search ?? routeSearch ?? document.search ?? '')
+  const previousSearch = useRef(search)
+  const searchQuery = search.trim()
+  const [showSearch, setShowSearch] = useState(false)
+  const openingResult = useRef(false)
+  const committedSearch = useRef<{ to: string } | undefined>(undefined)
+  const observedSearch = useRef({ route: webRoute, query: routeSearch })
+  const [picker, setPicker] = useState<'month' | 'view'>()
+  const [pickerYear, setPickerYear] = useState(() => Number(document.today.slice(0, 4)))
+  const [selected, select] = useState<Selected | null>(restored?.selected ?? null)
+  const [actionError, setActionError] = useState('')
+  const [searchWriteError, setSearchWriteError] = useState<{ to: string; message: string }>()
+  useEffect(() => {
+    if (routeSearch === undefined || webRoute === observedSearch.current.route) return
+    const previous = observedSearch.current.query
+    observedSearch.current = { route: webRoute, query: routeSearch }
+    const wasLocal = committedSearch.current?.to === webRoute
+    committedSearch.current = undefined
+    setSearchWriteError(undefined)
+    if (!wasLocal && routeSearch !== previous) setSearch(routeSearch)
+  }, [routeSearch, webRoute])
+  useEffect(() => {
+    if (!webRoute || openingResult.current) return
+    const url = new URL(webRoute, host.apiBaseUrl)
+    if (!url.pathname.endsWith('/calendar') && !url.pathname.endsWith('/calendar/')) return
+    const reveal = restored?.reveal
+    if (!reveal && searchQuery === routeSearch) return
+    if (searchQuery) url.searchParams.set('q', searchQuery)
+    else url.searchParams.delete('q')
+    if (reveal) {
+      url.searchParams.delete('from')
+      url.searchParams.set('date', reveal)
+      url.searchParams.set('month', reveal.slice(0, 7))
+    }
+    const to = url.pathname + url.search + url.hash
+    if (to === webRoute || to === searchWriteError?.to) return
+    const timer = setTimeout(async () => {
+      if (openingResult.current || committedSearch.current) return
+      const write = { to }
+      committedSearch.current = write
+      try {
+        await host.openRoute({ to, presentation: 'page', replace: true })
+      } catch (cause) {
+        if (committedSearch.current === write) {
+          committedSearch.current = undefined
+          if (mounted.current && !openingResult.current) {
+            setSearchWriteError({ to, message: cause instanceof Error ? cause.message : String(cause) })
+          }
+        }
+      }
+    }, reveal ? 0 : 250)
+    return () => clearTimeout(timer)
+  }, [host, restored?.reveal, routeSearch, searchQuery, searchWriteError?.to, webRoute])
+  const [layout, setLayout] = useState({ width: 0, height: 0 })
+  const fontScale = useWindowDimensions().fontScale
+  const wide = layout.width >= 720 * Math.max(1, fontScale)
+  const cellWidth = Math.ceil(p.day_column_width * Math.max(1, fontScale))
+  const homeWidth = Math.min(p.home_column_width, Math.floor(layout.width * 0.48))
+  const bodyWidth = layout.width - homeWidth
+  const rowHeight = Math.ceil(p.row_height * Math.max(1, fontScale))
+  const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
+  // Empty track on either side lets the native scroller fling. It never determines API dates.
+  const runway = Math.max(31, dayCount * 3)
+  const [origin, setOrigin] = useState(() => addLocalDays(restored?.position.firstDay ?? viewport.anchor, -runway))
+  // Keep the exact position for Back. React only needs an update when a date enters or leaves the viewport.
+  const [column, setColumn] = useState(() => runway + (restored?.position.dayFraction ?? 0))
+  const liveColumn = useRef(column)
+  const [initialOffset] = useState(() => ({ x: column * cellWidth, y: 0 }))
+  const [offset] = useState(() => new Animated.Value(initialOffset.x))
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const list = useRef<FlatList<CalendarRow>>(null)
+  const alignedCellWidth = useRef<number | null>(null)
+  const setScroll = useCallback((next: React.ComponentRef<typeof ScrollView> | null) => {
+    if (!next) alignedCellWidth.current = null
+    scroll.current = next
+  }, [])
+  const pendingRow = useRef(restored?.position.row)
+  const listSize = useRef({ viewport: 0, content: 0 })
+  const dragStart = useRef<GridPosition | null>(null)
+  const dragged = useRef(false)
+  const setList = useCallback((next: FlatList<CalendarRow> | null) => {
+    if (!next && list.current) {
+      pendingRow.current ??= rowPosition.current
+      listSize.current = { viewport: 0, content: 0 }
+      dragStart.current = null
+      dragged.current = false
+    }
+    list.current = next
+  }, [])
+  const focused = useRef<GridPosition | undefined>(undefined)
+  const stayFocus = useRef<{ bookingId: string; date: string } | undefined>(undefined)
+  const selectionAnchor = useRef<GridPosition | undefined>(undefined)
+  const trackOrigin = useRef(origin)
+  const trackDays = runway * 2 + dayCount
+  const width = homeWidth + cellWidth * trackDays
+  const viewportColumns = bodyWidth / cellWidth
+  const first = Math.floor(column)
+  const count = Math.max(1, Math.ceil(column + viewportColumns) - first)
+  const firstDay = useMemo(() => addLocalDays(origin, first), [origin, first])
+  const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
+  const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
+  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, read, revision })
+  const rows = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase(host.language)
+    return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(host.language).includes(term)) : data.rows
+  }, [data.rows, search, host.language])
+  const selectedRows = selected ? data.rows.filter(row => selected.ids.includes(row.home.product_id) && row.night_editor) : []
+  const format = useMemo(() => ({
+    weekday: new Intl.DateTimeFormat(host.language, { weekday: 'short', timeZone: 'UTC' }),
+    monthBoundary: new Intl.DateTimeFormat(host.language, { month: 'short', timeZone: 'UTC' }),
+    day: new Intl.DateTimeFormat(host.language, { day: 'numeric', timeZone: 'UTC' }),
+    date: new Intl.DateTimeFormat(host.language, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }),
+    month: new Intl.DateTimeFormat(host.language, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    compactMonth: new Intl.DateTimeFormat(host.language, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    bookingDay: new Intl.DateTimeFormat(host.language, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
+    year: new Intl.DateTimeFormat(host.language, { year: 'numeric', timeZone: 'UTC' }),
+  }), [host.language])
+  const columns = useMemo(() => Array.from({ length: count }, (_, index) => {
+    const date = addLocalDays(firstDay, index)
+    const instant = new Date(date + 'T00:00:00Z')
+    return {
+      date, weekday: (date.endsWith('-01') ? format.monthBoundary : format.weekday).format(instant),
+      day: format.day.format(instant), label: format.date.format(instant), today: date === document.today,
+    }
+  }), [firstDay, count, format, document.today])
+  const left = homeWidth + first * cellWidth
+  const bars = useMemo(() => staysInView(data.bookings, columns, cellWidth), [data.bookings, columns, cellWidth])
+  const labelInset = useMemo(() => {
+    // Follow the pinned home edge on the UI thread while the bar itself scrolls with its dates.
+    const translate = (start: number) => offset.interpolate({
+      inputRange: [first * cellWidth + start, (first + 1) * cellWidth], outputRange: [0, cellWidth - start], extrapolate: 'clamp',
+    })
+    return { continuing: translate(0), arrival: translate(cellWidth / 3 + 2) }
+  }, [cellWidth, first, offset])
+
+  const jump = useCallback((day: string, fraction = 0) => {
+    liveColumn.current = runway + fraction
+    trackOrigin.current = addLocalDays(day, -runway)
+    setOrigin(trackOrigin.current)
+    setColumn(liveColumn.current)
+    alignedCellWidth.current = scroll.current ? cellWidth : null
+    if (scroll.current) {
+      const x = liveColumn.current * cellWidth
+      scroll.current.scrollTo({ x, animated: false })
+      offset.setValue(x)
+    }
+  }, [runway, cellWidth, offset])
+  function align() {
+    if (alignedCellWidth.current === cellWidth || !scroll.current) return
+    alignedCellWidth.current = cellWidth
+    const x = liveColumn.current * cellWidth
+    scroll.current.scrollTo({ x, animated: false })
+    offset.setValue(x)
+  }
+  const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
+    useNativeDriver: Platform.OS !== 'web',
+    listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (alignedCellWidth.current !== cellWidth) return
+      const next = Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth
+      const index = Math.floor(next)
+      if (Platform.OS === 'web' && (index === 0 || index + dayCount >= trackDays)) {
+        jump(addLocalDays(trackOrigin.current, index), next - index)
+        return
+      }
+      const previous = liveColumn.current
+      liveColumn.current = next
+      if (Math.floor(previous) !== index || Math.ceil(previous + viewportColumns) !== Math.ceil(next + viewportColumns)) setColumn(next)
+    },
+  }), [cellWidth, dayCount, offset, jump, trackDays, viewportColumns])
+  function settle(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (alignedCellWidth.current !== cellWidth) return
+    const next = Math.max(0, event.nativeEvent.contentOffset.x) / cellWidth
+    const index = Math.floor(next)
+    if (index < dayCount || index + 2 * dayCount > trackDays) jump(addLocalDays(trackOrigin.current, index), next - index)
+  }
+  const rememberRow = useCallback((offset: number, maxOffset: number) => {
+    const y = Math.min(maxOffset, Math.max(0, offset))
+    const index = Math.floor(y / rowHeight)
+    const home = rows[index]?.home.product_id
+    rowPosition.current = home ? { home, fraction: y / rowHeight - index, atEnd: maxOffset > 0 && maxOffset - y <= 1 } : undefined
+  }, [rows, rowHeight])
+  const onRowScroll = useCallback(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentSize, contentOffset } = nativeEvent
+    // A resize can issue scroll events before the new list layout is measured.
+    if (pendingRow.current || layoutMeasurement.height <= 0 || Math.abs(layoutMeasurement.height - listSize.current.viewport) > 1) return
+    rememberRow(contentOffset.y, Math.max(0, contentSize.height - layoutMeasurement.height))
+  }, [rememberRow])
+  const restoreRow = useCallback(() => {
+    const anchor = pendingRow.current
+    const { viewport, content } = listSize.current
+    if (!anchor || !list.current || viewport <= 0 || content <= 0) return
+    const index = rows.findIndex(row => row.home.product_id === anchor.home)
+    pendingRow.current = undefined
+    const maxOffset = Math.max(0, content - viewport)
+    // Keep the last homes in view when the selection footer changes the viewport height.
+    const y = index < 0 ? 0 : anchor.atEnd ? maxOffset : Math.min(maxOffset, (index + anchor.fraction) * rowHeight)
+    list.current.scrollToOffset({ offset: y, animated: false })
+    rememberRow(y, maxOffset)
+  }, [rememberRow, rows, rowHeight])
+  const resizeRows = useCallback((axis: 'viewport' | 'content', size: number) => {
+    const measurement = listSize.current
+    if (size <= 0 || measurement[axis] === size) return
+    if (axis === 'viewport' && measurement.viewport > 0 && !pendingRow.current) pendingRow.current = rowPosition.current
+    measurement[axis] = size
+    restoreRow()
+  }, [restoreRow])
+  const open = useCallback(async (to: string, query?: Record<string, string>, reveal?: GridPosition) => {
+    if (reveal && openingResult.current) return
+    if (reveal) openingResult.current = true
+    const index = Math.floor(liveColumn.current)
+    const position: Position = reveal ? {
+      firstDay: reveal.date, dayFraction: 0, row: { home: reveal.home, fraction: 0, atEnd: false },
+    } : {
+      firstDay: addLocalDays(trackOrigin.current, index), dayFraction: liveColumn.current - index, row: pendingRow.current ?? rowPosition.current,
+    }
+    const saved = { scope, documentPath, position, selected: reveal ? null : selected, search: reveal ? '' : search, routeSearch, reveal: reveal?.date }
+    returnTo = saved
+    setActionError('')
+    try {
+      const url = new URL(to, host.apiBaseUrl)
+      for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value)
+      await host.openRoute({ to: url.pathname + url.search, presentation: 'page' })
+      if (reveal && Platform.OS !== 'web' && mounted.current) {
+        previousSearch.current = ''
+        pendingRow.current = rowPosition.current = position.row
+        setSearch('')
+        setShowSearch(false)
+        select(null)
+        jump(reveal.date)
+      }
+    } catch (cause) {
+      if (returnTo === saved) returnTo = undefined
+      if (mounted.current) setActionError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (reveal) openingResult.current = false
+    }
+  }, [documentPath, host, jump, routeSearch, scope, search, selected])
+  const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
+    const first = rows.findIndex(row => row.home.product_id === anchor.home)
+    const last = rows.findIndex(row => row.home.product_id === target.home)
+    if (first < 0 || last < 0) return false
+    const group = rows.slice(Math.min(first, last), Math.max(first, last) + 1)
+    if (group.some(row => !row.night_editor)) return false
+    const [start, end] = anchor.date < target.date ? [anchor.date, target.date] : [target.date, anchor.date]
+    select({ ids: group.map(row => row.home.product_id), start, end })
+    return true
+  }, [rows])
+  const drag = useCallback((phase: 'start' | 'extend', row: CalendarRow, day: string) => {
+    const target = { home: row.home.product_id, date: day }
+    if (phase === 'start') {
+      dragged.current = false
+      dragStart.current = row.night_editor && !row.nights.get(day)?.booking_id ? target : null
+      return
+    }
+    const anchor = dragStart.current
+    if (!anchor || (anchor.date === day && anchor.home === target.home)) return
+    if (selectRange(anchor, target)) dragged.current = true
+  }, [selectRange])
+  const press = useCallback((row: CalendarRow, day?: string, stay?: CalendarStay) => {
+    selectionAnchor.current = undefined
+    const id = row.home.product_id
+    if (!day) {
+      if (!selected || !row.night_editor) { void open(row.to); return }
+      const ids = selected.ids.includes(id) ? selected.ids.filter(entry => entry !== id) : [...selected.ids, id]
+      select(ids.length ? { ...selected, ids } : null)
+      return
+    }
+    if (stay) {
+      if (stay.to) void open(stay.to)
+      else void open(row.to, { date: day })
+      return
+    }
+    if (dragged.current) { dragged.current = false; return }
+    const night = row.nights.get(day)
+    if (!night) return
+    if (!row.night_editor || night.booking_id || !night.available && !night.closed) { void open(row.to, { date: day }); return }
+    if (selected?.ids.includes(id)) {
+      select({ ...selected, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
+    } else select({ ids: [id], start: day, end: day })
+  }, [open, selected])
+  const focusCell = useCallback(() => {
+    const target = focused.current
+    if (!target || !window || target.date < window.from || target.date >= window.to) return
+    const row = rows.find(entry => entry.home.product_id === target.home)
+    const night = row?.nights.get(target.date)
+    if (!night) return
+    const stay = night.booking_id ? data.bookings.get(night.booking_id) : undefined
+    const bookingId = stayCoversNight(stay, target.home, target.date) ? stay.booking_id : undefined
+    const id = bookingId ? 'stay-' + bookingId : nightId(target.home, target.date)
+    const element = globalThis.document?.getElementById(id)
+    element?.focus({ preventScroll: true })
+    if (element && element === globalThis.document?.activeElement) {
+      stayFocus.current = bookingId ? { bookingId, date: target.date } : undefined
+      focused.current = undefined
+    }
+  }, [data.bookings, rows, window])
+  useEffect(() => { focusCell() }, [focusCell])
+  const blurStay = useCallback((bookingId: string) => {
+    if (stayFocus.current?.bookingId === bookingId) stayFocus.current = undefined
+  }, [])
+  const keyDown = useCallback((event: GridKeyEvent, row: CalendarRow, day: string, stay?: CalendarStay) => {
+    const { key, shiftKey } = event.nativeEvent
+    if (!shiftKey || key === 'Escape' || key === 'Tab') selectionAnchor.current = undefined
+    if (key === 'Tab' || key === 'Escape') focused.current = undefined
+    if (key === 'Escape') { select(null); return }
+    const directions: Record<string, [number, number]> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }
+    const direction = directions[key]
+    if (!direction) return
+    event.preventDefault()
+    const index = Math.max(0, Math.min(rows.length - 1, rows.indexOf(row) + direction[0]))
+    const next = rows[index]!
+    const reservationFocus = stayFocus.current
+    const currentDate = reservationFocus && reservationFocus.bookingId === stay?.booking_id ? reservationFocus.date : day
+    let date = currentDate
+    if (direction[1]) date = stay && direction[1] > 0 ? stay.check_out_date : addLocalDays(day, direction[1])
+    const target = { home: next.home.product_id, date }
+    if (shiftKey) {
+      const anchor = selectionAnchor.current ?? { home: row.home.product_id, date: currentDate }
+      if (selectRange(anchor, target)) selectionAnchor.current = anchor
+    }
+    focused.current = target
+    if (window && (date < window.from || date >= window.to)) jump(date)
+    if (direction[0]) list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
+    requestAnimationFrame(focusCell)
+  }, [focusCell, jump, rows, selectRange, window])
+  const rowLayout = useCallback((_: ArrayLike<CalendarRow> | null | undefined, index: number) =>
+    ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight])
+  const updateRows = useCallback((_: number, height: number) => {
+    resizeRows('content', height)
+    focusCell()
+  }, [resizeRows, focusCell])
+  const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
+    <HomeRow row={item} columns={columns} bookings={data.bookings} bars={bars.get(item.home.product_id)} labelInset={labelInset} left={left}
+      homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
+      offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
+      press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
+  ), [columns, data.bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
+  const monthDate = new Date(firstDay + 'T00:00:00Z')
+  const controlSize = p.filter_control_height
+  const modes: Array<{ id: ModeID; label: string }> = [
+    ...capabilities.modes,
+    ...(Platform.OS === 'android' && capabilities.has_places ? [{ id: 'places' as const, label: labels.places }] : []),
+  ]
+  const hasViewPicker = Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
+  const addStay = !refreshing && document.add_stay_to
+  const searchingBookings = Boolean(searchQuery && !refreshing)
+  const bookingOnly = searchingBookings && !rows.length
+  const updateSearch = (text: string) => {
+    if (text.trim() !== searchQuery) setSearchWriteError(undefined)
+    setSearch(text)
+  }
+  const finishDrag = () => { dragStart.current = null }
+  useEffect(() => {
+    if (previousSearch.current === search) return
+    previousSearch.current = search
+    focused.current = undefined
+    selectionAnchor.current = undefined
+    rowPosition.current = pendingRow.current = undefined
+    list.current?.scrollToOffset({ offset: 0, animated: false })
+  }, [search])
+  const searchField = <View style={[styles.searchField, wide && styles.wideSearch, {
+    minHeight: controlSize, borderColor: colors.border, backgroundColor: colors.card,
+  }]}>
+    <Search size={16} color={colors.secondary} />
+    <TextInput value={search} onChangeText={updateSearch} autoFocus={!wide && showSearch}
+      autoCapitalize="none" returnKeyType="search" maxLength={200}
+      placeholder={bookingSearch.label} accessibilityLabel={bookingSearch.label} placeholderTextColor={colors.secondary}
+      style={[styles.searchInput, { color: colors.text }]} />
+    {(!wide || search.length > 0) && <Control label={labels.close} icon={X} colors={colors} size={controlSize}
+      action={() => { updateSearch(''); setShowSearch(false) }} />}
+  </View>
+  const dismissPicker = () => setPicker(undefined)
+  function pickDate(day: string) {
+    dismissPicker()
+    jump(day)
+  }
+  async function pickMode(mode: ModeID) {
+    dismissPicker()
+    if (refreshing || mode === 'all_homes' || !host.selectCalendarMode) return
+    setActionError('')
+    try {
+      await host.selectCalendarMode(mode, firstDay)
+    } catch (cause) {
+      if (mounted.current) setActionError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+  const monthPickerStart = String(pickerYear).padStart(4, '0')
+  const dateControls = <View style={styles.dateControls}>
+    <Control label={labels.previous} icon={ChevronLeft} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, -dayCount))} />
+    <Control label={labels.today} colors={colors} size={controlSize} action={() => pickDate(document.today)} />
+    <Control label={labels.next} icon={ChevronRight} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, dayCount))} />
+  </View>
+  return <View style={[styles.screen, { backgroundColor: colors.background }]}
+    onPointerDown={() => { focused.current = undefined; selectionAnchor.current = undefined }}
+    onPointerUp={finishDrag} onPointerCancel={finishDrag} onPointerLeave={finishDrag}>
+    <View style={styles.header}>
+      {!wide && (showSearch || search.length > 0) ? searchField :
+        <View style={styles.headerLine}>
+          <View style={styles.period}>
+            <Pressable accessibilityRole="button" accessibilityLabel={format.month.format(monthDate)}
+              accessibilityState={{ expanded: picker === 'month' }} style={[styles.monthButton, { minHeight: controlSize }]}
+              onPress={() => { setPickerYear(monthDate.getUTCFullYear()); setPicker('month') }}>
+              <Text numberOfLines={1} style={[styles.month, { color: colors.text }]}>
+                {(wide ? format.month : format.compactMonth).format(monthDate)}
+              </Text>
+              <ChevronDown size={16} color={colors.text} />
+            </Pressable>
+            {wide && dateControls}
+          </View>
+          <View style={[styles.headerActions, !wide && styles.compactActions]}>
+            {hasViewPicker && <Control round label={labels.view} icon={List} colors={colors} size={controlSize}
+              disabled={refreshing} action={() => setPicker('view')} />}
+            {wide && addStay && <Control label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
+            {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
+            {wide ? searchField : <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} action={() => setShowSearch(true)} />}
+          </View>
+        </View>
+      }
+    </View>
+    {picker && <Modal visible transparent animationType="fade" presentationStyle="overFullScreen"
+      accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>
+      <View style={styles.pickerBackdrop}>
+        <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={dismissPicker} style={StyleSheet.absoluteFill} />
+        <View accessibilityViewIsModal onAccessibilityEscape={dismissPicker} style={[styles.picker, { backgroundColor: colors.card }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pickerContent}>
+            <View style={styles.pickerHeading}>
+              <Text accessibilityRole="header" style={[styles.month, { color: colors.text }]}>{picker === 'month' ? labels.month : labels.view}</Text>
+              <Control label={labels.close} icon={X} colors={colors} size={controlSize} action={dismissPicker} />
+            </View>
+            {picker === 'month' ? <>
+              <View style={styles.pickerHeading}>
+                <Control label={labels.previous_year} icon={ChevronLeft} colors={colors} disabled={pickerYear <= 2} action={() => setPickerYear(year => year - 1)} />
+                <Text style={[styles.month, { color: colors.text }]}>
+                  {format.year.format(new Date(monthPickerStart + '-01-01T00:00:00Z'))}
+                </Text>
+                <Control label={labels.next_year} icon={ChevronRight} colors={colors} disabled={pickerYear >= 9998} action={() => setPickerYear(year => year + 1)} />
+              </View>
+              <View style={styles.pickerMonths}>
+                {Array.from({ length: 12 }, (_, index) => {
+                  const day = monthPickerStart + '-' + String(index + 1).padStart(2, '0') + '-01'
+                  const date = new Date(day + 'T00:00:00Z')
+                  const active = firstDay.slice(0, 7) === day.slice(0, 7)
+                  return <View key={day} style={styles.pickerMonth}>
+                    <Control label={format.monthBoundary.format(date)} colors={colors} size={controlSize} selected={active} action={() => pickDate(day)} />
+                  </View>
+                })}
+              </View>
+              {dateControls}
+            </> : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize} disabled={refreshing}
+              selected={mode.id === 'all_homes'} action={() => { void pickMode(mode.id) }} />)}
+            {!wide && addStay && (picker === 'view' || !hasViewPicker) && <Control label={labels.add_stay} colors={colors}
+              size={controlSize} action={() => { dismissPicker(); void open(addStay) }} />}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>}
+    {(scopeError || data.error || actionError || searchWriteError) && <View style={styles.notice}>
+      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError || searchWriteError?.message}</Text>
+      {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError ? retryScope : data.reload} />}
+    </View>}
+    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, host.language, revision, searchQuery])}
+      query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
+      fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
+      open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
+    <View style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
+      if (box.width !== layout.width || box.height !== layout.height) {
+        setColumn(liveColumn.current)
+        setLayout({ width: box.width, height: box.height })
+      }
+    }}>
+      {layout.width > 0 && layout.height > 0 && <Animated.ScrollView ref={setScroll} testID="all-homes-date-scroll" horizontal directionalLockEnabled nestedScrollEnabled
+        style={styles.screen} scrollEventThrottle={16} showsHorizontalScrollIndicator={false}
+        contentOffset={initialOffset} onContentSizeChange={align}
+        onScroll={onScroll}
+        onMomentumScrollEnd={settle} onScrollEndDrag={settle}>
+        <View style={{ width, height: layout.height }}>
+          <View style={[styles.dateHeader, {
+            height: Math.ceil(p.day_header_height * Math.max(1, fontScale)), borderColor: colors.border,
+            borderTopWidth: wide ? StyleSheet.hairlineWidth : 0,
+          }]}>
+            <View style={[styles.cells, styles.dateColumns, { left }]}>
+              {columns.map(col => {
+                return <View key={col.date} accessible accessibilityLabel={col.today ? col.label + ', ' + labels.today : col.label}
+                  style={[styles.day, { width: cellWidth, borderColor: colors.border }]}>
+                  {col.today && <View style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+                  <Text numberOfLines={1} style={[styles.weekday, { color: colors.secondary }]}>{col.weekday}</Text>
+                  <Text numberOfLines={1} style={[styles.dayNumber, { color: colors.text }]}>{col.day}</Text>
+                </View>
+              })}
+            </View>
+            <Animated.View accessible accessibilityLabel={p.title} style={[styles.pinned, {
+              width: homeWidth, backgroundColor: colors.background, transform: [{ translateX: offset }],
+            }]} />
+          </View>
+          {rows.length > 0 && <FlatList ref={setList} data={rows} testID="all-homes-grid" nestedScrollEnabled
+            getItemLayout={rowLayout}
+            initialNumToRender={Math.max(1, Math.ceil(layout.height / rowHeight))}
+            windowSize={3} keyExtractor={homeKey} onScroll={onRowScroll} scrollEventThrottle={16}
+            onLayout={({ nativeEvent: { layout: box } }) => resizeRows('viewport', box.height)}
+            onContentSizeChange={updateRows} renderItem={renderRow}
+          />}
+        </View>
+      </Animated.ScrollView>}
+      {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
+        {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} /> : <Text style={{color: colors.secondary}}>{labels.empty}</Text>}
+        {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
+      </View>}
+    </View>
+    {selected && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+      <Text style={{color: colors.text}}>{selected.start} – {selected.end}</Text>
+      <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length} action={() => {
+        const first = selectedRows[0]!
+        void open(first.night_editor!.to, { date: selected.start, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
+      }} />
+      <Control label={labels.cancel} colors={colors} action={() => { selectionAnchor.current = undefined; select(null) }} />
+    </View>}
+  </View>
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, minHeight: 0, minWidth: 0 },
+  collapsedCalendar: { height: 0, overflow: 'hidden' },
+  toolbar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', paddingHorizontal: 8, gap: 4 },
+  header: { paddingHorizontal: 16, paddingVertical: 8 },
+  headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  period: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 8 },
+  headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0 },
+  compactActions: { gap: 20 },
+  dateControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  control: { paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+  iconControl: { paddingHorizontal: 0 },
+  controlLabel: { fontSize: 14, fontWeight: '500' },
+  monthButton: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  month: { flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 17 },
+  searchField: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  wideSearch: { width: 240, marginRight: 4 },
+  searchInput: { flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', paddingRight: 12, fontSize: 14 },
+  dateHeader: { borderBottomWidth: StyleSheet.hairlineWidth },
+  dateColumns: { alignItems: 'stretch' },
+  day: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderLeftWidth: StyleSheet.hairlineWidth },
+  weekday: { fontSize: 11 },
+  dayNumber: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  todayTint: { opacity: 0.14 },
+  pickerBackdrop: {
+    flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16,
+    backgroundColor: 'rgba(16,21,39,0.34)',
+  },
+  picker: { width: '100%', maxWidth: 360, maxHeight: '90%', borderRadius: 20, overflow: 'hidden' },
+  pickerContent: { padding: 12, gap: 8 },
+  pickerHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 8 },
+  pickerMonths: { flexDirection: 'row', flexWrap: 'wrap' },
+  pickerMonth: { width: '33.333%', padding: 2 },
+  cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
+  pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
+  home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8 },
+  cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden' },
+  coverImage: { width: '100%', height: '100%' },
+  homeText: { flex: 1, minWidth: 0 },
+  homeName: { fontSize: 15, fontWeight: '600' },
+  homeMinimum: { fontSize: 12 },
+  night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
+  blockedTint: { opacity: 0.12 },
+  nightValue: { paddingHorizontal: 2 },
+  nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
+  nightMinimum: { fontSize: 11, fontWeight: '600' },
+  struckPrice: { textDecorationLine: 'line-through' },
+  overlay: { position: 'absolute', top: 64, left: 0, right: 0, alignItems: 'center' },
+  notice: { alignItems: 'center', justifyContent: 'center', padding: 8 },
+})

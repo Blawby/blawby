@@ -23,7 +23,7 @@
       </div>
       <img v-if="featuredMedia?.public_url" :src="featuredMedia.public_url" :alt="featuredMedia.alt_text ?? ''" width="300" height="370" loading="lazy" class="max-h-[160px] object-contain lg:max-h-[370px]">
       <!-- A collage: the first picture large beside the words, the rest in a staggered row across the section beneath. -->
-      <img v-else-if="collage.length" :src="collage[0]!.public_url!" :alt="collage[0]!.alt_text ?? ''" width="800" height="600" loading="lazy" class="aspect-[4/3] w-full max-w-xl rounded-2xl object-cover lg:max-w-none lg:basis-1/2">
+      <img v-else-if="collage.length" :src="collage[0]!.public_url!" :alt="collage[0]!.alt_text ?? ''" width="800" height="600" loading="lazy" class="aspect-[4/3] w-full max-w-xl shrink-0 rounded-2xl object-cover lg:w-[45%] lg:max-w-none">
     </div>
     <div v-if="!featuredMedia?.public_url && collage.length > 1" class="tenant-container relative mt-10 grid grid-cols-12 items-start gap-4 lg:gap-6">
       <img

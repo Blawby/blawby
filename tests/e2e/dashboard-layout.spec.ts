@@ -252,6 +252,22 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     await expect(nightInCabin63(addLocalDays(lastNight, -1))).toBeFocused()
     await page.keyboard.press('Shift+ArrowLeft')
     await expect(page.getByText(`${addLocalDays(lastNight, -2)} – ${lastNight}`, { exact: true })).toBeVisible()
+
+    const niran = opening.payload.bookings.find(stay => stay.product_id === tenant.products['cabin-02']?.id && stay.guest_name === 'Niran Chai')
+    if (!niran) throw new Error('The signed calendar did not include the overlapping Cabin 02 stay')
+    const listBookings = async (selection: Record<string, string>): Promise<Array<{ booking_id: string; product_id: string }>> => {
+      const response = await page.request.get('/api/dashboard/bookings', { params: {
+        org: tenant.slug, unit: 'nights', from: june.check_in_date, to: june.check_out_date, ...selection,
+      } })
+      expect(response.status()).toBe(200)
+      return (await response.json()).bookings
+    }
+    const singleHome = await listBookings({ product_id: cabin.id })
+    expect(singleHome).toHaveLength(1)
+    expect(singleHome[0]).toMatchObject({ booking_id: june.booking_id, product_id: cabin.id })
+    expect(await listBookings({ product_ids: JSON.stringify([cabin.id]) })).toEqual(singleHome)
+    const bothHomes = await listBookings({ product_ids: JSON.stringify([cabin.id, niran.product_id]) })
+    expect(bothHomes.map(stay => stay.booking_id).sort()).toEqual([june.booking_id, niran.booking_id].sort())
     expect(errors).toEqual([])
   } finally {
     await testInfo.attach('calendar-viewport-reads.json', {

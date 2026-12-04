@@ -89,7 +89,6 @@ function Control({ label, icon: Icon, action, colors, size = 44, round = false, 
 
 type RowProps = {
   row: CalendarRow; columns: Column[]; bookings: ReadonlyMap<string, CalendarStay>; bars?: VisibleStay[]
-  labelInset: { arrival: Animated.AnimatedInterpolation<number>; continuing: Animated.AnimatedInterpolation<number> }
   left: number; homeWidth: number; cellWidth: number; rowHeight: number; trackWidth: number
   offset: Animated.Value; colors: Colors; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end'> | null
   press: (row: CalendarRow, day?: string, stay?: CalendarStay) => void
@@ -113,58 +112,64 @@ function NightValue({ value, minimum, strike, active, colors }: {
   </View>
 }
 
-const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+type NightProps = Pick<RowProps, 'row' | 'bookings' | 'cellWidth' | 'rowHeight' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
+  date: string; label: string; today: boolean; active: boolean
+}
+// A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
+const NightCell = memo(function NightCell({ row, bookings, date, label, today, active, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
+  const night = nights.get(date)
+  const booking = night?.booking_id ? bookings.get(night.booking_id) : undefined
+  if (stayCoversNight(booking, home.product_id, date)) {
+    return <View style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border }]}>
+      {today && <View style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+    </View>
+  }
+  const blocked = night?.closed || night?.available === false
+  const price = night?.priceLabel
+  const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== home.min_nights
+    ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
+  const blockedLabel = blocked ? (night?.closed ? labels.blocked : labels.held) : undefined
+  const value = night?.booking_id ? labels.held
+    : !night ? '…' : price?.visible ?? blockedLabel ?? labels.no_price
+  return <Pressable nativeID={nightId(home.product_id, date)} testID={nightId(home.product_id, date)}
+    accessibilityRole="button" accessibilityLabel={[home.internal_name, label, minimum,
+      price?.spoken ?? value, price ? blockedLabel : undefined].filter(Boolean).join(', ')}
+    accessibilityState={{ selected: active, disabled: !night }}
+    disabled={!night} onPress={() => press(row, date)}
+    {...(Platform.OS === 'web' ? {
+      onKeyDown: (e: GridKeyEvent) => keyDown(e, row, date),
+      onPointerDown: ({ nativeEvent }) => {
+        if (nativeEvent.pointerType === 'mouse' && nativeEvent.button === 0) drag('start', row, date)
+      },
+      onPointerEnter: ({ nativeEvent }) => {
+        if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', row, date)
+      },
+    } : {})}
+    style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
+      backgroundColor: active ? colors.accent : colors.background }]}>
+    {!active && blocked && <View pointerEvents="none"
+      style={[StyleSheet.absoluteFill, styles.blockedTint, { backgroundColor: colors.secondary }]} />}
+    {!active && today && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+    <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} />
+  </Pressable>
+})
+
+const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, homeWidth, cellWidth, rowHeight, trackWidth, offset, colors, labels, selected, press, drag, keyDown, blurStay }: RowProps) {
+  const { home } = row
   const picked = selected !== null
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
-  const cells: React.ReactNode[] = []
-  for (const column of columns) {
-    const night = nights.get(column.date)
-    const booking = night?.booking_id ? bookings.get(night.booking_id) : undefined
-    if (stayCoversNight(booking, home.product_id, column.date)) {
-      cells.push(<View key={column.date} style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border }]}>
-        {column.today && <View style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
-      </View>)
-      continue
-    }
-    const blocked = night?.closed || night?.available === false
-    const price = night?.priceLabel
-    const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== home.min_nights
-      ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
-    const blockedLabel = blocked ? (night?.closed ? labels.blocked : labels.held) : undefined
-    const value = night?.booking_id ? labels.held
-      : !night ? '…' : price?.visible ?? blockedLabel ?? labels.no_price
-    const active = selected !== null && column.date >= selected.start && column.date <= selected.end
-    cells.push(<Pressable key={column.date} nativeID={nightId(home.product_id, column.date)} testID={nightId(home.product_id, column.date)}
-      accessibilityRole="button" accessibilityLabel={[home.internal_name, column.label, minimum,
-        price?.spoken ?? value, price ? blockedLabel : undefined].filter(Boolean).join(', ')}
-      accessibilityState={{ selected: active, disabled: !night }}
-      disabled={!night} onPress={() => press(row, column.date)}
-      {...(Platform.OS === 'web' ? {
-        onKeyDown: (e: GridKeyEvent) => keyDown(e, row, column.date),
-        onPointerDown: ({ nativeEvent }) => {
-          if (nativeEvent.pointerType === 'mouse' && nativeEvent.button === 0) drag('start', row, column.date)
-        },
-        onPointerEnter: ({ nativeEvent }) => {
-          if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', row, column.date)
-        },
-      } : {})}
-      style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
-        backgroundColor: active ? colors.accent : colors.background }]}>
-      {!active && blocked && <View pointerEvents="none"
-        style={[StyleSheet.absoluteFill, styles.blockedTint, { backgroundColor: colors.secondary }]} />}
-      {!active && column.today && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
-      <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} />
-    </Pressable>)
-  }
+  const cells = columns.map(column => <NightCell key={column.date} row={row} bookings={bookings} date={column.date} label={column.label}
+    today={column.today} active={selected !== null && column.date >= selected.start && column.date <= selected.end}
+    cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.map(bar => <ReservationBar key={bar.stay.booking_id}
-      bar={bar} height={rowHeight} inset={bar.left < cellWidth ? (bar.startsHere ? labelInset.arrival : labelInset.continuing) : undefined}
+      bar={bar} height={rowHeight} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
       home={home.internal_name} reserved={labels.held} neutral={colors.secondary} neutralText={colors.background}
       open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
       onBlur={() => blurStay(bar.stay.booking_id)} />)}</View>
-    <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight - StyleSheet.hairlineWidth,
-      backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
+    <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
+      borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
       <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={homeMinimum} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
         <View style={[styles.cover, { backgroundColor: colors.border }]}>
@@ -298,8 +303,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
   const count = Math.max(1, Math.ceil(column + viewportColumns) - first)
   const firstDay = useMemo(() => addLocalDays(origin, first), [origin, first])
   const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
+  // After the visible dates, read a page beyond each side so nights are loaded before they scroll into view.
+  const page = Math.floor(first / dayCount) * dayCount
+  const readWindow = useMemo(() => ({ from: addLocalDays(origin, page - dayCount), to: addLocalDays(origin, page + 3 * dayCount) }),
+    [origin, page, dayCount])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
-  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, read, revision })
+  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: readWindow, read, revision })
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
     return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
@@ -325,13 +334,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
   }), [firstDay, count, format, document.today])
   const left = homeWidth + first * cellWidth
   const bars = useMemo(() => staysInView(data.bookings, columns, cellWidth), [data.bookings, columns, cellWidth])
-  const labelInset = useMemo(() => {
-    // Follow the pinned home edge on the UI thread while the bar itself scrolls with its dates.
-    const translate = (start: number) => offset.interpolate({
-      inputRange: [first * cellWidth + start, (first + 1) * cellWidth], outputRange: [0, cellWidth - start], extrapolate: 'clamp',
-    })
-    return { continuing: translate(0), arrival: translate(cellWidth / 3 + 2) }
-  }, [cellWidth, first, offset])
 
   const jump = useCallback((day: string, fraction = 0) => {
     liveColumn.current = runway + fraction
@@ -478,8 +480,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       select({ ...selected, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
     } else select({ ids: [id], start: day, end: day })
   }, [open, selected])
+  // Keyboard handlers read the current dates, so scrolling does not change the props of every cell.
+  const visibleWindow = useRef(window)
+  visibleWindow.current = window
   const focusCell = useCallback(() => {
     const target = focused.current
+    const window = visibleWindow.current
     if (!target || !window || target.date < window.from || target.date >= window.to) return
     const row = rows.find(entry => entry.home.product_id === target.home)
     const night = row?.nights.get(target.date)
@@ -493,8 +499,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       stayFocus.current = bookingId ? { bookingId, date: target.date } : undefined
       focused.current = undefined
     }
-  }, [data.bookings, rows, window])
-  useEffect(() => { focusCell() }, [focusCell])
+  }, [data.bookings, rows])
+  useEffect(() => { focusCell() }, [focusCell, window])
   const blurStay = useCallback((bookingId: string) => {
     if (stayFocus.current?.bookingId === bookingId) stayFocus.current = undefined
   }, [])
@@ -519,10 +525,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       if (selectRange(anchor, target)) selectionAnchor.current = anchor
     }
     focused.current = target
+    const window = visibleWindow.current
     if (window && (date < window.from || date >= window.to)) jump(date)
     if (direction[0]) list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
     requestAnimationFrame(focusCell)
-  }, [focusCell, jump, rows, selectRange, window])
+  }, [focusCell, jump, rows, selectRange])
   const rowLayout = useCallback((_: ArrayLike<CalendarRow> | null | undefined, index: number) =>
     ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight])
   const updateRows = useCallback((_: number, height: number) => {
@@ -530,11 +537,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     focusCell()
   }, [resizeRows, focusCell])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
-    <HomeRow row={item} columns={columns} bookings={data.bookings} bars={bars.get(item.home.product_id)} labelInset={labelInset} left={left}
+    <HomeRow row={item} columns={columns} bookings={data.bookings} bars={bars.get(item.home.product_id)} left={left}
       homeWidth={homeWidth} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
       offset={offset} colors={colors} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [columns, data.bookings, bars, labelInset, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
+  ), [columns, data.bookings, bars, left, homeWidth, cellWidth, rowHeight, width, offset, colors, labels, selected, press, drag, keyDown, blurStay])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const modes: Array<{ id: ModeID; label: string }> = [

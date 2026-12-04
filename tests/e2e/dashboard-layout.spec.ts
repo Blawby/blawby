@@ -182,6 +182,14 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     return { from, to, days, payload }
   }
 
+  const requested: Array<{ from: string; to: string }> = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights') {
+      requested.push({ from: url.searchParams.get('from') ?? '', to: url.searchParams.get('to') ?? '' })
+    }
+  })
+
   await page.setViewportSize(WIDE)
   const horizontal = page.getByTestId('all-homes-date-scroll')
   const vertical = page.getByTestId('all-homes-grid')
@@ -215,14 +223,18 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     expect(original).toBeGreaterThan(0)
+    // After the visible dates, one page beyond each side is read before it scrolls into view.
+    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
     const startX = await horizontal.evaluate(element => element.scrollLeft)
+    const requestsBeforeScroll = requested.length
     await measureFrames('horizontal', async () => {
-      const [nextResponse] = await Promise.all([page.waitForResponse(isInventory), page.mouse.wheel(dayWidth * 2 + 1, 0)])
-      const next = await read(nextResponse)
-      expect(next.from).toBe(opening.to)
-      expect(next.days).toBeLessThanOrEqual(3)
+      await page.mouse.wheel(dayWidth * 2 + 1, 0)
       await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
+      const entering = vertical.getByTestId(`night-${firstHome.home.product_id}-${addLocalDays(opening.to, 1)}`)
+      await expect(entering).not.toHaveText('…')
     })
+    const entered = addLocalDays(opening.to, 1)
+    expect(requested.slice(requestsBeforeScroll).filter(entry => entry.from <= entered && entered < entry.to)).toEqual([])
 
     const june = opening.payload.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
     if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')

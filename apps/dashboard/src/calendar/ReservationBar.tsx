@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
@@ -37,14 +37,19 @@ export function staysInView(bookings: ReadonlyMap<string, CalendarStay>, columns
 }
 
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
-export function ReservationBar({ bar, height, inset, home, reserved, neutral, neutralText, open, onKeyDown, onBlur }: {
-  bar: VisibleStay; height: number; inset?: Animated.AnimatedInterpolation<number>
+export function ReservationBar({ bar, height, offset, start, cellWidth, home, reserved, neutral, neutralText, open, onKeyDown, onBlur }: {
+  bar: VisibleStay; height: number; offset: Animated.Value; start: number; cellWidth: number
   home: string; reserved: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
   const { stay, day, left, right, startsHere, endsHere } = bar
   const channel = stay.channel
   const name = stay.guest_name || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
   const foreground = channel ? '#FFFFFF' : neutralText
+  // The caption follows the pinned home edge on the UI thread until one date before the bar ends.
+  const travel = Math.max(0, right - left - cellWidth)
+  const inset = useMemo(() => travel > 0 ? offset.interpolate({
+    inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: 'clamp',
+  }) : undefined, [offset, start, travel])
   return <Pressable nativeID={'stay-' + stay.booking_id} testID={'stay-' + stay.booking_id}
     accessibilityRole="button" accessibilityLabel={[home, day.label, name].join(', ')}
     accessibilityHint={[channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', ')}

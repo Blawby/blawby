@@ -154,6 +154,7 @@ export function useStayNightEditor<R extends { name: string }, S extends Calenda
   source: (api: ReturnType<typeof useDashboardApi>, signal: AbortSignal, locale: () => string) => EditorSource<R, S>
   targets: ComputedRef<EditorTarget<R, S>[]>
   weekdays: Ref<number[] | null>
+  firstEditableNight?: () => string | undefined
   manage: () => boolean
   loading: () => boolean
   /** Reads the calendar again; the targets then hold what was saved. */
@@ -232,6 +233,11 @@ export function useStayNightEditor<R extends { name: string }, S extends Calenda
   async function write(patch: NightPatch) {
     const targets = options.targets.value
     if (busy.value || !options.manage() || !nights.value.length) return
+    const firstNight = options.firstEditableNight?.()
+    if (firstNight && nights.value.some(night => night.date < firstNight)) {
+      errorMessage.value = () => text(targets.length > 1 ? 'cms.choose_today_or_a_future_night_in_the_selected_homes_timezones' : 'cms.choose_today_or_a_future_night_in_the_home_s_timezone')
+      return
+    }
     busy.value = true
     errorMessage.value = null
     resultMessage.value = null

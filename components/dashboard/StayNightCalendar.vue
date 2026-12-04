@@ -133,11 +133,11 @@
     </template>
   </UDrawer>
   <StayNightRangeDialog
-    v-if="firstEditableDay"
+    v-if="currentDay"
     v-model:open="datesOpen"
-    :first-night="firstEditableDay"
+    :first-night="currentDay.toString()"
     :selection="selectedRange"
-    :past-message="$t('cms.choose_today_or_a_future_night_in_the_home_s_timezone')"
+    :past-message="$t(bulk ? 'cms.choose_today_or_a_future_night_in_the_selected_homes_timezones' : 'cms.choose_today_or_a_future_night_in_the_home_s_timezone')"
     :select="chooseDates"
   />
 </template>
@@ -184,7 +184,6 @@ const api = useDashboardApi(computed(() => ({ orgSlug })))
 const pane = useDashboardPane()
 const homeOption = computed(() => props.homes.find(home => home.product_id === props.productId))
 const initialError = computed(() => props.homeError || (!homeOption.value ? t('cms.that_place_to_stay_is_not_available_in_this_organization') : ''))
-const currentDay = computed(() => homeOption.value ? today(homeOption.value.timezone) : null)
 const requestedMonth = typeof route.query.month === 'string' ? `${route.query.month}-01` : null
 if (route.query.month !== undefined && (!requestedMonth || !isValidCalendarDate(requestedMonth))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_month') } })
 // The multi-calendar opens a home on the night that was tapped, selected.
@@ -204,7 +203,7 @@ if ((first !== undefined || last !== undefined) && (requestedDate && requestedDa
 if (bulk && span < 1) throw selectionError()
 const selectedFirst = isValidCalendarDate(first) ? parseDate(first) : requestedDate
 const locationId = computed(() => typeof route.query.location_id === 'string' ? route.query.location_id : undefined)
-const placeholder = shallowRef<DateValue | undefined>(requestedMonth ? parseDate(requestedMonth) : selectedFirst ?? currentDay.value ?? undefined)
+const placeholder = shallowRef<DateValue | undefined>(requestedMonth ? parseDate(requestedMonth) : selectedFirst ?? (homeOption.value ? today(homeOption.value.timezone) : undefined))
 const views = { month: { get label() { return t('cms.month') }, icon: 'i-lucide-layout-grid' }, year: { get label() { return t('cms.year') }, icon: 'i-lucide-grid-3x3' }, list: { get label() { return t('cms.list') }, icon: 'i-lucide-list' } } as const
 type CalendarView = keyof typeof views
 const view = computed<CalendarView>(() => {
@@ -332,9 +331,9 @@ function stayLabel(day: DateValue) {
 }
 const selectedNights = computed(() => selectedDates.value.flatMap(day => nightsByDate.value.get(day.toString()) ?? []))
 const selectedKeys = computed(() => new Set(selectedDates.value.map(day => day.toString())))
-const firstEditableDay = computed(() => bulk
-  ? data.value?.entries.map(row => today(row.home.timezone).toString()).sort().at(-1)
-  : currentDay.value?.toString())
+const timezones = computed(() => new Set(data.value?.entries.map(row => row.home.timezone)))
+const latestLocalDay = () => Array.from(timezones.value, zone => today(zone)).sort((a, b) => b.compare(a))[0]
+const currentDay = computed(latestLocalDay)
 const targets = computed(() => {
   const entries = data.value?.entries ?? []
   const rows = entries.map(row => ({ home: row.home, nights: row.nights.filter(day => selectedKeys.value.has(day.date)) }))
@@ -378,6 +377,7 @@ const editor = useStayNightEditor({
   orgSlug,
   targets,
   weekdays,
+  firstEditableNight: () => latestLocalDay()?.toString(),
   manage: () => mayEdit.value,
   loading: () => status.value === 'pending',
   refresh: async () => {
@@ -412,7 +412,7 @@ function closeDrawer(open: boolean) {
   if (!open) editor.edit('summary')
 }
 function openDates() {
-  if (firstEditableDay.value) datesOpen.value = true
+  if (currentDay.value) datesOpen.value = true
 }
 async function chooseDates(start: CalendarDate, end: CalendarDate) {
   if (!await changeMonth(start)) return writeError.value

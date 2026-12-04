@@ -2085,12 +2085,25 @@ async function planProductUpdate(db: DbClient, input: {
   }]
   const slugRedirectQueries: BatchQuery[] = []
   if (nextSlug !== current.slug) {
-    const sourceLocale = await getSourceLocale(db, organizationId)
+    const locales = await queryAll<{ locale: string; is_source: number }>(db,
+      "SELECT locale, is_source FROM organization_locales WHERE organization_id = ? AND status = 'published'",
+      [organizationId])
+    const sourceLocale = locales.find(row => row.is_source === 1)?.locale ?? await getSourceLocale(db, organizationId)
     const oldPresentation = presentationForProduct({ kind: current.kind })
     const newPresentation = presentationForProduct({ kind: planned.kind })
     const pairs: SlugRenamePair[] = []
-    if (hasSiteProductPage(planned.kind)) {
-      pairs.push({ locale: sourceLocale, oldPath: oldPresentation.productPath('', current.slug), newPath: newPresentation.productPath('', nextSlug) })
+    const oldIsSite = hasSiteProductPage(current.kind)
+    const newIsSite = hasSiteProductPage(planned.kind)
+    if (oldIsSite && newIsSite) {
+      const oldPath = oldPresentation.productPath('', current.slug)
+      const newPath = newPresentation.productPath('', nextSlug)
+      for (const row of locales) {
+        pairs.push({
+          locale: row.locale,
+          oldPath: row.is_source ? oldPath : `/${row.locale}${oldPath}`,
+          newPath: row.is_source ? newPath : `/${row.locale}${newPath}`,
+        })
+      }
     } else {
       const locs = await queryAll<{ slug: string }>(db, `
         SELECT bl.slug
@@ -2098,8 +2111,15 @@ async function planProductUpdate(db: DbClient, input: {
           JOIN business_locations bl ON bl.id = pl.location_id AND bl.organization_id = pl.organization_id
          WHERE pl.organization_id = ? AND pl.product_id = ? AND pl.published = 1 AND bl.status = 'active'
       `, [organizationId, productId])
-      for (const loc of locs) {
-        pairs.push({ locale: sourceLocale, oldPath: oldPresentation.productPath(loc.slug, current.slug), newPath: newPresentation.productPath(loc.slug, nextSlug) })
+      const oldPaths = oldIsSite
+        ? [oldPresentation.productPath('', current.slug)]
+        : locs.map(loc => oldPresentation.productPath(loc.slug, current.slug))
+      const newPath = newIsSite
+        ? newPresentation.productPath('', nextSlug)
+        : locs[0] ? newPresentation.productPath(locs[0].slug, nextSlug) : null
+      for (let i = 0; i < oldPaths.length; i++) {
+        const target = newIsSite ? newPath : newPresentation.productPath(locs[i]!.slug, nextSlug)
+        if (target) pairs.push({ locale: sourceLocale, oldPath: oldPaths[i]!, newPath: target })
       }
     }
     if (pairs.length) slugRedirectQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))

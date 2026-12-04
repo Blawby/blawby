@@ -102,8 +102,8 @@ export function prepareSlugRenameRedirects(input: {
   const queries: BatchQuery[] = []
   const seen = new Set<string>()
   for (const pair of input.pairs) {
-    const oldPath = normalizeTenantPagePath(pair.oldPath)
-    const newPath = normalizeTenantPagePath(pair.newPath)
+    const oldPath = sitePath(pair.oldPath, 'oldPath')
+    const newPath = sitePath(pair.newPath, 'newPath')
     if (oldPath === newPath) continue
     const key = `${pair.locale}:${oldPath}`
     if (seen.has(key)) continue
@@ -115,8 +115,8 @@ export function prepareSlugRenameRedirects(input: {
       },
       {
         query: `UPDATE organization_redirects SET to_path = ?, updated_at = ?
-          WHERE organization_id = ? AND locale = ? AND behavior = 'redirect' AND to_path = ?`,
-        params: [newPath, now, input.organizationId, pair.locale, oldPath],
+          WHERE organization_id = ? AND behavior = 'redirect' AND to_path = ?`,
+        params: [newPath, now, input.organizationId, oldPath],
       },
       {
         query: `INSERT INTO organization_redirects (id, organization_id, locale, from_path, to_path, status_code, behavior, source, created_at, updated_at)
@@ -173,7 +173,7 @@ export async function createRedirects(db: DbClient, input: {
         AND COALESCE(d.slug, root.slug) IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(fromPaths.map(path => path.split('/').at(-1)))]),
   ])
   const storedFrom = new Set(stored.map(row => `${row.locale}:${row.from_path}`))
-  const storedTo = new Set(stored.flatMap(row => row.to_path ? [`${row.locale}:${row.to_path}`] : []))
+  const storedTo = new Set(stored.flatMap(row => row.to_path ? [`${resolveRedirectLocale(row.to_path, sourceLocale, otherLocales).locale}:${row.to_path}`] : []))
   const batchFrom = new Set(resolved.map(row => `${row.locale}:${row.from_path}`))
   const seen = new Set<string>()
   resolved.forEach((row, index) => {

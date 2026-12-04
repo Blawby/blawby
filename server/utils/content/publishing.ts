@@ -4,6 +4,7 @@ import { HTTPError } from 'nitro';
 
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import {
+  assertRepresentationCountQuery,
   contentBlockMediaQuery,
   contentBlocksQuery,
   contentBlocksWithMedia,
@@ -866,7 +867,7 @@ export async function updateBlogPost(
   const postId = document.id
   if (document.organization_id !== organizationId || (postId !== postIdOrSlug && current.slug !== postIdOrSlug)) notFound('Post not found')
   if (input.slug === null) badRequest('slug cannot be blank')
-  const nextSlug = input.slug !== undefined ? normalizeBlogSlug(input.slug) : current.slug
+  const nextSlug = input.slug !== undefined ? normalizeBlogSlug(input.slug, '') : current.slug
   if (!nextSlug) badRequest('slug cannot be blank')
   if (input.content_blocks !== undefined && !input.updated_at) badRequest('updated_at is required with content_blocks')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
@@ -918,6 +919,7 @@ export async function updateBlogPost(
     const representations = await queryAll<{ id: string; locale: string }>(db,
       "SELECT id, locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
       [organizationId, postId])
+    routeQueries.push(assertRepresentationCountQuery(postId, now, representations.length))
     for (const rep of representations) {
       routeQueries.push({
         query: 'UPDATE content_documents SET slug = ?, path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',

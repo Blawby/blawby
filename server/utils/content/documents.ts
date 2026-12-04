@@ -266,7 +266,7 @@ export async function getContentDocumentById(db: DbClient, documentId: string) {
   `, [documentId])
 }
 
-function assertRepresentationCountQuery(rootId: string, now: string, expectedCount: number): BatchQuery {
+export function assertRepresentationCountQuery(rootId: string, now: string, expectedCount: number): BatchQuery {
   return {
     query: `INSERT INTO content_blocks (id, document_id, parent_block_id, type, position, level, data_json, created_at, updated_at)
       SELECT NULL, ?, NULL, 'markdown', 0, NULL, '{}', ?, ?

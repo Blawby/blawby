@@ -24,12 +24,12 @@
         <template v-if="section.id === 'quality'">
           <h3 class="mb-4 font-semibold">{{ $t('cms.overview') }}</h3>
           <NuxtLink :to="metricLink('quality/overall-rating')" class="flex items-center gap-4">
-            <span class="flex size-16 shrink-0 items-center justify-center rounded-full border-2 border-default text-xs tracking-tight" :style="{ color: 'var(--surface-rating)' }" aria-hidden="true">★★★★★</span>
+            <span class="flex size-16 shrink-0 items-center justify-center rounded-full border-2 border-default text-xs tracking-tight rating-star" aria-hidden="true">★★★★★</span>
             <span><strong class="block text-2xl">{{ section.metrics[0]?.display }}</strong><span class="text-xs text-muted">{{ $t('cms.overall_rating') }}</span></span>
             <UIcon name="i-lucide-chevron-right" class="ml-auto" />
           </NuxtLink>
           <h3 class="mb-3 mt-6 text-sm">{{ $t('cms.ratings') }}</h3>
-          <dl class="space-y-3"><div v-for="rating in section.rating_counts" :key="rating.label" class="flex items-center gap-3"><dd class="text-2xl font-semibold">{{ rating.count }}</dd><dt class="text-xs text-muted">{{ rating.label }}<span class="block" :style="{ color: 'var(--surface-rating)' }" aria-hidden="true">★★★★★</span></dt></div></dl>
+          <dl class="space-y-3"><div v-for="rating in section.rating_counts" :key="rating.label" class="flex items-center gap-3"><dd class="text-2xl font-semibold">{{ rating.count }}</dd><dt class="text-xs text-muted">{{ rating.label }}<span class="rating-star block" aria-hidden="true">★★★★★</span></dt></div></dl>
           <p class="mt-5 text-xs text-muted">{{ data.range.label }}</p>
           <div class="mt-6 border-t border-default pt-4"><h3 class="text-sm">{{ $t('cms.recent_issues') }}</h3><button class="mt-2 text-sm underline" @click="showIssues = true">{{ $t('cms.view_recent_issues') }}</button></div>
         </template>

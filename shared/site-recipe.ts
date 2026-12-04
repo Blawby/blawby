@@ -15,6 +15,7 @@ export const SITE_RECIPE_OPTIONS = {
   heading_color: ['action', 'text'],
   chrome_tone: ['light', 'dark'],
   nav_casing: ['uppercase', 'none'],
+  card_style: ['outlined', 'plain'],
 } as const
 
 export type SiteRecipeKey = keyof typeof SITE_RECIPE_OPTIONS
@@ -33,6 +34,7 @@ export const SITE_RECIPE_DESCRIPTIONS: Record<SiteRecipeKey, string> = {
   heading_color: "Heading and name color: action (the palette's action color) or text (the palette's text color).",
   chrome_tone: "Header and footer: light (the site's surface) or dark (the palette's dark colors, like a dark section).",
   nav_casing: 'Header link casing: uppercase or none (natural case).',
+  card_style: 'Feature and picture cards: outlined (bordered cards, the section button below) or plain (no border, the section link beside its title).',
 }
 
 export function isSiteRecipeKey(key: string): key is SiteRecipeKey {

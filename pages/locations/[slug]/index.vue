@@ -185,7 +185,7 @@
           <div class="mb-16 max-w-2xl">
             <p class="tenant-kicker mb-6">{{ t('site.reviews.subtitle') }}</p>
             <h2 class="tenant-display-md flex items-center gap-3 text-default">
-              <TenantIcon name="star" solid class="size-8 text-primary" aria-hidden="true" />
+              <TenantIcon name="star" solid class="size-8" aria-hidden="true" />
               {{ location.rating ? Number(location.rating).toFixed(1) : '—' }}
               <span v-if="location.review_count" class="text-muted">· {{ t('site.reviews_page.based_on', { count: location.review_count }) }}</span>
             </h2>

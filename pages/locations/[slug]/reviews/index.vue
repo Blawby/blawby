@@ -41,9 +41,8 @@
                 v-for="s in 5"
                 :key="s"
                 name="star"
-                solid
+                :solid="s <= Math.round(aggregate?.rating ?? 0)"
                 class="size-5"
-                :class="s <= Math.round(aggregate?.rating ?? 0) ? 'text-primary' : 'text-muted'"
               />
             </div>
             <p class="mt-4 text-sm text-default">{{ t('site.reviews_page.based_on', { count: aggregate?.review_count?.toLocaleString() ?? 0 }) }}</p>
@@ -55,7 +54,7 @@
             <div v-for="star in [5, 4, 3, 2, 1]" :key="star" class="grid grid-cols-[40px_1fr_36px] items-center gap-4">
               <div class="flex items-center gap-1 text-sm text-muted">
                 {{ star }}
-                <TenantIcon name="star" solid class="size-3 text-primary" />
+                <TenantIcon name="star" solid class="size-3" />
               </div>
               <div class="h-2 overflow-hidden rounded-full bg-muted">
                 <div
@@ -84,8 +83,8 @@
       <section class="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
         <!-- Aggregate-only: verified Google rating exists, but no individual review rows yet -->
         <div v-if="reviews.length === 0 && aggregate?.rating" class="flex flex-col items-center justify-center rounded-3xl border border-dashed border-default py-20 text-center">
-          <div class="flex gap-1 text-primary" aria-hidden="true">
-            <TenantIcon v-for="s in 5" :key="s" name="star" solid class="size-5" :class="s <= Math.round(aggregate.rating) ? 'text-primary' : 'text-muted'" />
+          <div class="flex gap-1" aria-hidden="true">
+            <TenantIcon v-for="s in 5" :key="s" name="star" :solid="s <= Math.round(aggregate.rating)" class="size-5" />
           </div>
           <div class="mt-4 tenant-display tenant-italic text-3xl text-default">
             {{ t('site.reviews_page.aggregate_only_title', { rating: Number(aggregate.rating).toFixed(1), count: aggregate.review_count ?? 0 }) }}

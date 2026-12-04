@@ -53,7 +53,7 @@
         <article v-for="review in page.list.reviews" :id="`review-${review.id}`" :key="review.id" class="py-4" :class="focusedReview === review.id ? 'rounded-lg bg-elevated px-3' : ''" :data-testid="`insights-review-${review.id}`">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span class="font-medium text-highlighted">{{ review.author }}</span>
-            <span class="text-sm text-highlighted" :aria-label="$t('cms.value_1_out_of_5', { value_1: review.rating })">{{ '★'.repeat(review.rating) }}</span>
+            <span class="rating-star text-sm" :aria-label="$t('cms.value_1_out_of_5', { value_1: review.rating })">{{ '★'.repeat(review.rating) }}</span>
             <UBadge v-if="review.status" color="neutral" variant="soft" size="xs" :label="review.status" />
             <span class="text-xs text-muted">{{ review.line }}</span>
           </div>

@@ -337,7 +337,7 @@
                 @keydown.enter.stop="navigateTo(reviewsPath)"
               >
                 <div class="flex items-center text-xl sm:text-2xl font-bold text-highlighted">
-                  {{ brandRatingText }}<span v-if="brandHasRating" class="text-base sm:text-lg ml-0.5">★</span>
+                  {{ brandRatingText }}<span v-if="brandHasRating" class="rating-star text-base sm:text-lg ml-0.5">★</span>
                 </div>
                 <div class="text-xs text-muted font-medium"> {{ $t('cms.rating') }} </div>
               </div>

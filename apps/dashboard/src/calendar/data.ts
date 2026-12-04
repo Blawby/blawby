@@ -30,7 +30,7 @@ interface CalendarData {
 interface CalendarCache extends CalendarData {
   key: string
   windows: CalendarWindow[]
-  failure?: { window: CalendarWindow; error: Error }
+  failure?: Error
 }
 
 const emptyData: CalendarData = { rows: [], bookings: new Map() }
@@ -219,7 +219,8 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       pending.current.controller.abort()
       pending.current = null
     }
-    if (!visible || pending.current || active?.failure && overlaps(active.failure.window, visible)) return
+    // A failed read stops further reads until the user retries, wherever its dates are.
+    if (!visible || pending.current || active?.failure) return
     const missing = firstMissingWindow(visible, active?.windows ?? [], maxDays) ??
       (active && firstMissingWindow(ahead!, active.windows, maxDays))
     if (!missing) return
@@ -238,16 +239,14 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       } catch (error) {
         if (controller.signal.aborted) return
         pending.current = null
-        setCache({
-          ...emptyData, key, windows: [],
-          failure: { window, error: error instanceof Error ? error : new Error(String(error)) },
-        })
+        const failure = error instanceof Error ? error : new Error(String(error))
+        setCache(previous => ({ ...(previous?.key === key ? previous : { ...emptyData, windows: [] }), key, failure }))
       }
     }
     void load(missing)
   }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, root, to])
 
-  const error = viewport && active?.failure && overlaps(active.failure.window, viewport) ? active.failure.error : null
+  const error = viewport && active?.failure ? active.failure : null
   const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData
   return { rows, bookings, manage, can_create_stay, presentation, error,
     loading: !!viewport && !error && !!firstMissingWindow(viewport, active?.windows ?? [], maxDays), reload }

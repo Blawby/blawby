@@ -480,8 +480,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       select({ ...selected, start: day < selected.start ? day : selected.start, end: day < selected.start ? selected.start : day })
     } else select({ ids: [id], start: day, end: day })
   }, [open, selected])
+  // Keyboard handlers read the current dates, so scrolling does not change the props of every cell.
+  const visibleWindow = useRef(window)
+  visibleWindow.current = window
   const focusCell = useCallback(() => {
     const target = focused.current
+    const window = visibleWindow.current
     if (!target || !window || target.date < window.from || target.date >= window.to) return
     const row = rows.find(entry => entry.home.product_id === target.home)
     const night = row?.nights.get(target.date)
@@ -495,8 +499,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       stayFocus.current = bookingId ? { bookingId, date: target.date } : undefined
       focused.current = undefined
     }
-  }, [data.bookings, rows, window])
-  useEffect(() => { focusCell() }, [focusCell])
+  }, [data.bookings, rows])
+  useEffect(() => { focusCell() }, [focusCell, window])
   const blurStay = useCallback((bookingId: string) => {
     if (stayFocus.current?.bookingId === bookingId) stayFocus.current = undefined
   }, [])
@@ -521,10 +525,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
       if (selectRange(anchor, target)) selectionAnchor.current = anchor
     }
     focused.current = target
+    const window = visibleWindow.current
     if (window && (date < window.from || date >= window.to)) jump(date)
     if (direction[0]) list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 })
     requestAnimationFrame(focusCell)
-  }, [focusCell, jump, rows, selectRange, window])
+  }, [focusCell, jump, rows, selectRange])
   const rowLayout = useCallback((_: ArrayLike<CalendarRow> | null | undefined, index: number) =>
     ({ length: rowHeight, offset: rowHeight * index, index }), [rowHeight])
   const updateRows = useCallback((_: number, height: number) => {

@@ -140,32 +140,36 @@
     data-parity-section="features"
   >
     <div class="tenant-container">
-      <div v-if="heading || kicker || description" class="mb-12 max-w-2xl">
-        <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
-        <h2 v-if="heading" class="tenant-display-md text-highlighted">{{ heading }}</h2>
-        <p v-if="description" class="mt-4 text-lg leading-8 text-muted">{{ description }}</p>
+      <div v-if="heading || kicker || description" class="mb-12 flex items-end justify-between gap-6">
+        <div class="max-w-2xl">
+          <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
+          <h2 v-if="heading" class="tenant-display-md text-highlighted">{{ heading }}</h2>
+          <p v-if="description" class="mt-4 text-lg leading-8 text-muted">{{ description }}</p>
+        </div>
+        <!-- A plain site names the section's link beside its title, as a link rather than a button. -->
+        <NuxtLink v-if="plain && ctaLabel && ctaUrl" :to="ctaUrl" class="shrink-0 text-sm font-semibold text-primary no-underline hover:underline">{{ ctaLabel }} <span aria-hidden="true">→</span></NuxtLink>
       </div>
       <div class="relative z-20 mt-4 grid gap-8 sm:grid-cols-2" :class="pictures ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
         <article
           v-for="(feature, index) in features"
           :key="index"
-          class="relative h-full overflow-hidden rounded-2xl border border-default bg-elevated shadow-sm"
-          :class="pictures && feature.media[0]?.public_url ? 'pb-6' : 'p-8'"
+          class="relative h-full"
+          :class="[plain ? '' : 'overflow-hidden rounded-2xl border border-default bg-elevated shadow-sm', pictures && feature.media[0]?.public_url ? (plain ? '' : 'pb-6') : (plain ? '' : 'p-8')]"
         >
-          <img v-if="pictures && feature.media[0]?.public_url" :src="feature.media[0].public_url!" :alt="feature.title" width="800" height="800" loading="lazy" class="mb-5 aspect-square w-full object-cover">
+          <img v-if="pictures && feature.media[0]?.public_url" :src="feature.media[0].public_url!" :alt="feature.title" width="800" height="800" loading="lazy" class="mb-5 aspect-square w-full object-cover" :class="{ 'rounded-lg': plain }">
           <div v-else-if="feature.media[0]?.public_url" class="mb-6 h-14">
             <img :src="feature.media[0].public_url!" :alt="feature.title" width="64" height="64" loading="lazy" class="h-full w-auto max-w-full rounded object-contain">
           </div>
           <TenantFeatureIcon v-else-if="feature.icon" :name="feature.icon" class="mb-6 size-8 text-primary" />
-          <h3 class="tenant-display font-bold text-highlighted" :class="pictures && feature.media[0]?.public_url ? 'px-6 text-base' : 'mt-4 text-xl'">
+          <h3 class="tenant-display font-bold text-highlighted" :class="pictures && feature.media[0]?.public_url ? (plain ? 'text-sm' : 'px-6 text-base') : 'mt-4 text-xl'">
             <NuxtLink v-if="feature.url" :to="feature.url" class="after:absolute after:inset-0">{{ feature.title }}</NuxtLink>
             <template v-else>{{ feature.title }}</template>
           </h3>
-          <TenantRichText v-if="feature.body" unstyled class="prose prose-sm mt-3 max-w-none text-sm text-default" :class="{ 'px-6': pictures && feature.media[0]?.public_url }" :content="feature.body" />
-          <p v-else-if="feature.description" class="mt-1 text-sm leading-relaxed text-muted" :class="{ 'px-6': pictures && feature.media[0]?.public_url }">{{ feature.description }}</p>
+          <TenantRichText v-if="feature.body" unstyled class="prose prose-sm mt-3 max-w-none text-sm text-default" :class="{ 'px-6': !plain && pictures && feature.media[0]?.public_url }" :content="feature.body" />
+          <p v-else-if="feature.description" class="mt-1 text-sm leading-relaxed text-muted" :class="{ 'px-6': !plain && pictures && feature.media[0]?.public_url }">{{ feature.description }}</p>
         </article>
       </div>
-      <div v-if="ctaLabel && ctaUrl" class="mt-12 flex justify-center">
+      <div v-if="ctaLabel && ctaUrl && !(plain && (heading || kicker || description))" class="mt-12 flex justify-center">
         <TenantButton :to="ctaUrl">{{ ctaLabel }}</TenantButton>
       </div>
     </div>
@@ -192,6 +196,8 @@ const ctaUrl = computed(() => {
 
 const layout = computed(() => blockText(props.block.data.layout) || 'cards')
 const pictures = computed(() => layout.value === 'pictures')
+// The site's card style: outlined cards, or plain pictures and words with the section link beside its title.
+const plain = useTenantOrganization().organization.recipe?.card_style === 'plain'
 // A layout the owner chose draws as that layout, never as a pricing table or practice-area list.
 const chosenLayout = computed(() => layout.value !== 'cards')
 const isArticles = computed(() => blockText(props.block.data.source) === 'organization_posts' || props.page.recipe === 'blog')

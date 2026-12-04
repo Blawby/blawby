@@ -470,7 +470,6 @@ export interface OrganizationSettingsForm {
   status: OrganizationStatus
   seo_title: string
   seo_description: string
-  canonical_url: string
   consultation_mode: OrganizationSettingsResponse['consultation_mode']
   stay_confirmation_mode: LodgingConfirmationMode | null
 }
@@ -497,7 +496,6 @@ export interface OrganizationSettingsResponse {
   default_currency: string
   seo_title: string | null
   seo_description: string | null
-  canonical_url: string | null
   /** The stored mode; consultation_choices determines whether this website can change it. */
   consultation_mode: 'native' | 'external_url' | 'native_disabled' | null
   display: WebsiteSettingsDisplay
@@ -663,7 +661,7 @@ const isSettingsResponse = (value: unknown): value is { success: boolean; settin
     && value.settings.lodging_booking_choices.every(choice => isRecord(choice) && isLodgingConfirmationMode(choice.value)
       && typeof choice.label === 'string' && typeof choice.description === 'string' && typeof choice.icon === 'string')
   ))
-  && [value.settings.seo_title, value.settings.seo_description, value.settings.canonical_url].every(field => field === null || typeof field === 'string')
+  && [value.settings.seo_title, value.settings.seo_description].every(field => field === null || typeof field === 'string')
   && (value.settings.consultation_mode === null || value.settings.consultation_mode === 'native' || value.settings.consultation_mode === 'external_url' || value.settings.consultation_mode === 'native_disabled')
   && isOrganizationStatus(value.settings.status)
   && Array.isArray(value.settings.inquiry_questions) && typeof value.settings.inquiry_questions_revision === 'string'
@@ -685,7 +683,7 @@ const form = reactive<OrganizationSettingsForm>({
   logoAssetId: null, logoPresentation: ORIGINAL_LOGO_PRESENTATION, logoDarkAssetId: null, logoDarkPresentation: ORIGINAL_LOGO_PRESENTATION,
   faviconAssetId: null, socialShareAssetId: null, contact_email: '', palette: null, font_preset: 'default',
   default_currency: null, status: 'inactive',
-  seo_title: '', seo_description: '', canonical_url: '', consultation_mode: null, stay_confirmation_mode: null,
+  seo_title: '', seo_description: '', consultation_mode: null, stay_confirmation_mode: null,
 })
 
 const statusModalOpen = ref(false)
@@ -877,7 +875,7 @@ function editorSignature(key: string | null) {
     case 'contact': return JSON.stringify(form.contact_email)
     case 'currency': return JSON.stringify(form.default_currency)
     case 'status': return JSON.stringify(form.status)
-    case 'search': return JSON.stringify([form.seo_title, form.seo_description, form.canonical_url])
+    case 'search': return JSON.stringify([form.seo_title, form.seo_description])
     case 'booking': return JSON.stringify([form.consultation_mode, form.stay_confirmation_mode])
     default: return ''
   }
@@ -911,7 +909,6 @@ const validationMessage = computed(() => {
     case 'font': return isOrganizationFontPreset(form.font_preset) ? null : 'Choose a supported website font.'
     case 'contact': return !form.contact_email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact_email) ? null : 'Enter a valid email address.'
     case 'status': return form.status === 'suspended' ? 'This website is suspended. Contact support to restore it.' : null
-    case 'search': return isValidUrl(form.canonical_url) ? null : 'Enter a complete http or https URL.'
     default: return null
   }
 })
@@ -947,7 +944,6 @@ function fillForm(settings: OrganizationSettingsResponse) {
   form.status = settings.status
   form.seo_title = settings.seo_title ?? ''
   form.seo_description = settings.seo_description ?? ''
-  form.canonical_url = settings.canonical_url ?? ''
   form.consultation_mode = settings.consultation_mode
   form.stay_confirmation_mode = settings.lodging_booking?.confirmation_mode ?? null
 }
@@ -1080,7 +1076,7 @@ async function saveCurrentEditor() {
         break
       }
       case 'status': await patchSettings({ status: form.status }); break
-      case 'search': await patchSettings({ seo_title: form.seo_title.trim() || null, seo_description: form.seo_description.trim() || null, canonical_url: form.canonical_url.trim() || null }); break
+      case 'search': await patchSettings({ seo_title: form.seo_title.trim() || null, seo_description: form.seo_description.trim() || null }); break
       case 'booking': {
         if (form.stay_confirmation_mode) {
           await patchSettings({ lodging_booking: { confirmation_mode: form.stay_confirmation_mode } })

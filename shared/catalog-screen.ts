@@ -144,7 +144,9 @@ const catalogFieldSchema = z.object({
   }).optional(),
   /** An upload field's value is the asset id the upload answers with: a photo or a PDF chosen on the device and posted to `path` as `field`. */
   upload: z.object({ path: z.string().startsWith('/api/'), field: z.enum(['image', 'file']), accept: z.enum(['image', 'pdf']), max_bytes: z.number().int().positive(),
-    choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.string().optional() }).optional(),
+    choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.string().optional(),
+    /** The words of a photos field: moving a photo earlier, and the two ways choosing a file fails. */
+    move_earlier_label: z.string().optional(), unavailable_label: z.string().optional(), unverified_label: z.string().optional() }).optional(),
   /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
   palette: z.object({
     roles: z.array(z.object({ role: z.string(), label: z.string(), rule: z.string() })), modes: z.array(z.string()),
@@ -168,10 +170,10 @@ const catalogFieldSchema = z.object({
   display_urls: z.record(z.string(), z.string()).optional(),
   /** A pin's value is `{latitude, longitude}` JSON, sent under `target`. The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
   pin: z.object({ target: z.string(), interactive: z.boolean(), source: z.string().optional(), city_key: z.string().optional(), region_key: z.string().optional(), country_key: z.string().optional(),
-    approximate_when: z.object({ field: z.string(), value: z.string() }).optional(), style_url: z.string().url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string() }).optional(),
+    approximate_when: z.object({ field: z.string(), value: z.string() }).optional(), style_url: z.string().url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() }).optional(),
   /** A place search fills the address fields it names from the place the reader chooses. */
   place: z.object({ autocomplete_path: z.string().startsWith('/api/'), details_path: z.string().startsWith('/api/'), purpose: z.literal('address'), targets: z.record(z.enum(['country', 'address', 'city', 'state', 'zip_code', 'timezone']), z.string()),
-    attribution: z.string(), no_address_label: z.string(), empty_label: z.string(), min_length: z.number().int().positive() }).optional(),
+    attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.number().int().positive() }).optional(),
   edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
 export type CatalogField = z.infer<typeof catalogFieldSchema>
@@ -256,7 +258,7 @@ const catalogScreenSchema = z.object({
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
-  steps: z.array(z.object({ id: z.string(), title: z.string(), detail: z.string().optional(), next_label: z.string().optional(), fields: z.array(z.string()),
+  steps: z.array(z.object({ id: z.string(), title: z.string(), progress: z.string(), detail: z.string().optional(), next_label: z.string().optional(), fields: z.array(z.string()),
     apply: z.object({ response_key: z.string(), field: z.string() }).optional() })).min(1).optional(),
   active_step: z.string().optional(),
   back_step_label: z.string().optional(),
@@ -298,7 +300,7 @@ const catalogScreenSchema = z.object({
       /** The response key naming the dashboard path to open next, for a guide whose server names its next step. */
       return_key: z.string().optional(),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
-      step_key: z.string().optional(), next_key: z.string().optional(),
+      step_key: z.string().optional(), next_key: z.string().optional(), next_failed_label: z.string().optional(),
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
       exit: z.object({ label: z.string(), base: z.record(z.string(), z.unknown()) }).optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),

@@ -12,18 +12,18 @@ export function readPin(value: string): Coordinates | null {
 export const writePin = (latitude: number, longitude: number) => JSON.stringify({ latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)) })
 
 /** Only the town and region leave the app: a town center is a starting view, never a saved pin. */
-export async function findTown(city: string, region: string, country: string): Promise<[number, number] | undefined> {
+export async function findTown(city: string, region: string, country: string, failed: string): Promise<[number, number] | undefined> {
   if (!city || !country) return undefined
   const url = new URL('https://photon.komoot.io/api/')
   url.search = new URLSearchParams({ q: [city, region].filter(Boolean).join(', '), countrycode: country, limit: '1' }).toString()
   const result = await fetch(url)
-  if (!result.ok) throw new Error(`The town lookup returned HTTP ${result.status}.`)
+  if (!result.ok) throw new Error(failed)
   const { features } = await result.json() as { features?: { geometry?: { coordinates?: unknown[] } }[] }
-  if (!Array.isArray(features)) throw new Error('The town lookup returned invalid results.')
+  if (!Array.isArray(features)) throw new Error(failed)
   const coordinates = features[0]?.geometry?.coordinates
   if (!features.length) return undefined
   if (typeof coordinates?.[0] === 'number' && typeof coordinates[1] === 'number') return [coordinates[0], coordinates[1]]
-  throw new Error('The town lookup returned invalid coordinates.')
+  throw new Error(failed)
 }
 
 /** Where the map first looks: the saved pin, else the town the address names, else the world. */

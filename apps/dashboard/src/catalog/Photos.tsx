@@ -14,25 +14,25 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   async function add() {
     setBusy(true); setFailure('')
     try {
-      if (!host.upload) throw new Error('This device cannot choose a file here.')
+      if (!host.upload) throw new Error(upload.unavailable_label ?? upload.choose_label)
       const response = await host.upload(upload.path, upload.field, upload.max_bytes, upload.accept)
       if (response === undefined) return
-      if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Error('The upload could not be verified.')
+      if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Error(upload.unverified_label ?? upload.choose_label)
       const { asset_id, thumbnail_url, url } = response as { asset_id: string; thumbnail_url?: unknown; url?: unknown }
       const shown = typeof thumbnail_url === 'string' ? thumbnail_url : typeof url === 'string' ? url : undefined
       if (shown) setUrls(current => ({ ...current, [asset_id]: shown }))
       if (!values.includes(asset_id)) setValues([...values, asset_id])
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
-  const button = (label: string, onPress: () => void, off = false) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled || busy || off} onPress={onPress}
-    style={{ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: ink.border, opacity: disabled || busy || off ? 0.4 : 1 }}><Text style={{ color: ink.text }}>{label}</Text></Pressable>
+  const button = (glyph: string, label: string, onPress: () => void, off = false) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled || busy || off} onPress={onPress}
+    style={{ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: ink.border, opacity: disabled || busy || off ? 0.4 : 1 }}><Text style={{ color: ink.text }}>{glyph}</Text></Pressable>
   return <View style={{ gap: 12 }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
       {values.map((id, index) => <View key={id} style={{ gap: 6, width: index === 0 ? '100%' : 120 }}>
         {urls[id] ? <Image accessibilityLabel={`${field.label} ${index + 1}`} source={{ uri: urls[id] }} style={index === 0 ? { width: '100%', aspectRatio: 2, borderRadius: 8 } : { width: 120, height: 120, borderRadius: 8 }} /> : <Text style={{ color: ink.text }}>{`${field.label} ${index + 1}`}</Text>}
         <View style={{ flexDirection: 'row', gap: 6 }}>
-          {index > 0 ? button('←', () => setValues([...values.slice(0, index - 1), values[index]!, values[index - 1]!, ...values.slice(index + 1)])) : null}
-          {button('×', () => setValues(values.filter(entry => entry !== id)))}
+          {index > 0 ? button('←', upload.move_earlier_label ?? upload.remove_label, () => setValues([...values.slice(0, index - 1), values[index]!, values[index - 1]!, ...values.slice(index + 1)])) : null}
+          {button('×', upload.remove_label, () => setValues(values.filter(entry => entry !== id)))}
         </View>
       </View>)}
     </View>

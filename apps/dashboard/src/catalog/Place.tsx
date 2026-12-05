@@ -39,7 +39,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     token.current ??= newRequestId()
     try {
       const response = await host.request(place.autocomplete_path, 'POST', { input, session_token: token.current, purpose: place.purpose })
-      if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Error('The search returned no results list.')
+      if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Error(place.search_failed_label)
       if (request === latest.current) setSuggestions(response.suggestions as Suggestion[])
     } catch (cause) { if (request === latest.current) setFailure(message(cause)) } finally { if (request === latest.current) setBusy(false) }
   }
@@ -52,7 +52,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     setSuggestions([]); setFailure(''); setBusy(true); setText(suggestion.name)
     try {
       const details = await host.request(place.details_path, 'POST', { google_place_id: suggestion.google_place_id, session_token: session, purpose: place.purpose })
-      if (!isRecord(details)) throw new Error('The place could not be read.')
+      if (!isRecord(details)) throw new Error(place.details_failed_label)
       const address = details.address
       if (!isRecord(address) || typeof address.regionCode !== 'string' || !Array.isArray(address.addressLines)) throw new Error(place.no_address_label)
       const t = place.targets

@@ -43,7 +43,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
         }
         if (!start.pin) {
           try {
-            const town = await findTown(start.town.city, start.town.region, start.town.country)
+            const town = await findTown(start.town.city, start.town.region, start.town.country, config.lookup_failed_label)
             if (town && live && instance.getZoom() === 2) instance.jumpTo({ center: town, zoom: 13 })
           } catch (cause) { if (live) setFailure(message(cause)) }
         }

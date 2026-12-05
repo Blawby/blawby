@@ -13,7 +13,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
   useEffect(() => {
     let live = true
     if (start.pin) { setView({ center: [start.pin.longitude, start.pin.latitude], zoom: start.approximate ? 12 : 16 }); return }
-    findTown(start.town.city, start.town.region, start.town.country)
+    findTown(start.town.city, start.town.region, start.town.country, config.lookup_failed_label)
       .then(town => { if (live) setView(town ? { center: town, zoom: 13 } : { center: [0, 20], zoom: 2 }) })
       .catch((cause: unknown) => { if (live) { setFailure(message(cause)); setView({ center: [0, 20], zoom: 2 }) } })
     return () => { live = false }

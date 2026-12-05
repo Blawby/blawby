@@ -294,7 +294,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         if (commit.step_key && step && !lastStep && !leaving) {
           const following = isRecord(response) ? response[commit.next_key ?? 'next'] : undefined
           const index = doc.steps!.findIndex(entry => entry.id === following)
-          if (index < 0) throw new Error('The server did not name the next step.')
+          if (index < 0) throw new Error(commit.next_failed_label ?? commit.path)
           const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
           if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
           setStepId(doc.steps![index]!.id)
@@ -304,7 +304,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
-        if (commit.return_key && typeof named !== 'string') throw new Error('The server did not name the next screen.')
+        if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
         const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
@@ -359,7 +359,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
     ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }))
   const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
   return <View style={{ gap: doc.presentation.gap }}>
-    {step && doc.steps ? <Text style={{ color: ink.secondary }}>{`${stepIndex + 1}/${doc.steps.length}${step.detail ? ` · ${step.detail}` : ''}`}</Text> : null}
+    {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
     {toggles.map(field => <View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ color: ink.text, fontWeight: '500' }}>{field.label}</Text>
@@ -404,7 +404,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
-      {step && stepIndex > 0 ? <Pressable testID="catalog-back" accessibilityRole="button" disabled={busy} onPress={() => { setFailure(''); setStepId(doc.steps![stepIndex - 1]!.id) }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.back_step_label ?? 'Back'}</Text></Pressable> : null}
+      {step && stepIndex > 0 ? <Pressable testID="catalog-back" accessibilityRole="button" disabled={busy} onPress={() => { setFailure(''); setStepId(doc.steps![stepIndex - 1]!.id) }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.back_step_label}</Text></Pressable> : null}
       {commit.kind === 'submit_request' && commit.exit ? <Pressable testID="catalog-exit" accessibilityRole="button" disabled={busy} onPress={() => void save(true)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{commit.exit.label}</Text></Pressable> : null}
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
       <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!sends && !dirty && !failure) || !valid || busy} disabled={(!sends && !dirty && !failure) || !valid || busy} onPress={() => void save()}

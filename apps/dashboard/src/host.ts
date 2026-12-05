@@ -24,13 +24,21 @@ export interface DashboardHost {
   /** A form screen closed, saved or not, for a host that opened it over its own page. */
   closed?(): void
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
+  /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
+  titled?(screen: { title: string; auto_open?: string; back_to?: string }): void
+  /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
+  account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void> }
+  /** The device's photo chooser: the chosen image is posted as `field` to `path`; nothing chosen resolves undefined. */
+  upload?(path: string, field: string, maxBytes: number): Promise<unknown | undefined>
+  /** The reader's appearance preference on this device. */
+  appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
   subscribeRefresh(listener: () => void): () => void
   subscribeDevice(listener: () => void): () => void
 }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form'
+  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form' | 'catalog'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

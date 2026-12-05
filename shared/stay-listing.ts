@@ -1,5 +1,5 @@
 import { useMemoize } from '@vueuse/core'
-import { platformText } from '~/shared/platform-locales'
+import { platformText } from './platform-locales.ts'
 /**
  * The fixed vocabularies a place to stay is described in: what kind of place
  * it is, what it offers, how it cancels, how guests get in and what they do

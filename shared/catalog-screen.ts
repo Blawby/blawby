@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
-import { insightsIndexSchema } from './insights'
+import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
-import { PRODUCT_KINDS } from './product-details'
+import { PRODUCT_KINDS } from './product-kinds'
 
 export const activationTermsSchema = z.object({
   plan: z.string(), currency: z.string(), amount_minor: z.number().int().nonnegative(), unit_amount_minor: z.number().int().nonnegative(),

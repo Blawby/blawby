@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
-import { Archive, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen } from './Glyphs'
+import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
@@ -26,12 +26,6 @@ const commands = {
   enable: 'enableNotifications', retry_enable: 'enableNotifications', disable: 'disableNotifications',
   retry_disable: 'disableNotifications', retry_check: 'notificationState', open_system_settings: 'openSettings',
 } as const
-const icons = {
-  'i-lucide-plus': Plus, 'i-lucide-chevron-right': ChevronRight, 'i-lucide-circle-check': CircleCheck, 'i-lucide-search': Search,
-  'i-lucide-settings': Settings, 'i-lucide-square-pen': SquarePen, 'i-lucide-ellipsis': Ellipsis, 'i-lucide-archive': Archive,
-  'i-lucide-mail-open': MailOpen, 'i-lucide-mail-plus': MailPlus, 'i-lucide-house': House, 'i-lucide-bed-double': BedDouble,
-  'i-lucide-calendar-check': CalendarCheck, 'i-lucide-list-plus': ListPlus,
-}
 const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
 
 function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {

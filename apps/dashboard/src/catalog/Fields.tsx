@@ -1,0 +1,97 @@
+import React, { useState } from 'react'
+import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native'
+import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { formatPhone, parsePhoneOrThrow, type CountryCode } from '../../../../utils/phone'
+import type { DashboardHost } from '../host'
+import { message, type CatalogInk } from './ink'
+
+type Edit = NonNullable<CatalogField['edit']>
+const region = () => Intl.DateTimeFormat().resolvedOptions().locale.split('-')[1]?.toUpperCase() as CountryCode | undefined
+
+/** An account field edited in place — name, photo, phone — each written through Better Auth's own endpoint. */
+function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
+  field: CatalogField; edit: Edit; host: DashboardHost; ink: CatalogInk; size?: number; open: boolean; toggle(): void; saved(): Promise<void>
+}) {
+  const [draft, setDraft] = useState(field.value)
+  const [code, setCode] = useState('')
+  const [phone, setPhone] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [failure, setFailure] = useState('')
+  const verify = edit.kind === 'verify_phone_number' ? edit.verify : undefined
+  const dirty = draft.trim() !== field.value && (field.kind !== 'phone' || Boolean(draft.trim()))
+  async function run(work: () => Promise<void>) {
+    if (pending) return
+    setPending(true)
+    setFailure('')
+    try { await work() } catch (cause) { setFailure(message(cause)) } finally { setPending(false) }
+  }
+  const done = async () => { await host.account?.refreshSession(); await saved() }
+  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
+  const button = (label: string, onPress: () => void, enabled = true) => <Pressable accessibilityRole="button" disabled={!enabled || pending} onPress={onPress}
+    style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
+    {pending ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{label}</Text>}</Pressable>
+  return <View style={{ gap: 12, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      {field.kind === 'photo' && (field.display_url || field.value) ? <Image accessibilityLabel={field.label} source={{ uri: field.display_url || field.value }}
+        style={{ width: size ?? 48, height: size ?? 48, borderRadius: (size ?? 48) / 2 }} /> : null}
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={{ color: ink.text, fontWeight: '600' }}>{field.label}</Text>
+        {field.kind !== 'photo' && !open && (field.value || field.empty_label) ? <Text style={{ color: ink.secondary }}>{field.display_value || field.value || field.empty_label}</Text> : null}
+        {field.badge ? <Text style={{ color: ink.secondary }}>{field.badge.label}</Text> : null}
+        {field.hint ? <Text style={{ color: ink.secondary }}>{field.hint}</Text> : null}
+      </View>
+      <Pressable accessibilityRole="button" disabled={pending} onPress={() => { setDraft(field.value); setVerifying(false); toggle() }}>
+        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{open ? edit.cancel_label : edit.label}</Text></Pressable>
+    </View>
+    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {open && edit.kind === 'upload_avatar' && <View style={{ gap: 12 }}>
+      {button(edit.label, () => void run(async () => {
+        if (!host.upload) throw new Error('This host cannot choose a photo.')
+        const response = await host.upload(edit.path, edit.field, edit.max_bytes)
+        if (response === undefined) return
+        const warning = (response as { previous_image_cleanup_error?: unknown }).previous_image_cleanup_error
+        if (typeof warning === 'string') setFailure(warning)
+        await done()
+      }))}
+      {edit.remove && <Pressable accessibilityRole="button" disabled={pending} onPress={() => void run(async () => {
+        await host.request(edit.remove!.path, 'POST', { [edit.remove!.field]: null })
+        await done()
+      })}><Text style={{ color: ink.accent }}>{edit.remove.label}</Text></Pressable>}
+    </View>}
+    {open && edit.kind !== 'upload_avatar' && !verifying && <View style={{ gap: 12 }}>
+      <TextInput accessibilityLabel={field.label} autoFocus editable={!pending} value={draft} onChangeText={setDraft}
+        keyboardType={edit.kind === 'verify_phone_number' ? 'phone-pad' : 'default'} style={input} />
+      {button(edit.save_label, () => void run(async () => {
+        if (edit.kind === 'update_profile_name') {
+          await host.request(edit.path, 'POST', { name: draft.trim() })
+          await done()
+        } else if (edit.kind === 'verify_phone_number') {
+          const number = parsePhoneOrThrow(draft, { defaultCountry: region() })
+          await host.request(edit.path, 'POST', { phoneNumber: number })
+          setPhone(number)
+          setCode('')
+          setVerifying(true)
+        }
+      }), dirty)}
+    </View>}
+    {open && verify && verifying && <View accessibilityLabel={verify.title} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
+      <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{verify.title}</Text>
+      <Text style={{ color: ink.secondary }}>{verify.detail.replace('{phone}', formatPhone(phone))}</Text>
+      <TextInput accessibilityLabel={verify.code_label} keyboardType="number-pad" autoComplete="one-time-code" maxLength={verify.code_length}
+        editable={!pending} value={code} onChangeText={setCode} style={input} />
+      {button(verify.label, () => void run(async () => {
+        await host.request(verify.path, 'POST', { phoneNumber: phone, code, updatePhoneNumber: true })
+        await done()
+        setVerifying(false)
+      }), code.length === verify.code_length)}
+    </View>}
+  </View>
+}
+
+export function FieldEdits({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
+  const [open, setOpen] = useState<string>()
+  return <View>{doc.fields.flatMap(field => field.edit ? [<FieldEdit key={field.key} field={field} edit={field.edit} host={host} ink={ink} size={doc.image_size}
+    open={open === field.key} toggle={() => setOpen(current => current === field.key ? undefined : field.key)}
+    saved={async () => { setOpen(undefined); await saved() }} />] : [])}</View>
+}

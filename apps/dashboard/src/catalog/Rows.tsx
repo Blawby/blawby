@@ -1,0 +1,47 @@
+import React from 'react'
+import { Pressable, Text, View } from 'react-native'
+import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { icons } from '../icons'
+import { ChevronRight } from '../Glyphs'
+import type { CatalogInk } from './ink'
+
+const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
+
+/** One document row: its label, value and badge, and a chevron when it opens something. */
+export function RowButton({ row, doc, ink, value, active, busy, press }: {
+  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; press(row: CatalogRow): void
+}) {
+  const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
+  const opens = Boolean(row.to && !row.action || row.external_url)
+  const shown = value ?? row.value ?? row.summary
+  return <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" accessibilityLabel={row.label} accessibilityState={{ disabled: busy, selected: active }}
+    disabled={busy || !(row.action || row.to || row.external_url)} onPress={() => press(row)}
+    style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
+      borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }}>
+    {Icon && <Icon size={22} color={ink.text} />}
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
+      {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+      {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}
+    </View>
+    {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}
+    {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
+    {opens && <ChevronRight size={20} color={ink.secondary} />}
+  </Pressable>
+}
+
+/** The rows of a document in its groups, in order; a group with no rows is not shown. */
+export function RowGroups({ doc, ink, valueFor, route, busy, press }: {
+  doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; press(row: CatalogRow): void
+}) {
+  const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined }]
+  const here = (route ?? '').split('?')[0]!
+  return <>{groups.map(group => {
+    const rows = doc.rows.filter(row => !doc.groups || row.group === group.id)
+    return rows.length ? <View key={group.id ?? 'screen'}>
+      {group.label ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
+      {rows.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={valueFor(row)} busy={busy} press={press}
+        active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} />)}
+    </View> : null
+  })}</>
+}

@@ -9,7 +9,7 @@ import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { useSuggestedReplies } from '~/lib/components/workspace/messages/guest-messaging-client'
 
 const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement; selectCalendarMode?: DashboardHost['selectCalendarMode']; refreshKey?: number }>()
-const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>>; closed: [] }>()
+const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>>; closed: []; titled: Parameters<NonNullable<DashboardHost['titled']>> }>()
 const suggestedReplies = useSuggestedReplies(useDashboardOrganization().organizationId)
 const surface = useTemplateRef('surface')
 const app = useNuxtApp()
@@ -19,7 +19,9 @@ const { locale } = useI18n()
 const session = authClient.useSession()
 const push = usePushSubscription(() => session.value.data?.session)
 const invalidations = useDashboardInvalidations()
-const { value: colorMode } = usePlatformTheme()
+const appearance = usePlatformTheme()
+const { value: colorMode } = appearance
+const { logOut } = useDashboardMenu()
 
 function snapshot(): DeviceSnapshot {
   return { status: push.status.value, dismissed: push.decided.value, registered: push.removable.value,
@@ -31,10 +33,42 @@ const host: DashboardHost = {
   get selectCalendarMode() { return props.selectCalendarMode },
   loaded: document => emit('loaded', document),
   closed: () => emit('closed'),
+  titled: screen => emit('titled', screen),
+  account: {
+    signOut: () => app.runWithContext(logOut),
+    deleteAccount: password => app.runWithContext(async () => {
+      await authClient.deleteUser(password ? { password } : {}, { throw: true })
+      await navigateTo('/', { replace: true, external: true })
+    }),
+    refreshSession: async () => {
+      await session.value.refetch()
+      if (session.value.error) throw new Error(session.value.error.message || 'Your session could not be refreshed.')
+    },
+    deleteWorkspace: organizationId => app.runWithContext(async () => {
+      await authClient.organization.delete({ organizationId }, { throw: true })
+      await refreshNuxtData('dashboard:account-workspaces')
+    }),
+  },
+  upload: (path, field, maxBytes) => new Promise((resolve, reject) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = 'image/*'
+    input.addEventListener('cancel', () => resolve(undefined))
+    input.addEventListener('change', () => {
+      const file = input.files?.[0]
+      if (!file) { resolve(undefined); return }
+      if (file.size > maxBytes) { reject(new Error(`Images must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
+      const body = new FormData()
+      body.append(field, file)
+      app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), { method: 'POST', body, validate: isRecord })).then(resolve, reject)
+    })
+    input.click()
+  }),
+  appearance: { read: () => appearance.preference.value, write: value => appearance.setPreference(value) },
   suggestedReplies: { read: () => suggestedReplies.value, write: value => { suggestedReplies.value = value } },
   request(path, method = 'GET', body, signal) {
     return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), {
-      method, body, signal,
+      method, body, signal, headers: { 'x-blawby-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone },
       validate: (value): value is Record<string, unknown> => isRecord(value),
     }))
   },

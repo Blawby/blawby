@@ -41,7 +41,8 @@ import {
   type PriceSelection,
 } from '~/shared/prices'
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
-import { assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, PRODUCT_KINDS, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import { assertProductKind, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
 import { hasSiteProductPage, presentationForProduct, type CatalogCounts } from '~/utils/product-presentation'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { slugifyTitle } from '~/utils/post-slugs'

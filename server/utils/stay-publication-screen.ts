@@ -56,7 +56,7 @@ export async function readStayPublicationScreen(event: H3Event, slug: string, pr
   }
   if (screen === 'publication/availability') {
     return form(t('accept_bookings'), [{ key: 'active', label: t('accept_bookings'), kind: 'toggle', value: String(product.active) }],
-      `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}`, 'PATCH', { updated_at: product.updated_at }, t('your_page_can_stay_visible_while_bookings_are_paused'))
+      `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}`, 'PATCH', {}, t('your_page_can_stay_visible_while_bookings_are_paused'))
   }
   if (screen === 'publication/visibility' && owner) {
     // What listing this home adds to the plan, priced as Stripe bills it.

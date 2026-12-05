@@ -14,3 +14,4 @@ const route = useRoute()
 const { data: document } = await useAsyncData(() => 'catalog-preview:' + props.endpoint, async () => route.query.editMode === 'preview'
   ? catalogScreenDocumentSchema.parse(await applicationFetch(props.endpoint, { validate: isRecord })) : null, { watch: [() => route.query.editMode] })
 const { previewOpen, previewViewport, previewFailure, changePreviewViewport } = useDashboardContentPreview(() => document.value?.preview_error)
+</script>

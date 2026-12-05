@@ -1,5 +1,5 @@
 import React from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { Pressable, Switch, Text, TextInput, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
 
@@ -12,8 +12,10 @@ const parse = (text: string): RecordRow[] => { const rows = JSON.parse(text) as 
 /** One column's typed text as the value a save sends, or `undefined` when it is not a valid one. Empty is null. */
 function columnValue(column: Column, text: string): string | number | null | undefined {
   const typed = text.trim()
+  if (column.kind === 'flag') return typed === '1' ? 1 : 0
   if (!typed) return null
   if (column.kind === 'text') return typed
+  if (column.kind === 'time') return /^([01]\d|2[0-3]):[0-5]\d$/.test(typed) ? typed : undefined
   if (column.kind === 'integer') return /^\d+$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : undefined
   const match = /^(\d+)(?:\.(\d+))?$/.exec(typed)
   if (!match) return undefined
@@ -28,7 +30,7 @@ function columnValue(column: Column, text: string): string | number | null | und
 }
 
 const blank = (field: CatalogField): RecordRow => Object.fromEntries(field.records!.columns.map(column => [column.key, '']))
-const empty = (field: CatalogField, row: RecordRow) => field.records!.columns.every(column => !(row[column.key] ?? '').trim())
+const empty = (field: CatalogField, row: RecordRow) => field.records!.columns.every(column => column.kind === 'flag' || !(row[column.key] ?? '').trim())
 
 /** The rows a save sends: a row with every column empty is dropped, the row's `id` kept, and `null` for an empty optional column. */
 export function recordsValue(field: CatalogField, text: string): Array<Record<string, unknown>> {
@@ -41,7 +43,7 @@ export function recordsValue(field: CatalogField, text: string): Array<Record<st
 export function recordsValid(field: CatalogField, text: string): boolean {
   return field.disabled || parse(text).filter(row => !empty(field, row)).every(row => field.records!.columns.every(column => {
     const typed = (row[column.key] ?? '').trim()
-    return typed ? columnValue(column, typed) !== undefined : Boolean(column.optional)
+    return typed ? columnValue(column, typed) !== undefined : column.kind === 'flag' || Boolean(column.optional)
   }))
 }
 
@@ -58,12 +60,16 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
         {!disabled ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.remove_label, { value_1: row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
           onPress={() => write(rows.filter((_, at) => at !== index))}><Text style={{ color: ink.accent }}>×</Text></Pressable> : null}
       </View>
-      {control.columns.map(column => <View key={column.key} style={{ gap: 4 }}>
+      {control.columns.map(column => column.kind === 'flag' ? <View key={column.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={{ color: ink.text, flex: 1 }}>{column.label}</Text>
+        <Switch accessibilityLabel={column.label} disabled={disabled} value={row[column.key] === '1'}
+          onValueChange={on => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: on ? '1' : '' } : entry))} />
+      </View> : <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
         {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <TextInput accessibilityLabel={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} editable={!disabled} value={row[column.key] ?? ''}
-            inputMode={column.kind === 'text' ? 'text' : column.kind === 'integer' ? 'numeric' : 'decimal'}
+            inputMode={column.kind === 'text' || column.kind === 'time' ? 'text' : column.kind === 'integer' ? 'numeric' : 'decimal'}
             onChangeText={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text } : entry))}
             style={{ flex: 1, minHeight: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, color: ink.text }} />
           {column.suffix ? <Text style={{ color: ink.secondary }}>{column.suffix}</Text> : null}

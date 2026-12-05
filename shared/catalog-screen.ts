@@ -168,10 +168,10 @@ const catalogFieldSchema = z.object({
   }).optional(),
   /**
    * A repeating record's value is a JSON array of rows, each an object of the typed text of its columns (and the row's `id`, kept so a save names the record it edits).
-   * On save a `money` column is minor units, a `scaled` one is the text times `scale` rounded to a whole number, an `integer` one a number; an empty optional column is null and a row with every column empty is dropped.
+   * On save a `money` column is minor units, a `scaled` one is the text times `scale` rounded to a whole number, an `integer` one a number, a `time` one an HH:MM clock time and a `flag` one a switch sent as 1 or 0; an empty optional column is null and a row with every column empty is dropped.
    */
   records: z.object({
-    columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.string().optional(), kind: z.enum(['text', 'money', 'scaled', 'integer']), minor_digits: z.number().int().min(0).max(4).optional(),
+    columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.string().optional(), kind: z.enum(['text', 'time', 'flag', 'money', 'scaled', 'integer']), minor_digits: z.number().int().min(0).max(4).optional(),
       scale: z.number().int().positive().optional(), suffix: z.string().optional(), optional: z.boolean().optional() })).min(1),
     /** Each row's legend and its remove control, with `{value_1}` the row's number. */
     item_label: z.string(), remove_label: z.string(), add_label: z.string(),
@@ -359,7 +359,7 @@ const catalogScreenSchema = z.object({
     labels: z.record(z.string(), z.string()),
   }).optional(),
   localization: z.object({
-    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization']), resource_id: z.string(), resource_label: z.string(),
+    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization', 'business_location']), resource_id: z.string(), resource_label: z.string(),
     fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.union([z.string(), z.array(z.string())]).nullable(), kind: z.enum(['text', 'string-list']).optional(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
     /** Opened by a row of the list this document shows rather than by a button of its own. */
     row_trigger: z.boolean().optional(),
@@ -492,6 +492,11 @@ export function earningsScreenEndpoint(slug: string, leaf: EarningsLeaf, params:
 export type ShippingLeaf = 'index' | 'pickup' | 'zone'
 export function shippingScreenEndpoint(slug: string, leaf: ShippingLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'shipping', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+export type LocationLeaf = 'index' | 'new' | 'overview' | 'settings' | 'status' | 'name' | 'description' | 'contact' | 'address' | 'photos' | 'hours' | 'exceptions' | 'exception' | `hours/${string}`
+export function locationsScreenEndpoint(slug: string, leaf: LocationLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'locations', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'strategy' | 'managed-ads'

@@ -3,6 +3,7 @@ import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, readBillingScreen } from '~/server/utils/billing-screen'
 import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-screen'
 import { readShippingScreen, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
+import { readLocationsScreen } from '~/server/utils/locations-screen'
 import { PAYMENTS_LEAVES, readPaymentsScreen, type PaymentsLeaf } from '~/server/utils/payments-screen'
 import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
@@ -117,6 +118,10 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     const leaf = SHIPPING_LEAVES.find(entry => entry === query.leaf)
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { document: await readShippingScreen(event, slug, leaf) }
+  }
+  if (query.view === 'locations') {
+    if (typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    return { document: await readLocationsScreen(event, slug, query.leaf) }
   }
   if (query.view === 'payments') {
     const leaf = PAYMENTS_LEAVES.find(entry => entry === query.leaf)

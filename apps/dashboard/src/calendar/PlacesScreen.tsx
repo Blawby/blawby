@@ -71,7 +71,7 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
     if (phase === 'start') { dragged.current = false; dragStart.current = { row, date }; return }
     const start = dragStart.current
     if (!start || (start.row === row && start.date === date)) return
-    if (selectRange(start, { row, date })) { dragged.current = true; setAnchor(null) }
+    if (selectRange(start, { row, date })) { dragged.current = true; keyAnchor.current = undefined; setAnchor(null) }
   }
   const keyDown = (event: KeyEvent, row: string, date: string) => {
     const { key, shiftKey } = event.nativeEvent

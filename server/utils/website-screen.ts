@@ -2,6 +2,8 @@ import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
 import { listRedirects } from '~/server/utils/content/redirects'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { prepareSettingsPayload } from '~/server/utils/organization-settings'
@@ -24,12 +26,14 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const plan = prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
   const pagePlan = screen === 'brand/navigation' ? prepareTenantPages({ sql: BATCH_VIEWER.organization }) : undefined
   const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
-  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? []]
+  const domainsPlan = screen === 'preferences/domains' ? { domains: prepareOrganizationDomains({ sql: BATCH_VIEWER.organization }), plan: prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) } : undefined
+  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : []]
   const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...extra])
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
   const settings = plan.read(rows.slice(0, plan.queries.length))
   const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
   const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
+  const extraRows = rows.slice(plan.queries.length)
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
@@ -139,8 +143,43 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
       ], { save_label: t('add_redirect'), cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' }, empty_title: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }),
       rows: redirects.map(row => ({ id: row.id, label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
         value_detail: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.created_at)),
-        action: { kind: 'request' as const, label: t('delete_redirect'), path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const,
+        action: { kind: 'request' as const, label: t('delete_redirect'), requests: [{ path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const }],
           confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }
+    }
+    case 'preferences/domains': {
+      const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id))
+      const base = `/api/organizations/${encodeURIComponent(settings.id)}/domains`
+      const tone = (status: string) => status === 'active' ? 'success' as const : status === 'failed' ? 'error' as const : 'warning' as const
+      const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]
+      const rows = [
+        ...payload.included_address ? [{ id: 'included-address', label: payload.included_address.host, badge: { label: payload.included_address.status, tone: payload.included_address.url ? 'success' as const : 'neutral' as const },
+          external_url: payload.included_address.url, group: 'address' }] : [],
+        ...payload.action?.to ? [{ id: 'domain-plans', label: payload.action.label, to: payload.action.to, group: 'custom' }] : [],
+        ...payload.domain_groups.flatMap(group => {
+          const id = `domain-${group.id}`
+          const customs = group.domains.filter(domain => domain.type === 'custom')
+          return [
+            { id: `${id}-site`, label: group.domain, summary: group.www_domain_id ? platformText(locale, 'cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain }) : undefined,
+              badge: { label: group.status_label, tone: tone(group.status) }, external_url: `https://${group.domain}`, group: id },
+            ...group.warning || group.error ? [{ id: `${id}-issue`, label: t(group.error ? 'action_required' : 'needs_attention'), summary: group.error ?? group.warning ?? undefined, status: group.error ? 'error' as const : 'neutral' as const, group: id }] : [],
+            ...group.status === 'active' ? [] : group.records.map((record, index) => ({ id: `${id}-record-${index}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, group: id })),
+            { id: `${id}-checked`, label: group.last_synced_at ? platformText(locale, 'cms.last_checked_value_1', { value_1: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(group.last_synced_at)) + ' UTC' }) : t('not_checked_yet'), group: id },
+            ...group.primary_domain_id && group.status !== 'active' ? [{ id: `${id}-check`, label: t('check_dns'), icon: 'i-lucide-refresh-cw', group: id,
+              action: { kind: 'request' as const, label: t('check_dns'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}/sync`, method: 'POST' as const }] } }] : [],
+            ...group.primary_domain_id && group.status === 'active' && group.role !== 'canonical' ? [{ id: `${id}-primary`, label: t('make_primary'), icon: 'i-lucide-star', group: id,
+              action: { kind: 'request' as const, label: t('make_primary'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}`, method: 'PATCH' as const, body: { role: 'canonical' } }] } }] : [],
+            ...customs.length ? [{ id: `${id}-remove`, label: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), icon: 'i-lucide-trash-2', group: id,
+              action: { kind: 'request' as const, label: t('remove_domain'), requests: customs.map(domain => ({ path: `${base}/${encodeURIComponent(domain.id)}`, method: 'DELETE' as const })),
+                confirm: { title: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), detail: t('the_domain_stops_serving_this_site'), confirm_label: t('remove_domain'), cancel_label: t('keep_domain') } } }] : [],
+          ]
+        }),
+      ]
+      const connect = payload.action && !payload.action.to
+      return { ...form(t('domains'), preferences, connect ? [
+        field('domain', t('domain_name'), '', 'text', { trim: true, placeholder: t('example_com'), hint: t('enter_the_domain_you_purchased_from_your_registrar_e_g_godaddy_namecheap') }),
+        field('acknowledge_live_cutover', t('i_understand_changing_dns_can_interrupt_the_current_site_until_validation_finishes'), 'false', 'toggle'),
+      ] : [], { save_label: connect ? t('connect_domain') : undefined, cancel_label: undefined, desktop_cancel: undefined,
+        commit: { kind: 'submit_request', path: base, method: 'POST', base: { include_www: true } }, groups, rows, ...payload.domain_groups.length ? {} : { empty_title: payload.empty_title, empty_illustration: '/images/empty-states/domains.webp' } }) }
     }
     case 'preferences/localization': {
       const state = languages!
@@ -156,12 +195,12 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
           ...source ? [{ id: `language-${source.locale}`, label: platformText(locale, 'cms.value_1_default', { value_1: source.label }), group: 'languages' }] : [],
           ...state.languages.filter(language => !language.is_source).map(language => language.status === 'disabled'
             ? { id: `language-${language.locale}`, label: language.label, badge: { label: t('draft'), tone: 'neutral' as const }, value_detail: t('publish'), group: 'languages',
-              action: { kind: 'request' as const, label: t('publish'), path: `${base}/${encodeURIComponent(language.locale)}/publish`, method: 'POST' as const } }
+              action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/publish`, method: 'POST' as const }] } }
             : { id: `language-${language.locale}`, label: language.label, badge: { label: t('published'), tone: 'success' as const }, value_detail: t('hide'), group: 'languages',
-              action: { kind: 'request' as const, label: t('hide_language'), path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const,
+              action: { kind: 'request' as const, label: t('hide_language'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const }],
                 confirm: { title: platformText(locale, 'cms.hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }),
           ...available.map(catalog => ({ id: `add-${catalog.locale}`, label: catalog.label, value_detail: t('add_a_language'), group: 'add',
-            action: { kind: 'request' as const, label: t('add_a_language'), path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const } })),
+            action: { kind: 'request' as const, label: t('add_a_language'), requests: [{ path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const }] } })),
         ] }
     }
     case 'brand/font': return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'radio',

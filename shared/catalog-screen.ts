@@ -63,7 +63,8 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     confirmation_value: z.literal('DELETE'), cancel_label: z.string(), requires_password: z.boolean(), password_label: z.string(),
     linked_apple: z.boolean(), apple_help: z.object({ label: z.string(), to: z.string().url() }).optional() }),
   /** One request the business's own operation takes (publish a language, delete a redirect): confirmed if it names a confirmation, then the document is read again. */
-  z.object({ kind: z.literal('request'), label: z.string(), path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'DELETE']),
+  z.object({ kind: z.literal('request'), label: z.string(),
+    requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PATCH', 'DELETE']), body: z.record(z.string(), z.string()).optional() })).min(1),
     confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
 ])
@@ -250,7 +251,7 @@ const catalogScreenSchema = z.object({
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. */
-    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/editor/organizations/'), method: z.literal('POST') }),
+    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.literal('POST'), base: z.record(z.string(), z.unknown()).optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),

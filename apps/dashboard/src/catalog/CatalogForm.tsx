@@ -182,7 +182,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
       })
       if (commit.kind === 'submit_request') {
-        const body: Record<string, unknown> = {}
+        const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         const optioned = new Set(baseline.fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
         for (const field of sent) if (!optioned.has(field.key)) setPath(body, field.key, field.value)
         // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.

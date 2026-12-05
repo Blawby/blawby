@@ -48,21 +48,6 @@ const isHomesQuote = (value: unknown): value is HomesQuote =>
   && isRecord(value.adding) && Number.isSafeInteger(value.adding.count) && Number.isSafeInteger(value.adding.additional_homes) && Number.isSafeInteger(value.adding.amount_minor) && typeof value.adding.allowed === 'boolean'
   && isRecord(value.billing) && (value.billing.period_end === null || typeof value.billing.period_end === 'string') && (value.billing.trial_end === null || typeof value.billing.trial_end === 'string') && value.billing.prorated === false
 
-/**
- * What making homes live costs on the plan, from the one quote the capacity
- * check also answers by: `adding` is how many are about to go live, 0 for the
- * cost of the live homes now. Read only while `enabled`.
- */
-export function useHomesQuote(organizationId: string, adding: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true, options: { document?: boolean } = {}) {
-  const dashboardApi = useDashboardApi()
-  const key = () => `homes-quote:${organizationId}:${toValue(adding)}:${toValue(enabled)}`
-  const read = () => dashboardApi(`/api/organizations/${encodeURIComponent(organizationId)}/billing/homes`, { query: { adding: String(toValue(adding)) }, validate: isHomesQuote })
-  const settings = { server: options.document === true, lazy: true, enabled }
-  const { data, error, status, refresh } = options.document ? useWebsiteIndexData(key, read, settings) : useAsyncData(key, read, settings)
-  const pending = computed(() => toValue(enabled) && (status.value === 'idle' || status.value === 'pending'))
-  return { quote: data, quoteError: error, quotePending: pending, refreshQuote: refresh }
-}
-
 export type Strategy = { item_id: string; amount: number; currency: string; interval: string; since: string }
 export type Services = { managed_ads: { id: string; agreed_at: string } | null; strategy: Strategy | null }
 const isStrategy = (value: unknown): value is Strategy => isRecord(value) && typeof value.item_id === 'string' && Number.isSafeInteger(value.amount) && isCurrencyCode(value.currency) && typeof value.since === 'string'

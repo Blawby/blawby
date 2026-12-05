@@ -43,8 +43,8 @@ export interface DashboardHost {
   clipboard?: { write(text: string): Promise<void> }
   /** Installing the web app, offered only while the browser can. */
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
-  /** The device's photo chooser: the chosen image is posted as `field` to `path`; nothing chosen resolves undefined. */
-  upload?(path: string, field: string, maxBytes: number): Promise<unknown | undefined>
+  /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
+  upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf'): Promise<unknown | undefined>
   /** The reader's appearance preference on this device. */
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */

@@ -3730,6 +3730,8 @@
   "cms.you_no_longer_have_access_to_this_conversation": "您已无权访问此对话。",
   "cms.you_re_the_only_person_on_this_team": "此团队目前只有您。",
   "cms.you_ve_added_these_to_your_listing_so_far": "您目前已为房源添加的设施。",
+  "cms.choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds": "选择此房间的床型。添加床之前，请先设置房源的床位总数。",
+  "cms.choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here": "选择此房间的床型。房源共有 {value_2} 张床，其中 {value_1} 张可分配到这里。",
   "cms.you_work_on_more_than_one_pick_the_one_to_open": "您参与多个组织。请选择要打开的组织。",
   "cms.your_account": "您的账号",
   "cms.your_account_could_not_be_refreshed": "无法刷新您的账号",

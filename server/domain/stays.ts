@@ -895,7 +895,7 @@ function homeAddress(body: Record<string, unknown>, prefix = ''): Pick<NewStayHo
   }
   const address = named(() => ({
     address: text('address', 200, true)!, city: text('city', 100, true)!, state: text('state', 100, false),
-    country: text('country', 2, true)!, zip_code: text('zip_code', 32, false),
+    country: text('country', 2, true)!.toUpperCase(), zip_code: text('zip_code', 32, false),
   }))
   if (!/^[A-Z]{2}$/.test(address.country)) fail(422, 'INVALID_DETAIL', 'country must be a two-letter ISO country code', `${prefix}country`)
   return address
@@ -1310,6 +1310,8 @@ export async function updateStayPhotoRoom(db: DbClient, env: CloudflareEnv & Gue
   const unknown = Object.keys(body).find(key => !['expected_details_version', 'sleeping_arrangements', 'private_attached_bathroom', 'amenities', 'accessibility'].includes(key))
   if (unknown) fail(422, 'INVALID_ROOM_DETAILS', `${unknown} cannot be changed here`, unknown)
   if (!Number.isInteger(body.expected_details_version) || (body.expected_details_version as number) < 1) fail(422, 'INVALID_ROOM_DETAILS', 'Provide the room details_version from the latest read', 'expected_details_version')
+  // A bed type at none is no bed: the screen sends every type and the room keeps the ones with beds.
+  if (Array.isArray(body.sleeping_arrangements)) body.sleeping_arrangements = body.sleeping_arrangements.filter(entry => !(isRecord(entry) && entry.count === 0))
   const sleeping = Object.hasOwn(body, 'sleeping_arrangements')
   const privacy = Object.hasOwn(body, 'private_attached_bathroom')
   const amenities = Object.hasOwn(body, 'amenities')

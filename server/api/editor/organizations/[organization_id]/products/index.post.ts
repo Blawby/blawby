@@ -28,7 +28,7 @@ export default defineHandler(async (event) => {
       page?: unknown; idempotency_key?: string; placement?: unknown
     }>(event)
     if (placement !== undefined && (!isRecord(placement) || Object.keys(placement).some(field => !['location_id', 'collection_id', 'image_asset_id'].includes(field))
-      || Object.entries(placement).some(([field, value]) => !(field === 'location_id' && value === null)
+      || Object.entries(placement).some(([field, value]) => !((field === 'location_id' || field === 'image_asset_id') && value === null)
         && (typeof value !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value))))) {
       throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a valid catalog placement', data: { field: 'placement', mutation_applied: false } })
     }

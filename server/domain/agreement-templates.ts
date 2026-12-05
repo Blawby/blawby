@@ -6,7 +6,7 @@ import type { ConversationRow } from '~/server/domain/conversations'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { formatBookingPolicySummary, parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 import { readR2Object } from '~/server/utils/cloudflare-r2'
-import { buildMediaPlacementReplacementQueries } from '~/server/utils/media-asset-manager'
+import { buildMediaPlacementReplacementQueries, hydrateMediaAssetRefs } from '~/server/utils/media-asset-manager'
 import { uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { agreementLabel, type AgreementField } from '~/shared/agreements'
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH, agreementTemplateFieldLabel, agreementTemplateFields, fillAgreementTemplate, type AgreementTemplateField } from '~/shared/agreement-templates'
@@ -79,6 +79,15 @@ export async function saveAgreementTemplate(env: CloudflareEnv, db: DbClient, in
       ...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: { owner_type: 'product', owner_id: input.productId, slot: 'agreement' }, media: [] }),
     ],
   })
+}
+
+/** Place an uploaded PDF as the listing's agreement, or remove it; the template goes in the same batch (a listing has one agreement). */
+export async function saveAgreementPdf(db: DbClient, input: { organizationId: string; productId: string; assetId: string | null; removeTemplate: boolean }): Promise<void> {
+  const media = input.assetId ? await hydrateMediaAssetRefs(db, { organizationId: input.organizationId, refs: [{ asset_id: input.assetId }], allowedKinds: ['file'], fieldName: 'asset_id' }) : []
+  await executeBatch(db, [
+    ...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: { owner_type: 'product', owner_id: input.productId, slot: 'agreement' }, media }),
+    ...(input.removeTemplate || media.length ? buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: TEMPLATE_PLACEMENT(input.productId), media: [] }) : []),
+  ], { operation: 'Save agreement PDF' })
 }
 
 type Facts = {

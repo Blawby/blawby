@@ -179,7 +179,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await waitForNuxtHydration(page)
   const nightlyPrice = page.locator('#dashboard-panel-product-price')
   await nightlyPrice.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
-  const priceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
+  const priceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/dashboard/stay-homes/${productId}`)
   await nightlyPrice.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await priceSaved).status()).toBe(200)
   await expect(page).toHaveURL(url => url.pathname.endsWith(`/products/${productId}`))
@@ -233,7 +233,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   })
   await page.goto(`${publicationPath}/visibility`)
   const publicationOverview = page.locator('#dashboard-panel-product-publication')
-  const savedVisibility = publicationOverview.getByTestId('editor-card-visibility')
+  const savedVisibility = publicationOverview.getByTestId('catalog-visibility')
   const visibility = page.locator('#dashboard-panel-product-visibility')
   await expect(savedVisibility).toBeVisible()
   await expect(savedVisibility).toContainText('Publish listing')
@@ -389,9 +389,9 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')
     const acceptBookings = availability.getByRole('switch', { name: 'Accept bookings', exact: true })
-    await expect(acceptBookings).toHaveAttribute('aria-checked', 'true')
+    await expect(acceptBookings).toBeChecked()
     await acceptBookings.click()
-    await expect(acceptBookings).toHaveAttribute('aria-checked', 'false')
+    await expect(acceptBookings).not.toBeChecked()
     // Commit through the real server, then fail its response: re-reading an
     // already-saved choice must still leave a visible, actionable retry.
     const availabilityFailure = 'Availability was saved, but its completion response failed.'
@@ -409,7 +409,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect(failedAvailabilityResponse.status()).toBe(503)
     expect(await failedAvailabilityResponse.json()).toMatchObject({ data: { committed: true, reason: availabilityFailure } })
     await expect(availability.getByText(availabilityFailure, { exact: true })).toBeVisible()
-    await expect(acceptBookings).toHaveAttribute('aria-checked', 'false')
+    await expect(acceptBookings).not.toBeChecked()
     await expect(availability.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
     const pausedProduct = await call<{ product: Product }>('get_product', { product_id: productId })
     expect(pausedProduct.error).toBeNull()

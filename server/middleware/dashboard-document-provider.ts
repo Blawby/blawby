@@ -32,7 +32,7 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
   if (method === 'POST') return resource === '/api/dashboard/stay-homes/setup' && body !== null && typeof body === 'object' && Object.keys(body).length === 0 && rendersStayHomeSetup(panel, params)
   if (method !== 'GET') return false
   const postDocument = Boolean(websiteSocialPost(panel)) && rendersWebsiteDocument(panel, params)
-  return (/^\/api\/editor\/organizations\/[^/]+\/(?:locations\/[^/]+\/)?products\/[^/]+(?:\/availability)?$/.test(resource) && Boolean(dashboardProductId(panel)))
+  return (/^\/api\/editor\/organizations\/[^/]+\/(?:locations\/[^/]+\/)?products\/[^/?]+(?:\/availability)?$/.test(resource) && Boolean(dashboardProductId(panel)))
     || ((/^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(resource) && query.view === 'assignment' || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(resource)) && Boolean(dashboardProductId(panel)))
     || (resource === '/api/dashboard/locations' && (/^\/dashboard\/[^/]+\/locations(?:\/|$)/.test(path) && query.status !== 'all' || rendersProductCreation(panel, params)))
     || (/^\/api\/dashboard\/stay-homes\/[^/]+$/.test(resource) && rendersProductArrival(panel, params))

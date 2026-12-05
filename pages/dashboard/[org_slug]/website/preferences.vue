@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="organization-preferences" index :endpoint="screen.endpoint" :org-slug="screen.slug" @saved="screen.saved()" />
+  <CatalogScreenPage id="organization-preferences" index :endpoint="screen.endpoint" :org-slug="screen.slug" />
 </template>
 
 <script setup lang="ts">

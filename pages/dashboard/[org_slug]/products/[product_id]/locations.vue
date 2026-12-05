@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="product-locations" index :endpoint="field.endpoint" :document="field.document" />
+  <CatalogScreenPage id="product-locations" index :endpoint="field.endpoint" />
 </template>
 
 <script setup lang="ts">

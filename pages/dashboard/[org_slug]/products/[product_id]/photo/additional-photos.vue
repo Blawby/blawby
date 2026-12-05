@@ -1,6 +1,10 @@
-<template><StayPhotoGrid :room-id="null" /></template>
+<template>
+  <CatalogScreenPage index id="product-additional-photos" :endpoint="screen.endpoint" />
+</template>
 
 <script setup lang="ts">
-import StayPhotoGrid from '~/components/dashboard/StayPhotoGrid.vue'
-definePageMeta({ layout: 'dashboard', dashboardFrame: true })
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+
+definePageMeta({ layout: 'dashboard' })
+const screen = useListingScreen('photo/additional-photos')
 </script>

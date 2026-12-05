@@ -106,6 +106,6 @@ export async function readTeamIndex(event: H3Event, slug: string): Promise<Catal
   }))
   return { title: t('team'), presentation: dashboardPresentation, fields: [], empty_title: t('no_members_found_for_this_organization'), empty_illustration: '/images/empty-states/team.webp', empty_image_size: 112,
     ...data.inviteRoles.length ? { header_action: { id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', to: `${base}/invite` } } : {},
-    groups: [{ id: 'members', label: t('members') }, ...data.canViewInvitations ? [{ id: 'invitations', label: t('pending_invitations') }] : []],
+    groups: [{ id: 'members', label: t('members') }, ...data.canViewInvitations ? [{ id: 'invitations', label: t('pending_invitations'), empty_label: t('no_pending_invitations') }] : []],
     rows: [...members, ...invitations] }
 }

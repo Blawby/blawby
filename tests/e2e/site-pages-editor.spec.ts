@@ -26,7 +26,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
 
     await page.getByRole('link', { name: /^Questions & answers/ }).click()
     await expect(page.getByRole('heading', { name: 'Questions & answers', level: 1 })).toBeVisible()
-    await page.getByLabel('Title', { exact: true }).fill('E2E questions')
+    await page.locator('#dashboard-panel-organization-page-section').getByLabel('Title', { exact: true }).fill('E2E questions')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(page).toHaveURL(/\/sections\/[0-9a-f-]{36}$/)
     const section = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks

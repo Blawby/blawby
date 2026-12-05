@@ -374,7 +374,7 @@ test.describe('dashboard pane hierarchy', () => {
       await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
       await page.getByRole('checkbox', { name: add }).click()
       await page.getByRole('checkbox', { name: remove }).click()
-      await page.getByTestId('form-submit').click()
+      await page.getByTestId('catalog-save').click()
       await expect(page).toHaveURL(new RegExp(`/team/${memberId}$`))
     }
     try {

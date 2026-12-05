@@ -80,6 +80,11 @@ const endpoint = computed(() => {
   }))
   const query = new URLSearchParams({ ...screen.with, ...taken })
   if (screen.endpoint) return query.size ? `${screen.endpoint}?${query}` : screen.endpoint
+  // An account screen reads its own path, not the open child's: a parent pane is mounted beside it.
+  if (screen.scope === 'account' && !screen.view) {
+    const own = `/dashboard/account/${named(screen.path)}`
+    return '/api/account/screen?' + new URLSearchParams({ path: own, ...typeof route.query.calendar_return === 'string' && own.startsWith('/dashboard/account/profile/calendar/') ? { calendar_return: route.query.calendar_return } : {} })
+  }
   if (!screen.view) return undefined
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: orgSlug!, document: 'true', view: screen.view, ...screen.leaf ? { leaf: leaf.value } : {}, ...screen.screen ? { screen: screen.screen } : {}, ...Object.fromEntries(query) })
 })

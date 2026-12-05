@@ -305,6 +305,8 @@ const catalogScreenSchema = z.object({
   edit_label: z.string().optional(), done_label: z.string().optional(), primary_action: catalogRowSchema.optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
+    /** Said under the heading while the group has no rows; a group without it is left out. */
+    empty_label: z.string().optional(),
     list: z.object({ empty_title: z.string(), empty_illustration: z.string(), edit_label: z.string(), done_label: z.string(),
       add_id: z.string().optional(), order_id: z.string().optional(), remove_id: z.string().optional(), move_id: z.string().optional(),
     }).optional(),

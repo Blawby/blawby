@@ -55,7 +55,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press }: {
   doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void
 }) {
-  const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined }]
+  const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined, empty_label: undefined }]
   const here = (route ?? '').split('?')[0]!
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
@@ -64,6 +64,9 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} menu={menu} />
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
+    if (!rows.length && group.empty_label) return <View key={group.id}>
+      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text>
+      <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text></View>
     return rows.length ? <View key={group.id ?? 'screen'}>
       {group.label ? <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
       {rows.map(row => button(row))}

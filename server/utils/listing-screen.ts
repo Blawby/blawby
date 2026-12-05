@@ -2,6 +2,9 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
+import { formatPostalAddress } from '~/utils/postal-address'
+import { parseStayMapSharing } from '~/shared/stay-listing'
+import { listPhoneCountries } from '~/utils/phone'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { readBookingScreen } from '~/server/utils/booking-screen'
 import { offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
@@ -43,6 +46,17 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
   const methods = stayCheckInMethods(locale)
   const checkIn = `${base}/check-in-method`
   switch (screen) {
+    case 'location/address': {
+      const address = home.address
+      const field = (key: 'address' | 'city' | 'state' | 'zip_code', label: string, required: boolean): CatalogField =>
+        ({ key: `address.${key}`, label, kind: 'text', value: address?.[key] ?? '', ...(required ? {} : { optional: true, empty_as_null: true }) })
+      return form(t('address'), `${base}/location`, [field('address', t('street_address'), true), field('city', t('city_or_town'), false), field('state', t('state_or_territory'), false), field('zip_code', t('postal_code'), false),
+        { key: 'address.country', label: t('country'), kind: 'select', value: address?.country ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) }])
+    }
+    case 'location/sharing':
+      return form(t('location_sharing'), `${base}/location`, [{ key: 'stay_map_sharing', label: t('location_sharing'), kind: 'radio', value: home.stay_map_sharing, choices: [
+        { value: 'general', label: t('show_general_location') },
+        { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }])
     case 'price': {
       if (!isCurrencyCode(home.currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(home.currency)
@@ -78,16 +92,17 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
 }
 
-const PRODUCT_SCREENS = new Set(['internal-name', 'amenities', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
+const PRODUCT_SCREENS = new Set(['location', 'internal-name', 'amenities', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
 /** The leaves that save the stay's own fields or details through the one product operation. */
 async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
-  const section = screen.startsWith('description/') ? screen.slice('description/'.length) : screen.startsWith('location/') ? screen.slice('location/'.length) : null
+  const detail = screen.startsWith('location/') ? screen.slice('location/'.length) : null
+  const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' ? null : detail
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety) return null
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
-  const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
   const stay = product.stay
   if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -153,6 +168,21 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
         const lines = [...staySafetyLines(product.details, { section: id, includeNo: true }, locale), ...id === 'devices' ? stayAlarmLines(stay.amenity_answers, product.details, undefined, locale) : []]
         return link(id, sections[id].label, lines.join('\n') || t('not_provided'), `${base}/guest-safety/${id}`)
       }) }
+    }
+    case 'location': {
+      const place = locations?.find(entry => entry.id === stay.location_id)
+      if (!place) throw new Error(t('the_listing_s_saved_location_could_not_be_found'))
+      const names = (group: keyof ReturnType<typeof stayAmenityGroups>) => stay.amenities.filter(code => (stayAmenityGroups(locale)[group].amenities as readonly string[]).includes(code)).map(code => stayAmenities(locale)[code].label).join(', ')
+      return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_address', { value_1: place.title }), rows: [
+        link('address', t('address'), formatPostalAddress(place.address) || t('add_address'), `${base}/location/address`),
+        link('sharing', t('location_sharing'), parseStayMapSharing(place.stay_map_sharing) === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
+        { id: 'features', label: t('location_features'), summary: names('location') || t('add_details'), to: `${base}/amenities`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, 'amenities') } },
+        ...productDetailFields('stay', locale).filter(field => STAY_LOCATION_DETAIL_KEYS.some(key => key === field.key)).map(field => {
+          const saved = product.details[field.key]
+          return link(field.key, field.name, typeof saved === 'string' ? saved : t('add_details'), `${base}/location/${field.key}`)
+        }),
+        { id: 'scenic-views', label: t('scenic_views'), summary: names('scenic_views') || t('add_details'), to: `${base}/amenities`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, 'amenities') } },
+      ] }
     }
     case 'amenities': {
       const amenities = stayAmenities(locale)

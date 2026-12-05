@@ -1,5 +1,5 @@
 <template>
-  <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :column="column">
+  <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :column="column ?? 'reading'">
     <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
     <ExpoDashboardHost screen="catalog" :document-path="endpoint" @titled="screen = $event" />
   </DashboardIndexPanel>

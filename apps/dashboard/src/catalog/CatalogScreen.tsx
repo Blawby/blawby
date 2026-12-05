@@ -3,6 +3,8 @@ import { ActivityIndicator, ScrollView, Text, useColorScheme, View } from 'react
 import { catalogScreenDocumentSchema, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
+import { EmptyState, Filters, Toolbar } from './Chrome'
+import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
@@ -39,6 +41,13 @@ export function CatalogScreen({ host, endpoint, route, colorScheme }: { host: Da
     setFailure('')
     try { await run() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
+  const go = (to: string, replace?: boolean) => void act(() => host.openRoute({ to, presentation: 'page', replace }))
+  const refreshSeconds = doc?.filters?.find(filter => filter.value === doc.active_filter)?.document?.refresh_interval_seconds
+  useEffect(() => {
+    if (!refreshSeconds) return
+    const timer = setInterval(() => void reload(), refreshSeconds * 1000)
+    return () => clearInterval(timer)
+  }, [refreshSeconds, reload])
   const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider') ? oauthErrorMessage(query.get('error'), query.get('error_description')) : ''
@@ -63,6 +72,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme }: { host: Da
   return <View style={{ flex: 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
+      <Toolbar doc={doc} ink={ink} go={go} />
+      <Filters doc={doc} ink={ink} go={go} />
+      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} />}
+      <EmptyState doc={doc} ink={ink} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} valueFor={row => row.device_value === 'appearance' ? row.device_value_labels?.[host.appearance?.read() ?? 'system'] : undefined} press={press} />}
       <FieldEdits doc={doc} host={host} ink={ink} saved={reload} />

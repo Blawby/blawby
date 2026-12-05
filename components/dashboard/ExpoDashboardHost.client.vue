@@ -79,7 +79,7 @@ const host: DashboardHost = {
   async openRoute(action) {
     if (action.presentation === 'external') {
       const url = new URL(action.to, window.location.origin)
-      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid destination')
+      if (!['http:', 'https:', 'tel:'].includes(url.protocol)) throw new Error('Invalid destination')
       window.open(url.href, '_blank', 'noopener,noreferrer')
     } else {
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')

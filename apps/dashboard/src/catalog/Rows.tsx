@@ -1,5 +1,5 @@
 import React from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Image, Pressable, Text, View } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { icons } from '../icons'
 import { ChevronRight } from '../Glyphs'
@@ -17,8 +17,12 @@ export function RowButton({ row, doc, ink, value, active, busy, press }: {
   return <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" accessibilityLabel={row.label} accessibilityState={{ disabled: busy, selected: active }}
     disabled={busy || !(row.action || row.to || row.external_url)} onPress={() => press(row)}
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
-      borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }}>
-    {Icon && <Icon size={22} color={ink.text} />}
+      ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
+        : { borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }) }}>
+    {doc.image_size ? row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'}
+      style={{ width: doc.image_size, height: doc.image_size, borderRadius: row.avatar ? doc.image_size / 2 : 12 }} />
+      : Icon ? <View style={{ width: doc.image_size, height: doc.image_size, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View> : null
+      : Icon ? <Icon size={22} color={ink.text} /> : null}
     <View style={{ flex: 1, gap: 2 }}>
       <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
       {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}

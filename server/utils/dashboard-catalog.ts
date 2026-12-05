@@ -53,10 +53,14 @@ export function prepareCatalogDocumentContext(event: H3Event, slug: string, data
   event.context.dashboardCatalogData = { slug, data }
 }
 
+/** The readers of a document take its values from the request's query, so a document read for a page is read as the request that document names. */
 export function readDashboardCatalogDocument(event: H3Event, slug: string, query: Record<string, unknown> = getQuery(event)) {
   const context = event.context.dashboardCatalogData as { slug: string; data: CatalogData } | undefined
+  const url = new URL(event.url)
+  url.search = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map(item => [name, String(item)] as [string, string]))).toString()
+  const read: H3Event = Object.create(event, { url: { value: url } })
   return oncePerRequest(event, `dashboard-catalog-document:${slug}:${JSON.stringify(query)}`, () =>
-    loadDashboardCatalog(event, slug, context?.slug === slug ? context.data : undefined, query))
+    loadDashboardCatalog(read, slug, context?.slug === slug ? context.data : undefined, query))
 }
 
 /** Resolve signed native deep links through the same projectors used for explicit editor links. */

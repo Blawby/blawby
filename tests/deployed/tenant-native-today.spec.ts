@@ -3,10 +3,12 @@ import { z } from 'zod'
 import { insightsIndexSchema, insightsOverviewSchema, insightsPageSchema } from '../../shared/insights'
 import { paymentMoney } from '../../shared/payment-display'
 import { dashboardPresentationSchema } from '../../shared/dashboard-presentation'
-import { isEarningsPerformance } from '../../shared/earnings-display'
+import type { EarningsPerformance } from '../../shared/earnings-display'
 import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 
 const text = z.string()
+const monthRow = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), paid: z.number().int(), refunded: z.number().int() })
+const earningsShape = z.object({ currency: z.string(), months: z.array(monthRow).length(12), comparison: z.object({ year: z.number().int(), months: z.array(monthRow).length(12) }).optional() })
 const nullableText = text.nullable()
 const assignee = z.object({ type: z.literal('member'), id: text, name: text, initial: text, you: z.boolean() })
 const feed = z.object({ assignees: z.array(assignee), resolved_at: text })
@@ -182,13 +184,11 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
     expect(home).toEqual(record.home)
   }
   const month = new Date().toISOString().slice(0, 7)
-  const landing = await read('/api/dashboard/payments', { view: 'overview', year: month.slice(0, 4), month }) as { month: string; performance: unknown; payouts: unknown }
+  const landing = await read('/api/dashboard/payments', { view: 'overview', year: month.slice(0, 4), month }) as { month: string; performance: EarningsPerformance; payouts: unknown }
   expect(landing.month).toBe(month)
-  expect(isEarningsPerformance(landing.performance)).toBe(true)
-  if (!isEarningsPerformance(landing.performance)) throw new Error('Invalid earnings landing response')
-  const earnings = await read('/api/dashboard/payments', { view: 'performance', year: month.slice(0, 4), month, comparison: 'previous_year' })
-  expect(isEarningsPerformance(earnings)).toBe(true)
-  if (!isEarningsPerformance(earnings)) throw new Error('Invalid earnings response')
+  earningsShape.parse(landing.performance)
+  const earnings = await read('/api/dashboard/payments', { view: 'performance', year: month.slice(0, 4), month, comparison: 'previous_year' }) as EarningsPerformance
+  earningsShape.parse(earnings)
   expect(earnings.months.find(row => row.month === month)).toEqual(landing.performance.months.find(row => row.month === month))
   expect(earnings.comparison?.year).toBe(Number(month.slice(0, 4)) - 1)
   expect(earnings.comparison?.months).toHaveLength(12)
@@ -212,8 +212,8 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
     expect(menu.cards[1]!.detail).toBe(`${eligible.length} ${eligible.length === 1 ? 'review' : 'reviews'}`)
 
     const card = menu.cards[0]!
-    const report = await read('/api/dashboard/payments', { org, view: 'performance', year: month.slice(0, 4), month })
-    if (!isEarningsPerformance(report)) throw new Error('Invalid menu comparison report')
+    const report = await read('/api/dashboard/payments', { org, view: 'performance', year: month.slice(0, 4), month }) as EarningsPerformance
+    earningsShape.parse(report)
     const current = report.months.find(row => row.month === month)!
     expect(card.amount).toBe(current.paid - current.refunded)
     expect(card.value).toBe(paymentMoney(current.paid - current.refunded, report.currency))

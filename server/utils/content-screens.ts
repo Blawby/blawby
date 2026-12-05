@@ -7,6 +7,8 @@ import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { preparePostList } from '~/server/utils/post-management'
 import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
 import { getCareerJob, listCareerJobs } from '~/server/domain/career-jobs'
+import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
+import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardLocationQuery, getDashboardContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
@@ -30,6 +32,7 @@ export async function readContentScreen(event: H3Event, slug: string, leaf: stri
   if (leaf === 'careers' || leaf === 'career') return readCareersScreen(event, slug, leaf)
   if (leaf === 'categories' || leaf === 'category') return readCategoriesScreen(event, slug, leaf)
   if (leaf === 'posts') return readPostsScreen(event, slug)
+  if (leaf === 'newsletter') return readNewsletterScreen(event, slug)
   throw new HTTPError({ statusCode: 404, message: 'Page not found' })
 }
 
@@ -315,5 +318,32 @@ async function readPostsScreen(event: H3Event, slug: string): Promise<CatalogScr
       ...(page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}${tail({ ...(status ? { status } : {}), cursor: page.page_info.next_cursor })}`,
         document: screen({ ...(status ? { status } : {}), cursor: page.page_info.next_cursor }) }] : []),
       ...unconnected.map((channel): CatalogRow => ({ id: channel.channel, group: 'connect', label: t('connect_value_1', { value_1: channelName(channel.channel) }), external_url: channel.connect_url })),
+    ] }
+}
+
+/** The newsletter: the sending address, then the domain's DNS records as Resend reports them and the verification check. */
+async function readNewsletterScreen(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const plan = prepareNewsletterDashboard({ sql: BATCH_VIEWER.organization }, cloudflareEnv(event), event)
+  const { organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
+  const newsletter = await plan.read(rows, organization)
+  const path = `/api/dashboard/newsletter?${new URLSearchParams({ org: slug })}`
+  const verified = newsletter.domain?.status === 'verified' && !newsletter.settings?.topic_id
+  const group = (row: CatalogRow): CatalogRow => ({ ...row, group: 'main' })
+  return { title: t('newsletter'), presentation: dashboardPresentation, groups: [{ id: 'main', label: '' }],
+    fields: newsletter.can_configure ? [{ key: 'from_email', label: t('sender_email'), hint: t('verify_your_business_s_own_sending_domain_before_collecting_contacts_or_sending'), placeholder: t('news_yourbusiness_com'),
+      kind: 'text', value: newsletter.settings?.from_email ?? '', trim: true }] : [],
+    ...(newsletter.can_configure ? { save_label: t('save_sending_domain'), commit: { kind: 'submit_request' as const, path, method: 'POST' as const, base: { action: 'configure', revision: newsletter.settings?.revision ?? null } } } : {}),
+    rows: [
+      ...(newsletter.contacts !== null ? [group({ id: 'contacts', label: t('value_1_newsletter_contacts', { value_1: newsletter.contacts }), summary: t('includes_contacts_who_unsubscribed') })] : []),
+      ...(newsletter.can_configure ? [] : [group({ id: 'owner', label: t('ask_the_business_owner_to_configure_the_newsletter_sending_domain') })]),
+      ...(newsletter.domain ? [
+        group({ id: 'domain', label: `${newsletter.domain.name} · ${newsletter.domain.status}` }),
+        ...newsletter.domain.records.map((record): CatalogRow => group({ id: `${record.type}:${record.name}:${record.value}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, value: record.status,
+          lines: [`${t('ttl')} ${record.ttl}`, ...('priority' in record && record.priority !== undefined ? [`${t('priority')} ${record.priority}`] : [])] })),
+        ...(newsletter.can_configure && newsletter.settings ? [group({ id: 'verify', label: t(verified ? 'finish_newsletter_setup' : 'check_domain_verification'),
+          action: { kind: 'request', label: t(verified ? 'finish_newsletter_setup' : 'check_domain_verification'), requests: [{ path, method: 'POST', body: { action: 'verify', revision: newsletter.settings.revision } }] } })] : []),
+      ] : []),
     ] }
 }

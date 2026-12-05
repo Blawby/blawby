@@ -1,6 +1,7 @@
 <template><div v-if="!mountTarget" ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" /></template>
 
 <script setup lang="ts">
+import 'maplibre-gl/dist/maplibre-gl.css' // the home setup pin map is MapLibre GL JS
 import { createDashboardRoot } from '@blawby/dashboard/web'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'

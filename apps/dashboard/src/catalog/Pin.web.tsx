@@ -3,11 +3,6 @@ import { Text, View } from 'react-native'
 import { message } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'
 
-async function loadMapLibre() {
-  const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css')])
-  return maplibregl
-}
-
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
 export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
   const config = field.pin!
@@ -22,7 +17,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
     let live = true
     void (async () => {
       try {
-        const maplibregl = await loadMapLibre()
+        const { default: maplibregl } = await import('maplibre-gl')
         if (!live || !container.current) return
         const instance = new maplibregl.Map({ container: container.current, style: config.style_url, center: start.pin ? [start.pin.longitude, start.pin.latitude] : [0, 20],
           zoom: start.pin ? start.approximate ? 12 : 16 : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })

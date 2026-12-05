@@ -64,7 +64,7 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     linked_apple: z.boolean(), apple_help: z.object({ label: z.string(), to: z.string().url() }).optional() }),
   /** One request the business's own operation takes (publish a language, delete a redirect): confirmed if it names a confirmation, then the document is read again. */
   z.object({ kind: z.literal('request'), label: z.string(),
-    requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
+    requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
     confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
 ])
@@ -115,7 +115,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
       code_label: z.string(), code_length: z.number().int().positive() }) }),
 ])
 
-const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null(), z.array(z.string())]))
+const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
   kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order', 'palette', 'navigation']),

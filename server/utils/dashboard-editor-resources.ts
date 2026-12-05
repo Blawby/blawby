@@ -331,7 +331,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         ...(schedule ? { schedule: { location_id: concerns.scheduleLocation!, rules: rows[navigationEnd + 1 + (members?.queries.length ?? 0)]!.results as ProductAvailabilityRule[] } } : {}),
         ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options, field_documents: details!.field_documents } : {}),
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
-        offering: details?.offering ? { ...details.offering, ...(previewUrl ? { primary_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: previewUrl } } : {}) } : null }
+        offering: details?.offering ? { ...details.offering, ...(previewUrl ? { preview_url: previewUrl, preview_title: product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), primary_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
     },
   }
 }

@@ -214,7 +214,7 @@ const catalogScreenSchema = z.object({
     default_start: z.string().optional(), default_end: z.string().optional(),
     weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
-  }).optional(), preview_url: z.string().nullable().optional(),
+  }).optional(), preview_url: z.string().nullable().optional(), preview_title: z.string().optional(),
   destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),

@@ -44,8 +44,8 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const filters = [{ value: 'space', label: t('your_space'), to: base, document: { kind: 'catalog_screen' as const, endpoint: catalogProductDocument(organization.id, productId, null).endpoint } },
     { value: 'arrival', label: t('arrival_guide'), to: `${base}?guide=arrival`, document: { kind: 'catalog_screen' as const, endpoint: `${catalogProductDocument(organization.id, productId, null).endpoint}&guide=arrival` } }]
   const houseRules = stayHouseRuleLines(product.details, value => formatTime(value, locale), locale)
-  const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: preview_url } : undefined
-  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', ...(preview && !arrival ? { primary_action: preview } : {}) }
+  const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?editMode=preview&previewViewport=desktop` } : undefined
+  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', ...(preview && !arrival ? { primary_action: preview, preview_url, preview_title: t('listing_preview') } : {}) }
 
   // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
   const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']

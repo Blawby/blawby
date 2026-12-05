@@ -7,6 +7,7 @@
     <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
     <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
     <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
+    <CatalogPreviewDialog v-if="screen?.preview_url" :title="screen.preview_title ?? screen.title" :src="screen.preview_url" />
     <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
       :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path"
       :load-values="screen.localization.resource_type === 'product' ? productLocalization.load : undefined" :save-values="screen.localization.resource_type === 'product' ? productLocalization.save : undefined" />
@@ -25,6 +26,7 @@
 </template>
 
 <script setup lang="ts">
+import CatalogPreviewDialog from '~/components/dashboard/CatalogPreviewDialog.vue'
 import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
 import WebsiteLogoEditor from '~/components/dashboard/WebsiteLogoEditor.vue'
 import type { CatalogHead } from '@blawby/dashboard/host'

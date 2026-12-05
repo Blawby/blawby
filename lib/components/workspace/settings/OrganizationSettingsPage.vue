@@ -5,7 +5,8 @@
     one level below it. Preferences holds status, languages, domains, currency.
     Each setting is a leaf below its list.
   -->
-  <DashboardIndexPanel :id="panelId" :title="navbarTitle" :auto-open="autoOpenDestination">
+  <slot v-if="surface !== 'settings'" />
+  <DashboardIndexPanel v-else :id="panelId" :title="navbarTitle" :auto-open="autoOpenDestination">
     <template v-if="surface === 'settings'" #right>
       <UButton
         icon="i-lucide-settings"

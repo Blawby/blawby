@@ -4,6 +4,7 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { prepareSettingsPayload } from '~/server/utils/organization-settings'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
+import { websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organization-settings'
 import { organizationFontOptions } from '~/shared/organization-fonts'
 import { SETTINGS_CURRENCIES } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -35,6 +36,35 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const brand = `${website}/brand`
   const announcementPath = `${brand}/announcement`
 
+  const link = (id: string, label: string, to: string, summary?: string | null, icon?: string, group?: string): CatalogRow =>
+    ({ id, label, summary: summary || undefined, icon, group, to, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, to.slice(website.length + 1).split('?')[0]!) } })
+  if (screen === 'brand') {
+    const display = websiteSettingsDisplay(settings, locale)
+    const logo = settings.media.find(item => item.slot === 'logo')
+    const navigation = settings.navigation
+    const navigationSummary = navigation ? [navigation.header ? `${navigation.header.length} ${t('header_links').toLowerCase()}` : null,
+      navigation.footer_columns ? `${navigation.footer_columns.length} ${t('footer_columns').toLowerCase()}` : null, navigation.header_action ? t('header_button').toLowerCase() : null].filter(Boolean).join(' · ') || t('automatic') : t('automatic')
+    const rating = settings.average_rating && settings.average_rating > 0 ? Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '') : '—'
+    const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
+    return { title: t('brand'), presentation: dashboardPresentation, fields: [], back_to: website,
+      rows: [{ id: 'logo', label: settings.name ?? '', summary: display.vertical_label, image: logo?.public_url ?? undefined, avatar: true, to: `${brand}/logo`,
+        lines: [`${settings.reviews_count ?? 0} ${t('reviews')}`, `${rating} ${t('rating')}`, `${years} ${t('years_active')}`] },
+      link('name', t('brand_name'), `${brand}/name`, settings.name, 'i-lucide-building-2'),
+      link('description', t('description'), `${brand}/description`, settings.brand_description || t('not_set'), 'i-lucide-file-text'),
+      link('contact', t('contact_details'), `${brand}/contact`, settings.contact_email || t('not_set'), 'i-lucide-mail'),
+      link('announcement', t('announcement'), announcementPath, announcement.enabled ? announcement.headline || t('not_set') : platformText(locale, 'cms_metadata.registry.off_ca7981'), 'i-lucide-megaphone'),
+      ...(settings.palette ? [link('color', t('colors'), `${brand}/color`, settings.palette_source === 'custom' ? t('your_colors') : t('default_colors'), 'i-lucide-palette')] : []),
+      link('font', t('website_font'), `${brand}/font`, display.font_label, 'i-lucide-type'),
+      link('navigation', t('navigation'), `${brand}/navigation`, navigationSummary, 'i-lucide-menu'),
+      link('favicon', t('favicon'), `${brand}/favicon`, settings.media.some(item => item.slot === 'favicon') ? t('icon_selected') : t('not_set'), 'i-lucide-globe'),
+      link('sharing-image', t('social_sharing_image'), `${brand}/sharing-image`, settings.media.some(item => item.slot === 'social_share') ? t('image_selected') : t('not_set'), 'i-lucide-share-2'),
+      { id: 'translations', label: t('translations'), summary: t('translate_the_brand_name_description_and_navigation'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] }
+  }
+  if (screen === 'preferences') {
+    const display = websiteSettingsDisplay(settings, locale)
+    return { title: t('preferences'), presentation: dashboardPresentation, fields: [], back_to: website,
+      rows: websitePreferencesRows(slug, { ...settings, display }, locale).filter(row => row.to).map(({ native: _native, ...row }) => row) }
+  }
   if (screen === 'brand/announcement') {
     const button = [announcement.cta_label, announcement.cta_url].filter(Boolean).join(' · ')
     const visibility = announcement.enabled ? t(announcement.format === 'banner' ? 'top_banner' : 'popup_modal') : platformText(locale, 'cms_metadata.registry.off_ca7981')

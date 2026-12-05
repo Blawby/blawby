@@ -359,7 +359,7 @@ const catalogScreenSchema = z.object({
     labels: z.record(z.string(), z.string()),
   }).optional(),
   localization: z.object({
-    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization', 'business_location']), resource_id: z.string(), resource_label: z.string(),
+    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization', 'business_location', 'content_document']), resource_id: z.string(), resource_label: z.string(),
     fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.union([z.string(), z.array(z.string())]).nullable(), kind: z.enum(['text', 'string-list']).optional(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
     /** Opened by a row of the list this document shows rather than by a button of its own. */
     row_trigger: z.boolean().optional(),
@@ -497,6 +497,11 @@ export function shippingScreenEndpoint(slug: string, leaf: ShippingLeaf, params:
 export type LocationLeaf = 'index' | 'new' | 'overview' | 'settings' | 'status' | 'name' | 'description' | 'contact' | 'address' | 'photos' | 'hours' | 'exceptions' | 'exception' | `hours/${string}`
 export function locationsScreenEndpoint(slug: string, leaf: LocationLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'locations', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+export type ContentLeaf = 'qa' | 'qa-record'
+export function contentScreenEndpoint(slug: string, leaf: ContentLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'content', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'strategy' | 'managed-ads'

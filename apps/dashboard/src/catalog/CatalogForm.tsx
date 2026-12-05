@@ -126,7 +126,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
-      {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy || !dirty} onPress={reset} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
+      {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
       <Pressable testID="catalog-save" accessibilityRole="button" accessibilityState={{ disabled: !dirty || !valid || busy }} disabled={!dirty || !valid || busy} onPress={() => void save()}
         style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: dirty && valid ? 1 : 0.4 }}>
         {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{doc.save_label}</Text>}</Pressable>

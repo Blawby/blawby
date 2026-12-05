@@ -45,8 +45,8 @@ const { data: initial, error, refresh } = await useAsyncData(key, async () => {
   if (props.screen === 'catalog') return catalogScreenDocumentSchema.parse(value)
   return (props.screen === 'today' ? todayScreenResponseSchema : layoutDocumentSchema).extend({ session_id: z.string().min(1) }).parse(value)
 }, { getCachedData: (id, app) => app.isHydrating ? app.payload.data[id] : undefined })
-// The server answers a document it refuses with that status; only a browser read that failed shows the retry.
-if (error.value && (props.screen !== 'catalog' || import.meta.server)) throw error.value
+// A document the server refuses fails the page with that status; only a read that could not complete shows the retry.
+if (error.value && (props.screen !== 'catalog' || import.meta.server || [401, 403, 404].includes(error.value.statusCode))) throw error.value
 const firstRead = computed(() => props.documentPath === requestedPath && route.fullPath === initialRoute ? initial.value ?? undefined : undefined)
 if (initial.value) {
   if ('rows' in initial.value) emit('titled', initial.value)

@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '~/shared/memoize'
 import { platformText } from './platform-locales.ts'
 /**
  * The fixed vocabularies a place to stay is described in: what kind of place
@@ -19,21 +19,21 @@ export function parseStayMapSharing(value: unknown): StayMapSharing {
 }
 
 /** The privacy of the accommodation offered, independently of its building type. */
-export const stayListingTypes = useMemoize((locale: string = 'en') => ({
+export const stayListingTypes = memoize((locale: string = 'en') => ({
   entire_place: { label: platformText(locale, 'cms_metadata.registry.entire_place_d19187'), description: platformText(locale, 'cms_metadata.registry.guests_have_the_whole_property_to_themselves_4d479e'), schemaType: 'EntirePlace' },
   private_room: { label: platformText(locale, 'cms_metadata.registry.room_911ea8'), description: platformText(locale, 'cms_metadata.registry.guests_have_a_private_room_and_may_share_other_areas_be215d'), schemaType: 'PrivateRoom' },
   shared_room: { label: platformText(locale, 'cms_metadata.registry.shared_room_cf4e87'), description: platformText(locale, 'cms_metadata.registry.guests_share_the_sleeping_area_with_other_people_6ce5ec'), schemaType: 'SharedRoom' },
 } as const), { getKey: (locale: string = 'en') => locale })
 export type StayListingType = keyof ReturnType<typeof stayListingTypes>
 
-export const stayPropertySizeUnits = useMemoize((locale: string = 'en') => ({
+export const stayPropertySizeUnits = memoize((locale: string = 'en') => ({
   square_meters: { label: platformText(locale, 'cms_metadata.registry.square_meters_b13197'), symbol: 'm²' },
   square_feet: { label: platformText(locale, 'cms_metadata.registry.square_feet_b07a07'), symbol: 'sq ft' },
 } as const), { getKey: (locale: string = 'en') => locale })
 export type StayPropertySizeUnit = keyof ReturnType<typeof stayPropertySizeUnits>
 
 /** Airbnb's property types ("Which is most like your place?"), with Airbnb's description of each. */
-export const stayPropertyTypes = useMemoize((locale: string = 'en') => ({
+export const stayPropertyTypes = memoize((locale: string = 'en') => ({
   apartment: { icon: 'i-lucide-building-2', label: platformText(locale, 'cms_metadata.registry.rental_unit_2e5a36'), description: platformText(locale, 'cms_metadata.registry.a_rented_place_within_a_multi_unit_residential_building_or_complex_71195f') },
   condominium: { icon: 'i-lucide-building', label: platformText(locale, 'cms_metadata.registry.condo_edb9d1'), description: platformText(locale, 'cms_metadata.registry.a_place_within_a_multi_unit_building_or_complex_owned_by_the_0818dd') },
   serviced_apartment: { icon: 'i-lucide-concierge-bell', label: platformText(locale, 'cms_metadata.registry.serviced_apartment_664efd'), description: platformText(locale, 'cms_metadata.registry.an_apartment_with_hotel_like_amenities_serviced_by_a_professional_management_company_8b0cf7') },
@@ -89,7 +89,7 @@ export const stayPropertyTypes = useMemoize((locale: string = 'en') => ({
 export type StayPropertyType = keyof ReturnType<typeof stayPropertyTypes>
 
 /** Airbnb's property groups and the types each offers; a type can sit in several groups. */
-export const stayPropertyTypeGroups = useMemoize((locale: string = 'en') => ({
+export const stayPropertyTypeGroups = memoize((locale: string = 'en') => ({
   apartments: { icon: 'i-lucide-building-2', label: platformText(locale, 'cms_metadata.registry.apartment_3fc028'), types: ['apartment', 'condominium', 'serviced_apartment', 'loft'] },
   houses: { icon: 'i-lucide-house', label: platformText(locale, 'cms_metadata.registry.house_2526c6'), types: ['house', 'townhouse', 'bungalow', 'cabin', 'chalet', 'earthhouse', 'hut', 'lighthouse', 'villa', 'dome', 'cottage', 'farmstay', 'houseboat', 'tiny_house'] },
   secondary_units: { icon: 'i-lucide-house-plus', label: platformText(locale, 'cms_metadata.registry.secondary_unit_2def50'), types: ['guesthouse', 'private_suite', 'farmstay'] },
@@ -110,7 +110,7 @@ export function isStayPropertyType(group: unknown, type: unknown): group is Stay
  * editor shows. Strict is Airbnb's invitation-only policy, worded as its Help
  * Center states it.
  */
-export const stayCancellationPolicies = useMemoize((locale: string = 'en') => ({
+export const stayCancellationPolicies = memoize((locale: string = 'en') => ({
   flexible: {
     label: platformText(locale, 'cms.flexible'), summary: platformText(locale, 'cms_metadata.registry.guests_get_a_full_refund_if_they_cancel_up_to_a_day_9689f3'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_at_least_1_day_before_check_in'), platformText(locale, 'cms_metadata.stay.partial_refund_within_1_day_of_check_in')],
@@ -140,7 +140,7 @@ export const stayCancellationPolicies = useMemoize((locale: string = 'en') => ({
 export type StayCancellationPolicy = keyof ReturnType<typeof stayCancellationPolicies>
 
 /** Airbnb's cancellation policies for stays of 28 nights or more, in Airbnb's words. */
-export const stayLongTermCancellationPolicies = useMemoize((locale: string = 'en') => ({
+export const stayLongTermCancellationPolicies = memoize((locale: string = 'en') => ({
   firm: {
     label: platformText(locale, 'cms_metadata.registry.firm_long_term_337a45'), summary: platformText(locale, 'cms_metadata.registry.full_refund_up_to_30_days_before_check_in_after_that_the_0cd490'),
     terms: [platformText(locale, 'cms_metadata.stay.full_refund_up_to_30_days_before_check_in'), platformText(locale, 'cms_metadata.stay.after_that_the_first_30_days_of_the_stay_are_non_refundable')],
@@ -175,7 +175,7 @@ export const AIRBNB_LONG_TERM_CANCELLATION_IDS = {
 } as const satisfies Record<StayLongTermCancellationPolicy, string>
 
 /** How guests get in (Airbnb's check-in method cards), with the SF Symbol the app shows. */
-export const stayCheckInMethods = useMemoize((locale: string = 'en') => ({
+export const stayCheckInMethods = memoize((locale: string = 'en') => ({
   smart_lock: { label: platformText(locale, 'cms_metadata.registry.smart_lock_34b32e'), description: platformText(locale, 'cms_metadata.registry.guests_unlock_the_door_with_an_app_or_a_code_822164'), icon: 'i-lucide-smartphone', symbol: 'lock.iphone' },
   keypad: { label: platformText(locale, 'cms_metadata.registry.keypad_d8bd27'), description: platformText(locale, 'cms_metadata.registry.guests_enter_a_code_on_a_keypad_645fc5'), icon: 'i-lucide-grid-3x3', symbol: 'circle.grid.3x3' },
   lockbox: { label: platformText(locale, 'cms_metadata.registry.lockbox_d4e3a6'), description: platformText(locale, 'cms_metadata.registry.guests_collect_a_key_from_a_lockbox_6c4c4d'), icon: 'i-lucide-vault', symbol: 'lock.square' },
@@ -186,7 +186,7 @@ export const stayCheckInMethods = useMemoize((locale: string = 'en') => ({
 export type StayCheckInMethod = keyof ReturnType<typeof stayCheckInMethods>
 
 /** What guests are asked to do before they leave (Airbnb's checkout instructions), with the SF Symbol the app shows. */
-export const stayCheckoutTasks = useMemoize((locale: string = 'en') => ({
+export const stayCheckoutTasks = memoize((locale: string = 'en') => ({
   gather_towels: { label: platformText(locale, 'cms_metadata.registry.gather_used_towels_251e17'), icon: 'i-blawby-towels', symbol: 'basket' },
   throw_trash: { label: platformText(locale, 'cms_metadata.registry.throw_trash_away_75cfad'), icon: 'i-lucide-trash-2', symbol: 'trash' },
   turn_off: { label: platformText(locale, 'cms_metadata.registry.turn_things_off_939a2a'), icon: 'i-lucide-power', symbol: 'power' },
@@ -197,7 +197,7 @@ export const stayCheckoutTasks = useMemoize((locale: string = 'en') => ({
 export type StayCheckoutTask = keyof ReturnType<typeof stayCheckoutTasks>
 
 /** Every amenity Airbnb's editor offers, by Airbnb's code, with web and native glyphs for the same meaning. */
-export const stayAmenities = useMemoize((locale: string = 'en') => ({
+export const stayAmenities = memoize((locale: string = 'en') => ({
   ac: { icon: 'i-lucide-snowflake', label: platformText(locale, 'cms_metadata.registry.air_conditioning_312860'), description: platformText(locale, 'cms_metadata.registry.a_system_for_cooling_the_indoor_space_783807'), symbol: 'snowflake' },
   dryer: { icon: 'i-blawby-dryer', label: platformText(locale, 'cms_metadata.registry.dryer_0a5e40'), description: platformText(locale, 'cms_metadata.registry.a_machine_for_drying_laundry_c05fc6'), symbol: 'dryer' },
   essentials: { icon: 'i-lucide-towel-rack', label: platformText(locale, 'cms_metadata.registry.essentials_98d94f'), description: platformText(locale, 'cms_metadata.registry.basic_supplies_such_as_towels_bed_linens_soap_and_toilet_paper_ae577f'), symbol: 'shippingbox' },
@@ -364,7 +364,7 @@ export type StayAmenity = keyof ReturnType<typeof stayAmenities>
 
 export const STAY_ALARM_AMENITIES = ['carbon_monoxide_detector', 'smoke_detector'] as const satisfies readonly StayAmenity[]
 export const STAY_ALARM_DETAIL_KEYS = { carbon_monoxide_detector: 'carbon_monoxide_detector_details', smoke_detector: 'smoke_detector_details' } as const
-export const stayAlarmDetails = useMemoize((locale: string = 'en') => ({
+export const stayAlarmDetails = memoize((locale: string = 'en') => ({
   carbon_monoxide_detector: { detailsKey: STAY_ALARM_DETAIL_KEYS.carbon_monoxide_detector, name: stayAmenities(locale).carbon_monoxide_detector.label, description: platformText(locale, 'cms_metadata.registry.share_where_each_carbon_monoxide_alarm_is_located_958747') },
   smoke_detector: { detailsKey: STAY_ALARM_DETAIL_KEYS.smoke_detector, name: stayAmenities(locale).smoke_detector.label, description: platformText(locale, 'cms_metadata.registry.share_where_each_smoke_alarm_is_located_2c2e7e') },
 } as const), { getKey: (locale: string = 'en') => locale })
@@ -424,7 +424,7 @@ export function planStayAmenityAnswers(current: readonly StayAmenityAnswer[], pa
 }
 
 /** Airbnb's amenity groups in the editor's order; an amenity can sit in several groups. */
-export const stayAmenityGroups = useMemoize((locale: string = 'en') => ({
+export const stayAmenityGroups = memoize((locale: string = 'en') => ({
   basic: { icon: 'i-lucide-house', label: platformText(locale, 'cms_metadata.registry.basics_8fdd2e'), amenities: ['ac', 'dryer', 'essentials', 'heating', 'hot_water', 'kitchen', 'tv', 'washer', 'wireless_internet'] },
   bathroom: { icon: 'i-lucide-bath', label: platformText(locale, 'cms_metadata.registry.bathroom_5834e3'), amenities: ['bathtub', 'bidet', 'body_soap', 'cleaning_products', 'conditioner', 'hair_dryer', 'hot_water', 'alfresco_shower', 'shampoo', 'shower_gel'] },
   bedroom_laundry: { icon: 'i-lucide-bed-double', label: platformText(locale, 'cms_metadata.registry.bedroom_and_laundry_78cac2'), amenities: ['essentials', 'bed_linens', 'wardrobe_or_closet', 'dryer', 'clothes_drying_rack', 'extra_pillows_and_blankets', 'hangers', 'iron', 'mosquito_net', 'room_darkening_shades', 'safe', 'washer'] },

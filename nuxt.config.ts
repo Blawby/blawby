@@ -517,6 +517,19 @@ export default defineNuxtConfig({
       output: {
         strictExecutionOrder: true,
       },
+      // A locale catalog stays outside the Worker's script: Wrangler uploads it as a Text module (wrangler.toml rules), which the isolate holds as a string
+      // instead of scanning and compiling five megabytes of literals at startup.
+      plugins: [{
+        name: 'catalog-text',
+        resolveId: {
+          filter: { id: /\/i18n\/catalogs\/[^/]+\.json\?raw$/ },
+          async handler(this: { resolve: (id: string, importer?: string) => Promise<{ id: string } | null> }, id: string, importer?: string) {
+            const resolved = await this.resolve(id.slice(0, -'?raw'.length), importer)
+            if (!resolved) throw new Error(`Locale catalog ${id} could not be resolved`)
+            return { id: resolved.id, external: true }
+          },
+        },
+      }],
     },
     // Leave the resolved WASM import for Wrangler, which uploads .wasm as a precompiled
     // module. Nitro's Rollup pass cannot parse the binary, and Workers cannot compile raw

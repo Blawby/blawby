@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '~/shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 /**
  * Canonical billing-plan policy shared by server loaders and client billing
@@ -188,7 +188,7 @@ export function planMeters(planId: string): BillingMeterKey[] {
  * Markdown, the plan screen, Insights and Today — each turned on and off only
  * in Plan and billing.
  */
-export const services = useMemoize((locale: string = 'en') => (Object.freeze({
+export const services = memoize((locale: string = 'en') => (Object.freeze({
   managed_ads: Object.freeze({
     name: platformText(locale, 'cms_metadata.registry.managed_ads_2e972e'),
     description: platformText(locale, 'cms_metadata.registry.chris_hand_manages_the_campaigns_in_your_connected_google_ads_account_budgets_9a1165'),

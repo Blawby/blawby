@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '~/shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, ownerAc } from 'better-auth/plugins/organization/access'
@@ -60,7 +60,7 @@ const adminStatements = {
   integrations: ['read', 'create', 'update', 'delete'],
 } as const
 
-export const listingAccessDefinitions = useMemoize((locale: string = 'en') => ({
+export const listingAccessDefinitions = memoize((locale: string = 'en') => ({
   tasks: platformText(locale, 'cms_metadata.notifications.tasks'),
   calendar: platformText(locale, 'cms.calendar'),
   calendar_and_messaging: platformText(locale, 'cms_metadata.registry.calendar_and_messaging_ffbedb'),
@@ -110,7 +110,7 @@ export const organizationRoles = {
 export type OrganizationRole = keyof typeof organizationRoles
 type RoleCard = { label: string; description: string; vertical?: string; access: readonly ListingAccess[] }
 const allAccess = ['tasks', 'calendar', 'calendar_and_messaging', 'operations'] as const
-export const organizationRoleDefinitions = useMemoize((locale: string = 'en'): Record<OrganizationRole, RoleCard> => ({
+export const organizationRoleDefinitions = memoize((locale: string = 'en'): Record<OrganizationRole, RoleCard> => ({
   member: { label: platformText(locale, 'cms_metadata.registry.general_staff_099e79'), description: platformText(locale, 'cms_metadata.registry.work_on_assigned_tasks_and_get_access_to_selected_listings_408f3d'), access: allAccess },
   owner: { label: platformText(locale, 'site.qa_page.owner'), description: platformText(locale, 'cms_metadata.registry.manage_the_workspace_its_team_and_billing_c5f18e'), access: [] },
   admin: { label: platformText(locale, 'cms_metadata.registry.admin_c1c224'), description: platformText(locale, 'cms_metadata.registry.manage_the_workspace_and_its_team_10d4b8'), access: [] },

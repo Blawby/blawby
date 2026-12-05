@@ -1,9 +1,9 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '~/shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 // The site font presets: a design choice of heading and body families, kept in
 // assets/css/font-presets.css. Thai, Vietnamese and Japanese text renders in any preset
 // through the script fallbacks every stack ends with (assets/css/base.css).
-export const organizationFontOptions = useMemoize((locale: string = 'en') => ([
+export const organizationFontOptions = memoize((locale: string = 'en') => ([
   { value: 'default', label: platformText(locale, 'cms_metadata.registry.default_21b111') },
   { value: 'mali', label: platformText(locale, 'cms_metadata.registry.mali_ee5721') },
   { value: 'sarabun', label: platformText(locale, 'cms_metadata.registry.sarabun_37cd70') },

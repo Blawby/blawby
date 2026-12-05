@@ -1,5 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '~/shared/memoize'
 import { organizationFontOptions, type OrganizationFontPreset } from './organization-fonts'
 import { lodgingBookingChoices, type LodgingBookingPolicy } from './lodging-booking'
 import { getVerticalLabel } from '~/utils/vertical-copy'
@@ -153,7 +153,7 @@ export function websitePreferencesRows(slug: string, settings: {
   ]
 }
 
-export const consultationChoiceDefinitions = useMemoize((locale: string = 'en') => ({
+export const consultationChoiceDefinitions = memoize((locale: string = 'en') => ({
   native: { value: 'native' as const, label: platformText(locale, 'cms_metadata.registry.accept_consultation_requests_online_de77c2'), description: platformText(locale, 'cms_metadata.registry.clients_can_select_a_practice_area_and_submit_consultation_requests_with_intake_1db02a') },
   native_disabled: { value: 'native_disabled' as const, label: platformText(locale, 'cms_metadata.registry.inquiries_only_offline_scheduling_9ee2c3'), description: platformText(locale, 'cms_metadata.registry.clients_contact_your_office_directly_via_phone_or_email_to_schedule_consultations_dc7b12') },
   external_url: { value: 'external_url' as const, label: platformText(locale, 'cms_metadata.registry.use_the_connected_external_scheduler_d5a4d4'), description: platformText(locale, 'cms_metadata.registry.clients_schedule_through_the_external_website_configured_for_this_practice_5cb3ef') },

@@ -129,7 +129,7 @@ const readPage: Reader = async (event, slug) => {
     const picture = block.media.find(item => item.slot === 'media' || item.slot === 'gallery')
     const image = picture?.thumbnail_url ?? (picture?.kind === 'image' ? picture.public_url : null)
     return { id: block.id, group: 'sections', label: registry[block.type].label, summary: tenantPageBlockSummary(block, locale),
-      ...(image ? { image } : {}), to: `${sectionBase}/${encodeURIComponent(block.id)}?type=${block.type}` }
+      ...(image ? { image } : {}), to: `${sectionBase}/${encodeURIComponent(block.id)}` }
   })
   const preview = previewOf(editor, page)
   const localized = page.blocks.flatMap((block, index) => tenantPageLocalizedTextFields(block, locale).map(field => ({
@@ -160,18 +160,22 @@ const readSection: Reader = async (event, slug) => {
   const variantId = String(query.page_id ?? '')
   const blockId = String(query.block_id ?? '')
   if (!variantId || !blockId) throw new HTTPError({ statusCode: 400, message: 'A page and a section are required' })
-  // The section's type travels with its link, so the choices it points at are read in the same batch as the page.
-  const type = typeof query.type === 'string' ? query.type : ''
-  if (!(type in tenantPageBlockRegistry(locale))) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
-  const editor = await readEditor(event, slug, variantId, referencesOf(locale, [type]) as Array<keyof BlockReferences>)
-  if (!editor.page || blockId !== 'new' && editor.page.blocks.find(candidate => candidate.id === blockId)?.type !== type) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+  // A saved section's type is stored on its block; only a new section is told its type by the link that chose it.
+  const registry = tenantPageBlockRegistry(locale)
+  const creating = blockId === 'new'
+  const requested = String(query.type ?? '')
+  if (creating && !(requested in registry)) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+  // The page and the choices its sections point at are read in one batch, so a saved section reads every type's choices.
+  const editor = await readEditor(event, slug, variantId, referencesOf(locale, creating ? [requested] : Object.keys(registry)) as Array<keyof BlockReferences>)
+  if (!editor.page) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+  const saved = creating ? null : editor.page.blocks.find(candidate => candidate.id === blockId)
+  if (!creating && !saved) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+  const type = creating ? requested : saved!.type
   const page = editor.page!
   const blocks = savedBlocks(page)
-  const registry = tenantPageBlockRegistry(locale)
   const platform = isPlatformSite({ themeId: editor.organization.theme_id })
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(page.id)}`
   const api = `/api/editor/organizations/${encodeURIComponent(editor.organization.id)}/pages/${encodeURIComponent(page.id)}`
-  const creating = blockId === 'new'
   const fresh = creating ? createTenantPageBlock(type as TenantPageBlockType, createTenantPageEditorData(type as TenantPageBlockType), blocks.length) as PageBlock : null
   const block = (fresh ?? page.blocks.find(candidate => candidate.id === blockId)!) as PageBlock & { media: NonNullable<EditorBlock['media']> }
   const index = creating ? blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
@@ -209,7 +213,7 @@ const readSection: Reader = async (event, slug) => {
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
         requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
     save_label: creating ? t('add') : t('save'),
-    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent), ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}?type=${block.type}` } : {} } }
+    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent), ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
 }
 
 /** One record of a section's list: its columns, its pictures, and where it sits among the others. */
@@ -234,7 +238,7 @@ const readRecord: Reader = async (event, slug) => {
   const nouns = tenantPageRecordNouns(locale)[collection as TenantPageBlockCollection]
   if (!nouns) throw new HTTPError({ statusCode: 404, message: 'Record not found' })
   const api = `/api/editor/organizations/${encodeURIComponent(editor.organization.id)}/pages/${encodeURIComponent(page.id)}`
-  const section = `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(page.id)}/sections/${encodeURIComponent(blockId)}?type=${saved.type}`
+  const section = `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(page.id)}/sections/${encodeURIComponent(blockId)}`
   const prefix = `blocks.${index}`
   // The block as this screen's save sends it: the other records' pictures stay, and this record's are the form's.
   const sent = requestBlock(saved, slot => slot.startsWith(`${collection}.${at}.`)) as PageBlock

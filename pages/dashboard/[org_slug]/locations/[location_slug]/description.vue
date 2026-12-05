@@ -1,28 +1,14 @@
 <template>
-  <DashboardLeafPanel
-    id="location-description"
-    :title="$t('cms.description')"
-    :saving="editor.saving.value"
-    :disabled="editor.saveDisabled.value"
-    :error="editor.editorError.value ?? ''"
-    @cancel="editor.revert"
-    @save="editor.save"
-  >
-    <div class="space-y-6">
-      <UFormField :label="$t('cms.short_description')"><UTextarea v-model="editor.detailsForm.short_description" :rows="3" class="w-full" /></UFormField>
-      <UFormField :label="$t('cms.description')"><UTextarea v-model="editor.detailsForm.description" :rows="10" class="w-full" /></UFormField>
-      <UFormField :label="$t('cms.price_level')"><UInput v-model="editor.detailsForm.price_level" class="w-full" /></UFormField>
-    </div>
-    <UAlert v-if="editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />
-  </DashboardLeafPanel>
+  <CatalogScreenPage id="location-description" :endpoint="locationsScreenEndpoint(slug, 'description', { location_slug })" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import { useLocationEditor } from '~/lib/components/workspace/settings/LocationSettingsPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { locationsScreenEndpoint } from '~/shared/catalog-screen'
 
 definePageMeta({ layout: 'dashboard' })
-
-const dashboardLocation = useDashboardLocation()
-const organizationId = useDashboardOrganizationId()
-const editor = await useLocationEditor(organizationId, dashboardLocation.currentLocationId, 'description')
+useSeoMeta({ robots: 'noindex, nofollow' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
+const location_slug = String(route.params.location_slug)
 </script>

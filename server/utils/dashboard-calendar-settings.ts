@@ -8,9 +8,8 @@ import { integrationDefinition } from '~/shared/integrations'
 import { offer, offerActionLabel, offerDestination } from '~/shared/offers'
 import { hoursSummary } from '~/shared/availability-settings'
 import { platformText } from '~/shared/platform-locales'
-import { parseOpeningHours, parseSpecialHours, weeklyHoursForEditing } from '~/shared/reservation-hours'
-import { WEEK_ROWS, dayHoursSummary } from '~/lib/components/workspace/location/hours'
-import { isValidCalendarDate, TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+import { parseOpeningHours } from '~/shared/reservation-hours'
+import { isValidCalendarDate } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { prepareOrganizationPlan } from './billing-access'
@@ -18,6 +17,7 @@ import { getPlanEntitlements } from './billing-entitlements'
 import { applicationLocale } from './localization'
 import { readDashboardMemberResources } from './dashboard-context'
 import { prepareDashboardLocationOverview } from './dashboard-editor-resources'
+import { locationHoursScreens } from './location-hours-screen'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows } from './google-calendar'
 import { BATCH_VIEWER, isOrganizationWideRole, roleAllows } from './member-access'
@@ -69,7 +69,6 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
     returnQuery.delete('settings_location_id')
     const back_to = `/dashboard/${encodeURIComponent(slug)}/calendar${originDay ? '/' + originDay : ''}${returnQuery.size ? '?' + returnQuery : ''}`
     const hours = loc ? parseOpeningHours(loc.opening_hours) : null
-    const weeklyHours = weeklyHoursForEditing(hours)
     const profile = accountAvailabilityPath(organization.id)
     const docs: Record<string, CatalogScreenDocument> = {
       '': { ...screen(text('settings'), [{ id: 'availability', label: text('availability'), icon: 'i-lucide-calendar-clock', symbol: 'calendar.badge.clock', ...availability }]),
@@ -82,28 +81,10 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
       ]), back_to: link().to },
     }
     if (loc) {
-      const updatedAt = loc.updated_at
-      if (typeof updatedAt !== 'string' || !updatedAt.trim()) throw new Error('The location hours revision could not be read')
       const base = '/availability/hours'
-      const timezone = link(base + '/timezone')
-      const hoursIndex = link(base).to
-      docs[base] = { ...screen(text('hours'), [
-        { id: 'timezone', group: 'timezone', label: text('timezone'), icon: 'i-lucide-globe-2', symbol: 'globe', summary: timezoneLabel(loc.timezone), ...timezone },
-        ...WEEK_ROWS.map(day => ({ id: day.slug, group: 'week', label: text(day.slug), summary: dayHoursSummary(weeklyHours, day.value, locale), ...link(base + '/' + day.slug) })),
-      ]), back_to: availability.to, auto_open: timezone.to, groups: [{ id: 'timezone', label: '' }, { id: 'week', label: text('regular_opening_hours') }] }
-      const fields = {
-        location_id: loc.id, updated_at: updatedAt, timezone: loc.timezone, opening_hours: hours, special_hours: parseSpecialHours(loc.special_hours),
-        path: `/api/dashboard/locations/${encodeURIComponent(loc.id)}?${new URLSearchParams({ org: slug, editor: '1' })}`,
-      }
-      docs[base + '/timezone'] = { ...screen(text('timezone')), back_to: hoursIndex, save_label: text('save'), cancel_label: text('cancel'), location_hours: {
-        ...fields, kind: 'timezone', labels: { input: 'Time zone', placeholder: text('choose_a_city'), search: 'Search by city, e.g. Bangkok' },
-        options: [...new Set([loc.timezone, ...TIMEZONE_OPTIONS])].map(value => ({ value, label: timezoneLabel(value) })),
-      } }
-      for (const day of WEEK_ROWS) docs[base + '/' + day.slug] = { ...screen(text(day.slug)), back_to: hoursIndex, save_label: text('save'), cancel_label: text('cancel'), location_hours: {
-        ...fields, opening_hours: weeklyHours, kind: 'weekly', weekday: day.value, default_start: '09:00', default_end: '17:00', second_start: '18:00', second_end: '22:00',
-        labels: { open: platformText(locale, 'cms_semantics.business_open'), closed: platformText(locale, 'cms_semantics.business_closed'), all_day: text('open_24_hours'), remove_all_day: text('remove_open_24_hours'), start: text('opens_at'), end: text('closes_at'),
-          remove: text('remove_this_opening_period'), overnight: text('closes_after_midnight_the_following_day'), add: text('add_hours') },
-      } }
+      const screens = locationHoursScreens({ locale, slug, loc, link: suffix => link(base + suffix), back_to: link(base).to, index_back_to: availability.to })
+      docs[base] = screens.index
+      for (const [suffix, doc] of Object.entries(screens.leaves)) docs[base + suffix] = doc
     }
     if (wide) {
       const api_path = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/google-calendar`
@@ -134,7 +115,7 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
           detail: getErrorMessage(cause, 'The calendar connection could not be read.') }] }
       }
     }
-    return { documents: docs, location_editor: location ?? null }
+    return { documents: docs }
   })
   const document = result.documents[section]
   if (!document) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found for this workspace and location' })

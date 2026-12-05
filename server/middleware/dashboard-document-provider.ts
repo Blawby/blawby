@@ -96,8 +96,7 @@ export default defineHandler(event => {
           case '/api/dashboard/bookings/calendar':
             if (query.view === 'screen') return readBusinessCalendar(event, query.path, orgSlug)
             if (query.view === 'settings' && typeof query.path === 'string') {
-              const { document, documents, location_editor } = await readDashboardCalendarSettings(event, query.path, orgSlug)
-              return query.bundle === 'true' ? { documents, location_editor } : document
+              return (await readDashboardCalendarSettings(event, query.path, orgSlug)).document
             }
             if (query.view === 'scope') return readCalendarPlacePresence(event, query, orgSlug)
             if (query.unit !== 'nights' && query.unit !== 'slot') throw new HTTPError({ statusCode: 400, message: 'Calendar unit is required' })

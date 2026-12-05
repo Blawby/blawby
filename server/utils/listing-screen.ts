@@ -6,7 +6,7 @@ import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
 import { stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
-import { MAX_STAY_NIGHTS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import { stayCheckInWindow } from '~/shared/stay-arrival'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
@@ -28,17 +28,31 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
-  const commit = (to: string) => access.manage
-    ? { kind: 'submit_request' as const, path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, return_to: to } : undefined
-  const form = (title: string, to: string, fields: CatalogField[]): CatalogScreenDocument => ({
+  const commit = (to: string, base?: Record<string, unknown>) => access.manage
+    ? { kind: 'submit_request' as const, path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, return_to: to, ...(base ? { base } : {}) } : undefined
+  const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}, base?: Record<string, unknown>): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !access.manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'),
-    desktop_cancel: true, commit: commit(to),
+    desktop_cancel: true, commit: commit(to, base), ...extra,
   })
   const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea') =>
     ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key] } satisfies CatalogField)
   const methods = stayCheckInMethods(locale)
   const checkIn = `${base}/check-in-method`
   switch (screen) {
+    case 'price': {
+      if (!isCurrencyCode(home.currency)) throw new Error('Unsupported organization currency')
+      const digits = currencyFractionDigits(home.currency)
+      const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
+      const rules = home.calendar_rules
+      return form(t('nightly_price'), base, [
+        { key: 'base_price_minor', label: platformText(locale, 'cms.per_night_value_1', { value_1: home.currency }), kind: 'money', value: major(home.base_price_minor), optional: true, minor_digits: digits },
+        { key: 'calendar_rules.weekend_price_minor', label: platformText(locale, 'cms.weekend_price_value_1', { value_1: home.currency }), kind: 'money', value: major(rules?.weekend_price_minor), optional: true, minor_digits: digits,
+          hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
+        ...(Object.entries(STAY_DIRECT_DISCOUNTS) as Array<[keyof typeof STAY_DIRECT_DISCOUNTS, (typeof STAY_DIRECT_DISCOUNTS)[keyof typeof STAY_DIRECT_DISCOUNTS]]>).map(([key, discount]): CatalogField =>
+          ({ key: `calendar_rules.direct_discounts.${key}`, label: discount.label, kind: 'number', value: String(rules?.direct_discounts?.[key] ?? ''), optional: true, min: 1, max: 99, hint: discount.detail })),
+      ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
+      rules?.day_of_week_min_nights ? { calendar_rules: { day_of_week_min_nights: rules.day_of_week_min_nights } } : undefined)
+    }
     case 'wifi':
       return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text')])
     case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea')])

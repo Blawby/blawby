@@ -53,14 +53,15 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     if (!Array.isArray(weekdays) || weekdays.length !== 7 || weekdays.some(night => night !== -1 && !minimum(night))) invalid(`day_of_week_min_nights must have seven Monday-first values, each -1 or 1 to ${MAX_STAY_NIGHTS}`)
     result.day_of_week_min_nights = [...weekdays as number[]]
   }
-  if (rules.weekend_price_minor !== undefined) {
+  // A cleared field arrives as null and means no rule, the same as leaving it out.
+  if (rules.weekend_price_minor !== undefined && rules.weekend_price_minor !== null) {
     if (typeof rules.weekend_price_minor !== 'number' || !Number.isSafeInteger(rules.weekend_price_minor) || rules.weekend_price_minor < 0) invalid('weekend_price_minor must be a nonnegative integer')
     result.weekend_price_minor = rules.weekend_price_minor as number
   }
   if (rules.direct_discounts !== undefined) {
     const discounts = rules.direct_discounts
     if (!discounts || typeof discounts !== 'object' || Array.isArray(discounts)) invalid('direct_discounts must be an object')
-    const entries = Object.entries(discounts as Record<string, unknown>)
+    const entries = Object.entries(discounts as Record<string, unknown>).filter(([, percent]) => percent !== null)
     for (const [key, percent] of entries) {
       if (!Object.hasOwn(STAY_DIRECT_DISCOUNTS, key) || typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) {
         invalid('direct_discounts must use supported discounts from 1 to 99 percent')

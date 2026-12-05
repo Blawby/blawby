@@ -41,8 +41,7 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
     || (/^\/api\/organizations\/[^/]+\/billing\/homes$/.test(resource) && /^\/dashboard\/[^/]+\/products\/[^/]+\/publication(?:\/|$)/.test(path))
     || resource === '/api/dashboard/agenda' || resource === '/api/dashboard/bookings/calendar'
     || (resource === '/api/dashboard/stay-homes' && query.view === 'calendar')
-    || resource === '/api/dashboard/menu' || resource === '/api/dashboard/insights/overview'
-    || /^\/api\/dashboard\/insights\/(?!marketing\/)[^/]+\/[^/]+$/.test(resource)
+    || resource === '/api/dashboard/menu'
     || (resource === '/api/dashboard/payments' && ['overview', 'performance', 'payouts', 'booking_value'].includes(String(query.view)))
     || (resource === '/api/dashboard/newsletter' && /\/website\/newsletter\/?$/.test(path))
     || (resource === '/api/dashboard/settings' && (query.connections === '1' || query.view === 'website'))
@@ -87,12 +86,6 @@ export default defineHandler(event => {
           return { home: home.read(), manage: access.manage }
         }
 
-        if (/^\/api\/dashboard\/insights\/(?!marketing\/)[^/]+\/[^/]+$/.test(resource)) {
-          const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
-          const detail = event.context.dashboardInsightsDetail as { slug: string; resource: string; value: unknown } | undefined
-          if (detail?.slug !== organization.slug || detail.resource !== resource) throw new HTTPError({ statusCode: 500, message: 'Insights page was not read for this document' })
-          return detail.value
-        }
         switch (resource) {
           case '/api/dashboard/stay-homes/setup': {
             const { env, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
@@ -115,13 +108,11 @@ export default defineHandler(event => {
             return dashboardBookingCalendar(event, query, orgSlug)
           case '/api/dashboard/stay-homes':
             return readDashboardStayHomes(event, orgSlug, true)
-          case '/api/dashboard/menu':
-          case '/api/dashboard/insights/overview': {
+          case '/api/dashboard/menu': {
             const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
-            const context = event.context[resource.endsWith('/menu') ? 'dashboardMenuDocument' : 'dashboardInsightsOverview'] as { slug: string; days?: string; value: unknown } | undefined
+            const context = event.context.dashboardMenuDocument as { slug: string; value: unknown } | undefined
             if (context?.slug !== organization.slug) throw new HTTPError({ statusCode: 500, message: 'Dashboard overview was not read for this document' })
-            if (resource.endsWith('/overview') && String(query.days ?? '7') !== context.days) throw new HTTPError({ statusCode: 400, message: 'Insights range does not match this document' })
-            return resource.endsWith('/menu') && query.view === 'screen' ? (context.value as { screen: CatalogScreenDocument }).screen : context.value
+            return query.view === 'screen' ? (context.value as { screen: CatalogScreenDocument }).screen : context.value
           }
           case '/api/dashboard/payments':
             if (query.view === 'booking_value') return readDashboardBookingValue(event, query, orgSlug)

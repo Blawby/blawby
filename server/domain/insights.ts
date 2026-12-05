@@ -186,7 +186,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
       }
       const quality = reads.find(result => result.definition.id === 'quality/overall-rating')!.read
       return insightsOverviewSchema.parse({
-        presentation: dashboardPresentation,
+        presentation: dashboardPresentation, labels: insightsLabels(reader.locale),
         index: insightsIndex(reader, current.booked, current.takesOrders),
         range: { start_date: range.startDate, end_date: range.endDate, label: `${formatCalendarDate(range.startDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })} – ${formatCalendarDate(range.endDate, reader.locale, { month: 'short', day: 'numeric', year: 'numeric' })}` },
         summary: [metric('rates/occupancy-rate', 'nights_booked'), metric('rates/bookings'), metric('rates/nightly-rate', 'income'), metric('rates/average-value', 'income'), metric('quality/overall-rating', 'five_star')].filter(Boolean),
@@ -206,6 +206,10 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
   }
 }
 
+const insightsLabels = (locale: string) => Object.fromEntries(Object.entries({
+  performance: 'cms.performance', pages: 'cms.insights_pages', apply: 'cms.apply', start_date: 'cms.start_date', end_date: 'cms.end_date', private_feedback: 'cms.private_feedback',
+  recent_issues: 'cms.recent_issues', opportunities: 'cms.opportunities', last_7_days: 'cms.last_7_days', last_30_days: 'cms.last_30_days', last_365_days: 'cms.last_365_days',
+}).map(([name, key]) => [name, platformText(locale, key)]))
 const percent = (part: number, whole: number) => whole ? Math.round(part / whole * 1000) / 10 : null
 const average = (total: number, count: number, digits = 1) => count ? Math.round(total / count * 10 ** digits) / 10 ** digits : null
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
@@ -377,6 +381,7 @@ function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage 
     rows: table.rows.map(row => ({ key: row.key, label: row.label, cells: row.values.map((value, position) => value === null ? '—' : show(table.columns[position]!.format)(value)) })),
   })
   return insightsPageSchema.parse({
+    labels: insightsLabels(context.reader.locale),
     index: definition.section === 'marketing' ? null : insightsIndex(context.reader, booked, takesOrders),
     title: pageTitle(definition.id, kinds, kind, context.reader.locale),
     subtitle: read.subtitle ?? null,

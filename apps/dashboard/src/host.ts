@@ -28,7 +28,7 @@ export interface DashboardHost {
   subscribeDevice(listener: () => void): () => void
 }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes'
+  screen: 'today' | 'layout' | 'all_homes' | 'insights'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

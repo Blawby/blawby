@@ -84,10 +84,18 @@ export const insightsIndexSchema = z.object({
 })
 export type InsightsIndex = z.infer<typeof insightsIndexSchema>
 
+/** The words around a screen's numbers, in the reader's language; every screen draws these and writes none of its own. */
+export const insightsLabelsSchema = z.object({
+  performance: text, pages: text, apply: text, start_date: text, end_date: text, private_feedback: text, recent_issues: text, opportunities: text,
+  last_7_days: text, last_30_days: text, last_365_days: text,
+})
+export type InsightsLabels = z.infer<typeof insightsLabelsSchema>
+
 const overviewMetric = z.object({ page: z.string(), key: z.string(), label: text, display: text })
 /** Performance's overview uses the same reads and words as its metric pages. */
 export const insightsOverviewSchema = z.object({
   index: insightsIndexSchema,
+  labels: insightsLabelsSchema,
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
@@ -113,6 +121,7 @@ const rowsList = z.object({
 export const insightsPageSchema = z.object({
   /** Stored metric pages include navigation from their business snapshot. Provider pages return to Performance. */
   index: insightsIndexSchema.nullable(),
+  labels: insightsLabelsSchema,
   title: text,
   /** What the numbers cover when it is not every booking, such as "Website bookings". */
   subtitle: text.nullable(),

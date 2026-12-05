@@ -12,15 +12,9 @@
     <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
     <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
     <CatalogPreviewDialog v-if="preview && endpoint" :endpoint="endpoint" />
-    <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
-      :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path"
-      :load-values="localizer?.load" :save-values="localizer?.save" />
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
     <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
-    <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
-      :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path"
-      :load-values="localizer?.load" :save-values="localizer?.save" />
   </DashboardLeafPanel>
 </template>
 
@@ -32,7 +26,6 @@ import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/das
 
 /**
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
- * The cover-photo and translation editors a document names are Vue editors, not catalog controls, so they sit under the screen.
  */
 const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -41,9 +34,6 @@ const openSearch = inject(dashboardSearchOpenKey, null)
 const level = useRouteLevel()
 const screen = ref<CatalogHead>()
 const panel = useTemplateRef('panel')
-const productLocalization = useProductLocalization(() => screen.value?.localization)
-const pageLocalization = usePageLocalization(() => screen.value?.localization)
-const localizer = computed(() => screen.value?.localization?.page ? pageLocalization : screen.value?.localization?.resource_type === 'product' ? productLocalization : undefined)
 // Every catalog screen on the page re-reads once one of them saves.
 const revision = useState('catalog-screen-revision', () => 0)
 const documentPath = computed(() => props.endpoint ?? '/api/account/screen?' + new URLSearchParams({

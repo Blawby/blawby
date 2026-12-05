@@ -591,8 +591,8 @@ it. Temporary state (a picker, popover, confirmation) is not in it.
   or adds card borders. Existing records stay visible during refresh. Saving,
   uploads and image loading keep feedback local to the operation.
 - A mode is a query on its record's URL: translations are
-  `?editMode=translations&locale=<locale>`, opened by
-  `DashboardResourceLocalization`.
+  `?editMode=translations&locale=<locale>`, opened by the catalog screen's
+  Translations control and saved through `/api/dashboard/localization`.
 
 ### Closing and Back
 

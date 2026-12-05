@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, readBillingScreen } from '~/server/utils/billing-screen'
@@ -107,7 +108,27 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
   return document
 }
 
+/** What the translation editor says, in the reader's language: it is the same for every record that can be translated. */
+function translationLabels(locale: string): Record<string, string> {
+  const text = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  return {
+    open: text('translations'), title: text('translate_value_1', { value_1: '{label}' }), source: text('value_1_is_the_source_language', { value_1: '{language}' }), language: text('language'),
+    choose: text('choose_a_language'), private: text('not_published_saving_this_translation_keeps_the_language_private'), unpublished: text('not_published_ec3772'),
+    loading_languages: text('loading_languages'), loading: text('loading_translation'), none: text('add_another_language_in_languages_before_translating_this_content'),
+    manage: text('manage_languages'), list_hint: text('one_item_per_line'), view_source: text('view_value_1_text', { value_1: '{language}' }), reload: text('use_saved_translation'),
+    cancel: text('cancel'), save: text('save'), failed_languages: text('failed_to_load_organization_languages'), failed_load: text('failed_to_load_translation'), failed_save: text('failed_to_save_translation'),
+  }
+}
+
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
+  const result = await readDashboardCatalog(event, organizationSlug, preloaded, query)
+  const document = (result as { document?: CatalogScreenDocument }).document
+  const slug = organizationSlug ?? dashboardOrgQueryParam(event)
+  if (document?.localization && slug) Object.assign(document.localization, { labels: translationLabels(applicationLocale(event)), endpoint: `/api/dashboard/localization?org=${encodeURIComponent(slug)}` })
+  return result
+}
+
+async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   if (query.view === 'website') {

@@ -403,6 +403,8 @@ const catalogScreenSchema = z.object({
     row_trigger: z.boolean().optional(),
     /** The page's own title, summary and section text, translated as the page's variant for that language. */
     page: z.boolean().optional(),
+    /** The editor's words, set once for every translatable record. */
+    labels: z.record(z.string(), z.string()).optional(), endpoint: z.string().optional(),
   }).optional(),
   allow_unchanged: z.boolean().optional(),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */

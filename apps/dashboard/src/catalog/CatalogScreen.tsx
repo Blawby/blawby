@@ -12,6 +12,7 @@ import { HostawayMigration } from './HostawayMigration'
 import { AirbnbSync } from './AirbnbSync'
 import { PlaceSearch } from './PlaceSearch'
 import { LogoEditor } from './LogoEditor'
+import { Localization } from './Localization'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, Filters, Toolbar } from './Chrome'
@@ -69,7 +70,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { setRetitled(undefined) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, localization: doc.localization, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.localization, doc?.header_action, doc?.palette])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.header_action, doc?.palette])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -208,6 +209,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <HostawayMigration doc={doc} host={host} ink={ink} saved={saved} />
       <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <PlaceSearch doc={doc} host={host} ink={ink} saved={saved} />
+      <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} />
       <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
       <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />

@@ -3,7 +3,7 @@
     :auto-open="autoOpen" fill owns-header>
     <UAlert v-if="failure" color="error" variant="soft" :description="getErrorMessage(failure, 'The conversation could not be read ahead')" />
     <div class="flex min-h-0 flex-1 flex-col" :data-conversation-list-hydrated="mounted" @pointerover="readAhead" @focusin="readAhead">
-      <ExpoScreenEntry :key="viewer" screen="layout" :document-path="reference.endpoint" :refresh-key="refreshKey" @loaded="loaded" />
+      <ExpoScreenEntry screen="layout" :document-path="reference.endpoint" :refresh-key="refreshKey" @loaded="loaded" />
     </div>
   </DashboardIndexPanel>
 </template>

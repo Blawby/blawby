@@ -35,7 +35,7 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
   const text = (key: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: '', trim: true, ...extra })
   const fields: CatalogField[] = [
     ...(fixed ? [] : [{ key: 'kind', label: t('type'), kind: 'radio', value: '', choices: PRODUCT_KINDS.map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value],
-      body: value === 'service' ? { active: false } : {}, ...kindNames(value) })) } satisfies CatalogField]),
+      body: { kind: value, ...(value === 'service' ? { active: false } : {}) }, ...kindNames(value) })) } satisfies CatalogField]),
     ...(shown('stay') ? [
       { key: 'stay.location_id', label: t('location'), kind: 'select', value: places.length === 1 ? places[0]!.id : placeId ?? '', placeholder: t('choose_a_location'), choices: places.map(place => ({ value: place.id, label: place.title })), ...when(['stay']) } satisfies CatalogField,
       text('stay.internal_name', t('internal_name'), { hint: t('a_short_name_for_your_team'), max_length: PRODUCT_LIMITS.name, ...when(['stay']) }),

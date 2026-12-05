@@ -11,8 +11,8 @@ import { countCatalog, type CatalogCounts } from '../../utils/product-presentati
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { homeCalendarWindowSchema } from '../../shared/home-calendar-viewport'
-import { localDateAt } from '../../utils/timezone'
+import { homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
@@ -407,6 +407,100 @@ test('All Homes edits a night at two homes through one form and one write', asyn
     }
     release()
   }
+})
+
+test('Places blocks a day at two locations through the keyboard range, one form and one write', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('restaurant')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const today = localDateAt(new Date(), tenant.timezone)
+  const read = async (from: string, to: string) => {
+    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, from, to, unit: 'slot' } })
+    expect(response.status(), await response.text()).toBe(200)
+    return placesCalendarWindowSchema.parse(await response.json()).places
+  }
+  // The first two places are the seeded locations, side by side in the grid; pick a day both leave open.
+  const window = await read(addLocalDays(today, 3), addLocalDays(today, 17))
+  const [first, second] = window
+  if (first?.place.kind !== 'location' || second?.place.kind !== 'location') throw new Error('The restaurant fixture needs two locations at the top of the places grid')
+  const day = first.days.find(candidate => !candidate.closed && !candidate.held && second.days.some(other => other.date === candidate.date && !other.closed && !other.held))?.date
+  if (!day) throw new Error('The restaurant fixture has no day open at both locations')
+  const ids = [first.place.id, second.place.id]
+  const states = async () => Object.fromEntries((await read(day, addLocalDays(day, 1))).filter(entry => ids.includes(entry.place.id)).map(entry => [entry.place.id, entry.days[0]!.closed]))
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, `/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ view: 'places', from: addLocalDays(today, 3) })}`)
+    const cell = page.getByTestId('places-grid').getByTestId(`place-location:${ids[0]}-${day}`)
+    await cell.click()
+    await cell.press('Shift+ArrowDown')
+    await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/dates` && url.searchParams.get('places') === ids.map(id => `location:${id}`).join(',') && url.searchParams.get('from') === day)
+    const form = page.locator('#dashboard-panel-place-dates')
+    await form.getByRole('radio', { name: /^Block /u }).click()
+    const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/places/dates' && response.request().method() === 'POST')
+    await form.getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await saved).status()).toBe(200)
+    // Read back through the window the grid reads, for both locations.
+    expect(await states()).toEqual({ [ids[0]!]: true, [ids[1]!]: true })
+  } finally {
+    // The fixture's locations return to the day being open.
+    for (const id of ids) {
+      const response = await page.request.put(`/api/dashboard/places/location/${id}/dates`, { data: { from: day, to: addLocalDays(day, 1), closed: false } })
+      expect(response.status(), await response.text()).toBe(200)
+    }
+    expect(await states()).toEqual({ [ids[0]!]: false, [ids[1]!]: false })
+    release()
+  }
+})
+
+test('A scheduled time is created, edited and cancelled through its form and read back through the sessions API', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('experience')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const product = tenant.products['wheel-class'] ?? (() => { throw new Error('The experience fixture is missing the wheel class') })()
+  const location = tenant.locations['ao-nang'] ?? (() => { throw new Error('The experience fixture is missing Ao Nang') })()
+  // An hour no weekly schedule offers, two months out, so the journey owns the time it creates.
+  const date = addLocalDays(localDateAt(new Date(), location.timezone), 60)
+  const instant = (time: string) => localDateTimeToInstant(date, time, location.timezone).toISOString()
+  const read = async () => {
+    const response = await page.request.get(`/api/editor/organizations/${tenant.organizationId}/products/${product.id}/sessions`, { params: { from: `${addLocalDays(date, -1)}T00:00:00.000Z`, to: `${addLocalDays(date, 2)}T00:00:00.000Z` } })
+    expect(response.status(), await response.text()).toBe(200)
+    const { sessions } = await response.json() as { sessions: Array<{ id: string; starts_at: string; ends_at: string; capacity: number | null; status: string; location_id: string | null }> }
+    return sessions.filter(session => session.starts_at === instant('03:15'))
+  }
+  expect(await read()).toEqual([])
+  const query = new URLSearchParams({ product_id: product.id, location_id: location.id, date })
+  const saveForm = async () => {
+    const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/sessions/form' && response.request().method() === 'POST')
+    await page.locator('#dashboard-panel-calendar-session').getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await saved).status()).toBe(200)
+  }
+  await page.setViewportSize(WIDE)
+  await open(page, `/dashboard/${tenant.slug}/calendar/sessions/new?${query}`)
+  const form = page.locator('#dashboard-panel-calendar-session')
+  await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
+  await form.getByRole('textbox', { name: 'Starts', exact: true }).fill('03:15')
+  await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('04:45')
+  await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('5')
+  await saveForm()
+  const [created] = await read()
+  expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
+
+  await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
+  await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
+  await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('05:00')
+  await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')
+  await saveForm()
+  expect(await read()).toMatchObject([{ id: created!.id, starts_at: instant('03:15'), ends_at: instant('05:00'), capacity: 6, status: 'scheduled' }])
+
+  // A scheduled time is cancelled, not deleted: nothing in the product removes one.
+  await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
+  await form.getByRole('radio', { name: 'Cancelled', exact: true }).click()
+  await saveForm()
+  expect(await read()).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
+  release()
 })
 
 test.describe('dashboard pane hierarchy', () => {

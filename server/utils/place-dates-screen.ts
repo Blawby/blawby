@@ -4,7 +4,7 @@ import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { readPlacesCalendar, setPlaceDates, type PlaceKind } from '~/server/domain/places'
+import { readPlacesCalendar, setPlacesDates, type PlaceKind } from '~/server/domain/places'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -54,13 +54,13 @@ export async function readPlaceDatesScreen(event: H3Event): Promise<CatalogScree
   } satisfies CatalogScreenDocument
 }
 
-/** One write per selected place; a place that fails names itself and the places before it keep what was saved. */
+/** Every selected place saves in one batch, or none does. */
 export async function writePlaceDates(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const { places, from, to } = selection({ ...getQuery(event), ...body, places: Array.isArray(body.places) ? body.places.join(',') : undefined })
   const { env, db, organization } = await getDashboardMemberContext(event, {})
   const principal = memberAccessPrincipal(organization, { env, event })
   const weekdays = Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.map(Number) : undefined
-  for (const place of places) await setPlaceDates(db, principal, { ...place, body: { from, to, closed: body.closed, ...(weekdays ? { weekdays } : {}) } })
+  await setPlacesDates(db, principal, places.map(place => ({ ...place, body: { from, to, closed: body.closed, ...(weekdays ? { weekdays } : {}) } })))
   return jsonResponse({ places: places.map(place => `${place.kind}:${place.id}`) })
 }

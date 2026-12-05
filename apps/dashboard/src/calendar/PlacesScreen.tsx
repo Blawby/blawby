@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
 import { z } from 'zod'
 import type { DashboardHost } from '../host'
 import { ChevronLeft, ChevronRight } from '../Glyphs'
@@ -18,6 +18,9 @@ const screenSchema = z.object({
   }) }) }),
 })
 type Selected = { rows: string[]; start: string; end: string }
+type KeyEvent = Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]
+type Position = { row: string; date: string }
+const cellId = (row: string, date: string) => `place-${row}-${date}`
 type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark' }
 
 export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
@@ -27,6 +30,10 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
   const [selected, select] = useState<Selected | null>(null)
   const [anchor, setAnchor] = useState<{ row: string; date: string } | null>(null)
   const retry = useCallback(() => setAttempt(value => value + 1), [])
+  // Shift+arrow grows a range from where it started; a drag does the same with the pointer, and the click that ends it is not a tap.
+  const keyAnchor = useRef<Position | undefined>(undefined)
+  const dragStart = useRef<Position | null>(null)
+  const dragged = useRef(false)
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
   useEffect(() => {
     const controller = new AbortController()
@@ -51,7 +58,38 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
   const { labels, step, edit_to: editTo, presentation } = config
   const go = (to: string, replace = true) => void host.openRoute({ to, presentation: 'page', replace })
   const rows = current.window.places.map(entry => ({ id: `${entry.place.kind}:${entry.place.id}`, ...entry }))
+  const selectRange = (start: Position, target: Position) => {
+    const first = rows.findIndex(entry => entry.id === start.row)
+    const last = rows.findIndex(entry => entry.id === target.row)
+    if (first < 0 || last < 0) return false
+    const [from, to] = start.date <= target.date ? [start.date, target.date] : [target.date, start.date]
+    select({ rows: rows.slice(Math.min(first, last), Math.max(first, last) + 1).map(entry => entry.id), start: from, end: to })
+    return true
+  }
+  const drag = (phase: 'start' | 'extend', row: string, date: string) => {
+    if (phase === 'start') { dragged.current = false; dragStart.current = { row, date }; return }
+    const start = dragStart.current
+    if (!start || (start.row === row && start.date === date)) return
+    if (selectRange(start, { row, date })) { dragged.current = true; setAnchor(null) }
+  }
+  const keyDown = (event: KeyEvent, row: string, date: string) => {
+    const { key, shiftKey } = event.nativeEvent
+    if (!shiftKey || key === 'Escape' || key === 'Tab') keyAnchor.current = undefined
+    if (key === 'Escape') { select(null); setAnchor(null); return }
+    const direction = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as Record<string, [number, number]>)[key]
+    if (!direction) return
+    event.preventDefault()
+    const target = { row: rows[Math.max(0, Math.min(rows.length - 1, rows.findIndex(entry => entry.id === row) + direction[0]))]!.id,
+      date: dates[Math.max(0, Math.min(dates.length - 1, dates.indexOf(date) + direction[1]))]! }
+    if (shiftKey) {
+      const start = keyAnchor.current ?? { row, date }
+      if (selectRange(start, target)) { keyAnchor.current = start; setAnchor(null) }
+    }
+    requestAnimationFrame(() => globalThis.document?.getElementById(cellId(target.row, target.date))?.focus({ preventScroll: false }))
+  }
   const choose = (row: string, date: string) => {
+    keyAnchor.current = undefined
+    if (dragged.current) { dragged.current = false; return }
     const from = anchor ? rows.findIndex(entry => entry.id === anchor.row) : -1
     const here = rows.findIndex(entry => entry.id === row)
     if (anchor && from >= 0 && selected && selected.rows.length === 1 && selected.start === selected.end && !(anchor.row === row && anchor.date === date)) {
@@ -68,7 +106,12 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
   const cell = (row: (typeof rows)[number], day: (typeof row.days)[number]) => {
     const text = day.held?.kind === 'hours' || day.held?.kind === 'inactive' ? labels.closed : day.closed ? labels.blocked : day.free ? labels.free.replace('{value_1}', String(day.free)).replace(/^[\s·]+/, '') : ''
     const marked = inSelection(row.id, day.date)
-    return <Pressable key={day.date} accessibilityRole="button" testID={`place-${row.id}-${day.date}`} aria-selected={marked}
+    return <Pressable key={day.date} accessibilityRole="button" nativeID={cellId(row.id, day.date)} testID={cellId(row.id, day.date)} aria-selected={marked}
+      {...(Platform.OS === 'web' ? {
+        onKeyDown: (event: KeyEvent) => keyDown(event, row.id, day.date),
+        onPointerDown: ({ nativeEvent }: { nativeEvent: { pointerType: string; button: number } }) => { if (nativeEvent.pointerType === 'mouse' && nativeEvent.button === 0) drag('start', row.id, day.date) },
+        onPointerEnter: ({ nativeEvent }: { nativeEvent: { pointerType: string; buttons: number } }) => { if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', row.id, day.date) },
+      } : {})}
       accessibilityLabel={`${row.place.name} · ${day.date} · ${day.held ? day.held.text : day.closed ? labels.blocked : text}`}
       onPress={() => choose(row.id, day.date)}
       style={[styles.cell, { width: presentation.day_column_width, minHeight: presentation.row_height, borderColor: colors.border, backgroundColor: marked ? colors.accent : day.closed || day.held ? colors.card : colors.background }]}>

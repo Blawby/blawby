@@ -242,36 +242,6 @@
       </div>
 
 
-      <!-- Airbnb Parity: Brand Profile Header (media_1794368807915_664e9a97.jpg) -->
-      <div v-if="surface === 'brand'" class="flex flex-col items-center pt-2 pb-6 text-center">
-        <!-- Circular logo container with Edit button overlay -->
-        <div class="relative size-36 sm:size-44 rounded-full p-1 bg-white dark:bg-neutral-900 shadow-[0_4px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_24px_rgba(0,0,0,0.3)] select-none">
-          <div class="relative size-full rounded-full overflow-hidden bg-[#F7F7F7] dark:bg-neutral-800 flex items-center justify-center">
-            <img
-              v-if="brandLogoUrl"
-              :src="brandLogoUrl"
-              :alt="brandName"
-              class="size-full object-cover"
-              loading="lazy"
-              decoding="async"
-            />
-            <span v-else class="text-4xl font-bold text-muted">
-              {{ brandInitial }}
-            </span>
-          </div>
-
-          <!-- Edit button pill overlaid at bottom center -->
-          <button
-            type="button"
-            class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/4 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white dark:bg-neutral-900 shadow-md text-sm font-semibold text-highlighted border border-neutral-200 dark:border-neutral-700 hover:scale-105 active:scale-95 transition cursor-pointer z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            data-testid="brand-logo-edit-button"
-            @click="navigateTo(`${brandPath}/logo`)"
-          >
-            <UIcon name="i-lucide-camera" class="size-4 text-highlighted" />
-            <span>{{ $t('cms.edit') }}</span>
-          </button>
-        </div>
-      </div>
 
       <EditorNavigationList :groups="navigationGroups" :active-item="detailKey" />
 

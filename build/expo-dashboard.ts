@@ -17,14 +17,14 @@ export function expoDashboard(): Plugin {
       if (!source.startsWith(prefix)) return
       const entryName = source.slice(prefix.length)
       const entry = resolve(root, entryName)
-      // A server render never draws a PDF page, and the Worker parses every byte of its script at startup: pdf.js is in the browser's bundle only.
+      // A server render never draws a PDF page or a map, and the Worker parses every byte of its script at startup: pdf.js and maplibre are in the browser's bundle only.
       const server = this.environment.config.consumer === 'server'
       const result = await build({
         entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'esm',
         ...(entryName === 'mount.web.tsx' ? { loader: { '.png': 'dataurl' } } : {}),
-        plugins: server ? [{ name: 'no-pdfjs-on-the-server', setup(esbuild) {
-          esbuild.onResolve({ filter: /\/pdfjs$/ }, () => ({ path: 'pdfjs', namespace: 'no-pdfjs' }))
-          esbuild.onLoad({ filter: /.*/, namespace: 'no-pdfjs' }, () => ({ contents: "export const getDocument = () => { throw new Error('pdf.js runs in the browser.') }", loader: 'js' }))
+        plugins: server ? [{ name: 'browser-only-libraries', setup(esbuild) {
+          esbuild.onResolve({ filter: /\/pdfjs$|^maplibre-gl$/ }, args => ({ path: args.path, namespace: 'browser-only' }))
+          esbuild.onLoad({ filter: /.*/, namespace: 'browser-only' }, args => ({ contents: `const run = () => { throw new Error('${args.path} runs in the browser.') }\nexport const getDocument = run\nexport default { Map: run, NavigationControl: run, Marker: run }`, loader: 'js' }))
         } }] : [],
         platform: 'browser', target: 'es2022', jsx: 'automatic',
         conditions: ['browser'], alias: { 'react-native': 'react-native-web' },

@@ -54,7 +54,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     return rows.length ? <View key={group.id ?? 'screen'}>
       {group.label ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
-      {rows.map(button)}
+      {rows.map(row => button(row))}
     </View> : null
   })}{optional.length ? <View key="add-detail">
     <Pressable accessibilityRole="button" aria-expanded={adding} onPress={() => setAdding(open => !open)} style={{ minHeight: 56, justifyContent: 'center' }}>

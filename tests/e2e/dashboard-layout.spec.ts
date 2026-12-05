@@ -816,6 +816,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`${services}/products`)
       await expectPanes(page, ['catalog'])
       const catalogService = page.getByTestId('catalog-grid').getByTestId(`selector-item-${productId}`)
+      await expect(catalogService).toHaveAttribute('href', `${services}/products/${productId}`)
       await expect(catalogService).toContainText(renamed)
       await expect(catalogService).toContainText('No photo')
       await expect(catalogService).toContainText('No price set')

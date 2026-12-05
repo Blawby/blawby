@@ -201,9 +201,10 @@ an exclusive end date. Moving down the homes reuses that inventory. The
 native apps and the web shell open existing booking and night editors through
 the same links. The server checks access again when an editor reads or saves.
 
-Places uses `CalendarGrid` for restaurant locations, experiences and
-consultations. Selected days open its inspector. Places take open or block
-through `PUT /api/dashboard/places/{kind}/{id}/dates`. A day closed by location
+Places is an Expo grid for restaurant locations, experiences and
+consultations. Selected days open a server form. Places take open or block
+through `PUT /api/dashboard/places/{kind}/{id}/dates`, and the form writes each
+selected place through it. A day closed by location
 hours, or empty in an attorney's hours, says why and links to the hours.
 
 Assigned members' cards show the guest's first name, party size, home,
@@ -729,7 +730,7 @@ say so in a comment and build the smallest honest screen.
 
 One screen per concept. Today, the Inbox, messaging settings and automatic
 messages are server layout documents drawn by the one Expo renderer, across
-workspace and personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
+workspace and personal documents. `BookingDetails`, `MessagesPage`,
 `AgendaFilters` and `PaymentDetails` use a `personal-scope` prop and a scoped
 data source for the second audience. A buyer's and a tenant's booking are the
 same `BookingDetails`. A page file with list or record markup should be a

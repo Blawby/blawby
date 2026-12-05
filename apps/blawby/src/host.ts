@@ -85,7 +85,7 @@ async function unregister() {
 /** Each dashboard route the app has a screen for, from the website path the server hands out. */
 export function appPath(to: string) {
   const url = new URL(to, apiBaseUrl)
-  const match = url.pathname.match(/^\/dashboard\/(account|[^/]+)(?:\/(calendar))?\/?$/)
+  const match = url.pathname.match(/^\/dashboard\/(account|[^/]+)(?:\/(calendar(?:\/(?:nights|dates|sessions\/[^/]+))?))?\/?$/)
   if (!match) throw new Error(`The Blawby app has no screen for ${url.pathname} yet`)
   const [, org, section] = match
   const path = org === 'account' ? '/' : section ? `/dashboard/${org}/${section}` : `/dashboard/${org}`

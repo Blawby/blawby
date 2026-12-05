@@ -328,6 +328,8 @@ export async function loadConversationPage(
       created_by_user_id: role === 'member' ? conversation.created_by_user_id : null,
       booking_id: canReadBooking ? conversation.booking_id : null,
       order_id: canReadOrder ? context.order_id : null,
+      organization_slug: context.organization_slug,
+      vertical: context.vertical,
       activity_path: activityPath,
       reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now, locale) : undefined,
       participants: roster.map(({ invitation_id, ...person }) => {

@@ -23,6 +23,7 @@ import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { Schedule } from './Schedule'
 import { Settings } from './Settings'
+import { Thread } from './Thread'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -41,11 +42,13 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [setup, setSetup] = useState<Extract<CatalogScreenAction, { kind: 'channex_setup' }>>()
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
+  const threaded = useRef(false)
   const doc = useMemo(() => raw && calendarMain(raw), [raw])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  threaded.current = Boolean(raw?.thread)
   const asking = useConfirm(ink)
   const reload = useCallback(async () => {
     const read = ++latest.current
@@ -60,7 +63,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => {
     if (!rendered.current) void reload()
     rendered.current = false
-    const stop = host.subscribeRefresh(() => void reload())
+    // A conversation reads its own transcript on each change; the document is read once.
+    const stop = host.subscribeRefresh(() => { if (!threaded.current) void reload() })
     return () => { latest.current++; stop() }
   }, [host, reload])
   // Another document starts clean: nothing open on the last one can act on this one.
@@ -226,6 +230,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
+  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}><Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
       : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}

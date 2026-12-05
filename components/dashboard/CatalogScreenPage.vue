@@ -1,5 +1,5 @@
 <template>
-  <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :create="screen?.create_open" :column="column ?? 'reading'">
+  <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="autoOpen" :create="screen?.create_open" :column="column ?? 'reading'">
     <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
     <template v-if="screen?.header_action?.to" #right>
       <UButton :icon="screen.header_action.icon" color="neutral" variant="soft" square :aria-label="screen.header_action.label" :to="screen.header_action.to" />
@@ -36,13 +36,16 @@ import { getErrorMessage } from '~/utils/errors'
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
  * The cover-photo and translation editors a document names are Vue editors, not catalog controls, so they sit under the screen.
  */
-const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string }>()
+const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string; /** Choose the document's default child on arrival only, not again after the reader has been in a child. */ autoOpenOnce?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
 const level = useRouteLevel()
 const screen = ref<CatalogHead>()
 const panel = useTemplateRef('panel')
 const mediaFailure = ref('')
+const leftIndex = ref(false)
+watch(() => level.mode.value, mode => { if (mode !== 'index') leftIndex.value = true }, { immediate: true })
+const autoOpen = computed(() => props.autoOpenOnce && leftIndex.value ? null : screen.value?.auto_open)
 const productLocalization = useProductLocalization(() => screen.value?.localization)
 // Every catalog screen on the page re-reads once one of them saves.
 const revision = useState('catalog-screen-revision', () => 0)

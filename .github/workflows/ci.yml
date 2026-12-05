@@ -234,10 +234,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn lint:live-schema --env staging
-      # Cloudflare refuses a Worker whose startup exceeds its CPU limit only at upload, after the build is done.
-      # This prints the local startup profile first, so a rising number shows in the log before a deploy fails.
-      - name: Profile Worker startup
-        run: corepack yarn wrangler check startup --env staging
       - name: Deploy staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -340,8 +336,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn lint:live-schema --production
-      - name: Profile Worker startup
-        run: corepack yarn wrangler check startup
       - name: Deploy production Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

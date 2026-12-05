@@ -108,12 +108,12 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
-/** A typed major amount as whole minor units, or null when it is not a positive amount with at most `digits` decimals. */
-function minorAmount(text: string, digits: number, signed = false): number | null {
+/** A typed major amount as whole minor units, or null when it is not a positive amount (zero too when `zero`) with at most `digits` decimals. */
+function minorAmount(text: string, digits: number, signed = false, zero = false): number | null {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
   if (!match || (match[1] && !signed) || (match[3]?.length ?? 0) > digits) return null
   const minor = Number(match[2]! + (match[3] ?? '').padEnd(digits, '0'))
-  return Number.isSafeInteger(minor) && minor > 0 ? (match[1] ? -minor : minor) : null
+  return Number.isSafeInteger(minor) && (minor > 0 || zero && minor === 0) ? (match[1] ? -minor : minor) : null
 }
 // The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
 const ROLE_PAIRS: Record<string, string[]> = {
@@ -231,7 +231,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
     if (field.kind === 'navigation') return navigationValid(text)
     if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (field.min === undefined || Number(text) >= field.min) && (field.max === undefined || Number(text) <= field.max)
     if (field.kind === 'time') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || /^([01]\d|2[0-3]):[0-5]\d$/.test(text.trim())
-    if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed) !== null
+    if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })
   const reset = () => { setBaseline(doc); setDraft(initial(doc)); setLists(initialLists(doc)); setFailure('') }
@@ -277,7 +277,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
-        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value ? minorAmount(value, field.minor_digits ?? 2, field.signed) : null) : !value && field.empty_as_null ? null : value }
+        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value.trim() ? minorAmount(value.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) : null) : !value && field.empty_as_null ? null : value }
       }).filter(entry => !(baseline.fields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
       if (commit.kind === 'submit_request') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})

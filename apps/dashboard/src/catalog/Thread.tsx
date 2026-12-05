@@ -1,0 +1,501 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { DocumentForm } from '../DocumentForm'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
+import type { DashboardHost, PickedPhoto } from '../host'
+import { message, type CatalogInk } from './ink'
+import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
+import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
+import { ThreadOrder } from './ThreadOrder'
+import { ThreadSheet } from './ThreadSheet'
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isPage = (value: unknown): value is ConversationPage => isRecord(value) && isRecord(value.conversation) && Array.isArray(value.entries) && isRecord(value.page)
+const isEntries = (value: unknown): value is ConversationEntriesPage => isRecord(value) && Array.isArray(value.entries) && isRecord(value.page) && typeof value.conversation_id === 'string'
+
+export type ThreadWords = (key: ThreadLabelKey, values?: Record<string, string | number>) => string
+
+type Row =
+  | { type: 'day'; key: string; label: string }
+  | { type: 'event'; key: string; text: string; agreement?: true }
+  | { type: 'reservation'; key: string; to: string; text: string | null }
+  | { type: 'run'; key: string; mine: boolean; runs: ConversationMessage[] }
+
+/** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
+function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null): Row[] {
+  const items: ConversationEntry[] = []
+  const seen = new Set<string>()
+  const headIds = new Set(page.entries.map(item => item.id))
+  let previousDay: string | undefined
+  for (const item of [...older.flatMap(entries => entries.entries).filter(item => !headIds.has(item.id)), ...page.entries, ...(pending ? [pending] : [])]) {
+    if (seen.has(item.id)) continue
+    if (item.type === 'day') {
+      if (previousDay === item.label) continue
+      previousDay = item.label
+    }
+    items.push(item)
+    seen.add(item.id)
+  }
+  const out: Row[] = []
+  const { reservation } = page.conversation
+  const oldest = items.find(item => item.type !== 'day')
+  let reservationPending = Boolean(reservationTo && reservation && (before == null || (oldest && oldest.sent_at <= reservation.at)))
+  let day: string | undefined
+  const placeReservation = () => {
+    if (!reservationPending || !reservation || !reservationTo) return
+    reservationPending = false
+    if (day !== reservation.day.id) { day = reservation.day.id; out.push({ type: 'day', key: day, label: reservation.day.label }) }
+    out.push({ type: 'reservation', key: 'reservation', to: reservationTo, text: reservation.confirmation?.text ?? null })
+  }
+  for (const [index, item] of items.entries()) {
+    if (item.type === 'day') {
+      const next = items[index + 1]
+      if (reservation && item.id !== reservation.day.id && next && next.type !== 'day' && next.sent_at > reservation.at) placeReservation()
+      if (day !== item.id) out.push({ type: 'day', key: item.id, label: item.label })
+      day = item.id
+      continue
+    }
+    if (reservationPending && item.id === reservation?.confirmation?.message_id) { placeReservation(); continue }
+    if (reservation && item.sent_at > reservation.at) placeReservation()
+    if (item.type === 'event') { out.push({ type: 'event', key: item.id, text: item.text, ...(item.agreement ? { agreement: true as const } : {}) }); continue }
+    const last = out.at(-1)
+    const mine = item.author_user_id === viewerId
+    if (item.time === null && last?.type === 'run' && last.mine === mine && last.runs[0]!.author_user_id === item.author_user_id && last.runs[0]!.author === item.author) last.runs.push(item)
+    else out.push({ type: 'run', key: item.id, mine, runs: [item] })
+  }
+  placeReservation()
+  return out
+}
+
+const initialOf = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '?'
+/** A web link in a message opens: text is split around https:// addresses, never rendered as markup. */
+const linkParts = (text: string) => text.split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: part, link: part.startsWith('https://') }))
+
+export function Avatar({ name, image, ink, size = 32 }: { name: string; image: string | null; ink: CatalogInk; size?: number }) {
+  return image ? <Image accessibilityLabel={name} source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
+    : <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.card, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, fontWeight: '600' }}>{initialOf(name)}</Text></View>
+}
+
+/** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
+export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
+  const data = doc.thread!
+  const L: ThreadWords = useCallback((key, values) => threadLabel(data.labels, key, values), [data.labels])
+  const [page, setPage] = useState<ConversationPage>(data.page)
+  const [older, setOlder] = useState<ConversationEntriesPage[]>([])
+  const [failure, setFailure] = useState('')
+  const [gone, setGone] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  // A reservation's Manage guests/clients link arrives as ?manage=guests|clients: the people sheet opens with its management controls.
+  const manageIntent = new URLSearchParams((route ?? '').split('?')[1] ?? '').get('manage') === (data.party)
+  const [sheet, setSheet] = useState(manageIntent)
+  // Arriving at this conversation with the management query while it is already open (a reservation beside it) opens the sheet; closing it stays the reader's.
+  useEffect(() => { if (manageIntent) setSheet(true) }, [manageIntent])
+  // A conversation read in a hidden tab is not read: its messages wait until the page is shown.
+  const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const change = () => setVisible(document.visibilityState !== 'hidden')
+    document.addEventListener('visibilitychange', change)
+    return () => document.removeEventListener('visibilitychange', change)
+  }, [])
+  const [checklist, setChecklist] = useState<{ checklist: TaskChecklist; path: string } | null>(null)
+  const [viewer, setViewer] = useState<{ photos: string[]; at: number } | null>(null)
+  const [photos, setPhotos] = useState<PickedPhoto[]>([])
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  const [generationId, setGenerationId] = useState<string | null>(null)
+  const [usedSuggestion, setUsedSuggestion] = useState<{ generation_id: string; index: number } | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
+  const [sendAt, setSendAt] = useState<string | null>(null)
+  const [scheduling, setScheduling] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [reporting, setReporting] = useState<ConversationMessage | null>(null)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  // A message action that names a document opens it over the thread; leaving it by save, cancel or back closes it.
+  const [opened, setOpened] = useState<string | null>(null)
+  const attempt = useRef<{ key: string; body: string; photos: PickedPhoto[] } | null>(null)
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const nearEnd = useRef(true)
+  const readThrough = useRef<string | null>(null)
+  const olderCount = useRef(0)
+  olderCount.current = older.length
+  const latest = useRef(0)
+  const conversation = page.conversation
+  const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
+  const requestingChange = data.personal && query.get('intent') === 'booking-change' && Boolean(conversation.booking_id) && conversation.composer.channel === 'email'
+  const [changeSent, setChangeSent] = useState(false)
+
+  const reservationTo = useMemo(() => {
+    if (!conversation.booking_id) return null
+    if (data.personal) return accountReservationPath(data.conversation_id)
+    return `${guestConversationPath(data.org_slug!, data.conversation_id)}/reservation/${encodeURIComponent(conversation.booking_id)}`
+  }, [conversation.booking_id, data.personal, data.org_slug, data.conversation_id])
+  const agreementTo = conversation.booking_id && conversation.kind !== 'team'
+    ? data.personal ? `${accountReservationPath(data.conversation_id)}/agreement/sign` : `${bookingEditorPath(data.org_slug!, conversation.booking_id)}/agreement` : null
+
+  /** Reads the head again, and the older pages the reader had loaded, so deleted or edited messages leave the transcript. */
+  const refresh = useCallback(async () => {
+    const read = ++latest.current
+    try {
+      let head: ConversationPage, pages: ConversationEntriesPage[], count: number
+      // An older page the reader loads while this read is in flight changes the count: read again so that page stays.
+      do {
+        count = olderCount.current
+        const first = await host.request(data.api_path)
+        if (!isPage(first)) throw new Error(L('cms.conversation_request_failed'))
+        head = first; pages = []
+        let cursor = head.page.before
+        for (let remaining = count; cursor != null && remaining > 0; remaining--) {
+          const previous = await host.request(`${data.api_path}?before=${cursor}`)
+          if (!isEntries(previous)) throw new Error(L('cms.loaded_messages_could_not_be_refreshed'))
+          pages.unshift(previous)
+          cursor = previous.page.before
+        }
+        if (latest.current !== read) return
+      } while (olderCount.current !== count)
+      setPage(head); setOlder(pages); setFailure(''); setGone(false)
+    } catch (cause) {
+      if (latest.current !== read) return
+      const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : undefined
+      if (status === 401 || status === 403 || status === 404) setGone(true)
+      else setFailure(message(cause))
+    }
+  }, [host, data.api_path, L])
+
+  useEffect(() => host.subscribeRefresh(() => void refresh()), [host, refresh])
+  useEffect(() => host.subscribeConversation?.(data.conversation_id, () => void refresh()), [host, data.conversation_id, refresh])
+
+  const before = older.length ? older[0]!.page.before : page.page.before
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const loadOlder = async () => {
+    if (before == null || loadingOlder) return
+    setLoadingOlder(true)
+    const read = latest.current
+    try {
+      const previous = await host.request(`${data.api_path}?before=${before}`)
+      if (!isEntries(previous) || previous.conversation_id !== data.conversation_id) throw new Error(L('cms.older_messages_could_not_be_loaded'))
+      // A refresh that started meanwhile has read the window afresh: this page may hold a message it dropped.
+      if (latest.current !== read) return
+      nearEnd.current = false
+      olderCount.current += 1
+      setOlder(current => [previous, ...current])
+    } catch (cause) { setFailure(message(cause) || L('cms.older_messages_could_not_be_loaded')) } finally { setLoadingOlder(false) }
+  }
+
+  const pending: ConversationMessage | null = sending && attempt.current ? {
+    type: 'message', id: `pending:${attempt.current.key}`, sequence: Number.MAX_SAFE_INTEGER, side: data.personal ? 'guest' : 'business', author: L('cms.you_08b041'), author_user_id: data.viewer_user_id,
+    author_kind: data.personal ? 'guest' : 'member', automatic: false, job: false, deliveries: [], sent_at: new Date().toISOString(), time: L('cms_metadata.messages.sending'), body: attempt.current.body || null,
+    photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), unshown_files: 0, receipt: null, retryable: false,
+  } : null
+  const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
+  const newest = page.entries.findLast(entry => entry.type !== 'day')
+  const newestBusinessId = page.entries.findLast(entry => entry.type === 'message' && entry.side === 'business')?.id
+
+  // Opening a conversation reads it through to the newest message: one position for this reader, never a GET that writes.
+  const [readError, setReadError] = useState('')
+  const readNewest = useCallback(async () => {
+    if (!visible) return
+    if (!newest || newest.sequence <= (page.page.read_through ?? 0)) return
+    if (!page.entries.some(entry => entry.type !== 'day' && (entry.type !== 'message' || entry.author_user_id !== data.viewer_user_id))) return
+    if (readThrough.current === newest.id) return
+    readThrough.current = newest.id
+    try {
+      const result = await host.request(`${data.api_path}/read`, 'POST', { message_id: newest.id })
+      if (!isRecord(result) || result.read !== true) throw new Error(L('cms.message_read_state_could_not_be_saved'))
+      setReadError('')
+    } catch (cause) { readThrough.current = null; setReadError(message(cause) || L('cms.message_read_state_could_not_be_saved')) }
+  }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, visible])
+  useEffect(() => { void readNewest() }, [readNewest])
+  // A message arriving while someone reads back leaves them where they were; one at the end follows.
+  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id])
+
+  const channel = conversation.composer.channel
+  const maxPhotos = channel === 'airbnb' ? 1 : 10
+  const guestThread = conversation.kind !== 'team'
+  const latestGuestMessage = guestThread && conversation.kind === 'guest' ? (() => { const last = page.entries.findLast(entry => entry.type === 'message'); return last?.type === 'message' && last.side === 'guest' ? last.id : null })() : null
+  const suggestionsOn = host.suggestedReplies?.read() === true && Boolean(latestGuestMessage) && !data.personal
+  useEffect(() => { setSuggestions([]) }, [latestGuestMessage])
+  useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
+  // A suggestion on Today opens the conversation with its message written in the navigation's state; the owner reviews and sends it.
+  useEffect(() => {
+    if (data.personal) return
+    const navigation = (globalThis as { history?: History }).history
+    const { draft: written, ...state } = (navigation?.state ?? {}) as Record<string, unknown>
+    if (typeof written !== 'string') return
+    setDraft(current => current.trim() ? current : written)
+    navigation?.replaceState(state, '')
+  }, [data.conversation_id, data.personal])
+  const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
+  const suggest = async () => {
+    if (!latestGuestMessage || suggesting) return
+    setSuggesting(true); setSuggestions([]); setFailure('')
+    try {
+      const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
+      if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Error(L('cms.suggested_replies_could_not_be_generated'))
+      setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
+    } catch (cause) { setFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
+  }
+  const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
+  const addPhoto = async () => {
+    setAdding(false); setFailure('')
+    try {
+      if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
+      if (photos.length >= maxPhotos) throw new Error(channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos'))
+      const chosen = await host.photos.pick(10 * 1024 * 1024)
+      if (chosen) setPhotos(current => [...current, chosen])
+    } catch (cause) { setFailure(message(cause)) }
+  }
+  const schedule = () => {
+    const instant = new Date((scheduling ?? '').replace(' ', 'T'))
+    if (Number.isNaN(instant.getTime()) || instant.getTime() <= Date.now()) { setFailure(L('cms.choose_a_time_in_the_future')); return }
+    setSendAt(instant.toISOString()); setScheduling(null); setFailure('')
+  }
+  const incompatible = channel === 'airbnb' && Boolean(draft.trim()) && photos.length > 0
+  const send = async () => {
+    const body = draft.trim()
+    if ((!body && !photos.length) || sending || incompatible || (sendAt && photos.length)) return
+    const suggestion = usedSuggestion ? { suggestion: usedSuggestion } : {}
+    setSending(true); setFailure(''); setNotice('')
+    nearEnd.current = true
+    try {
+      if (sendAt) {
+        const scheduled = await host.request(`${guestPath}/send-later`, 'POST', { body, due_at: sendAt, ...suggestion })
+        if (!isRecord(scheduled) || !isRecord(scheduled.message)) throw new Error(L('cms.the_message_could_not_be_scheduled'))
+        setDraft(''); setSendAt(null); setUsedSuggestion(null); setNotice(L('cms.message_scheduled'))
+        return
+      }
+      if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) attempt.current = { key: globalThis.crypto.randomUUID(), body, photos }
+      const current = attempt.current
+      const sent = photos.length
+        ? await host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
+        : await host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion })
+      if (!isRecord(sent) || !isRecord(sent.message)) throw new Error(L('cms.failed_to_send_reply'))
+      attempt.current = null
+      setDraft(''); setPhotos([]); setUsedSuggestion(null)
+      if (requestingChange) setChangeSent(true)
+      await refresh()
+    } catch (cause) { setFailure(message(cause) || L('cms.failed_to_send_reply')) } finally { setSending(false) }
+  }
+
+  const reportKeys = useRef(new Map<string, string>())
+  const [reportReason, setReportReason] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
+  const report = async () => {
+    if (!reporting || !reportReason.trim() || reportBusy) return
+    const key = reportKeys.current.get(reporting.id) ?? globalThis.crypto.randomUUID()
+    reportKeys.current.set(reporting.id, key)
+    setReportBusy(true); setFailure('')
+    try {
+      const result = await host.request(`/api/dashboard/team/threads/${encodeURIComponent(data.conversation_id)}/messages/${encodeURIComponent(reporting.id)}/report`, 'POST', { reason: reportReason.trim(), idempotency_key: key })
+      if (!isRecord(result) || !isRecord(result.report)) throw new Error(L('cms.the_report_could_not_be_sent'))
+      reportKeys.current.delete(reporting.id)
+      setReporting(null); setReportReason('')
+    } catch (cause) { setFailure(message(cause) || L('cms.the_report_could_not_be_sent')) } finally { setReportBusy(false) }
+  }
+
+  const retry = async (messageId: string) => {
+    try {
+      await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId })
+      await refresh()
+    } catch (cause) { setFailure(message(cause) || L('cms.the_reply_could_not_be_sent_again')) }
+  }
+
+  // A job done, accepted or handed on: the task API's own call, then the transcript again.
+  const [closing, setClosing] = useState(false)
+  const [declining, setDeclining] = useState<string | null>(null)
+  const done = async (messageId: string) => {
+    const taskId = page.job_actions?.[messageId]
+    if (!taskId || closing) return
+    setClosing(true); setFailure('')
+    const path = `/api/organizations/${encodeURIComponent(conversation.organization_id)}/tasks/${encodeURIComponent(taskId)}`
+    try {
+      // A turnover at a home with a checklist opens the checklist instead, read as the job stands now.
+      const read = await host.request(path)
+      const task = isRecord(read) && isRecord(read.task) && read.task.id === taskId ? read.task : null
+      if (!task || (task.checklist !== null && !(isRecord(task.checklist) && Array.isArray(task.checklist.items)))) throw new Error(L('cms.done_could_not_be_saved'))
+      if (task.checklist) { setChecklist({ checklist: task.checklist as unknown as TaskChecklist, path: `${path}/complete` }); return }
+      await host.request(`${path}/complete`, 'POST', {})
+      await refresh()
+    } catch (cause) { setFailure(message(cause) || L('cms.done_could_not_be_saved')) } finally { setClosing(false) }
+  }
+  const respond = async (messageId: string, action: 'accept' | 'decline', reason?: string | null) => {
+    const job = page.job_responses?.[messageId]
+    if (!job || closing) return
+    setClosing(true); setFailure('')
+    try {
+      await host.request(`/api/organizations/${encodeURIComponent(conversation.organization_id)}/tasks/${encodeURIComponent(job.task_id)}/${action}`, 'POST', { version: job.version, ...(action === 'decline' ? { reason: reason ?? null } : {}) })
+      setDeclining(null)
+      await refresh()
+    } catch (cause) { setFailure(message(cause) || L('cms.the_clean_could_not_be_handed_on')) } finally { setClosing(false) }
+  }
+
+  if (gone) return <View style={{ padding: 16 }}><Text accessibilityRole="alert" style={{ color: ink.text, fontWeight: '600' }}>{L('cms.this_conversation_is_no_longer_available')}</Text>
+    <Text style={{ color: ink.secondary }}>{L('cms.it_may_have_been_deleted_or_the_link_is_from_another_business')}</Text></View>
+
+  const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
+  const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.title, image: null }]
+  const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
+  // The conversation is gone from this reader's list: the list reads again, then it opens.
+  const left = () => { host.changed?.(); void host.openRoute({ to: `/dashboard/${data.personal ? 'account' : encodeURIComponent(data.org_slug!)}/messages`, presentation: 'page' }) }
+  const sessionTo = !data.personal && conversation.session
+    ? `/dashboard/${encodeURIComponent(data.org_slug!)}/calendar/sessions/${encodeURIComponent(conversation.session.id)}?${new URLSearchParams({ date: conversation.session.date, product_id: conversation.session.product_id })}` : null
+  const scheduledTo = !data.personal && conversation.kind !== 'team' ? `/dashboard/${encodeURIComponent(data.org_slug!)}/messages/scheduled?${new URLSearchParams({ conversation_id: data.conversation_id })}` : null
+  const text = { color: ink.text } as const
+  const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
+    style={{ padding: 10, borderRadius: 20, backgroundColor: ink.card, opacity: disabled ? 0.4 : 1 }}><Text style={text}>{label}</Text></Pressable>
+
+  const renderRun = (row: Extract<Row, { type: 'run' }>) => {
+    const first = row.runs[0]!
+    const team = conversation.kind === 'team'
+    const person = conversation.participants.find(candidate => candidate.id === first.author_user_id)
+    if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
+      ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: 16, borderRadius: 24, backgroundColor: ink.card, gap: 6 }}>
+        <Text style={{ color: ink.secondary }}>{L('cms.job')}{entry.job_status === 'done' ? ` · ${L('cms.done')}` : entry.job_status === 'cancelled' ? ` · ${L('cms.cancelled')}` : entry.job_status === 'skipped' ? ` · ${L('cms.skipped')}`
+          : entry.job_confirmation === 'confirmed' ? ` · ${L('cms.confirmed')}` : entry.job_confirmation === 'not_confirmed' ? ` · ${L('cms.not_confirmed_yet')}` : ''}</Text>
+        <Text style={{ ...text, fontWeight: '600', fontSize: 16 }}>{entry.body}</Text>
+        <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: entry.photos.length })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} />
+        {page.job_responses?.[entry.id] ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.accept'), () => void respond(entry.id, 'accept'), closing)}{button(L('cms.can_t_do_it'), () => setDeclining(entry.id), closing)}</View> : null}
+        {page.job_actions?.[entry.id] ? button(L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
+      </View>
+      : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
+    return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8 }}>
+      <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+        {!row.mine && <Avatar name={first.author} image={person?.image ?? null} ink={ink} size={24} />}
+        <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
+      </View>
+      {row.runs.map(entry => <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+        {entry.checklist ? <ChecklistCard checklist={entry.checklist} sentAt={entry.sent_at} ink={ink} L={L} view={photo => setViewer({ photos: [photo.url], at: 0 })} />
+          : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} /> : null}
+        {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? ink.text : ink.card, opacity: entry.id.startsWith('pending:') ? 0.6 : 1 }}>
+          <Text selectable style={{ color: row.mine ? ink.background : ink.text }}>{linkParts(entry.body).map((part, index) => part.link
+            ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
+        {entry.unshown_files ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.unshown_files === 1 ? L('cms.sent_a_file_that_can_t_be_shown_here') : L('cms.sent_value_1_files_that_can_t_be_shown_here', { value_1: entry.unshown_files })}</Text> : null}
+        {(() => {
+          // The message's ⋯ menu: the server's actions for it (a maintenance job from a guest's message) and, in a team thread, Report.
+          const items = [
+            ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
+              ? [{ label: option.label, run: () => {
+                const action = option.action as Parameters<typeof host.openRoute>[0] & { document?: { kind: string; endpoint: string } }
+                if (action.presentation === 'dialog' && action.document?.kind === 'catalog_screen') setOpened(action.document.endpoint)
+                else void host.openRoute(action)
+              } }] : []),
+            ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
+          ]
+          if (!items.length) return null
+          return <View style={{ alignItems: row.mine ? 'flex-end' : 'flex-start' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={L('cms.actions_for_value_1_s_message', { value_1: entry.author })} onPress={() => setMenuFor(menuFor === entry.id ? null : entry.id)}
+              style={{ paddingHorizontal: 10, paddingVertical: 2 }}><Text style={{ color: ink.secondary }}>⋯</Text></Pressable>
+            {menuFor === entry.id ? <View accessibilityRole="menu" style={{ padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
+              {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
+          </View>
+        })()}
+        {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
+          {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
+        {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: entry.deliveries.filter(delivery => delivery.status === 'failed').length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: entry.deliveries.filter(delivery => delivery.status === 'failed').length }) })}</Text> : null}
+      </View>)}
+    </View>
+  }
+
+  return <View style={{ flex: 1, minHeight: 0 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={L('cms.in_this_conversation')} testID="conversation-header" onPress={() => setSheet(true)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -12 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} /></View>)}</View>
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={1} style={{ color: ink.secondary }}>{conversation.session ? conversation.session.when : L('cms.in_this_conversation')}</Text>
+        </View>
+      </Pressable>
+      {sessionTo ? button(L('cms.open_the_session'), () => open(sessionTo)) : null}
+      {scheduledTo ? button(L('cms.sent_and_upcoming'), () => open(scheduledTo)) : null}
+    </View>
+    {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={refresh} /> : null}
+    <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
+      onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
+      {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
+      {!rows.length ? <Text style={{ color: ink.secondary, textAlign: 'center', padding: 40 }}>{L('cms.start_the_conversation')}</Text> : null}
+      {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
+        : row.type === 'event' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
+        : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
+        : renderRun(row))}
+    </ScrollView>
+    <View style={{ padding: 12, gap: 8 }}>
+      {!!(failure || readError) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || readError}</Text>}
+      {readError ? button(L('cms.retry_read_receipt'), () => void readNewest()) : null}
+      {notice ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{notice}</Text> : null}
+      {suggestions.length ? <View style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ ...text, fontWeight: '600' }}>{L('cms.content_1_suggested_replies', { content_1: '✦' })}</Text>
+          <Text accessibilityRole="button" accessibilityLabel={L('cms.dismiss_suggested_replies')} style={text} onPress={() => setSuggestions([])}>×</Text></View>
+        {suggestions.map((option, index) => <Pressable key={option} accessibilityRole="button" onPress={() => useSuggestion(option, index)} style={{ padding: 14, borderRadius: 16, backgroundColor: ink.card }}><Text style={text}>{option}</Text></Pressable>)}
+      </View> : null}
+      {requestingChange ? <Text style={{ color: ink.secondary }}>{changeSent ? data.labels['booking.change_request_sent'] : data.labels['booking.change_request_help']}</Text> : null}
+      {incompatible ? <Text style={{ color: ink.accent }}>{L('cms.send_text_and_photos_to_airbnb_separately_remove_the_text_or_photo')}</Text> : null}
+      {sendAt && photos.length ? <Text style={{ color: ink.accent }}>{L('cms.send_later_carries_text_only_remove_the_photo_or_send_it_now')}</Text> : null}
+      {sendAt ? <Pressable accessibilityRole="button" accessibilityLabel={L('cms.send_now_instead')} disabled={sending} onPress={() => setSendAt(null)} style={{ padding: 10, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: ink.border }}>
+        <Text style={text}>{`${L('cms.send_later')} · ${new Intl.DateTimeFormat(data.locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sendAt))}  ×`}</Text></Pressable> : null}
+      {photos.length ? <View style={{ flexDirection: 'row', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.preview} accessibilityRole="button" accessibilityLabel={L('cms.remove_value_1', { value_1: photo.name })} disabled={sending} onPress={() => setPhotos(photos.filter((_, index) => index !== at))}>
+        <Image source={{ uri: photo.preview }} style={{ width: 64, height: 64, borderRadius: 12 }} /></Pressable>)}</View> : null}
+      {scheduling !== null ? <View style={{ gap: 8 }}>
+        <Text style={{ color: ink.secondary }}>{L('cms.choose_when_this_message_is_sent')}</Text>
+        <TextInput accessibilityLabel={L('cms.date_and_time')} value={scheduling} onChangeText={setScheduling} placeholder="2026-12-24 09:00" placeholderTextColor={ink.secondary} autoCapitalize="none" style={{ padding: 12, borderRadius: 12, backgroundColor: ink.card, color: ink.text }} />
+        <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.done'), schedule)}{button(L('cms.cancel'), () => setScheduling(null))}</View></View> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+        {(host.photos && channel !== 'team') || (!data.personal && guestThread) ? button('+', () => setAdding(!adding), sending) : null}
+        <TextInput accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
+          placeholder={sendAt ? L('cms.send_later') : conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} placeholderTextColor={ink.secondary}
+          style={{ flex: 1, minHeight: 44, maxHeight: 160, padding: 12, borderRadius: 22, backgroundColor: ink.card, color: ink.text }} />
+        {suggestionsOn ? button(L('cms.suggest_a_reply'), () => void suggest(), suggesting || sending) : null}
+        {button(requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply'), () => void send(), sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length))}
+      </View>
+      {adding ? <View style={{ flexDirection: 'row', gap: 8 }}>
+        {host.photos && channel !== 'team' ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
+        {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); { const at = new Date(sendAt ?? Date.now() + 3_600_000); setScheduling(new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ')) } }) : null}
+      </View> : null}
+    </View>
+    {opened ? <DocumentForm key={opened} host={host} endpoint={opened} close={async (_path, saved) => { setOpened(null); if (saved) await refresh() }} /> : null}
+    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} /> : null}
+    {checklist ? <ChecklistSheet checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
+    {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} close={() => setViewer(null)} /> : null}
+    {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
+      <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.report_this_message')}</Text>
+      <Text style={{ color: ink.secondary }}>{L('cms.tell_blawby_what_is_wrong_with_value_1_s_message', { value_1: reporting.author })}</Text>
+      <TextInput accessibilityLabel={L('cms.report_this_message')} multiline maxLength={1000} value={reportReason} onChangeText={setReportReason} style={{ minHeight: 72, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.report'), () => void report(), reportBusy || !reportReason.trim())}{button(L('cms.cancel'), () => { setReporting(null); setReportReason('') })}</View>
+    </View> : null}
+    {declining ? <DeclineSheet L={L} ink={ink} busy={closing} cancel={() => setDeclining(null)} submit={reason => void respond(declining, 'decline', reason)} /> : null}
+  </View>
+}
+
+function ThreadPhotos({ photos, label, open, ink }: { photos: ConversationMessage['photos']; label(at: number): string; open(at: number): void; ink: CatalogInk }) {
+  if (!photos.length) return null
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, maxWidth: 384 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={label(at + 1)} onPress={() => open(at)}>
+    <Image source={{ uri: photo.thumbnail_url }} style={{ width: photos.length > 1 ? 120 : 240, height: photos.length > 1 ? 120 : 180, borderRadius: 16, backgroundColor: ink.card }} /></Pressable>)}</View>
+}
+
+function DeclineSheet({ L, ink, busy, cancel, submit }: { L: ThreadWords; ink: CatalogInk; busy: boolean; cancel(): void; submit(reason: string | null): void }) {
+  const [reason, setReason] = useState('')
+  return <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
+    <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.can_t_do_it')}</Text>
+    <Text style={{ color: ink.secondary }}>{L('cms.it_goes_to_the_home_s_next_cleaner_or_back_to_the')}</Text>
+    <TextInput multiline maxLength={500} value={reason} onChangeText={setReason} placeholder={L('cms.why_optional')} placeholderTextColor={ink.secondary} style={{ minHeight: 72, padding: 12, borderRadius: 12, backgroundColor: ink.card, color: ink.text }} />
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => submit(reason.trim() || null)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}><Text style={{ color: ink.background }}>{L('cms.hand_it_on')}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}><Text style={{ color: ink.text }}>{L('cms.cancel')}</Text></Pressable>
+    </View>
+  </View>
+}
+
+/** A photo full screen; a message's several photos step through. */
+function PhotoViewer({ photos, at, L, close }: { photos: string[]; at: number; L: ThreadWords; close(): void }) {
+  const [index, setIndex] = useState(at)
+  return <View accessibilityViewIsModal style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000' }}>
+    <Image source={{ uri: photos[index] }} resizeMode="contain" style={{ flex: 1 }} />
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
+      <Pressable accessibilityRole="button" disabled={index === 0} onPress={() => setIndex(index - 1)} style={{ padding: 12, opacity: index === 0 ? 0.3 : 1 }}><Text style={{ color: '#fff' }}>‹</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={close} style={{ padding: 12 }}><Text style={{ color: '#fff' }}>{L('cms.close')}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={index === photos.length - 1} onPress={() => setIndex(index + 1)} style={{ padding: 12, opacity: index === photos.length - 1 ? 0.3 : 1 }}><Text style={{ color: '#fff' }}>›</Text></Pressable>
+    </View>
+  </View>
+}

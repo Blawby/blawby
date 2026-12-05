@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="integration-google-maps" index :endpoint="googleMapsScreenEndpoint(slug)" :org-slug="slug" />
+  <CatalogScreenPage id="integration-google-maps" name="Google Maps" index :endpoint="googleMapsScreenEndpoint(slug)" :org-slug="slug" />
 </template>
 <script setup lang="ts">
 import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'

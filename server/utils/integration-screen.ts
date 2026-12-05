@@ -11,7 +11,9 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { platformText } from '~/shared/platform-locales'
-import { offer, offerActionLabel, offerDestination } from '~/shared/offers'
+import { offer, offerActionLabel, offerDestination, offerPlanName, planUpgradeDestination } from '~/shared/offers'
+import { planIncluding } from '~/server/utils/dashboard-connections'
+import type { NewSalePlanId } from '~/shared/billing-model'
 import { roleAllows } from '~/server/utils/member-access'
 import { googleMapsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
@@ -67,6 +69,18 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     select: choice => ({ channel_id: choice.id }) },
 }
 
+/** What a plan-locked connection says: which plan includes it and, for someone who may change the plan, the way there. */
+async function planLock(locale: string, slug: string, organization: Omit<Parameters<typeof roleAllows>[0], 'permissions'>, name: string, entitlement: string) {
+  const plan = planIncluding(entitlement) as NewSalePlanId
+  const planName = offerPlanName(plan)
+  const can = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
+  const t = (key: string, values: Record<string, string> = {}) => platformText(locale, `cms_metadata.integrations.${key}`, values)
+  return {
+    intro: { title: t('included_with_plan', { name, plan: planName }), rows: can ? [] : [{ id: 'ask', label: t('ask_owner_to_upgrade') }] },
+    upgrade: can ? [{ id: 'upgrade', label: t('upgrade_to_plan', { plan: planName }), group: 'main', icon: 'i-lucide-lock', to: planUpgradeDestination(`/dashboard/${encodeURIComponent(slug)}`, plan) } satisfies CatalogRow] : [],
+  }
+}
+
 export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps' || key === 'vrbo' || key === 'airbnb'
 
 /** One connection leaf: connect, then choose the item, then disconnect, all through the endpoints the provider's connection already has. */
@@ -87,7 +101,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
     // Managed ads chooses its Google Ads account here and returns to billing.
     ...managed ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads` } : {} }
   const row = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, group: 'main', icon: definition.logo, ...extra })
-  if (locked) return { ...base, rows: [row('locked', definition.name, { summary: t('not_connected'), icon: 'i-lucide-lock' })] }
+  if (locked) { const lock = await planLock(locale, slug, organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
 
   const here = `/dashboard/${encodeURIComponent(slug)}/integrations/${key}`
   const signedIn = accountId && !connection ? accountId : null
@@ -155,12 +169,13 @@ export async function readGoogleMapsScreen(event: H3Event, slug: string, locatio
   const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'] }
   const facts = (place: typeof locations[number]) => [
     place.rating === null ? platformText(locale, 'cms_metadata.menu.no_ratings') : `★ ${place.rating} · ${t('value_1_reviews', { value_1: place.review_count ?? 0 })}`, place.address].filter(Boolean).join(' · ')
+  const lock = locked ? await planLock(locale, slug, organization, definition.name, definition.entitlement!) : null
   if (!locationSlug) {
     const shown = locations.filter(place => !locked || place.google_place_id)
-    return { ...shell, title: definition.name, rows: shown.map(place => ({
+    return { ...shell, title: definition.name, ...lock ? { intro: lock.intro } : {}, rows: [...lock?.upgrade ?? [], ...shown.map(place => ({
       id: place.slug, label: place.title, image: place.image, icon: 'i-lucide-map-pin', to: `${base}/${place.slug}`,
       document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug) },
-      summary: place.google_place_id ? facts(place) : t('not_connected'), status: place.google_place_id ? 'success' as const : 'neutral' as const })),
+      summary: place.google_place_id ? facts(place) : t('not_connected'), status: place.google_place_id ? 'success' as const : 'neutral' as const }))],
       ...locations.length ? {} : { empty_title: t('add_a_location_first_then_connect_it_to_its_google_maps_place') } }
   }
   const place = locations.find(candidate => candidate.slug === locationSlug)
@@ -173,7 +188,8 @@ export async function readGoogleMapsScreen(event: H3Event, slug: string, locatio
       failure: t('google_maps_import_failed'), initial: place.title } }
   }
   const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: place.last_synced_at.slice(0, 10) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
-  return { ...shell, title: place.title, back_to: base, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [
+  return { ...shell, title: place.title, back_to: base, ...lock ? { intro: lock.intro } : {}, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [
+    ...lock?.upgrade ?? [],
     { id: 'place', group: 'place', label: place.title, summary: facts(place), image: place.image, icon: 'i-lucide-map-pin', lines: detail, status: 'success' },
     ...locked ? [] : [
       { id: 'reimport', group: 'actions', label: t('re_import_details_from_google_maps'), icon: 'i-lucide-refresh-cw', action: { kind: 'request' as const, label: t('re_import_details_from_google_maps'),
@@ -196,7 +212,7 @@ export async function readVrboScreen(event: H3Event, slug: string): Promise<Cata
   const data = await response.json() as { entitled?: boolean; homes?: Array<{ product_id: string; name: string; image: string | null; status: 'not_connected' | 'connected' | 'needs_review' }> }
   if (!response.ok || typeof data.entitled !== 'boolean' || !Array.isArray(data.homes)) throw new HTTPError({ statusCode: 502, message: t('could_not_load_value_1', { value_1: definition.name }) })
   const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
-  if (!data.entitled) return { ...base, rows: [{ id: 'locked', label: definition.name, summary: t('not_connected'), icon: 'i-lucide-lock' }] }
+  if (!data.entitled) { const lock = await planLock(locale, slug, organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
   const done = t('done_with_channex')
   return { ...base, rows: data.homes.map((home): CatalogRow => {
     const label = platformText(locale, home.status === 'not_connected' ? 'cms_semantics.connect_vrbo' : 'cms_semantics.manage_in_channex')

@@ -73,7 +73,7 @@ test.describe('Plan and billing', () => {
     const cove = tenant.locations.cove!
     await page.setViewportSize({ width: WIDTHS[0], height: 1200 })
 
-    const isConnectionsRead = (url: URL) => url.pathname === '/api/dashboard/settings' && url.searchParams.get('connections') === '1'
+    const isConnectionsRead = (url: URL) => url.pathname === '/api/dashboard/catalog' && ['integrations', 'integration'].includes(url.searchParams.get('view') ?? '')
     let blockConnections = false
     await page.route(isConnectionsRead, route => blockConnections && route.request().method() === 'GET' ? route.abort('failed') : route.continue())
 

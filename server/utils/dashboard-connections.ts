@@ -14,6 +14,8 @@ import { oncePerRequest } from '~/server/utils/request-scope'
 
 const plans = [STARTER_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_PLAN_ID] as const
 const planLabel = (plan: string) => plan === STARTER_PLAN_ID ? 'Free' : plan.charAt(0).toUpperCase() + plan.slice(1)
+/** The lowest plan that includes a capability: the one a locked screen offers. */
+export const planIncluding = (entitlement: string) => plans.find(plan => getPlanEntitlements(plan)[entitlement] === true) ?? BUSINESS_PLAN_ID
 export const connectionGroups = [{ id: 'sync', label: 'Sync' }, { id: 'connection', label: 'Connections' }]
 export const connectionFilters = [{ value: 'all', label: 'All' }, ...plans.map(plan => ({ value: plan, label: planLabel(plan) }))]
 
@@ -46,7 +48,7 @@ export async function connectionRows(
   const rows = INTEGRATIONS().filter(item => (!item.feature || features.includes(item.feature))
     && (item.key !== 'vrbo' || vrboEnabled(env))).map((item): ConnectionRow => {
     const state = target(summary, item.key)
-    const plan = plans.find(plan => !item.entitlement || getPlanEntitlements(plan)[item.entitlement] === true) ?? BUSINESS_PLAN_ID
+    const plan = item.entitlement ? planIncluding(item.entitlement) : STARTER_PLAN_ID
     const locked = item.entitlement && allowed[item.entitlement] !== true
     const status = locked ? undefined
       : item.key === 'google-maps' ? mapped ? 'success' : 'neutral'

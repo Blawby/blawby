@@ -17,7 +17,7 @@ import { catalogScreenDocumentSchema } from '~/shared/catalog-screen'
 import { layoutDocumentSchema, type LayoutDocument } from '~/shared/dashboard-layout'
 
 const props = defineProps<{ screen: 'today' | 'layout' | 'catalog'; documentPath: string; orgSlug?: string; refreshKey?: number; document?: unknown }>()
-const emit = defineEmits<{ loaded: [document: Pick<LayoutDocument, 'screen' | 'has_unread'>]; titled: [screen: CatalogHead]; closed: []; changed: [] }>()
+const emit = defineEmits<{ loaded: [document: Pick<LayoutDocument, 'screen' | 'has_unread'>]; titled: [screen: CatalogHead]; failed: [cause: unknown]; closed: []; changed: [] }>()
 const route = useRoute()
 const surface = useTemplateRef('surface')
 // Vue owns the container. React owns its children, including the initial HTML.
@@ -41,7 +41,11 @@ const { data: initial, error } = await useAsyncData(key, async () => {
   if (props.screen === 'catalog') return catalogScreenDocumentSchema.parse(value)
   return (props.screen === 'today' ? todayScreenResponseSchema : layoutDocumentSchema).extend({ session_id: z.string().min(1) }).parse(value)
 }, { getCachedData: (id, app) => app.isHydrating ? app.payload.data[id] : undefined })
-if (error.value) throw error.value
+// A catalog screen reports its failed read to the page, which offers to try again; every other screen fails the page.
+if (error.value) {
+  if (props.screen !== 'catalog') throw error.value
+  emit('failed', error.value)
+}
 const firstRead = computed(() => props.documentPath === requestedPath && route.fullPath === initialRoute ? initial.value ?? undefined : undefined)
 if (initial.value) {
   if ('rows' in initial.value) emit('titled', initial.value)

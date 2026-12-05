@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="organization-integrations" index :endpoint="integrationsListEndpoint(slug)" :org-slug="slug" />
+  <CatalogScreenPage id="organization-integrations" index :name="t('cms.connections')" :endpoint="integrationsListEndpoint(slug)" :org-slug="slug" />
 </template>
 <script setup lang="ts">
 import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'

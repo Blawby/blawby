@@ -21,6 +21,7 @@ import { readDashboardMemberResources } from './dashboard-context'
 import { prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
 import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
+import { listScheduleSessions } from './availability'
 import { prepareEditorCatalog } from './product-management'
 
 type View = BusinessCalendarScreen['view']
@@ -91,6 +92,16 @@ function productScope(productId: string) {
   }
 }
 
+/** Where an offering is placed and how its online times are held: the locations that filter its calendar and whether it takes bookable times from its provider. */
+function productPlacement(productId: string) {
+  return [
+    { query: `SELECT location_id FROM product_locations WHERE organization_id = ${member.organization} AND product_id = ?`, params: [productId] },
+    { query: `SELECT held_online, assigned_member_id FROM product_booking_configs WHERE organization_id = ${member.organization} AND product_id = ?`, params: [productId] },
+  ]
+}
+
+type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name'>
+
 export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
@@ -121,7 +132,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
       ORDER BY l.title, l.id` },
-    ...(params.product_id ? [productScope(params.product_id)] : []),
+    ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ])
   const { rows, env, organization } = source
@@ -131,6 +142,8 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   if (!capabilities.modes.length && !params.product_id) throw new HTTPError({ statusCode: 403, message: 'The workspace does not grant access to Calendar' })
   let cursor = 2
   const product = params.product_id ? rows[cursor++]!.results[0] as CalendarProduct | undefined : undefined
+  const placement = params.product_id ? { locations: new Set((rows[cursor++]!.results as Array<{ location_id: string }>).map(row => row.location_id)),
+    config: rows[cursor++]!.results[0] as { held_online: number; assigned_member_id: string | null } | undefined } : undefined
   if (params.product_id && !product) throw new HTTPError({ statusCode: 404, message: 'This offering calendar is not available in this workspace' })
   if (requestedView === 'homes' && !capabilities.modes.some(mode => mode.id === 'all_homes') && product?.kind !== 'stay' ||
     requestedView === 'places' && !capabilities.has_places) throw new HTTPError({ statusCode: 404, message: 'This calendar view is unavailable for the workspace' })
@@ -147,16 +160,19 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     return range
   }
   const payload = agenda ? await agenda.read(take(agenda.queries.length), Boolean(staff)) : null
+  const sessions = product && product.kind !== 'stay'
+    ? await listScheduleSessions(source.db, { env, organizationId: organization.id, productId: product.id,
+      fromInstant: addLocalDays(window.from, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(window.to, 2) + 'T00:00:00.000Z' }) : null
   const team = people ? people.read(take(people.queries.length)).members : []
   const results = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
-  const calendarLocations = rows[1]!.results as CalendarLocation[]
+  const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
     ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
   const selected = params.location_id ?? sentinel
-  if (!product && params.location_id && !availableLocations.some(location => location.id === selected)) {
+  if (params.location_id && !(product && params.location_id === 'online' && placement?.config?.held_online === 1) && !availableLocations.some(location => location.id === selected)) {
     throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
   }
   const locationId = params.location_id ?? (availableLocations.length === 1 ? availableLocations[0]!.id : undefined)
@@ -193,19 +209,38 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
             empty: text('nothing_scheduled'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places') },
           step: { previous: root({ from: addLocalDays(anchor, -7) }).to, next: root({ from: addLocalDays(anchor, 7) }).to, today: root({ from: undefined }).to },
           edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: calendarPresentation } } : {}) }
-    : product ? { kind: 'sessions', endpoint: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product.id)}?`
-        + new URLSearchParams({ editor: '1', org: slug, ...(params.location_id ? { location_id: params.location_id } : {}) }),
-      product_id: product.id, location_id: params.location_id, schedule: params.schedule, weekday: params.weekday } : undefined
+    : undefined
   const locationFilter: NonNullable<BusinessCalendarScreen['location_filter']> = {
     label: text(organization.vertical === 'service' ? 'office' : 'location'), value: selected,
     choices: [{ value: sentinel, label: text(organization.vertical === 'service' ? 'all_offices' : 'all_locations'), ...to({ location_id: undefined }) },
-      ...availableLocations.map(row => ({ value: row.id, label: row.title, image: row.image_url, ...to({ location_id: row.id }) }))],
+      ...availableLocations.map(row => ({ value: row.id, label: row.title, image: row.image_url, ...to({ location_id: row.id }) })),
+      ...(placement?.config?.held_online === 1 ? [{ value: 'online', label: text('online'), ...to({ location_id: 'online' }) }] : [])],
   }
   const kindLabels = { booking: text('bookings'), stay: platformText(locale, 'cms_metadata.notifications.requests_lodging'), post: text('posts') }
+  const activeHere = calendarLocations.filter(row => row.status === 'active')
+  const providerHours = Boolean(placement?.config?.held_online === 1 && (params.location_id === 'online' || !params.location_id && !activeHere.length))
+  const canCreate = Boolean(product && product.kind !== 'stay' && !providerHours && (location ? location.status === 'active' : !params.location_id && activeHere.length))
+  const office = product?.kind === 'service'
+  const creationHint = product && product.kind !== 'stay' && !canCreate && !providerHours ? (location
+    ? text('value_1_is_inactive', { value_1: location.title })
+    : text('no_active_value_1_is_assigned_to_this_value_2', { value_1: text(office ? 'office_5cc3f8' : 'location_e6eaea'), value_2: text(office ? 'consultation' : 'experience') })) : undefined
+  const sessionItems: CalendarItem[] = (sessions ?? []).flatMap(session => {
+    if (params.location_id === 'online' ? session.location_id !== null : params.location_id && session.location_id !== params.location_id) return []
+    const dayKey = localDateAt(new Date(session.starts_at), session.timezone)
+    const place = session.location_id ? calendarLocations.find(row => row.id === session.location_id) : undefined
+    if (session.location_id && !place) throw new HTTPError({ statusCode: 409, message: 'A scheduled time\'s saved location could not be loaded' })
+    return [{ id: session.id, day_key: dayKey, title: product!.name, name: null,
+      subtitle: text('value_1_reserved_value_2', { value_1: `${session.claimed}`, value_2: session.capacity === null ? '' : ` · ${session.capacity}` }),
+      location_title: place?.title ?? text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
+      kind: 'booking', status: session.status,
+      to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({
+        product_id: product!.id, ...(session.location_id ? { location_id: session.location_id } : params.location_id === 'online' ? { location_id: 'online' } : {}), date: dayKey, month: dayKey.slice(0, 7), view })}` }]
+  })
   const control: BusinessCalendarScreen = {
     organization_id: organization.id, view, month, date: anchor, timezone, day, operation,
-    ...(!product ? { location_filter: locationFilter } : {}),
-    ...(day && !location && availableLocations.length > 1 ? { location_hint: text('choose_a_location_above_to_manage_availability') } : {}),
+    location_filter: locationFilter,
+    ...(creationHint ? { location_hint: creationHint }
+      : !product && day && !location && availableLocations.length > 1 ? { location_hint: text('choose_a_location_above_to_manage_availability') } : {}),
     ...(!product && !day && view !== 'availability' ? { date_picker: { label: text('date'), value: month + '-01',
       input_key: 'month', path_parameter: 'path', ...root({ month: undefined, date: undefined, from: undefined }) } } : {}),
     ...(payload?.available_kinds && payload.available_kinds.length > 1 && view === 'list' && !day ? { kind_filter: {
@@ -224,15 +259,16 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     ...(view === 'list' && (params.kinds || params.assigned_member_id || params.location_id) ? {
       clear_filters: { label: text('clear'), ...to({ kinds: undefined, assigned_member_id: undefined, location_id: undefined }) },
     } : {}),
-    ...(!product && !day && view !== 'availability' ? { search: { label: text('search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
+    ...(!day && view !== 'availability' ? { search: { label: text('search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
       value: params.q ?? '', input_key: 'q', path_parameter: 'path', ...root({ q: undefined, offset: undefined }) } } : {}),
   }
 
   const title = product?.name ?? (day ? formatCalendarDate(day, locale, dateLabel) : view === 'availability' ? text('bookable_times') : text('calendar'))
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
-    ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') } : {}),
-    ...(!day && !product ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
+    ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
+      : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar') } : {}),
+    ...(!day ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
       value, label: text(views[value][0]), ...root({ view: value, q: undefined, offset: undefined }),
     })) } : {}),
   }
@@ -249,6 +285,12 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
       { id: 'next', label: text(`next_${unit}`), icon: 'i-lucide-chevron-right', symbol: 'chevron.right', replace: true, ...step(1) },
     )
   }
+  if (canCreate) toolbar.push({ id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
+    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` })
+  else if (providerHours) toolbar.push({ id: 'bookable-times', label: text('bookable_times'), icon: 'i-lucide-clock', symbol: 'clock',
+    to: placement?.config?.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(placement.config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
+  if (product && location && product.kind !== 'stay') toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',
+    to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product.id)}/booking/schedule?${new URLSearchParams({ location_id: location.id })}` })
   if (!product && capabilities.can_create_stay && !day) toolbar.push({ id: 'add-stay', label: text('add_stay'), icon: 'i-lucide-plus', symbol: 'plus',
     to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new`, native: 'create_stay' })
   if (!product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
@@ -304,9 +346,9 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     })))
     if (results.pagination.next_offset !== null) toolbar.push({ id: 'search-more', label: text('more_bookings'), append: true, append_group: 'booking-search', ...root({ offset: String(results.pagination.next_offset) }) })
   }
-  const items = payload?.items.filter(item => !params.q || matchesSearch(params.q, [item.title, item.subtitle, item.location_title, item.name])) ?? []
+  const items = (payload?.items ?? sessionItems).filter(item => !params.q || matchesSearch(params.q, [item.title, item.subtitle, item.location_title, item.name])) ?? []
   const byDay = Map.groupBy(items, item => item.day_key)
-  const row = (item: AgendaItem): CatalogRow => {
+  const row = (item: CalendarItem): CatalogRow => {
     const time = formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' })
     return { id: item.id, group: item.day_key, label: item.title, summary: [item.subtitle, item.location_title].filter(Boolean).join(' · '), value: time,
       to: item.to ?? undefined, image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
@@ -314,7 +356,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
       status: item.status === 'cancelled' ? 'neutral' : undefined, ...(item.status === 'cancelled' ? { badge: { label: text('cancelled'), tone: 'neutral' } } : {}),
     }
   }
-  if (payload && !operation && !day && window.grids.length) {
+  if ((payload || sessions) && !operation && !day && window.grids.length) {
     screen.date_grid = {
       title: periodTitle, weekdays: WEEKDAYS.map(weekday => text(weekday)),
       months: window.grids.map(({ date, cells }) => {
@@ -330,7 +372,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
           }) }
       }),
     }
-  } else if (payload && !operation && (day || view === 'list')) {
+  } else if ((payload || sessions) && !operation && (day || view === 'list')) {
     screen.row_style = 'cards'
     const visible = [...byDay].filter(([key]) => day ? key === day : key.startsWith(month))
     for (const [key, values] of visible) {

@@ -730,7 +730,7 @@ say so in a comment and build the smallest honest screen.
 
 One screen per concept. Today, the Inbox, messaging settings and automatic
 messages are server layout documents drawn by the one Expo renderer, across
-workspace and personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
+workspace and personal documents. `BookingDetails`, `MessagesPage`,
 `AgendaFilters` and `PaymentDetails` use a `personal-scope` prop and a scoped
 data source for the second audience. A buyer's and a tenant's booking are the
 same `BookingDetails`. A page file with list or record markup should be a

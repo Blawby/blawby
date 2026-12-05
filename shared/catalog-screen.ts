@@ -245,8 +245,6 @@ const businessCalendarSchema = z.object({
         step: z.object({ previous: z.string(), next: z.string(), today: z.string() }),
         edit_to: z.string(), presentation: calendarPresentationSchema,
       }).optional() }),
-    z.object({ kind: z.literal('sessions'), endpoint: z.string(), product_id: z.string(), location_id: z.string().optional(),
-      schedule: z.string().optional(), weekday: z.string().optional() }),
   ]).optional(),
   availability: z.object({ title: z.string(), detail: z.string(), status: z.enum(['available', 'blocked']),
     action: z.discriminatedUnion('kind', [

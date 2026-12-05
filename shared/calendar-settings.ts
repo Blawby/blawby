@@ -1,6 +1,6 @@
 import type { DashboardDocumentLink } from './dashboard-presentation'
 
-const CALENDAR_SCOPE = ['location_id', 'view', 'month', 'date', 'from', 'kinds', 'assigned_member_id', 'range', 'status', 'product_id', 'calendar_day', 'settings_location_id'] as const
+const CALENDAR_SCOPE = ['location_id', 'view', 'month', 'date', 'from', 'kinds', 'assigned_member_id', 'q', 'offset', 'product_id', 'calendar_day', 'settings_location_id'] as const
 export const CALENDAR_SETTINGS_ENDPOINT = '/api/dashboard/bookings/calendar'
 export const CALENDAR_SETTINGS_ROOT = '/calendar/settings'
 export const CALENDAR_SETTINGS_LEAVES = ['timezone', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const

@@ -105,6 +105,7 @@ export function appendLayoutPage(first: LayoutDocument, next: LayoutDocument, ac
   if (!list?.children || !extra?.children) throw new Error('The server returned an incomplete list page')
   const ids = new Set(list.children.map(child => child.id))
   if (extra.children.some(child => ids.has(child.id))) throw new Error('The list changed while loading. Refresh to read its current order.')
-  const combined = replaceNode(body, action.list_id, { ...list, children: [...list.children, ...extra.children] })
+  const merged = { ...list, children: [...list.children, ...extra.children] }
+  const combined = body.id === action.list_id ? merged : replaceNode(body, action.list_id, merged)
   return { ...next, screen: { ...first.screen, layout: { ...first.screen.layout, body: replaceNode(combined, action.control_id, findNode(following, action.control_id)) } } }
 }

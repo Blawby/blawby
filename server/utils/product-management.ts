@@ -2266,6 +2266,11 @@ function mergeVariantPatch(supplied: ProductVariantPatchInput, current: ProductV
     const existing = price.id ? current.prices.find(candidate => candidate.id === price.id) : undefined
     const at = price.id ? prices.findIndex(candidate => candidate.id === price.id) : -1
     if (price.id && !existing) invalid(`${field}.prices[${index}].id ${price.id} does not belong to variant ${current.id}`)
+    // An empty amount is no price in that scope: it retires the one there and adds nothing.
+    if (price.unit_amount === null) {
+      if (existing) prices[at] = { ...priceInput(existing), active: false }
+      continue
+    }
     if (!existing && typeof price.unit_amount !== 'number') invalid(`${field}.prices[${index}].unit_amount is required for a new price`)
     const merged = existing ? { ...priceInput(existing), ...definedFields(price) } : price as PriceInput
     if (at < 0) prices.push(merged)

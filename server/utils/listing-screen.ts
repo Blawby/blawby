@@ -4,6 +4,9 @@ import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { readBookingScreen } from '~/server/utils/booking-screen'
+import { offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
+import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
+import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
 import { stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -20,7 +23,7 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 
 /** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
 export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const document = await readBookingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
+  const document = await readBookingScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
   if (document) return document
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
@@ -222,4 +225,75 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
   const value = product.details[field.key]
   return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
+}
+
+/** What a product's variants sell for: an index of its prices and one leaf per price, saved through the one product operation. A stay with one price is a stay home screen. */
+async function readPriceScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
+  if (screen !== 'price' && !screen.startsWith('price/amounts/')) return null
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  if (product.kind === 'stay' && product.variants.length === 1 && screen === 'price') return null
+  const currency = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization.default_currency
+  if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
+  const digits = currencyFractionDigits(currency)
+  const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+  const recurring = !product.booking && !product.order_url && (MEMBERSHIP_KINDS as readonly string[]).includes(product.kind)
+  const offer = (variant: (typeof product.variants)[number], locationId: string | null) => offeredPrice(variant.prices, { currency, location_id: locationId, at: new Date().toISOString() }, !product.booking && (MEMBERSHIP_KINDS as readonly string[]).includes(product.kind))
+  const placed = product.locations.length ? (locations ?? []).filter(place => product.locations.some(binding => binding.location_id === place.id)) : []
+  if (screen === 'price') {
+    const row = (id: string, label: string, summary: string, to: string, leaf: string): CatalogRow =>
+      ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
+    const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
+      const price = offer(variant, locationId)
+      return price ? `${formatMinorAmount(price.unit_amount, currency)}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}` : t('no_price_set')
+    }
+    const rows = placed.length
+      ? placed.flatMap(place => product.variants.map(variant => row(`${variant.id}:${place.id}`, product.variants.length > 1 ? `${variant.name} · ${place.title}` : t('price_at_value_1', { value_1: place.title }),
+        `${summary(variant, place.id)}${place.status === 'active' ? '' : t('location_inactive')}`, `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
+      : product.variants.map(variant => row(variant.id, product.variants.length > 1 ? variant.name : t('price'), summary(variant, null), `${base}/price/amounts/${encodeURIComponent(variant.id)}`, `price/amounts/${variant.id}`))
+    return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, rows }
+  }
+  const [variantId, locationId = null] = screen.slice('price/amounts/'.length).split('/')
+  const variant = product.variants.find(entry => entry.id === variantId)
+  const place = locationId === null ? null : placed.find(entry => entry.id === locationId)
+  if (!variant || (locationId !== null && !place)) throw new HTTPError({ statusCode: 404, message: 'Price not found' })
+  const current = offer(variant, locationId)
+  // A price in force in the scope is changed in place; where only a neutral one applies, the location gets its own.
+  const own = current && current.location_id === locationId ? current : null
+  const major = (minor: number | undefined) => minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
+  const billingKey = (billing: PriceBilling) => billing.type === 'one_time' ? 'one_time' : `${billing.interval}:${billing.interval_count}`
+  const billingOf = (price: NonNullable<typeof current>): PriceBilling => price.type === 'recurring'
+    ? { type: 'recurring', interval: price.recurring_interval!, interval_count: price.recurring_interval_count! } : { type: 'one_time' }
+  const choices: Array<{ value: string; billing: PriceBilling; label: string }> = recurring && own ? [
+    { value: 'one_time', billing: { type: 'one_time' }, label: t('once') },
+    { value: 'month:1', billing: { type: 'recurring', interval: 'month', interval_count: 1 }, label: t('every_month') }] : []
+  if (own && current && current.type === 'recurring' && !choices.some(choice => choice.value === billingKey(billingOf(current)))) {
+    choices.push({ value: billingKey(billingOf(current)), billing: billingOf(current), label: t('every_value_1', { value_1: billingCadence(current) }) })
+  }
+  const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
+  const amount = (index: number, extra: Partial<CatalogField> = {}): CatalogField =>
+    ({ key: amountKey(index), label: platformText(locale, 'cms.amount_value_1', { value_1: currency }), kind: 'money', value: major(current?.unit_amount), optional: true, minor_digits: digits, ...extra })
+  const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
+  const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
+  const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
+  const wording = product.variants.length === 1 && product.kind !== 'stay'
+  return {
+    title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
+    save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: `${base}/price`,
+    fields: [
+      ...(choices.length > 1 ? [
+        { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling, hint: current?.type === 'recurring' ? t('bought_as_a_membership_on_your_website_with_no_date_to_book') : undefined,
+          choices: choices.map(choice => ({ value: choice.value, label: choice.label, body: choice.value === currentBilling ? {} : {
+            'variants.0.prices.0.active': false, 'variants.0.prices.1.currency': currency, 'variants.0.prices.1.location_id': locationId, 'variants.0.prices.1.tax_behavior': current?.tax_behavior ?? 'unspecified',
+            ...(choice.billing.type === 'recurring' ? { 'variants.0.prices.1.type': 'recurring', 'variants.0.prices.1.recurring_interval': choice.billing.interval, 'variants.0.prices.1.recurring_interval_count': choice.billing.interval_count } : {}) } })) } satisfies CatalogField,
+        amount(0, { visible_when: [{ field: 'billing', values: [currentBilling] }] }),
+        amount(1, { visible_when: [{ field: 'billing', values: changed }] }),
+      ] : [amount(0)]),
+      ...(wording ? [{ key: `details.${PRICING_NOTE_HANDLE}`, label: t(locationId ? 'price_wording_all_locations' : 'price_wording'), kind: 'text', value: String(product.details[PRICING_NOTE_HANDLE] ?? ''),
+        optional: true, empty_as_null: true, hint: t('optional'), placeholder: product.kind === 'dish' ? 'Market price' : 'Price on request' } satisfies CatalogField] : []),
+    ],
+    commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH', return_to: `${base}/price`,
+      base: { updated_at: product.updated_at, variants: [{ id: variant.id, prices: [own ? { id: own.id } : scoped] }], ...(wording ? { details_mode: 'merge' } : {}) } },
+  }
 }

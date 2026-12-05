@@ -13,9 +13,13 @@ same pixels, and where Airbnb has no equivalent we say so.
 Decided in [#2296](https://github.com/Blawby/blawby/issues/2296). This is the
 one place the rule is written; other guidance links here.
 
-- Dashboard screens are built in `apps/dashboard`, an Expo app that renders on
-  web, iOS and Android. It becomes the one app built and submitted with EAS,
-  keeping the store identities `com.krabiclaw.app` and `com.blawby.app`.
+- Dashboard screens are built in `apps/dashboard` (`@blawby/dashboard`), the
+  shared Expo screens and layout renderer that draw on web, iOS and Android.
+- The app is `apps/blawby` (`@blawby/app`): expo-router routes, sign-in, push,
+  links and the EAS build and submit configuration, keeping the store
+  identities `com.krabiclaw.app` and `com.blawby.app`. It mounts screens from
+  `@blawby/dashboard`; it holds no screen of its own. There is one app: do not
+  start another Expo app or add routes to `apps/dashboard`.
 - Lists, agendas, settings and simple forms are server layout documents: the
   server sends layout, wording and actions, and the one Expo renderer draws them.
   Rich interaction (Calendar, All Homes, editors, photos, checkout) is a

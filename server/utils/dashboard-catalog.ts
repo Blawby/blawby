@@ -158,7 +158,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }
     if (query.provider === 'airbnb') return { document: await readAirbnbScreen(event, slug) }
     if (query.provider === 'vrbo') return { document: await readVrboScreen(event, slug) }
-    return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.managed === 'true') }
+    return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads') }
   }
   if (query.view === 'platform-accounts') {
     const offset = Number(query.offset ?? 0)

@@ -3,7 +3,7 @@
   <MemberAvailabilitySection v-else-if="screen.component === 'member-section'" :section="screen.section!" />
   <MemberAvailabilityLeaf v-else-if="screen.component === 'member-leaf'" :concern="String(route.params.concern)" />
   <MemberTimeOffLeaf v-else-if="screen.component === 'member-time-off'" />
-  <CatalogScreenPage v-else :id="screen.id" :index="screen.index" :column="screen.column" :name="name" :endpoint="endpoint" :org-slug="orgSlug" />
+  <CatalogScreenPage v-else :id="named(screen.id)" :index="screen.index" :column="screen.column" :name="name" :endpoint="endpoint" :org-slug="orgSlug" />
 </template>
 
 <script setup lang="ts">
@@ -32,13 +32,16 @@ const leaf = computed(() => named(screen.leaf ?? ''))
 const orgSlug = screen.scope === 'account' ? undefined : String(route.params.org_slug)
 const queries = computed(() => Object.fromEntries(Object.entries(route.query).filter((entry): entry is [string, string] => typeof entry[1] === 'string')))
 const endpoint = computed(() => {
-  if (screen.scope === 'account' || !screen.view) return undefined
+  if (screen.scope === 'account' || !screen.view && !screen.endpoint) return undefined
   const taken = Object.fromEntries((screen.take ?? []).flatMap((key): Array<[string, string]> => {
     if (key === '?*') return Object.entries(queries.value)
     if (key.startsWith('?')) return queries.value[key.slice(1)] === undefined ? [] : [[key.slice(1), queries.value[key.slice(1)]!]]
-    return [[key, String(route.params[key])]]
+    const [name, param = name] = key.split('=') as [string, string?]
+    if (param === '@path') return [[name, route.path]]
+    return route.params[param] === undefined ? [] : [[name, String(route.params[param])]]
   }))
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: orgSlug!, document: 'true', view: screen.view, ...screen.leaf ? { leaf: leaf.value } : {}, ...screen.screen ? { screen: screen.screen } : {}, ...taken, ...screen.with })
+  if (screen.endpoint) return screen.endpoint + '?' + new URLSearchParams({ ...screen.with, ...taken })
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: orgSlug!, document: 'true', view: screen.view!, ...screen.leaf ? { leaf: leaf.value } : {}, ...screen.screen ? { screen: screen.screen } : {}, ...screen.with, ...taken })
 })
 
 definePageMeta({

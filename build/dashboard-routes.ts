@@ -3,8 +3,8 @@ import { nodeAt } from './booking-routes'
 
 /**
  * One dashboard screen that is only a document read through the Expo renderer: where it nests, the panel it carries and the document it reads.
- * `view` / `leaf` / `screen` name the document at `/api/dashboard/catalog`; `take` forwards route params (`name`) and query values (`?name`, or `?*` for every one) into it,
- * and `with` fixes a value. A screen without a document reads its own path from the account service.
+ * `view` / `leaf` / `screen` name the document at `/api/dashboard/catalog`; `take` forwards route params (`name`, or `key=name` to send it under another key) and query values (`?name`, or `?*` for every one) into it,
+ * and `with` sets a value the query may override. A screen without a document reads its own path from the account service.
  * `component` marks the few that are a Vue component of a reservation or a team member instead of a catalog document.
  */
 export interface DashboardScreen {
@@ -12,6 +12,8 @@ export interface DashboardScreen {
   id: string
   scope?: 'account'
   view?: string
+  /** A document served outside the catalog: its path, with the query `with` and `take` build (`@path` is this screen's own address). */
+  endpoint?: string
   leaf?: string
   screen?: string
   take?: readonly string[]
@@ -32,6 +34,8 @@ export interface DashboardScreen {
 }
 
 const ORG = '/dashboard/:org_slug()'
+const INTEGRATIONS = ['facebook', 'instagram', 'discord', 'google-analytics', 'google-search-console', 'google-ads', 'meta-ads', 'vrbo', 'youtube']
+const OFFERING_SETUP = { view: 'offering_setup', take: ['?location_id', '?step', '?return_to', 'product_id'], index: true as const, meta: { tabs: false, dashboardFrame: true } }
 const ACCOUNT = '/dashboard/account'
 
 const website = (path: string, id: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path: `website/${path}`, id, view: 'website', screen: path, ...extra })
@@ -58,12 +62,30 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   booking('private-note', 'booking-private-note', 'private-note'),
   booking('refund', 'booking-refund', 'refund'),
 
+  { path: 'earnings', id: 'earnings', view: 'earnings', leaf: 'index', take: ['?*'], index: true, name: 'cms.earnings', title: 'cms.earnings_blawby', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions', title: 'cms.transactions_blawby' },
   { path: 'earnings/booking-value', id: 'booking-value', view: 'earnings', leaf: 'booking-value', take: ['?*'], title: 'cms.confirmed_booking_value_blawby' },
   { path: 'earnings/performance', id: 'earnings-performance', view: 'earnings', leaf: 'performance', take: ['?*'] },
   { path: 'earnings/payouts', id: 'earnings-payouts', view: 'earnings', leaf: 'payouts', take: ['?*'], index: true, column: 'reading', name: 'cms.payout_history', title: 'cms.stripe_payout_history_blawby', blank: true },
   { path: 'earnings/payouts/:payout_id', id: 'earnings-payout', view: 'earnings', leaf: 'payout', take: ['?*', 'payout_id'], title: 'cms.payout_blawby' },
   { path: 'earnings/refunds', id: 'earnings-refunds', view: 'earnings', leaf: 'refunds', take: ['?*'], index: true, name: 'cms.refunds_and_disputes', blank: true },
   { path: 'earnings/refunds/approve', id: 'approve-refund', view: 'earnings', leaf: 'refund-approval', take: ['?*'] },
+
+  { path: 'first-practice-area/:product_id?', id: 'offering-setup', ...OFFERING_SETUP },
+  { path: 'products/first-experience', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
+  { path: 'products/first-menu', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
+  { path: 'bookings/stay/new', id: 'new-stay', view: 'stay_new', take: ['?product_id', '?check_in_date', '?check_out_date'], meta: { tab: 'today', back: 'dashboard-orgSlug' } },
+
+  { path: 'integrations', id: 'organization-integrations', view: 'integrations', with: { plan: 'all' }, index: true, name: 'cms.connections', title: 'cms.connections_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'integrations/airbnb', id: 'integration-airbnb', view: 'integration', with: { provider: 'airbnb' } },
+  { path: 'integrations/google-calendar', id: 'google-calendar', endpoint: '/api/dashboard/bookings/calendar', with: { view: 'settings' }, take: ['path=@path'] },
+  { path: 'integrations/hostaway-migration', id: 'integration-hostaway-migration', view: 'hostaway-migration' },
+  { path: 'integrations/google-maps', id: 'integration-google-maps', view: 'integration', with: { provider: 'google-maps' }, take: ['?search'], index: true, name: 'Google Maps', blank: true },
+  { path: 'integrations/google-maps/:location_slug', id: 'integration-google-maps-:location_slug', view: 'integration', with: { provider: 'google-maps' }, take: ['location=location_slug', '?search'], name: 'Google Maps' },
+  { path: 'integrations/:provider', id: 'integration-:provider', view: 'integration', take: ['provider', '?account_id', '?service'], validate: { param: 'provider', values: INTEGRATIONS } },
+
+  { path: 'platform-accounts', id: 'platform-accounts', view: 'platform-accounts', with: { offset: '0' }, take: ['?offset', '?user', '?organization'], index: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'platform-reports', id: 'platform-reports', view: 'platform-reports', with: { status: 'open' }, take: ['?status'], index: true, meta: { tab: 'menu', back: 'menu' } },
 
   { path: 'locations', id: 'locations', view: 'locations', leaf: 'index', index: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
   location('new', 'location-new', 'new', { take: [] }),
@@ -150,13 +172,13 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 /** Page files whose directory showed nothing of its own, only the children's screens. */
 const BLANK_PAGES: readonly { scope?: 'account'; path: string }[] = [
   { path: 'billing' }, { path: 'bookings/:booking_type/:record_id' }, { path: 'calendar' }, { path: 'calendar/settings' }, { path: 'calendar/settings/availability' },
-  { path: 'earnings' }, { path: 'integrations' }, { path: 'integrations/google-maps' }, { path: 'products' }, { path: 'products/menu/:collection_id' },
+  { path: 'products' }, { path: 'products/menu/:collection_id' },
   { path: 'team' }, { path: 'team/:member_id' }, { path: 'website' },
   { scope: 'account', path: 'activity' }, { scope: 'account', path: 'calendar' }, { scope: 'account', path: 'profile' },
 ]
 
 const routePath = (path: string) => path.replace(/:(\w+)/g, ':$1()')
-const routeName = (scope: string, path: string) => `${scope}-${path.replace(/:/g, '').replace(/\//g, '-')}`
+const routeName = (scope: string, path: string) => `${scope}-${path.replace(/[:?]/g, '').replace(/\//g, '-')}`
 
 /**
  * The dashboard's document screens are route records over one page, nested as their files were: a screen is a child of the nearest screen whose path
@@ -188,12 +210,11 @@ export function mountDashboardScreens(pages: PageNode[], page: string, blank: st
       file = nodeAt(pages, `${root(entry)}/${routePath(segments.slice(0, length).join('/'))}`)
       if (file) { used = length; break }
     }
-    if (!file && segments.length === 1) {
+    if (!file) {
       node.path = `${root(entry)}/${routePath(entry.path)}`
       pages.push(node)
       continue
     }
-    if (!file) throw new Error(`The dashboard screen ${entry.path} has no page to nest under`)
     node.path = routePath(segments.slice(used).join('/'))
     file.children = [...file.children ?? [], node]
   }

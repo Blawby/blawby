@@ -489,12 +489,6 @@ export function purchaseScreenEndpoint(slug: string, paymentId: string, leaf: st
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'purchase', booking: paymentId, leaf, ...query })
 }
 
-/** The form that records a stay the business took itself, for the home and dates the calendar named. */
-export function stayNewEndpoint(slug: string, query: Record<string, unknown>) {
-  const scope = Object.fromEntries(['product_id', 'check_in_date', 'check_out_date'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_new', ...scope })
-}
-
 /** The form that creates a product, for the kind, location and collection the catalog named. */
 export function productCreateEndpoint(slug: string, query: Record<string, string | undefined>) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
@@ -503,13 +497,6 @@ export function productCreateEndpoint(slug: string, query: Record<string, string
 /** The guided setup of a first home, one form in steps. */
 export function stayHomeSetupEndpoint(slug: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_setup' })
-}
-
-/** One step of a first-offering guide, for the location, step and way out the URL names. */
-export function offeringSetupEndpoint(slug: string, query: Record<string, unknown>, productId?: unknown) {
-  const text = (value: unknown) => typeof value === 'string' ? value : undefined
-  const scope = { location_id: text(query.location_id), step: text(query.step), return_to: text(query.return_to), product_id: text(productId) }
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'offering_setup', ...Object.fromEntries(Object.entries(scope).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */
@@ -532,19 +519,9 @@ export function platformReportsEndpoint(slug: string, status: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-reports', status })
 }
 
-/** One connection leaf (Facebook, Discord, Google Analytics, Search Console, Google Ads, Meta Ads, YouTube): `account` is the linked account just signed in, `managed` the managed-ads choice. */
-export function integrationScreenEndpoint(slug: string, provider: string, account?: string | null, managed?: boolean) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider, ...account ? { account_id: account } : {}, ...managed ? { managed: 'true' } : {} })
-}
-
 /** Google Maps: the list of locations, or one location's leaf (`search` offers a different place). */
 export function googleMapsScreenEndpoint(slug: string, location?: string | null, search?: boolean) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider: 'google-maps', ...location ? { location } : {}, ...search ? { search: 'true' } : {} })
-}
-
-/** The Hostaway migration screen. */
-export function hostawayMigrationEndpoint(slug: string) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'hostaway-migration' })
 }
 
 /** The Connections list, filtered to one plan (`all` shows every row). */

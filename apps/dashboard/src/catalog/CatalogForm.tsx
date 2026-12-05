@@ -118,7 +118,9 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     previous.current = doc
     const next = doc.commit, old = before.commit
     // A refresh of the record being edited keeps the reader's unsaved words.
-    if (before !== doc && next?.kind === 'save_catalog_fields' && old?.kind === 'save_catalog_fields' && next.record_id && next.record_id === old.record_id && next.path === old.path
+    const sameRecord = next?.kind === 'save_catalog_fields' && old?.kind === 'save_catalog_fields' && Boolean(next.record_id) && next.record_id === old.record_id && next.path === old.path
+    const sameSettings = next?.kind === 'save_organization_settings' && old?.kind === 'save_organization_settings' && next.path === old.path && next.return_to === old.return_to
+    if (before !== doc && (sameRecord || sameSettings)
       && doc.fields.map(field => field.key).join(':') === before.fields.map(field => field.key).join(':') && dirtyRef.current && !busy) return
     setBaseline(doc)
     setDraft(initial(doc))

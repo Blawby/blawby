@@ -5,7 +5,7 @@
         <h2 class="text-base font-semibold text-highlighted">{{ logo.title }}</h2>
         <p class="mt-1 text-sm text-muted">{{ logo.hint }}</p>
       </div>
-      <MediaPicker :model-value="logo.asset_id" :selected-summary="summary(logo)" :organization-id="edit.organization_id" accept="image" :title="logo.picker_title" @update:model-value="value => pick(logo, value)" @change="asset => { if (asset) logo.preview_url = mediaStillUrl(asset) }" />
+      <MediaPicker :model-value="logo.asset_id" :disabled="saving" :selected-summary="summary(logo)" :organization-id="edit.organization_id" accept="image" :title="logo.picker_title" @update:model-value="value => pick(logo, value)" @change="asset => { if (asset) logo.preview_url = mediaStillUrl(asset) }" />
       <template v-if="logo.preview_url">
         <UFormField :label="edit.labels.shape">
           <div class="flex gap-2" role="radiogroup" :aria-label="fill(edit.labels.shape_of, logo.title)">
@@ -67,7 +67,7 @@ const SHAPES: Array<{ value: LogoShape; label: string; icon: string }> = [
 ]
 const MODES = ['light', 'dark'] as const
 const WIDTHS = [{ label: 'phone', max: '10rem' }, { label: 'desktop', max: '16rem' }]
-const snapshot = (logos: Draft[]) => structuredClone(logos.map(logo => ({ ...logo }))) as Draft[]
+const snapshot = (logos: Draft[]): Draft[] => logos.map(logo => ({ ...logo, presentation: { shape: logo.presentation.shape, focus: { x: logo.presentation.focus.x, y: logo.presentation.focus.y } } }))
 const drafts = ref<Draft[]>(snapshot(props.edit.logos))
 watch(() => props.edit, edit => { drafts.value = snapshot(edit.logos) })
 const saving = ref(false)

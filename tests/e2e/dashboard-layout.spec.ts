@@ -500,7 +500,7 @@ test.describe('dashboard pane hierarchy', () => {
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/preferences`)
         expect((await read()).default_currency).toBe('EUR')
       } finally {
-        const restored = await page.request.patch('/api/dashboard/settings', { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency } })
+        const restored = await page.request.patch(`/api/dashboard/settings?org=${tenant.slug}`, { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency } })
         expect(restored.status(), await restored.text()).toBe(200)
         const after = await read()
         expect(after.contact_email ?? '').toBe(before.contact_email ?? '')

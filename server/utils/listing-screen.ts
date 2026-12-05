@@ -9,6 +9,8 @@ import { stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLon
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import { stayCheckInWindow } from '~/shared/stay-arrival'
+import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
+import { stayAmenities, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -63,7 +65,8 @@ const PRODUCT_SCREENS = new Set(['internal-name', 'property-type', 'security-dep
 /** The leaves that save the stay's own fields or details through the one product operation. */
 async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
   const section = screen.startsWith('description/') ? screen.slice('description/'.length) : screen.startsWith('location/') ? screen.slice('location/'.length) : null
-  if (!PRODUCT_SCREENS.has(screen) && !section) return null
+  const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
+  if (!PRODUCT_SCREENS.has(screen) && !section && !safety) return null
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
@@ -126,6 +129,13 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
         { key: 'stay.property_size_unit', label: t('size_unit'), kind: 'select', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
           choices: [unset, ...Object.entries(stayPropertySizeUnits(locale)).map(([value, entry]) => ({ value, label: entry.label }))] }])
     }
+    case 'guest-safety': {
+      const sections = staySafetySections(locale)
+      return { title: t('guest_safety'), lead: t('these_safety_details_appear_on_your_listing'), presentation: dashboardPresentation, fields: [], back_to: base, rows: (Object.keys(sections) as StaySafetySection[]).map(id => {
+        const lines = [...staySafetyLines(product.details, { section: id, includeNo: true }, locale), ...id === 'devices' ? stayAlarmLines(stay.amenity_answers, product.details, undefined, locale) : []]
+        return link(id, sections[id].label, lines.join('\n') || t('not_provided'), `${base}/guest-safety/${id}`)
+      }) }
+    }
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240 }], {}, { lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
     case 'availability':
@@ -151,6 +161,33 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
         row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), policyLabel(stayLongTermCancellationPolicies(locale), stay.long_term_cancellation_policy), `${base}/cancellation/long-term`),
       ] }
     }
+  }
+  if (safety) {
+    const id = screen.slice('guest-safety/'.length)
+    const sections = staySafetySections(locale)
+    if (!Object.hasOwn(sections, id)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+    const group = sections[id as StaySafetySection]
+    const flags = staySafetyFields(locale), details = staySafetyDetailFields(locale)
+    const unset = (detail: string) => ({ [detail]: null })
+    const text = (key: string, label: string, hint: string, showWhen?: string): CatalogField => ({ key: `details.${key}`, label, kind: 'textarea', value: typeof product.details[key as 'special_safety_considerations'] === 'string' ? String(product.details[key as 'special_safety_considerations']) : '',
+      optional: true, empty_as_null: true, max_length: STAY_SAFETY_DETAILS_LIMIT, hint, ...showWhen ? { visible_when: [{ field: showWhen, values: ['yes'] }] } : {} })
+    const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
+    const fields: CatalogField[] = group.fields.flatMap((flag): CatalogField[] => {
+      const field = flags[flag]
+      return [{ key: `details.${flag}`, label: field.name, hint: field.description, kind: 'radio', value: state(product.details[flag]), choices: [
+        { value: 'yes', label: t('yes'), body: { [flag]: true } }, { value: 'no', label: t('no'), body: { [flag]: false, ...unset(field.detailsKey) } }, { value: 'unset', label: t('not_set'), body: { [flag]: null, ...unset(field.detailsKey) } }] },
+        text(field.detailsKey, details[field.detailsKey].name, details[field.detailsKey].description, `details.${flag}`)]
+    })
+    if ('textKey' in group) fields.push(text(group.textKey, details[group.textKey].name, details[group.textKey].description))
+    if (id === 'devices') STAY_ALARM_AMENITIES.forEach((code, index) => {
+      const alarm = stayAmenities(locale)[code], detail = STAY_ALARM_DETAIL_KEYS[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
+      const key = `stay.amenity_answers.${index}.available`
+      fields.push({ key, label: alarm.label, hint: alarm.description, kind: 'radio', value: state(answer), choices: [
+        { value: 'yes', label: t('yes'), body: { code, available: true } }, { value: 'no', label: t('no'), body: { code, available: false } },
+        { value: 'unset', label: t('not_set'), body: { code, available: null } }] })
+      fields.push(text(detail, details[detail].name, details[detail].description, key))
+    })
+    return form(group.label, `${base}/guest-safety`, fields, { details_mode: 'merge' })
   }
   const keys: readonly string[] = screen.startsWith('location/') ? STAY_LOCATION_DETAIL_KEYS : STAY_DESCRIPTION_DETAIL_KEYS
   const fields = productDetailFields('stay', locale).filter(field => keys.includes(field.key))

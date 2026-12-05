@@ -1,5 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { serverFetch } from 'nitro/app'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { createAuth } from '~/server/utils/auth'
 import { applicationLocale } from '~/server/utils/localization'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
@@ -19,7 +21,9 @@ interface Choice { id: string; title: string; subtitle?: string | null; image?: 
  * endpoint lists the choices and takes the selection, and whether a connected choice can change.
  */
 const PROVIDERS: Partial<Record<IntegrationKey, {
-  provider: 'google' | 'facebook' | 'discord'; params?: Record<string, string>; list: string; key: string; revisioned?: true; target?: (name: string) => string
+  provider: 'google' | 'facebook' | 'discord' | 'instagram'; params?: Record<string, string>; list: string; key: string; revisioned?: true; target?: (name: string) => string
+  /** Where the provider's list is not an endpoint of ours: the linked account itself is the one choice. */
+  read?: (event: H3Event, accountId: string) => Promise<Choice[]>
   choices(items: unknown[], managed: boolean): Choice[]
   select(choice: Choice, managed: boolean): Record<string, string>
   selectPath?: string; changeable(managed: boolean): boolean
@@ -48,12 +52,20 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     choices: items => (items as Array<{ id: string; account_id: string; name: string; currency: string; not_enabled?: boolean; error?: string }>).map(account => ({
       id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.error ?? (account.not_enabled ? 'Disabled or not active in Meta Ads.' : null) })),
     select: choice => ({ ad_account_id: choice.id, ad_account_name: choice.title }) },
+  'instagram': { provider: 'instagram', list: '', key: '', revisioned: true, changeable: () => false, target: name => `@${name}`,
+    // The one account Instagram authorised is the one row, read from the account this sign-in linked.
+    read: async (event, accountId) => {
+      const info = await createAuth(cloudflareEnv(event)).api.accountInfo({ headers: event.req.headers, query: { accountId } })
+      if (!info?.user.name) throw new Error('Instagram did not return the account name.')
+      return [{ id: accountId, title: `@${info.user.name}`, image: info.user.image ?? null }]
+    },
+    choices: () => [], select: () => ({}) },
   'youtube': { provider: 'google', params: GOOGLE, list: 'channels', key: 'choices', revisioned: true, changeable: () => true,
     choices: items => (items as Array<{ id: string; name: string; handle: string | null; image: string | null }>).map(channel => ({ id: channel.id, title: channel.name, subtitle: channel.handle, image: channel.image })),
     select: choice => ({ channel_id: choice.id }) },
 }
 
-export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps'
+export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps' || key === 'vrbo'
 
 /** One connection leaf: connect, then choose the item, then disconnect, all through the endpoints the provider's connection already has. */
 export async function readIntegrationScreen(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogScreenDocument> {
@@ -81,7 +93,8 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   const reading = signedIn ?? (changeable ? connection?.account_id ?? null : null)
   let choices: Choice[] = []
   let failure: string | null = null
-  if (reading) {
+  if (reading && spec.read) choices = await spec.read(event, reading)
+  else if (reading) {
     const response = await serverFetch(`${api}/${spec.list}?${new URLSearchParams({ account_id: reading })}`, { headers: event.req.headers })
     const body = await response.json() as Record<string, unknown>
     if (!response.ok) failure = typeof body.error === 'string' ? body.error : t('could_not_load_value_1', { value_1: definition.name })
@@ -101,6 +114,13 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   } else if (!signedIn) {
     rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-plug',
       action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
+  }
+  if (connection && key === 'instagram') {
+    const response = await serverFetch(`/api/integrations/social-connections?${new URLSearchParams({ organizationId: organization.id })}`, { headers: event.req.headers })
+    const health = await response.json() as { channels?: Array<{ channel: string; problems: Array<{ message: string }> }> }
+    if (!response.ok || !Array.isArray(health.channels)) throw new HTTPError({ statusCode: 502, message: t('could_not_check_the_value_1_connection', { value_1: definition.name }) })
+    const problems = health.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
+    if (problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   }
   if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
@@ -161,4 +181,25 @@ export async function readGoogleMapsScreen(event: H3Event, slug: string, locatio
         document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug, true) } },
     ],
   ] }
+}
+
+/** Vrbo: each home is authorised on its own in Channex's page, with no account of ours. */
+export async function readVrboScreen(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
+  const { organization } = await getDashboardContext(event, { organizationSlug: slug })
+  const definition = integrationDefinition('vrbo', locale)
+  const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/vrbo`
+  const response = await serverFetch(api, { headers: event.req.headers })
+  const data = await response.json() as { entitled?: boolean; homes?: Array<{ product_id: string; name: string; image: string | null; status: 'not_connected' | 'connected' | 'needs_review' }> }
+  if (!response.ok || typeof data.entitled !== 'boolean' || !Array.isArray(data.homes)) throw new HTTPError({ statusCode: 502, message: t('could_not_load_value_1', { value_1: definition.name }) })
+  const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
+  if (!data.entitled) return { ...base, rows: [{ id: 'locked', label: definition.name, summary: t('not_connected'), icon: 'i-lucide-lock' }] }
+  const done = t('done_with_channex')
+  return { ...base, rows: data.homes.map((home): CatalogRow => {
+    const label = platformText(locale, home.status === 'not_connected' ? 'cms_semantics.connect_vrbo' : 'cms_semantics.manage_in_channex')
+    return { id: home.product_id, label: home.name, image: home.image, summary: home.status === 'needs_review' ? t('needs_attention') : home.status === 'connected' ? t('active') : t('not_connected'),
+      status: home.status === 'connected' ? 'success' : home.status === 'needs_review' ? 'error' : 'neutral',
+      action: { kind: 'channex_setup', label, product_id: home.product_id, start_path: `${api}/start`, complete_path: `${api}/complete`, done_label: done, preparing: t('could_not_open_channex_setup') } }
+  }), ...data.homes.length ? {} : { empty_title: t('add_a_home_in_catalog_then_return_here_to_connect_it_to') } }
 }

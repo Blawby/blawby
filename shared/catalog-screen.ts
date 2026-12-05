@@ -58,7 +58,9 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('link_login_provider'), label: z.string(), provider: z.enum(['apple', 'google']), return_path: z.string() }),
   z.object({ kind: z.literal('revoke_login_session'), label: z.string(), token: z.string() }),
   /** Connecting a provider account for an integration: Better Auth links it (`linkSocial`), then returns to `return_path` naming the linked account. */
-  z.object({ kind: z.literal('connect_integration'), label: z.string(), provider: z.enum(['google', 'facebook', 'discord']), scopes: z.array(z.string()), params: z.record(z.string(), z.string()), return_path: z.string().startsWith('/dashboard/') }),
+  z.object({ kind: z.literal('connect_integration'), label: z.string(), provider: z.enum(['google', 'facebook', 'discord', 'instagram']), scopes: z.array(z.string()), params: z.record(z.string(), z.string()), return_path: z.string().startsWith('/dashboard/') }),
+  /** A Vrbo home authorised in Channex's own page: ask Channex to prepare it, open its page, then read the home's connection again when the host is done. */
+  z.object({ kind: z.literal('channex_setup'), label: z.string(), product_id: z.string(), start_path: z.string().startsWith('/api/'), complete_path: z.string().startsWith('/api/'), done_label: z.string(), preparing: z.string() }),
   /** Better Auth's admin impersonation: the host holding the session acts as this person, opening their business when one is named. */
   z.object({ kind: z.literal('impersonate_user'), label: z.string(), user_id: z.string(), organization_id: z.string().optional() }),
   z.object({ kind: z.literal('request_password_reset'), label: z.string(), to: z.literal('/forgot-password'), email: z.string(), notice: z.string() }),

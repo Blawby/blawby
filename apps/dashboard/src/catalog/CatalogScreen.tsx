@@ -34,6 +34,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY)
   const [targets, setTargets] = useState<CatalogListEdit>()
   const [activation, setActivation] = useState<{ action: Extract<CatalogScreenAction, { kind: 'review_home_activation' }>; review: ActivationReview }>()
+  const [setup, setSetup] = useState<Extract<CatalogScreenAction, { kind: 'channex_setup' }>>()
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
   const doc = useMemo(() => raw && calendarMain(raw), [raw])
@@ -114,7 +115,16 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         await saved()
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
-      else if (action.kind === 'connect_integration') await account().connectIntegration(action.provider, action.scopes, action.params, action.return_path)
+      else if (action.kind === 'channex_setup') {
+        // Channex prepares a home's property before its page opens; ask again until it is ready.
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const started = await host.request(action.start_path, 'POST', { product_id: action.product_id })
+          if (isRecord(started) && typeof started.url === 'string' && started.url.startsWith('https://')) { await host.openRoute({ to: started.url, presentation: 'external' }); setSetup(action); return }
+          if (!isRecord(started) || started.preparing !== true) throw new Error(action.preparing)
+          await new Promise(resolve => setTimeout(resolve, 2000))
+        }
+        throw new Error(action.preparing)
+      } else if (action.kind === 'connect_integration') await account().connectIntegration(action.provider, action.scopes, action.params, action.return_path)
       else if (action.kind === 'impersonate_user') await account().impersonate(action.user_id, action.organization_id)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
       else if (action.kind === 'request_password_reset') await account().navigate(action.to)
@@ -155,6 +165,13 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
         done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
+      {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
+          const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })
+          if (!isRecord(done) || done.success !== true) throw new Error(setup.preparing)
+          setSetup(undefined)
+          await saved()
+        })} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}><Text style={{ color: ink.background }}>{setup.done_label}</Text></Pressable></View>}
       {invitation && <InvitationPanel action={invitation} host={host} ink={ink} cancel={() => setInvitation(undefined)} />}
       {doc.more_label && shown < paged.length ? <Pressable accessibilityRole="button" onPress={() => setShown(shown + (doc.page_size ?? 0))} style={{ padding: 14, borderRadius: 8, backgroundColor: ink.card, alignItems: 'center' }}>
         <Text style={{ color: ink.text }}>{doc.more_label}</Text></Pressable> : null}

@@ -11,6 +11,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { platformText } from '~/shared/platform-locales'
+import { offer, offerActionLabel, offerDestination } from '~/shared/offers'
+import { roleAllows } from '~/server/utils/member-access'
 import { googleMapsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
@@ -65,7 +67,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     select: choice => ({ channel_id: choice.id }) },
 }
 
-export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps' || key === 'vrbo'
+export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps' || key === 'vrbo' || key === 'airbnb'
 
 /** One connection leaf: connect, then choose the item, then disconnect, all through the endpoints the provider's connection already has. */
 export async function readIntegrationScreen(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogScreenDocument> {
@@ -202,4 +204,42 @@ export async function readVrboScreen(event: H3Event, slug: string): Promise<Cata
       status: home.status === 'connected' ? 'success' : home.status === 'needs_review' ? 'error' : 'neutral',
       action: { kind: 'channex_setup', label, product_id: home.product_id, start_path: `${api}/start`, complete_path: `${api}/complete`, done_label: done, preparing: t('could_not_open_channex_setup') } }
   }), ...data.homes.length ? {} : { empty_title: t('add_a_home_in_catalog_then_return_here_to_connect_it_to') } }
+}
+
+const AIRBNB_LABELS = {
+  connect: 'cms.continue_with_airbnb', connect_another: 'cms.connect_another_airbnb_account', account: 'cms.account', accounts: 'cms.accounts', linked: 'cms.value_1_linked',
+  disconnect: 'cms.disconnect', retry_disconnecting: 'cms.retry_disconnecting', airbnb: 'cms.airbnb', missing_title: 'cms.missing_from_airbnb', missing_detail: 'cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync',
+  stop_sync: 'cms.stop_airbnb_sync', checked_lead: 'cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with', empty: 'cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your',
+  add_details: 'cms.add_details', use_existing_home: 'cms_semantics.use_existing_home', change_home: 'cms_semantics.change_home', sync_full_calendar: 'cms_semantics.sync_full_calendar', price: 'cms.price', draft: 'cms.draft',
+  done: 'cms.done', save: 'cms.save', cancel: 'cms.cancel', retry: 'cms.retry', choose: 'cms.choose', choose_home: 'cms.choose_an_existing_home', keep_current_home: 'cms.keep_current_home', import_new: 'cms.import_as_a_new_home',
+  own_home: 'cms.give_it_its_own_home', share_text: 'cms.value_1_will_share_the_chosen_home_s_calendar_price_and_stay', own_text: 'cms.or_give_it_its_own_home_again_it_takes_its_reservations_that',
+  details_intro: 'cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved', location: 'cms.location', contact: 'cms.contact', team: 'cms.team', choose_member: 'cms.choose_a_team_member',
+  price_intro: 'cms.this_listing_sells_the_home_s_calendar_its_price_follows_the_home', same_as_home: 'cms.same_as_the_home', percent_up: 'cms.home_price_plus_a_percent', percent_down: 'cms.home_price_minus_a_percent',
+  amount_up: 'cms.home_price_plus_an_amount', amount_down: 'cms.home_price_minus_an_amount', percent: 'cms.percent', amount: 'cms.amount_value_1', share_title: 'cms.share_a_home_s_calendar', own_title: 'cms.give_listings_their_own_home',
+  syncing_count: 'cms.value_1_of_value_2_syncing', updating: 'cms.updating_value_1', needs_attention: 'cms.needs_attention_value_1', sync_items: 'cms_metadata.integrations.sync_items',
+  stop_items: 'cms_metadata.integrations.stop_syncing_items', update_items: 'cms_metadata.integrations.update_items',
+} as const
+
+/** Airbnb sync: the checklist reads and writes through the connection's own endpoints; the document names them and says every word. */
+export async function readAirbnbScreen(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const context = await getDashboardContext(event, { organizationSlug: slug })
+  const { organization } = context
+  const definition = integrationDefinition('airbnb', locale)
+  const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
+  // Counts and names reach the client as markers it replaces, since they change while the screen is open.
+  const labels = Object.fromEntries(Object.entries(AIRBNB_LABELS).map(([name, key]) => [name, platformText(locale, key, { value_1: '§1§', value_2: '§2§', items: '§1§' })]))
+  const canManage = await roleAllows({ ...organization, permissions: { integrations: ['update'] } })
+  const canBill = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
+  const entitled = getPlanEntitlements(effective_plan).channel_sync === true
+  Object.assign(labels, {
+    airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: offerActionLabel(offer('airbnb_sync', locale), locale),
+    locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
+    stopping: 'Stopping sync…', preparing: 'Preparing your home…', unfinished: 'Setup didn’t finish · it finishes when you apply', shares: 'Shares the calendar for',
+    home_effects: 'Listings linked to an existing home share its calendar. A listing already on a Blawby home has its reservations and conversations moved to the selected home. A listing given its own home takes its reservations that have not ended.',
+  })
+  return { title: platformText(locale, 'cms.airbnb_sync'), lead: definition.purpose, presentation: dashboardPresentation, fields: [], rows: [],
+    airbnb_sync: { api_path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/airbnb`, entitled, can_manage: canManage,
+      products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: offerDestination(offer('airbnb_sync', locale), `/dashboard/${encodeURIComponent(slug)}`) } : {},
+      noun: definition.items?.noun ?? '', plural: definition.items?.plural ?? '', labels } }
 }

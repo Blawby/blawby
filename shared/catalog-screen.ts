@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
+import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
 import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
@@ -237,7 +237,14 @@ const businessCalendarSchema = z.object({
   operation: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('inventory'), mode: z.enum(['homes', 'places']), endpoint: z.string(), location_id: z.string().optional(),
       product_id: z.string().optional(),
-      labels: z.object({ blocked: z.string(), available: z.string() }).optional() }),
+      labels: z.object({ blocked: z.string(), available: z.string() }).optional(),
+      /** The places grid: its words, the routes that move its window and the form that edits a selection of days. */
+      places: z.object({
+        labels: z.object({ previous: z.string(), next: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(), booked: z.string(), edit: z.string(), cancel: z.string(),
+          loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string() }),
+        step: z.object({ previous: z.string(), next: z.string(), today: z.string() }),
+        edit_to: z.string(), presentation: calendarPresentationSchema,
+      }).optional() }),
     z.object({ kind: z.literal('sessions'), endpoint: z.string(), product_id: z.string(), location_id: z.string().optional(),
       schedule: z.string().optional(), weekday: z.string().optional() }),
   ]).optional(),

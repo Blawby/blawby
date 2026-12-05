@@ -72,7 +72,7 @@ export interface DashboardHost {
 }
 export interface PickedPdf { name: string; bytes: Uint8Array }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign'
+  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

@@ -16,7 +16,10 @@
   </DashboardIndexPanel>
   <BusinessCalendarDocument v-else panel-id="org-calendar" :screen="screen" :endpoint="screenEndpoint" :pending="pendingScreen" :refresh="refreshScreen">
     <template v-if="operation?.kind === 'inventory'" #operation>
-      <CalendarGrid :endpoint="operation.endpoint" :date="screen.business_calendar.date" />
+      <ClientOnly>
+        <ExpoDashboardHost screen="places" :document-path="screenEndpoint" class="min-h-0 flex-1" />
+        <template #fallback><DashboardContentLoading :label="$t('cms.loading_calendar')" /></template>
+      </ClientOnly>
     </template>
   </BusinessCalendarDocument>
 </template>
@@ -27,7 +30,6 @@ import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.v
 import DashboardIndexPanel from '~/lib/components/workspace/dashboard/DashboardIndexPanel.vue'
 import type { DashboardHost } from '@blawby/dashboard/host'
 import CalendarPage from '~/components/dashboard/CalendarPage.vue'
-import CalendarGrid from '~/components/dashboard/CalendarGrid.vue'
 import type { Product } from '~/server/types/products'
 import type { DashboardLocation } from '~/composables/useDashboardOrganization'
 import { getErrorMessage } from '~/utils/errors'
@@ -42,7 +44,7 @@ const isOffering = (value: unknown): value is Offering => isRecord(value) && isR
 
 const route = useRoute()
 const api = useDashboardApi()
-const settingsOpen = computed(() => /^\/dashboard\/[^/]+\/calendar\/(?:settings|nights)(?:\/|$)/.test(route.path))
+const settingsOpen = computed(() => /^\/dashboard\/[^/]+\/calendar\/(?:settings|nights|dates)(?:\/|$)/.test(route.path))
 const { result: calendarResult, document: resolved, endpoint: screenEndpoint } = useBusinessCalendarDocument(undefined, () => !settingsOpen.value)
 const { pending: pendingScreen, error: screenError } = await calendarResult
 // Keep an admitted inventory or offering mounted as its dates scroll. A scope

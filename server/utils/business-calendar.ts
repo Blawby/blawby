@@ -4,7 +4,7 @@ import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { calendarPresentation, dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours, WEEKDAYS } from '~/shared/reservation-hours'
@@ -187,7 +187,12 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
         location_id: params.location_id, product_id: product?.id,
-        ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') } } : {}) }
+        ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
+          labels: { previous: text('previous_week'), next: text('next_week'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
+            booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),
+            empty: text('nothing_scheduled'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places') },
+          step: { previous: root({ from: addLocalDays(anchor, -7) }).to, next: root({ from: addLocalDays(anchor, 7) }).to, today: root({ from: undefined }).to },
+          edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: calendarPresentation } } : {}) }
     : product ? { kind: 'sessions', endpoint: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(product.id)}?`
         + new URLSearchParams({ editor: '1', org: slug, ...(params.location_id ? { location_id: params.location_id } : {}) }),
       product_id: product.id, location_id: params.location_id, schedule: params.schedule, weekday: params.weekday } : undefined

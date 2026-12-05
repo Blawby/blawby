@@ -106,3 +106,15 @@ export function parseCalendarEditorHomeIds(value: unknown): string[] | null {
   const result = editorHomeIds.safeParse(raw)
   return result.success ? result.data : null
 }
+
+const placeDay = z.object({
+  date: calendarDate, closed: z.boolean(), held: z.object({ kind: z.enum(['booked', 'hours', 'inactive', 'unscheduled']), text: z.string() }).nullable(),
+  booked: amount, free: amount.nullable(), places_left: amount.nullable(),
+})
+const calendarPlace = z.object({ kind: z.enum(['location', 'offering']), id: z.string().min(1), name: z.string(), detail: z.string() })
+
+/** The places grid's window: each location and offering with the days it shows. */
+export const placesCalendarWindowSchema = calendarWindow.extend({
+  places: z.array(z.object({ place: calendarPlace.passthrough(), days: z.array(placeDay) })), manage: z.boolean(),
+}).passthrough()
+export type PlacesCalendarWindow = z.infer<typeof placesCalendarWindowSchema>

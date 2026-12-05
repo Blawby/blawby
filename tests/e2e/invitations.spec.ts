@@ -62,6 +62,12 @@ test('the email link returns through normal sign-in and only the invited account
     await pending.click()
     await team.getByText('Resend invitation', { exact: true }).click()
     await expect(team).toHaveURL(url => url.pathname === `/dashboard/${restaurant.slug}/team`)
+    const refreshed = await owner.request.get('/api/dashboard/members', { params: { org: restaurant.slug } })
+    expect(refreshed.status(), await refreshed.text()).toBe(200)
+    const roster = await refreshed.json() as { invitations: unknown[] }
+    expect(roster.invitations).toContainEqual(expect.objectContaining({
+      id: invitationId, email: invitee.email, delivery: { sent: true, failed: false, message: 'Email: recorded locally' },
+    }))
     await expect(pending).toContainText('Email: recorded locally')
   } finally {
     await owner.close()

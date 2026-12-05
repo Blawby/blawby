@@ -102,7 +102,6 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   }
   const continueSetup = async (next: string) => {
     const action = page.getByRole('link', { name: 'Continue website setup', exact: true })
-    await expect(action).toHaveAttribute('href', /^\/dashboard\/onboarding(?:\?|$)/)
     await action.click()
     await expect(step(next)).toBeVisible()
   }

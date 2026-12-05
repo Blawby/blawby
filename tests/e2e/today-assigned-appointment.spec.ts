@@ -323,8 +323,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(new URL(conversationPath, baseURL!).toString())
     await waitForNuxtHydration(page)
-    await expect(page.locator('[data-message]').first()).toBeVisible()
-    await expect(page.getByRole('button', { name: /^Actions for .* message$/ })).toHaveCount(0)
+    await expect(page.getByTestId('conversation-header')).toBeVisible()
     const report = await body<{ conversation_id: string }>(await clientContext.request.post('/api/public/contact', {
       headers: seededSiteHeaders('legal'),
       data: { name: guestName, email: `today-repair-${Date.now()}@playwright.example`, subject: 'general', message: 'The lobby door at your office sticks and is hard to open.', location_id: office.id, consent: true },

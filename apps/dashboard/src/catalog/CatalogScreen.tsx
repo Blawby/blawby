@@ -14,8 +14,8 @@ import { Schedule } from './Schedule'
 import { Settings } from './Settings'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
-export function CatalogScreen({ host, endpoint, route, colorScheme }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark' }) {
-  const [doc, setDoc] = useState<CatalogScreenDocument>()
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown }) {
+  const [doc, setDoc] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
   const [failure, setFailure] = useState('')
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
   const [busy, setBusy] = useState(false)

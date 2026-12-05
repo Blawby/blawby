@@ -9,7 +9,7 @@ import { InsightsScreen } from './insights/InsightsScreen'
 export function Dashboard(props: DashboardProps) {
   if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
   if (props.screen === 'insights') return <InsightsScreen {...props} />
-  if (props.screen === 'catalog') return <CatalogScreen key={props.documentPath} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} />
+  if (props.screen === 'catalog') return <CatalogScreen key={props.documentPath} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} initialDocument={props.initialDocument} />
   // A form that did not load names no return route; closing it goes up one level from the page that opened it.
   if (props.screen === 'form') return <DocumentForm key={props.documentPath} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath}
     close={async path => { await props.host.openRoute({ to: path ?? (props.route ?? '').split('?')[0]!.replace(/\/[^/]+$/, ''), presentation: 'page', replace: true }); props.host.closed?.() }} />

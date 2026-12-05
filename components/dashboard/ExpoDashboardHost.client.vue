@@ -139,7 +139,7 @@ onMounted(() => {
     }
     const first = initialScreen === screen && initialPath === props.documentPath && initialLocale === language
       && props.initialDocument === initialDocument && isRecord(initialDocument)
-      && initialDocument.session_id === sessionId ? initialDocument : undefined
+      && (screen === 'catalog' || initialDocument.session_id === sessionId) ? initialDocument : undefined
     initialDocument = undefined
     const readProps = (): DashboardProps => ({
       screen, documentPath: props.documentPath, initialDocument: first, host,

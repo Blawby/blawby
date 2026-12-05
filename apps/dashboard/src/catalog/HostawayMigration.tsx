@@ -10,7 +10,7 @@ import { message, type CatalogInk } from './ink'
 
 type Step = 'upload' | 'columns' | 'homes' | 'review' | 'verify'
 const STEPS: Step[] = ['upload', 'columns', 'homes', 'review', 'verify']
-const STEP_TITLES: Record<Step, string> = { upload: 'Your Hostaway export', columns: 'Match the columns', homes: 'Homes and blocked dates', review: 'Review your move', verify: 'Check your calendars' }
+const STEP_KEYS: Record<Step, string> = { upload: 'your_hostaway_export', columns: 'match_the_columns', homes: 'homes_and_blocked_dates', review: 'review_your_move', verify: 'check_your_calendars' }
 type Draft = Omit<MigrationInput, 'date_format' | 'decimal_format'> & { date_format: MigrationDateFormat | ''; decimal_format: MigrationDecimalFormat | ''; filename: string; paused: boolean; additional_homes: string[] }
 const blank = (): Draft => ({ csv: '', columns: {}, homes: {}, blocks: [], blocks_reviewed: [], overrides: {}, date_format: '', decimal_format: '', filename: '', paused: false, additional_homes: [] })
 const OPTIONAL_FIELDS = MIGRATION_FIELDS.filter(field => !MIGRATION_REQUIRED_FIELDS.includes(field))
@@ -67,6 +67,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
     if (!host.pickTextFile) throw new Error(text('the_export_could_not_be_read'))
     const file = await host.pickTextFile('.csv,text/csv', MIGRATION_MAX_CSV_BYTES)
     if (!file) return
+    if (file.size > MIGRATION_MAX_CSV_BYTES) throw new Error(text('choose_a_file_no_larger_than_value_1_mb', MIGRATION_MAX_CSV_BYTES / 1_000_000))
     const next = { ...blank(), csv: file.text, filename: file.name }
     setDraft(next); setPreview(null); setLastPreview(''); setReceipt(null); setVerification(null); setUnpaused(false)
     const body = (value: Draft) => ({ csv: value.csv, columns: value.columns, homes: value.homes, blocks: value.blocks, blocks_reviewed: value.blocks_reviewed, overrides: value.overrides, date_format: value.date_format, decimal_format: value.decimal_format })
@@ -125,7 +126,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   const disabled = busy || !context || (step === 'upload' ? !draft.csv || !draft.paused : step === 'columns' ? !draft.columns.source_id || !draft.columns.source_listing || !draft.date_format || !draft.decimal_format
     : step === 'homes' ? !blocksReady : step === 'review' ? !preview : !importComplete || dirty)
   const next = STEPS[STEPS.indexOf(step) + 1]
-  const nextLabel = step === 'verify' ? text('check_calendars_again') : step === 'review' ? dirty || !preview?.can_import ? text('update_preview') : receipt?.failed ? text('retry_import') : text('import_stays') : text('next_value_1', STEP_TITLES[next!])
+  const nextLabel = step === 'verify' ? text('check_calendars_again') : step === 'review' ? dirty || !preview?.can_import ? text('update_preview') : receipt?.failed ? text('retry_import') : text('import_stays') : text('next_value_1', text(STEP_KEYS[next!]))
   const advance = () => run(async () => {
     if (step === 'verify') { await checkCalendars(); return }
     if (step === 'review') { if (dirty || !preview?.can_import) await refreshPreview(); else await importStays(); return }
@@ -170,7 +171,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   return <View style={{ gap: 16 }}>
     <Text style={{ color: ink.secondary }}>{text('this_is_a_one_time_move_using_your_export_your_hostaway_account')}</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{STEPS.map(key => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: key === step }} disabled={busy} onPress={() => setStep(key)}
-      style={{ padding: 8, borderRadius: 8, backgroundColor: key === step ? ink.text : ink.card }}><Text style={{ color: key === step ? ink.background : ink.text }}>{STEP_TITLES[key]}</Text></Pressable>)}</View>
+      style={{ padding: 8, borderRadius: 8, backgroundColor: key === step ? ink.text : ink.card }}><Text style={{ color: key === step ? ink.background : ink.text }}>{text(STEP_KEYS[key])}</Text></Pressable>)}</View>
     {!context && !failure ? <ActivityIndicator /> : null}
     {step === 'upload' ? <View style={{ gap: 12 }}>
       <Text style={{ color: ink.secondary }}>1. {text('pause_the_airbnb_listings_you_are_moving_and_keep_them_paused_while')}</Text>
@@ -228,7 +229,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
           <Text style={{ color: ink.text, fontWeight: '500' }}>{row.stay?.guest_name || row.source.guest_name || text('row_value_1', row.row_number)}</Text>
           <Text style={{ color: ink.secondary }}>{row.source_listing} → {targetName(row.product_id)} · {row.source_id || text('missing_reservation_id')}</Text>
           {row.stay ? <Text style={{ color: ink.secondary }}>{row.stay.check_in_date} → {row.stay.check_out_date} · {row.stay.currency} {formatMinorAmount(row.stay.total_minor, row.stay.currency)} · {row.stay.payment_status}</Text> : null}
-          <Text style={{ color: row.state === 'needs_attention' ? ink.accent : ink.secondary }}>{({ ready: 'Ready', existing: 'Already here', skipped: 'Skipped', needs_attention: 'Needs attention' })[row.state]}</Text>
+          <Text style={{ color: row.state === 'needs_attention' ? ink.accent : ink.secondary }}>{text({ ready: 'ready', existing: 'already_here', skipped: 'skipped', needs_attention: 'needs_attention' }[row.state])}</Text>
           {row.skip_reason ? <Text style={{ color: ink.secondary }}>{row.skip_reason}</Text> : null}
           {row.issues.map(issue => <Text key={issue} style={{ color: ink.accent }}>• {issue}</Text>)}
           {row.existing_booking_id ? button(text('view_existing_stay'), () => void host.openRoute({ to: `${control.bookings_to}/${row.existing_booking_id}`, presentation: 'page' })) : null}
@@ -240,7 +241,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
       </> : <Text style={{ color: ink.secondary }}>{text('upload_an_export_and_match_its_columns_and_homes_to_build_your')}</Text>}
       {receipt ? <View style={{ gap: 8 }}>{heading(text('import_results'))}<Text style={{ color: ink.secondary }}>{text('value_1_imported_value_2_already_here_value_3_remaining_value_4', receipt.imported, receipt.existing, receipt.remaining, receipt.failed)}</Text>
         {receipt.outcomes.map(outcome => <View key={outcome.source_id} style={{ padding: 12, borderRadius: 12, backgroundColor: ink.card, gap: 4 }}>
-          <Text style={{ color: outcome.state === 'failed' ? ink.accent : ink.text, fontWeight: '500' }}>{outcome.source_id} · {outcome.state === 'failed' && outcome.committed ? text('saved_needs_attention') : ({ imported: 'Imported', existing: 'Already here', skipped: 'Skipped', failed: 'Not saved', pending: 'Waiting to import' })[outcome.state]}</Text>
+          <Text style={{ color: outcome.state === 'failed' ? ink.accent : ink.text, fontWeight: '500' }}>{outcome.source_id} · {outcome.state === 'failed' && outcome.committed ? text('saved_needs_attention') : text({ imported: 'imported', existing: 'already_here', skipped: 'skipped', failed: 'not_saved', pending: 'waiting_to_import' }[outcome.state])}</Text>
           {outcome.detail ? <Text style={{ color: ink.secondary }}>{outcome.detail}</Text> : null}{outcome.booking_id ? stayLink(outcome.booking_id) : null}</View>)}
         {receipt.blocks.map(block => <Text key={`${block.product_id}:${block.from}`} style={{ color: block.state === 'failed' ? ink.accent : ink.secondary }}>{block.from}–{block.to} · {block.state === 'saved' ? text('closed_dates_saved') : block.state === 'pending' ? text('waiting_to_save') : block.committed ? text('saved_needs_attention') : text('not_saved')}{block.detail ? `: ${block.detail}` : ''}</Text>)}</View> : null}
     </View> : null}

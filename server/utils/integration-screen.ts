@@ -60,7 +60,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     // The one account Instagram authorised is the one row, read from the account this sign-in linked.
     read: async (event, accountId) => {
       const info = await createAuth(cloudflareEnv(event)).api.accountInfo({ headers: event.req.headers, query: { accountId } })
-      if (!info?.user.name) throw new Error('Instagram did not return the account name.')
+      if (!info?.user.name) throw new Error(platformText(applicationLocale(event), 'cms.instagram_did_not_return_the_account_name'))
       return [{ id: accountId, title: `@${info.user.name}`, image: info.user.image ?? null }]
     },
     choices: () => [], select: () => ({}) },
@@ -233,6 +233,8 @@ const AIRBNB_LABELS = {
   price_intro: 'cms.this_listing_sells_the_home_s_calendar_its_price_follows_the_home', same_as_home: 'cms.same_as_the_home', percent_up: 'cms.home_price_plus_a_percent', percent_down: 'cms.home_price_minus_a_percent',
   amount_up: 'cms.home_price_plus_an_amount', amount_down: 'cms.home_price_minus_an_amount', percent: 'cms.percent', amount: 'cms.amount_value_1', share_title: 'cms.share_a_home_s_calendar', own_title: 'cms.give_listings_their_own_home',
   syncing_count: 'cms.value_1_of_value_2_syncing', updating: 'cms.updating_value_1', needs_attention: 'cms.needs_attention_value_1', sync_items: 'cms_metadata.integrations.sync_items',
+  read_connection: 'cms.the_airbnb_connection_could_not_be_read', read_progress: 'cms.the_sync_progress_could_not_be_read', read_details: 'cms.the_listing_details_could_not_be_read',
+  start_change: 'cms.the_change_could_not_be_started', send_calendar: 'cms.the_calendar_could_not_be_sent', disconnect_failed: 'cms.airbnb_could_not_be_disconnected', save_price: 'cms.the_price_could_not_be_saved',
   stop_items: 'cms_metadata.integrations.stop_syncing_items', update_items: 'cms_metadata.integrations.update_items',
 } as const
 
@@ -251,8 +253,8 @@ export async function readAirbnbScreen(event: H3Event, slug: string): Promise<Ca
   Object.assign(labels, {
     airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: offerActionLabel(offer('airbnb_sync', locale), locale),
     locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
-    stopping: 'Stopping sync…', preparing: 'Preparing your home…', unfinished: 'Setup didn’t finish · it finishes when you apply', shares: 'Shares the calendar for',
-    home_effects: 'Listings linked to an existing home share its calendar. A listing already on a Blawby home has its reservations and conversations moved to the selected home. A listing given its own home takes its reservations that have not ended.',
+    stopping: platformText(locale, 'cms.stopping_sync'), preparing: platformText(locale, 'cms.preparing_your_home'), unfinished: platformText(locale, 'cms.setup_didn_t_finish_it_finishes_when_you_apply'),
+    shares: platformText(locale, 'cms.shares_the_calendar_for'), home_effects: platformText(locale, 'cms.listings_linked_to_an_existing_home_share_its_calendar'),
   })
   return { title: platformText(locale, 'cms.airbnb_sync'), lead: definition.purpose, presentation: dashboardPresentation, fields: [], rows: [],
     airbnb_sync: { api_path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/airbnb`, entitled, can_manage: canManage,

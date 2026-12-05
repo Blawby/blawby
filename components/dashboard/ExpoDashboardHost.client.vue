@@ -98,8 +98,8 @@ const host: DashboardHost = {
     input.addEventListener('change', () => {
       const file = input.files?.[0]
       if (!file) { resolve(undefined); return }
-      if (file.size > maxBytes) { reject(new Error(`Choose a file no larger than ${maxBytes / 1_000_000} MB.`)); return }
-      file.text().then(text => resolve({ name: file.name, text }), reject)
+      if (file.size > maxBytes) { resolve({ name: file.name, size: file.size, text: '' }); return }
+      file.text().then(text => resolve({ name: file.name, size: file.size, text }), reject)
     })
     input.click()
   }),

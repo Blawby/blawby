@@ -75,7 +75,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const read = useCallback(async () => {
     if (!control) return
     const result = await host.request(`${api}/status?view=workspace`)
-    if (!isWorkspace(result)) throw new Error('The Airbnb connection could not be read.')
+    if (!isWorkspace(result)) throw new Error(text('read_connection'))
     setWorkspace(result)
     setChanges(undefined)
     setDetails(Object.fromEntries(result.listing_details.map(detail => [detail.id, detail])))
@@ -94,7 +94,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     timer.current = setTimeout(async () => {
       try {
         const result = await host.request(`${api}/sync`)
-        if (!isChanges(result)) throw new Error('The sync progress could not be read.')
+        if (!isChanges(result)) throw new Error(text('read_progress'))
         setChanges(result.listings)
         if (result.listings.some(job => job.status === 'queued' || job.status === 'running')) { follow(); return }
         await read()
@@ -147,7 +147,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       let known = details[listing.id]
       if (!known) {
         const result = await host.request(`${api}/listings/${encodeURIComponent(listing.id)}`)
-        if (!isDetails(result)) throw new Error('The listing details could not be read.')
+        if (!isDetails(result)) throw new Error(text('read_details'))
         known = result
         setDetails(current => ({ ...current, [listing.id]: result }))
       }
@@ -156,7 +156,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   }
   const submit = (body: { sync?: Array<Record<string, unknown>>; stop_listing_ids: string[] }) => run(async () => {
     const result = await host.request(`${api}/sync`, 'POST', body)
-    if (!isChanges(result)) throw new Error('The change could not be started.')
+    if (!isChanges(result)) throw new Error(text('start_change'))
     setChanges(result.listings)
     follow()
   })
@@ -175,7 +175,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     if (listing.import.status !== 'imported') return
     setFullSync({ id: listing.id, note: '…' })
     const result = await host.request(`${api}/imports/${encodeURIComponent(listing.import.product_id)}/calendar`, 'POST')
-    if (!isRecord(result) || !isRecord(result.channel_push)) throw new Error('The calendar could not be sent.')
+    if (!isRecord(result) || !isRecord(result.channel_push)) throw new Error(text('send_calendar'))
     setFullSync({ id: listing.id, note: String(result.channel_push.detail ?? result.channel_push.state ?? '') })
   })
   const connect = () => run(async () => {
@@ -185,7 +185,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   })
   const disconnect = (account: Account & { channel_id: string }) => run(async () => {
     const result = await host.request(`${api}/disconnect`, 'POST', { channel_id: account.channel_id, retry: Boolean(account.disconnect_error) })
-    if (!isRecord(result) || typeof result.disconnected !== 'boolean') throw new Error('Airbnb could not be disconnected.')
+    if (!isRecord(result) || typeof result.disconnected !== 'boolean') throw new Error(text('disconnect_failed'))
     await read()
     await saved()
   })
@@ -265,7 +265,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     {open && panel?.kind === 'price' && open.import.status === 'imported' ? <PricePanel listing={open} currency={syncedHomes.find(home => home.product_id === (open.import as { product_id: string }).product_id)?.currency} text={text} ink={ink}
       cancel={() => setPanel(undefined)} save={adjustment => run(async () => {
         const result = await host.request(`${api}/listings/${encodeURIComponent(open.id)}`, 'PATCH', adjustment)
-        if (!isRecord(result) || result.listing_id !== open.id) throw new Error('The price could not be saved.')
+        if (!isRecord(result) || result.listing_id !== open.id) throw new Error(text('save_price'))
         setPanel(undefined)
         await read()
       })} /> : null}

@@ -9,6 +9,19 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** Every catalog message the Hostaway migration says; counts and names reach the client as markers it replaces. */
 const MIGRATION_MESSAGES = [
+  'cms.already_here',
+  'cms.check_your_calendars',
+  'cms.choose_a_file_no_larger_than_value_1_mb',
+  'cms.homes_and_blocked_dates',
+  'cms.imported',
+  'cms.match_the_columns',
+  'cms.needs_attention',
+  'cms.not_saved',
+  'cms.ready',
+  'cms.review_your_move',
+  'cms.skipped',
+  'cms.waiting_to_import',
+  'cms.your_hostaway_export',
   'cms.add_blocked_dates',
   'cms.add_your_airbnb_homes_first',
   'cms.additional_details_and_payment_receipts',

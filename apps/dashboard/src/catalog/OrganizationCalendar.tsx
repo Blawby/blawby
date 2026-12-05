@@ -17,7 +17,7 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
   const path = (route ?? '').split('?')[0]!
   const post = async (suffix: string, body?: Record<string, unknown>) => {
     const result = await host.request(`${data!.api_path}/${suffix}`, 'POST', body)
-    if (!isRecord(result) || result.success !== true) throw new Error('Google Calendar could not be updated.')
+    if (!isRecord(result) || result.success !== true) throw new Error(data!.labels.failure)
   }
   const run = async (work: () => Promise<void>) => {
     setBusy(true)

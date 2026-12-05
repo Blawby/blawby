@@ -1,8 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
-import { roleAllows } from '~/server/utils/member-access'
 import { earningsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, readDashboardApi } from '~/server/utils/payments-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'

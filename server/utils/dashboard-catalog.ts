@@ -1,4 +1,4 @@
-import { documentedIntegration, readIntegrationScreen } from '~/server/utils/integration-screen'
+import { documentedIntegration, readGoogleMapsScreen, readIntegrationScreen } from '~/server/utils/integration-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { readWebsiteScreen } from '~/server/utils/website-screen'
 import { prepareDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
@@ -91,6 +91,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   }
   if (query.view === 'integration') {
     if (typeof query.provider !== 'string' || !documentedIntegration(query.provider)) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
+    if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }
     return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.managed === 'true') }
   }
   if (query.view === 'platform-accounts') {

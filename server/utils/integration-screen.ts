@@ -9,7 +9,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { platformText } from '~/shared/platform-locales'
-import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { googleMapsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
 interface Choice { id: string; title: string; subtitle?: string | null; image?: string | null; unavailable?: string | null; name?: string }
@@ -53,7 +53,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     select: choice => ({ channel_id: choice.id }) },
 }
 
-export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS
+export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps'
 
 /** One connection leaf: connect, then choose the item, then disconnect, all through the endpoints the provider's connection already has. */
 export async function readIntegrationScreen(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogScreenDocument> {
@@ -117,4 +117,48 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   }
   return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: choices.length ? t('which_value_1_is_this_business', { value_1: definition.items?.noun ?? '' }) : '' }, { id: 'disconnect', label: '' }], rows,
     intro: { title: definition.purpose, rows: definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+}
+
+/** Google Maps is per location: a list of locations, each a leaf that connects, re-imports or changes its one place. */
+export async function readGoogleMapsScreen(event: H3Event, slug: string, locationSlug: string | null, search: boolean): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
+  const context = await getDashboardContext(event, { organizationSlug: slug })
+  const { db, organization } = context
+  const definition = integrationDefinition('google-maps', locale)
+  const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
+  const locked = Boolean(definition.entitlement && getPlanEntitlements(effective_plan)[definition.entitlement] !== true)
+  const locations = (await loadConnectionSummary(db, organization.id)).google_maps
+  const base = `/dashboard/${encodeURIComponent(slug)}/integrations/google-maps`
+  const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'] }
+  const facts = (place: typeof locations[number]) => [
+    place.rating === null ? platformText(locale, 'cms_metadata.menu.no_ratings') : `★ ${place.rating} · ${t('value_1_reviews', { value_1: place.review_count ?? 0 })}`, place.address].filter(Boolean).join(' · ')
+  if (!locationSlug) {
+    const shown = locations.filter(place => !locked || place.google_place_id)
+    return { ...shell, title: definition.name, rows: shown.map(place => ({
+      id: place.slug, label: place.title, image: place.image, icon: 'i-lucide-map-pin', to: `${base}/${place.slug}`,
+      document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug) },
+      summary: place.google_place_id ? facts(place) : t('not_connected'), status: place.google_place_id ? 'success' as const : 'neutral' as const })),
+      ...locations.length ? {} : { empty_title: t('add_a_location_first_then_connect_it_to_its_google_maps_place') } }
+  }
+  const place = locations.find(candidate => candidate.slug === locationSlug)
+  if (!place) throw new HTTPError({ statusCode: 404, message: t('location_not_found') })
+  const sync = '/api/integrations/google-places/sync'
+  const mine = { organization_id: organization.id, location_id: place.id }
+  if (!locked && (search || !place.google_place_id)) {
+    return { ...shell, title: place.title, back_to: base, rows: [], place_search: { ...mine, autocomplete_path: '/api/dashboard/google-places/autocomplete', sync_path: sync,
+      label: t('find_this_location_on_google_maps'), description: t('picking_it_connects_it_and_imports_its_address_phone_opening_hours_timezone'), connecting_label: t('connecting_to_google_maps'),
+      failure: t('google_maps_import_failed'), initial: place.title } }
+  }
+  const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: place.last_synced_at.slice(0, 10) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
+  return { ...shell, title: place.title, back_to: base, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [
+    { id: 'place', group: 'place', label: place.title, summary: facts(place), image: place.image, icon: 'i-lucide-map-pin', lines: detail, status: 'success' },
+    ...locked ? [] : [
+      { id: 'reimport', group: 'actions', label: t('re_import_details_from_google_maps'), icon: 'i-lucide-refresh-cw', action: { kind: 'request' as const, label: t('re_import_details_from_google_maps'),
+        requests: [{ path: sync, method: 'POST' as const, body: mine }],
+        confirm: { title: t('re_import_details_from_google_maps_72a07f'), detail: `${place.title}: ${t('address_phone_website_opening_hours_and_timezone')}`, confirm_label: t('replace_with_google_maps_details'), cancel_label: t('cancel') } } },
+      { id: 'different', group: 'actions', label: t('connect_a_different_place'), icon: 'i-lucide-search', to: `${base}/${place.slug}?search=true`,
+        document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug, true) } },
+    ],
+  ] }
 }

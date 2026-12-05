@@ -246,6 +246,9 @@ const catalogScreenSchema = z.object({
       status: z.enum(['active', 'disabled', 'error']), last_error: z.string().nullable() }).passthrough().nullable(),
     connected_through: z.object({ name: z.string(), email: z.string() }).nullable(), cleanup_pending: z.boolean(), coverage: z.object({ members: z.number(), checking: z.number() }).nullable(),
   }).optional(),
+  /** Connect a location to the Google Maps place the host picks: predictions as they type, then the confirmed import. */
+  place_search: z.object({ organization_id: z.string(), location_id: z.string(), autocomplete_path: z.literal('/api/dashboard/google-places/autocomplete'),
+    sync_path: z.literal('/api/integrations/google-places/sync'), label: z.string(), description: z.string(), connecting_label: z.string(), failure: z.string(), initial: z.string() }).optional(),
   notification_control: notificationControlSchema.optional(),
   commit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
@@ -359,4 +362,9 @@ export function platformAccountsEndpoint(slug: string, offset = 0, user?: string
 /** One connection leaf (Facebook, Discord, Google Analytics, Search Console, Google Ads, Meta Ads, YouTube): `account` is the linked account just signed in, `managed` the managed-ads choice. */
 export function integrationScreenEndpoint(slug: string, provider: string, account?: string | null, managed?: boolean) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider, ...account ? { account_id: account } : {}, ...managed ? { managed: 'true' } : {} })
+}
+
+/** Google Maps: the list of locations, or one location's leaf (`search` offers a different place). */
+export function googleMapsScreenEndpoint(slug: string, location?: string | null, search?: boolean) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider: 'google-maps', ...location ? { location } : {}, ...search ? { search: 'true' } : {} })
 }

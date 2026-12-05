@@ -1,5 +1,6 @@
 import { readWebsiteScreen } from '~/server/utils/website-screen'
 import { readBookingLeafScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
+import { readPurchaseScreen } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
 import { readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
 import { readListingScreen } from '~/server/utils/listing-screen'
@@ -99,6 +100,10 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   if (query.view === 'booking') {
     if (typeof query.booking !== 'string' || typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
     return { document: query.leaf === 'detail' ? await readBookingDetailScreen(event, slug, query.booking) : await readBookingLeafScreen(event, slug, query.booking, query.leaf) }
+  }
+  if (query.view === 'purchase') {
+    if (typeof query.booking !== 'string' || typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a purchase screen' })
+    return { document: await readPurchaseScreen(event, slug, query.booking, query.leaf) }
   }
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readBookingAgreementScreen(event, slug, query.booking, query.mode, query.intent) } }
   if (query.view === 'stay_new') return { document: await readStayNewScreen(event, slug, query) }

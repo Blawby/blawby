@@ -48,7 +48,6 @@ export interface DashboardHost {
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf'): Promise<unknown | undefined>
   /** Where this host serves pdf.js, the library that draws a PDF's pages. */
-  pdfjs?: { module_url: string; worker_url: string }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
   pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */

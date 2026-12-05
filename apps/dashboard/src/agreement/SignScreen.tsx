@@ -1,10 +1,12 @@
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps } from '../host'
-import { PdfPages } from './PdfPages'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
 import { Button, Failure, type Ink } from './ui'
+
+// pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
+const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
 
 type Agreement = NonNullable<AgreementScreen['sign']>['agreement']
 const SIGNATURE = { fontFamily: 'Times New Roman', fontStyle: 'italic' } as const
@@ -71,8 +73,8 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
     {error && !dialog ? <View style={{ padding: 12 }}><Failure ink={ink} message={error} dismiss={() => setError('')} label={t('dismiss_error')} /></View> : null}
     <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16, gap: 16 }}>
       {loading ? <View style={{ alignItems: 'center', gap: 12, paddingVertical: 48 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{t('loading_document_review')}</Text></View> : null}
-      <PdfPages source={source} pdfjs={host.pdfjs} onCount={counted} onError={shown}
-        overlay={page => agreement.fields.filter(field => field.page === page).map(stamp)} />
+      <Suspense fallback={null}><PdfPages source={source} onCount={counted} onError={shown}
+        overlay={page => agreement.fields.filter(field => field.page === page).map(stamp)} /></Suspense>
     </ScrollView>
     <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: ink.border }}>
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{adopted ? t('signature_placed_finish') : t('read_pages_then_sign')}</Text>

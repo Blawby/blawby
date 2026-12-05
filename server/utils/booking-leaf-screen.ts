@@ -112,17 +112,9 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
 
   if (leaf === 'refund') {
     const paymentId = getQuery(event).payment
-    const timedRefund = timed
-    const payment = !timedRefund || typeof paymentId !== 'string' ? null : timedRefund.payments?.find(entry => entry.payment.id === paymentId)?.payment
-    if (!payment || !isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
-    const remaining = payment.captured_amount - payment.refunded_amount
-    return form(t('send_a_refund'), [
-      { key: 'amount', label: t('amount_value_1', { value_1: payment.currency }), kind: 'money', value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
-      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'),
-        hint: t('value_1_will_see_this', { value_1: stayGuestFirstName(timedRefund!.guest_name) ?? '' }) },
-    ], { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
-      return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` },
-    { save_label: t('review_refund'), lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(remaining, payment.currency, locale) }) })
+    const payment = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)?.payment
+    if (!payment) throw notFound(t('payment_not_found_on_this_booking'))
+    return refundScreen(locale, slug, back, payment, timed!.guest_name)
   }
 
   // The agreement the booking carries now: its file, who signed and what the viewer can do with it. Preparing one is its own screen.
@@ -318,4 +310,19 @@ export async function readStayNewScreen(event: H3Event, slug: string, query: Rec
     lead: t('sleeps_up_to_value_1_guests_excluding_infants', { value_1: Math.max(...homes.map(home => home.max_guests)) }),
     back_to: `/dashboard/${encodeURIComponent(slug)}`,
   }
+}
+
+/** The form that prepares a refund of one payment; the owner approves it on the next screen. */
+export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, guestName: string | null): CatalogScreenDocument {
+  const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+  if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
+  const org = encodeURIComponent(slug)
+  return { title: t('send_a_refund'), presentation: dashboardPresentation, rows: [], save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
+    lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
+    fields: [
+      { key: 'amount', label: t('amount_value_1', { value_1: payment.currency }), kind: 'money', value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
+      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: t('value_1_will_see_this', { value_1: stayGuestFirstName(guestName) ?? '' }) },
+    ],
+    commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
+      return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }
 }

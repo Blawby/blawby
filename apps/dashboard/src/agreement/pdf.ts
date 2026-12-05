@@ -3,12 +3,8 @@ import type { ReactNode } from 'react'
 /** A PDF to draw: its bytes held on the device, or the private link the server gave for it. */
 export type PdfSource = { bytes: Uint8Array } | { url: string }
 
-/** Where pdf.js is served from, as the host knows it. */
-export interface PdfjsUrls { module_url: string; worker_url: string }
-
 export interface PdfPagesProps {
   source: PdfSource
-  pdfjs?: PdfjsUrls
   /** Draw this page alone; every page otherwise. */
   only?: number
   /** Draws a page larger than it shows, so zooming stays sharp. */

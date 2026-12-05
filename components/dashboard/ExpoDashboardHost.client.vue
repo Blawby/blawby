@@ -10,8 +10,6 @@ import 'maplibre-gl/dist/maplibre-gl.css' // the home setup pin map is MapLibre 
 import { createDashboardRoot } from '@blawby/dashboard/web'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
-import pdfModuleUrl from 'pdfjs-dist/build/pdf.min.mjs?url'
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import ReservationItinerary, { type ReservationItineraryDetails } from '~/components/dashboard/ReservationItinerary.vue'
 import { authClient } from '~/lib/auth-client'
 import { MEMBER_BUSY_SCOPES } from '~/shared/member-scheduling'
@@ -103,7 +101,6 @@ const host: DashboardHost = {
     })
     input.click()
   }),
-  pdfjs: { module_url: pdfModuleUrl, worker_url: pdfWorkerUrl },
   pdf: {
     pick: maxBytes => new Promise((resolve, reject) => {
       const input = document.createElement('input')

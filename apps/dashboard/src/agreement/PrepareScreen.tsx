@@ -1,11 +1,13 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { AgreementPlacedField, AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
-import { PdfPages } from './PdfPages'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
 import { Button, Card, Failure, type Ink } from './ui'
+
+// pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
+const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
 
 type Signer = { key: string; name: string; role: 'guest' | 'host' }
 type Field = AgreementPlacedField & { id: number }
@@ -127,7 +129,7 @@ function Prepare({ host, screen, ink }: Parts) {
     </ScrollView>
     <SignersDialog ink={ink} t={t} open={signersOpen} available={prepare.signers} chosen={signers} close={() => setSignersOpen(false)}
       save={next => { setSigners(next); setFields(current => current.filter(field => next.some(signer => signer.key === field.signer_key))); setSignersOpen(false) }} />
-    {workspace && file ? <Workspace ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} pdfjs={host.pdfjs} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => void send()} fail={fail} /> : null}
+    {workspace && file ? <Workspace ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => void send()} fail={fail} /> : null}
   </>
 }
 
@@ -176,8 +178,8 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
 }
 
 /** Mark where everyone signs: the PDF's page with each signer's signature and date as fields to drag into place. */
-function Workspace({ ink, t, screen, file, pdfjs, signers, fields, setFields, next, sending, error, close, send, fail }: {
-  ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; pdfjs: DashboardProps['host']['pdfjs']; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
+function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sending, error, close, send, fail }: {
+  ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
   next: React.MutableRefObject<number>; sending: boolean; error: string; close(): void; send(): void; fail(cause: unknown): void
 }) {
   const { width } = useWindowDimensions()
@@ -218,9 +220,9 @@ function Workspace({ ink, t, screen, file, pdfjs, signers, fields, setFields, ne
       <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16 }}>
         <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
           <View style={{ width: base * zoom }}>
-            <PdfPages source={source} pdfjs={pdfjs} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
+            <Suspense fallback={null}><PdfPages source={source} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
               overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} ink={ink} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
-                move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} />
+                move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} /></Suspense>
           </View>
         </ScrollView>
       </ScrollView>

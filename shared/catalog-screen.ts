@@ -429,6 +429,11 @@ export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: str
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
 }
 
+/** A purchase the business received (a payment's page): its detail, or one of its small forms. */
+export function purchaseScreenEndpoint(slug: string, paymentId: string, leaf: string, query: Record<string, string> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'purchase', booking: paymentId, leaf, ...query })
+}
+
 /** The form that records a stay the business took itself, for the home and dates the calendar named. */
 export function stayNewEndpoint(slug: string, query: Record<string, unknown>) {
   const scope = Object.fromEntries(['product_id', 'check_in_date', 'check_out_date'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))

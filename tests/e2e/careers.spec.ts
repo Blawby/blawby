@@ -46,7 +46,7 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
     } finally {
       releaseCreateRequest()
     }
-    await dashboard.unroute('**/api/dashboard/career-jobs**')
+    await dashboard.unroute('**/api/dashboard/career-jobs**', { behavior: 'wait' })
     const openJob = async () => {
       await dashboard.goto(`${baseURL}/dashboard/${encodeURIComponent(tenant.slug)}/website/careers`)
       await dashboard.getByRole('link', { name: new RegExp(title) }).click()

@@ -49,7 +49,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   const longDate = { month: 'long', day: 'numeric', year: 'numeric' } as const
   const help = paymentsHelp(locale)
   const withHelp = (doc: Omit<CatalogScreenDocument, 'presentation' | 'fields'> & { fields?: CatalogScreenDocument['fields'] }): CatalogScreenDocument => ({
-    presentation: dashboardPresentation, fields: [], ...doc, rows: [...doc.rows, ...help.rows], groups: [...doc.groups ?? [], { id: 'help', label: help.group.label }] })
+    presentation: dashboardPresentation, fields: [], ...doc, rows: [...doc.rows.map(row => row.group ? row : { ...row, group: 'main' }), ...help.rows], groups: [{ id: 'main', label: '' }, ...doc.groups ?? [], { id: 'help', label: help.group.label }] })
   const monthTitle = (month: string, options: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => formatCalendarDate(`${month}-01`, locale, options)
   const payoutRow = (row: PayoutsView['payouts'][number], group: string): CatalogRow => ({ id: row.id, group, label: date(row.created),
     summary: row.status === 'paid' ? t('cms.sent_arrival_value_1', { value_1: date(row.arrival_date, longDate) }) : `${t(PAYOUT_STATUS[row.status] ?? 'cms.expected')} · ${date(row.arrival_date, longDate)}`,

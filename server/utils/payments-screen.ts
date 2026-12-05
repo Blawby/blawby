@@ -91,7 +91,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
       lead: payout ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
       fields: choices ? [{ key: 'country', label: t('cms.business_country'), hint: t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online'), kind: 'select', value: choices.suggested_country ?? '',
         choices: choices.countries.map(code => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label, locale)) }] : [],
-      rows: [...rows, ...help.rows], groups: [{ id: 'help', label: help.group.label }], ...form }
+      rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...form }
   }
 
   const unpaid = (await readUnpaid(db, { organizationId: organization.id, role: organization.role })).bookings
@@ -106,5 +106,5 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
       summary: t('cms.value_1_value_2_an_overdue_payment', { value_1: unpaid.length, value_2: unpaid.length === 1 ? t('cms.booking_has') : t('cms.bookings_have') }) }] : []),
     { id: 'pricing', label: t('cms.view_pricing_and_fees'), external_url: `${new URL(event.req.url).origin}/pricing`, group: 'help' },
   ]
-  return { title: t('cms.payments'), presentation: dashboardPresentation, fields: [], rows: [...rows, ...help.rows], groups: [{ id: 'help', label: help.group.label }], auto_open: rows[0]?.to }
+  return { title: t('cms.payments'), presentation: dashboardPresentation, fields: [], rows: [...rows.map(row => row.group ? row : { ...row, group: 'main' }), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], auto_open: rows[0]?.to }
 }

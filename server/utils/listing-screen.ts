@@ -33,6 +33,13 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 
 /** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
 export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  return { ...await composeListingScreen(event, slug, productId, screen), airbnb_notice: { title: t('airbnb_didn_t_get_this_change'), locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
+    unlocked: t('airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'), open_label: t('open_on_airbnb'), done_label: t('done') } }
+}
+
+async function composeListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
   const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readOptionsScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
   if (document) return document
   const plan = prepareStayHomeDocument(productId)

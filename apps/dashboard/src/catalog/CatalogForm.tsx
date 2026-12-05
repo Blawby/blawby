@@ -168,7 +168,7 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
@@ -266,9 +266,10 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
           const parent = field.key.split('.').slice(0, -1).join('.')
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
-        await host.request(commit.path, commit.method, body)
+        const response = await host.request(commit.path, commit.method, body)
         await saved()
-        if (commit.return_to) go(commit.return_to, true)
+        const to = commit.return_to
+        if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return
       }
       if (commit.kind === 'save_organization_settings') {

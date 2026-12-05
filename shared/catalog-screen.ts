@@ -237,6 +237,8 @@ const catalogScreenSchema = z.object({
   filters: z.array(z.object({ value: z.string(), label: z.string(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
   filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
+  /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
+  airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),
   lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(), desktop_cancel: z.literal(true).optional(),
   selection: z.literal('single').optional(), selection_label: z.string().optional(), device_control: z.enum(['notifications', 'member_schedule']).optional(),
   location_hours: z.object({

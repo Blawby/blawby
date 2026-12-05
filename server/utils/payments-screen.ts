@@ -1,16 +1,13 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { serverFetch } from 'nitro/app'
-import type { ConnectPayoutMethod } from '~/server/api/dashboard/connect/index.get'
+import { readConnect } from '~/server/utils/connect-payout'
+import { readUnpaid } from '~/server/domain/unpaid'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
-import { roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import type { StripeConnectedAccount } from '~/server/utils/stripe-connect'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { paymentsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 import { connectStatusPresentation, paymentMoney } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
-import type { UnpaidBooking } from '~/shared/unpaid'
 import { formatCalendarDate } from '~/utils/timezone'
 
 export type PaymentsLeaf = 'index' | 'payout-method' | 'surcharge' | 'unpaid'
@@ -32,16 +29,6 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
   }
 }
 
-export async function readDashboardApi<T>(event: H3Event, slug: string, path: string, method: 'GET' | 'POST' = 'GET', params: Record<string, string> = {}): Promise<T> {
-  // A nested request carries the Workers runtime of the one it answers, or the route finds no D1 binding.
-  const request = Object.assign(new Request(new URL(`${path}?${new URLSearchParams({ org: slug, ...params })}`, event.url.origin), { method, headers: event.req.headers }), { runtime: event.req.runtime })
-  const response = await serverFetch(request)
-  if (!response.ok) throw new HTTPError({ statusCode: response.status, statusMessage: `${path} failed`, data: await response.json().catch(() => undefined) })
-  return await response.json() as T
-}
-
-interface Connect { account: StripeConnectedAccount | null; payout: ConnectPayoutMethod | null }
-
 const SCHEDULES: Record<string, string> = {
   daily: 'cms.available_funds_sent_daily', weekly: 'cms.available_funds_sent_weekly', monthly: 'cms.available_funds_sent_monthly',
 }
@@ -50,13 +37,13 @@ const SCHEDULES: Record<string, string> = {
 export async function readPaymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
-  const { organization } = await getDashboardContext(event, { organizationSlug: slug })
   const base = `/dashboard/${encodeURIComponent(slug)}/payments`
   const link = (id: string) => ({ to: `${base}/${id}`, document: { kind: 'catalog_screen' as const, endpoint: paymentsScreenEndpoint(slug, id as PaymentsLeaf) } })
   const org = `?${new URLSearchParams({ org: slug })}`
 
   if (leaf === 'unpaid') {
-    const { bookings } = await readDashboardApi<{ bookings: UnpaidBooking[] }>(event, slug, '/api/dashboard/payments/unpaid')
+    const { db, organization } = await getDashboardContext(event, { organizationSlug: slug })
+    const { bookings } = await readUnpaid(db, { organizationId: organization.id, role: organization.role })
     return { title: t('cms.payments_to_collect'), lead: t('cms.rent_past_its_due_day_stays_that_began_unpaid_and_deposits_or'), presentation: dashboardPresentation, fields: [],
       empty_title: t('cms.no_overdue_payments'), empty_illustration: '/images/empty-states/payments.webp',
       rows: bookings.map(row => ({ id: row.booking_id, label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'credit-card', status: 'error' as const,
@@ -67,13 +54,8 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
         value: paymentMoney(row.owed_minor, row.currency, locale), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })) }
   }
 
-  const canManage = await roleAllows({ ...organization, permissions: { payments: ['integration'] } })
-  let { account, payout } = await readDashboardApi<Connect>(event, slug, '/api/dashboard/connect')
-  // Coming back from Stripe's onboarding, or while it is still reviewing: ask Stripe where the account stands.
-  if (account?.stripe_account_id && account.status !== 'ready' && canManage) {
-    account = (await readDashboardApi<{ account: StripeConnectedAccount }>(event, slug, '/api/dashboard/connect/status', 'POST')).account
-    payout = (await readDashboardApi<Connect>(event, slug, '/api/dashboard/connect')).payout
-  }
+  // Coming back from Stripe's onboarding, or while it is still reviewing, Stripe is asked where the account stands.
+  const { organization, db, can_manage: canManage, account, payout, countries, suggested_country } = await readConnect(event, slug)
 
   if (leaf === 'surcharge') {
     if (account?.status !== 'ready') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
@@ -89,7 +71,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
   if (leaf === 'payout-method') {
     const status = connectStatusPresentation(account?.status, locale)
     const needsCountry = !account?.stripe_account_id
-    const choices = canManage && needsCountry ? await readDashboardApi<{ countries: string[]; suggested_country: string | null }>(event, slug, '/api/dashboard/connect/countries') : null
+    const choices = canManage && needsCountry ? { countries, suggested_country } : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
     if (payout) {
@@ -112,7 +94,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
       rows: [...rows, ...help.rows], groups: [{ id: 'help', label: help.group.label }], ...form }
   }
 
-  const unpaid = (await readDashboardApi<{ bookings: UnpaidBooking[] }>(event, slug, '/api/dashboard/payments/unpaid')).bookings
+  const unpaid = (await readUnpaid(db, { organizationId: organization.id, role: organization.role })).bookings
   const help = paymentsHelp(locale)
   const rows: CatalogRow[] = [
     { id: 'payout-method', label: account ? t('cms.how_you_get_paid') : t('cms.accept_online_payments'), ...link('payout-method'),

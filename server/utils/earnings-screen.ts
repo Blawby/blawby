@@ -2,7 +2,8 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
 import { earningsChart } from '~/server/utils/earnings-chart'
-import { paymentsHelp, readDashboardApi } from '~/server/utils/payments-screen'
+import { paymentsHelp } from '~/server/utils/payments-screen'
+import { readPaymentsView, readRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
 import type { BookingValueReport, EarningsOverview, EarningsPerformance, PayoutDetail, PayoutItem, PayoutsView, TransactionRow, TransactionsScreen } from '~/shared/earnings-display'
@@ -36,8 +37,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const money = (amount: number, currency: string) => paymentMoney(amount, currency.toUpperCase(), locale)
-  const api = <T>(path: string, params: Record<string, string | undefined> = {}, method: 'GET' | 'POST' = 'GET') =>
-    readDashboardApi<T>(event, slug, path, method, Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)))
+  const view = <T>(params: Record<string, string | undefined>) => readPaymentsView(event, Object.fromEntries(Object.entries(params).filter(entry => entry[1] !== undefined))) as Promise<T>
   const base = `/dashboard/${encodeURIComponent(slug)}/earnings`
   const pathFor = (leaf: EarningsLeaf, params: Record<string, string | undefined>) => leaf === 'index' ? '' : leaf === 'payout' ? `/payouts/${encodeURIComponent(params.payout_id!)}` : leaf === 'refund-approval' ? '/refunds/approve' : `/${leaf}`
   const route = (leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) => {
@@ -66,7 +66,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   ]
 
   if (leaf === 'index') {
-    const overview = await api<EarningsOverview>('/api/dashboard/payments', { view: 'overview', month: query(event, 'month') })
+    const overview = await view<EarningsOverview>({ view: 'overview', month: query(event, 'month') })
     const { performance, month, payouts } = overview
     const selected = performance.months.find(row => row.month === month)!
     const rows = payouts?.payouts ?? []
@@ -96,7 +96,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   if (leaf === 'performance') {
     const month = query(event, 'month') ?? monthKey(new Date())
     const year = Number(month.slice(0, 4))
-    const data = await api<EarningsPerformance>('/api/dashboard/payments', { view: 'performance', month, year: String(year), ...(year > 2000 ? { comparison: 'previous_year' } : {}) })
+    const data = await view<EarningsPerformance>({ view: 'performance', month, year: String(year), ...(year > 2000 ? { comparison: 'previous_year' } : {}) })
     const selected = data.months.find(row => row.month === month)
     if (!selected) throw new HTTPError({ statusCode: 502, message: t('cms.earnings_are_missing_for_value_1', { value_1: month }), data: { code: 'EARNINGS_MONTH_MISSING', field: `months.${month}` } })
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
@@ -124,7 +124,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
 
   if (leaf === 'booking-value') {
     const year = Number(query(event, 'year') ?? new Date().getUTCFullYear())
-    const data = await api<BookingValueReport>('/api/dashboard/payments', { view: 'booking_value', year: String(year) })
+    const data = await view<BookingValueReport>({ view: 'booking_value', year: String(year) })
     const current = monthKey(new Date())
     const future = query(event, 'future') === 'true'
     const visible = (row: { month: string }) => future || row.month <= current
@@ -145,7 +145,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   if (leaf === 'payouts') {
     const status = query(event, 'status'), from = query(event, 'arrival_from'), through = query(event, 'arrival_to'), after = query(event, 'after')
     const filters = { ...(status && status !== 'all' ? { status } : {}), ...(from ? { arrival_from: from } : {}), ...(through ? { arrival_to: through } : {}) }
-    const data = await api<PayoutsView>('/api/dashboard/payments', { view: 'payouts', ...filters, after })
+    const data = await view<PayoutsView>({ view: 'payouts', ...filters, after })
     const upcoming = data.payouts.filter(row => row.status === 'pending' || row.status === 'in_transit')
     const sent = data.payouts.filter(row => row.status === 'paid')
     const other = data.payouts.filter(row => row.status === 'failed' || row.status === 'canceled')
@@ -171,7 +171,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   if (leaf === 'payout') {
     const id = query(event, 'payout_id')
     if (!id) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    const detail = await api<PayoutDetail>('/api/dashboard/payments', { view: 'payout', payout_id: id })
+    const detail = await view<PayoutDetail>({ view: 'payout', payout_id: id })
     const when = (item: PayoutItem) => {
       if (!item.starts_at || !item.timezone) return undefined
       const format = (value: string) => formatTimestamp(value, locale, item.timezone!, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -193,7 +193,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   }
 
   if (leaf === 'refunds') {
-    const [refunds, disputes] = await Promise.all([api<{ rows: Refund[] }>('/api/dashboard/payments', { view: 'refunds' }), api<{ rows: Refund[] }>('/api/dashboard/payments', { view: 'disputes' })])
+    const [refunds, disputes] = await Promise.all([view<{ rows: Refund[] }>({ view: 'refunds' }), view<{ rows: Refund[] }>({ view: 'disputes' })])
     const entry = (row: Refund, group: string, words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: money(row.amount, row.currency),
       summary: words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), to: `${base}/transactions/${encodeURIComponent(row.payment_id)}` })
     return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds') }, { id: 'disputes', label: t('cms.disputes') }],
@@ -206,7 +206,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   if (leaf === 'refund-approval') {
     const id = query(event, 'id')
     if (!id) throw new HTTPError({ statusCode: 400, message: t('cms.refund_authorization_id_is_required') })
-    const approval = await api<Approval>('/api/dashboard/payments/authorization', { id })
+    const approval = await readRefundAuthorization(event, id) as Approval
     const [question, button] = APPROVAL[approval.action]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
@@ -221,7 +221,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   const end = through ? new Date(`${through}T00:00:00.000Z`) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) throw new HTTPError({ statusCode: 400, message: t('cms.choose_a_valid_period') })
   end.setUTCDate(end.getUTCDate() + 1)
-  const data = await api<TransactionsScreen>('/api/dashboard/payments', { view: 'transactions', from: start.toISOString(), to: end.toISOString(), location_id: locationId, earnings_type: type, after })
+  const data = await view<TransactionsScreen>({ view: 'transactions', from: start.toISOString(), to: end.toISOString(), location_id: locationId, earnings_type: type, after })
   const filters = { from, through, location_id: locationId, earnings_type: type }
   const when = (row: TransactionRow) => {
     if (!row.starts_at || !row.timezone) return row.title

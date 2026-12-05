@@ -3,11 +3,8 @@ import { getQuery } from 'nitro/h3'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { applicationLocale } from '~/server/utils/localization'
-import { readDashboardApi } from '~/server/utils/payments-screen'
-import { cardBrandLabel, type BillingStatus, type Services } from '~/composables/usePaymentsSettings'
-import type { Plan } from '~/server/utils/billing-plans'
-import type { PaymentMethodRow } from '~/server/utils/billing-customer'
-import type { HomesQuote } from '~/server/utils/billing'
+import { readOrganizationBillingScreen, readOrganizationServices } from '~/server/utils/billing-read'
+import { cardBrandLabel, type Services } from '~/composables/usePaymentsSettings'
 import { billingScreenEndpoint, type BillingLeaf, type CatalogRow, type CatalogScreenDocument, type CatalogScreenAction } from '~/shared/catalog-screen'
 import { BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, formatPlanPrice, formatPlanRecurring, isNewSalePlan, services as servicesRegistry, type billingServiceScreen } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -18,7 +15,6 @@ import { formatTimestamp } from '~/utils/timezone'
 
 export const BILLING_LEAVES: readonly BillingLeaf[] = ['index', 'upgrade', 'change', 'strategy', 'managed-ads']
 
-interface Screen { billing: BillingStatus; plans: Plan[]; homes: HomesQuote; services: Services; payment_methods: PaymentMethodRow[]; owner_name: string }
 interface ServicesScreen { services: Services; can_update: boolean; screen: ReturnType<typeof billingServiceScreen> }
 
 const TRIAL_WITHOUT_CARD = {
@@ -46,9 +42,7 @@ const NEXT: Record<string, [string, string]> = {
 export async function readBillingScreen(event: H3Event, slug: string, leaf: BillingLeaf): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
-  const context = await getDashboardContext(event, { organizationSlug: slug })
-  const { organization } = context
-  const { billing, plans, homes, services, payment_methods: methods, owner_name: owner } = await readDashboardApi<Screen>(event, slug, '/api/billing/status', 'GET', { view: 'screen', organization_id: organization.id })
+  const { screen: { billing, plans, homes, services, payment_methods: methods, owner_name: owner } } = await readOrganizationBillingScreen(event, { slug })
   const canUpdate = billing.can_update
   const base = `/dashboard/${encodeURIComponent(slug)}/billing`
   const link = (path: string, params: Record<string, string> = {}) => {
@@ -99,7 +93,7 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
 
   if (leaf === 'strategy' || leaf === 'managed-ads') {
     const key = leaf === 'strategy' ? 'strategy' : 'managed_ads'
-    const state = await readDashboardApi<ServicesScreen>(event, slug, '/api/dashboard/services', 'GET', { requirements: key, view: 'screen' })
+    const state = await readOrganizationServices(event, slug, key, true) as ServicesScreen
     const registry = servicesRegistry(locale)[key]
     const shown = offer(key, locale)
     const on = Boolean(state.services[key])
@@ -156,7 +150,7 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
       value: key === 'managed_ads' ? registry.managed_ads.price : services.strategy ? formatPlanRecurring(services.strategy.amount, services.strategy.currency) : monthly(SERVICE_PRICES.strategy.monthly),
       ...(services[key] ? { badge: { label: t('cms.on'), tone: 'success' as const } } : {}), ...link(id) }
   })
-  const { features } = await readDashboardWorkspaceAccess(event, context)
+  const { features } = await readDashboardWorkspaceAccess(event, await getDashboardContext(event, { organizationSlug: slug }))
   const homesRow = homes && features.includes('stays') ? (() => {
     const counted = `${t('cms.value_1_live', { value_1: homes.homes.used })} · ${t(homes.homes.drafts === 1 ? 'cms.value_1_draft' : 'cms.value_1_drafts', { value_1: homes.homes.drafts })}`
     const summary = homes.homes.limit !== null ? `${counted} · ${t('cms.this_plan_includes_value_1', { value_1: homes.homes.limit })}`

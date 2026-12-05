@@ -1,11 +1,7 @@
 'use dom'
 import { useEffect, useRef } from 'react'
 import type { DOMProps } from 'expo/dom'
-import { getDocument, type PDFDocumentLoadingTask, type RenderTask } from 'pdfjs-dist'
-import { WorkerMessageHandler } from 'pdfjs-dist/build/pdf.worker.min.mjs'
-
-// The worker runs on the main thread: a worker file's address is a bundler detail that differs between hosts.
-;(globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = { WorkerMessageHandler }
+import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist'
 
 /**
  * One page of a PDF drawn by pdf.js. An Expo DOM component: the same code runs in the page on web and inside a web view on iOS and Android,
@@ -34,7 +30,8 @@ export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }
           if (!response.ok) throw new Error(`The document could not be opened (${response.status}).`)
           data = new Uint8Array(await response.arrayBuffer())
         }
-        loading = getDocument({ data })
+        // pdf.js is evaluated when a page is first drawn, not when the bundle loads: the Worker reads this bundle too and its startup budget cannot carry it.
+        loading = (await import('./pdfjs')).getDocument({ data })
         const document = await loading.promise
         const current = await document.getPage(page)
         if (!live || !canvas.current) return

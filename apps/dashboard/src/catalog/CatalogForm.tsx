@@ -6,15 +6,19 @@ import { paletteContrast, type SitePalette } from '../../../../shared/site-palet
 import { message, type CatalogInk } from './ink'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 
+/** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
   const keys = path.split('.')
   const last = keys.pop()!
-  let node = target
-  for (const key of keys) node = (isRecord(node[key]) ? node[key] : node[key] = {}) as Record<string, unknown>
+  let node = target as Record<string, unknown>
+  keys.forEach((key, at) => {
+    const next = keys[at + 1] ?? last
+    node = (typeof node[key] === 'object' && node[key] !== null ? node[key] : node[key] = /^\d+$/.test(next) ? [] : {}) as Record<string, unknown>
+  })
   node[last] = value
 }
 function getPath(source: Record<string, unknown>, path: string): unknown {
-  return path.split('.').reduce<unknown>((node, key) => isRecord(node) ? node[key] : undefined, source)
+  return path.split('.').reduce<unknown>((node, key) => typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined, source)
 }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 /** Key order differs between what was sent and what the server stores; colors differ in hex case. */
@@ -100,7 +104,7 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void }) {
-  const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' ? doc.commit : undefined
+  const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
@@ -177,6 +181,19 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
       })
+      if (commit.kind === 'submit_request') {
+        const body: Record<string, unknown> = {}
+        const optioned = new Set(baseline.fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
+        for (const field of sent) if (!optioned.has(field.key)) setPath(body, field.key, field.value)
+        // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
+        for (const field of baseline.fields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
+          const parent = field.key.split('.').slice(0, -1).join('.')
+          for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
+        }
+        await host.request(commit.path, commit.method, body)
+        await saved()
+        return
+      }
       if (commit.kind === 'save_organization_settings') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         for (const field of sent) setPath(body, field.key, field.value)

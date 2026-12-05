@@ -1,6 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
+import { listRedirects } from '~/server/utils/content/redirects'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { prepareSettingsPayload } from '~/server/utils/organization-settings'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -21,10 +23,13 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const env = cloudflareEnv(event)
   const plan = prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
   const pagePlan = screen === 'brand/navigation' ? prepareTenantPages({ sql: BATCH_VIEWER.organization }) : undefined
-  const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...pagePlan?.queries ?? []])
+  const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
+  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? []]
+  const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...extra])
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
   const settings = plan.read(rows.slice(0, plan.queries.length))
   const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
+  const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
@@ -44,6 +49,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
     return { title, presentation: dashboardPresentation, rows: [], fields: [], back_to: back, media_edit: { organization_id: settings.id, path: '/api/dashboard/settings', settings_slot: slot,
       asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, preview_alt: title, title, upload_label: upload, remove_label: t('remove_photo') } }
   }
+  const preferences = `${website}/preferences`
   const announcementPath = `${brand}/announcement`
 
   const link = (id: string, label: string, to: string, summary?: string | null, icon?: string, group?: string): CatalogRow =>
@@ -120,6 +126,43 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
       }
       return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: '/api/dashboard/settings', labels,
         logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
+    }
+    case 'preferences/redirects': {
+      const redirects = await listRedirects(db, settings.id)
+      const type = (behavior: string, status: number) => t(behavior === 'gone' ? '410_gone' : `${status}_${status === 301 || status === 308 ? 'permanent' : 'temporary'}`)
+      const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/redirects`
+      const redirecting = ['301', '302', '307', '308']
+      return { ...form(t('redirects'), preferences, [
+        text('redirects.0.from_path', t('from'), '', { placeholder: t('old_page') }),
+        field('redirects.0.type', t('type'), '301', 'select', { choices: [...redirecting.map(code => ({ value: code, label: type('redirect', Number(code)), body: { status_code: Number(code) } })), { value: 'gone', label: t('410_gone'), body: { behavior: 'gone' } }] }),
+        text('redirects.0.to_path', t('to'), '', { placeholder: t('new_page'), visible_when: [{ field: 'redirects.0.type', values: redirecting }] }),
+      ], { save_label: t('add_redirect'), cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' }, empty_title: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }),
+      rows: redirects.map(row => ({ id: row.id, label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
+        value_detail: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.created_at)),
+        action: { kind: 'request' as const, label: t('delete_redirect'), path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const,
+          confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }
+    }
+    case 'preferences/localization': {
+      const state = languages!
+      const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/locales`
+      const source = state.languages.find(language => language.is_source)
+      const labelOf = new Map(state.languages.map(language => [language.locale, language.label]))
+      const tasks = (state.progress ?? []).flatMap(progress => progress.opportunities.filter(item => item.total - item.completed > 0).map(item => ({ id: `${progress.locale}-${item.id}`, label: item.label, language: labelOf.get(progress.locale) ?? progress.locale, left: item.total - item.completed, to: item.path })))
+      const groups = [...tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: tasks.length, value_2: t(tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'languages', label: t('languages') }, { id: 'add', label: t('add_a_language') }]
+      const available = state.available_catalogs.filter(catalog => !labelOf.has(catalog.locale))
+      return { title: t('languages'), presentation: dashboardPresentation, fields: [], back_to: preferences, groups,
+        rows: [
+          ...tasks.map(task => ({ id: `task-${task.id}`, label: task.label, summary: task.language, value_detail: String(task.left), to: task.to, group: 'tasks' })),
+          ...source ? [{ id: `language-${source.locale}`, label: platformText(locale, 'cms.value_1_default', { value_1: source.label }), group: 'languages' }] : [],
+          ...state.languages.filter(language => !language.is_source).map(language => language.status === 'disabled'
+            ? { id: `language-${language.locale}`, label: language.label, badge: { label: t('draft'), tone: 'neutral' as const }, value_detail: t('publish'), group: 'languages',
+              action: { kind: 'request' as const, label: t('publish'), path: `${base}/${encodeURIComponent(language.locale)}/publish`, method: 'POST' as const } }
+            : { id: `language-${language.locale}`, label: language.label, badge: { label: t('published'), tone: 'success' as const }, value_detail: t('hide'), group: 'languages',
+              action: { kind: 'request' as const, label: t('hide_language'), path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const,
+                confirm: { title: platformText(locale, 'cms.hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }),
+          ...available.map(catalog => ({ id: `add-${catalog.locale}`, label: catalog.label, value_detail: t('add_a_language'), group: 'add',
+            action: { kind: 'request' as const, label: t('add_a_language'), path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const } })),
+        ] }
     }
     case 'brand/font': return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'radio',
       { choices: organizationFontOptions(locale).filter(option => settings.font_choices.some(choice => choice.value === option.value)).map(option => ({ value: option.value, label: option.label })) })])

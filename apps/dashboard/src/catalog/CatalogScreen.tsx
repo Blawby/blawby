@@ -106,6 +106,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         if (!product || product.id !== action.product_id || !Array.isArray(product.locations) || !product.locations.every(entry => isRecord(entry) && entry.location_id !== action.location_id)) throw new Error('The location could not be verified as removed.')
         host.changed?.()
         await host.openRoute({ to: action.return_to, presentation: 'page', replace: true })
+      } else if (action.kind === 'request') {
+        if (action.confirm && !await asking.confirm({ title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label })) return
+        await host.request(action.path, action.method)
+        await saved()
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }

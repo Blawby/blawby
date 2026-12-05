@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="location-sharing" :endpoint="screen.endpoint" @saved="screen.saved()" />
+  <CatalogScreenPage id="location-sharing" :endpoint="screen.endpoint" />
 </template>
 
 <script setup lang="ts">

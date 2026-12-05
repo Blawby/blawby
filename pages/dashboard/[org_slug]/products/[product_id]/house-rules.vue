@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage :index="Boolean(level.child.value)" id="product-house-rules" :endpoint="screen.endpoint" @saved="screen.saved()" />
+  <CatalogScreenPage :index="Boolean(level.child.value)" id="product-house-rules" :endpoint="screen.endpoint" />
 </template>
 
 <script setup lang="ts">

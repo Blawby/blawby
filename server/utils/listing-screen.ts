@@ -113,7 +113,7 @@ async function composeListingScreen(event: H3Event, slug: string, productId: str
         { value: 'general', label: t('show_general_location') },
         { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }])
     }
-    case 'price': {
+    case 'price/nightly': {
       if (!isCurrencyCode(home.currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(home.currency)
       const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
@@ -388,13 +388,12 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
   return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
 }
 
-/** What a product's variants sell for: an index of its prices and one leaf per price, saved through the one product operation. A stay with one price is a stay home screen. */
+/** What a product's variants sell for: an index of its prices and one leaf per price, saved through the one product operation.  */
 async function readPriceScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
   if (screen !== 'price' && !screen.startsWith('price/amounts/')) return null
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
-  if (product.kind === 'stay' && product.variants.length === 1 && screen === 'price') return null
   const currency = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization.default_currency
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
   const digits = currencyFractionDigits(currency)

@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="product-accessibility-feature" :endpoint="screen.endpoint" @saved="screen.saved()" />
+  <CatalogScreenPage id="product-accessibility-feature" :endpoint="screen.endpoint" />
 </template>
 
 <script setup lang="ts">

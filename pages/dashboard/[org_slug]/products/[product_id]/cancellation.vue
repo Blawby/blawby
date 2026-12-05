@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage index id="product-cancellation" :endpoint="screen.endpoint" @saved="screen.saved()" />
+  <CatalogScreenPage index id="product-cancellation" :endpoint="screen.endpoint" />
 </template>
 
 <script setup lang="ts">

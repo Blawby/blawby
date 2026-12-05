@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage :id="`booking-${route.params.concern}`" :endpoint="screen.endpoint" @saved="screen.saved()" />
+  <CatalogScreenPage :id="`booking-${route.params.concern}`" :endpoint="screen.endpoint" />
 </template>
 
 <script setup lang="ts">

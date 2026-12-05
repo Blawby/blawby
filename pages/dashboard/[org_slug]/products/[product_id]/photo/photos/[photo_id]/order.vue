@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="product-photo-order" :endpoint="screen.endpoint" @saved="screen.saved()" />
+  <CatalogScreenPage id="product-photo-order" :endpoint="screen.endpoint" />
 </template>
 
 <script setup lang="ts">

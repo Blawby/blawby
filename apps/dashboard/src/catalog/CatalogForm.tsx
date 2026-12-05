@@ -4,6 +4,7 @@ import type { CatalogField, CatalogScreenDocument } from '../../../../shared/cat
 import type { DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
+import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 
 /** A dotted path into a request body: a numeric step is an array index. */
@@ -207,6 +208,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       return field.disabled || (field.optional || values.length > 0) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
     }
     if (field.kind === 'palette') { try { const value = JSON.parse(text) as Record<string, Record<string, string>>; return field.palette!.modes.every(mode => field.palette!.roles.every(entry => HEX.test(value[mode]?.[entry.role] ?? ''))) } catch { return false } }
+    if (field.kind === 'options') return text !== 'invalid'
     if (field.kind === 'navigation') return navigationValid(text)
     if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (field.min === undefined || Number(text) >= field.min) && (field.max === undefined || Number(text) <= field.max)
     if (field.kind === 'time') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || /^([01]\d|2[0-3]):[0-5]\d$/.test(text.trim())
@@ -245,7 +247,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         }
         const text = draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
-        if (field.kind === 'palette') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
+        if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value ? minorAmount(value, field.minor_digits ?? 2) : null) : !value && field.empty_as_null ? null : value }
@@ -253,7 +255,11 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       if (commit.kind === 'submit_request') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         const optioned = new Set(baseline.fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
-        for (const field of sent) if (!optioned.has(field.key)) setPath(body, field.key, field.value)
+        for (const field of sent) {
+          // An options field is the product save itself: its parts sit at the body's top level.
+          if (baseline.fields.find(entry => entry.key === field.key)?.kind === 'options') Object.assign(body, field.value)
+          else if (!optioned.has(field.key)) setPath(body, field.key, field.value)
+        }
         // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
         for (const field of baseline.fields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
           const parent = field.key.split('.').slice(0, -1).join('.')
@@ -323,6 +329,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
+        : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />

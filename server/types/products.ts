@@ -263,6 +263,8 @@ export type UpdateProductInput = Partial<Omit<CreateProductInput, 'source' | 'va
     /** The complete replacement question list, sent with the revision it replaces. */
     questions?: unknown; expected_questions_revision?: string }
   variants?: ProductVariantPatchInput[]
+  /** Stock counts for variants, by their option values, at one location, written in the same batch as the product. */
+  stock?: { location_id: string; levels: Array<{ option_values: string[]; available: number }> }
   /** Merge preserves unmentioned variants. Replace removes variants omitted from the supplied list. */
   variants_mode?: 'merge' | 'replace'
 } & ({

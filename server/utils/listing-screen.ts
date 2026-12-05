@@ -12,6 +12,7 @@ import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { readBookingScreen } from '~/server/utils/booking-screen'
 import { readAgreementScreen } from '~/server/utils/agreement-screen'
 import { readPhotoScreen } from '~/server/utils/photo-screen'
+import { readOptionsScreen } from '~/server/utils/options-screen'
 import { readTeamScreen } from '~/server/utils/team-screen'
 import { readTurnoverScreen } from '~/server/utils/turnover-screen'
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
@@ -31,7 +32,7 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 
 /** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
 export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
+  const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readOptionsScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
   if (document) return document
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)

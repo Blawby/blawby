@@ -42,11 +42,10 @@ export async function readInventoryLevels(db: DbClient, organizationId: string, 
     WHERE l.organization_id = ? AND v.product_id = ? ORDER BY v.sort_order, l.location_id`, [organizationId, productId])
 }
 
-/** Sets stock counts (Shopify's "set" adjustment) for variants of one product at locations offering it. */
-export async function setInventoryLevels(db: DbClient, input: { organizationId: string; productId: string; actorId: string
-  levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): Promise<InventoryLevel[]> {
+/** The writes that set stock counts (Shopify's "set" adjustment) for variants of one product at locations offering it; a product save can carry them in its own batch. */
+export function inventoryLevelQueries(input: { organizationId: string; productId: string; actorId: string; now: string
+  levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): BatchQuery[] {
   if (!Array.isArray(input.levels) || input.levels.length === 0 || input.levels.length > 300) fail(400, 'VALIDATION_ERROR', 'levels must list 1–300 stock counts', 'levels')
-  const now = new Date().toISOString()
   const queries: BatchQuery[] = []
   for (const [index, level] of input.levels.entries()) {
     if (typeof level?.product_variant_id !== 'string' || typeof level.location_id !== 'string' || !Number.isSafeInteger(level.available) || level.available < -100_000 || level.available > 1_000_000) {
@@ -57,9 +56,15 @@ export async function setInventoryLevels(db: DbClient, input: { organizationId: 
         WHERE v.organization_id = ? AND v.id = ? AND p.id = ? AND p.kind = 'item')`, params: [level.location_id, input.organizationId, level.product_variant_id, input.productId] }))
     queries.push({ query: `INSERT INTO inventory_levels (organization_id, product_variant_id, location_id, available, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT (product_variant_id, location_id) DO UPDATE SET available = excluded.available, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-      params: [input.organizationId, level.product_variant_id, level.location_id, level.available, now, input.actorId] })
+      params: [input.organizationId, level.product_variant_id, level.location_id, level.available, input.now, input.actorId] })
   }
-  try { await executeBatch(db, queries, { operation: 'Set stock' }) }
+  return queries
+}
+
+/** Sets stock counts for variants of one product at locations offering it. */
+export async function setInventoryLevels(db: DbClient, input: { organizationId: string; productId: string; actorId: string
+  levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): Promise<InventoryLevel[]> {
+  try { await executeBatch(db, inventoryLevelQueries({ ...input, now: new Date().toISOString() }), { operation: 'Set stock' }) }
   catch (error) {
     if (error instanceof Error && /BOOKING_WRITE_REFUSED/.test(error.message)) fail(409, 'INVENTORY_TARGET_INVALID', 'Stock is counted for a physical item\'s variants at locations that offer it')
     throw error

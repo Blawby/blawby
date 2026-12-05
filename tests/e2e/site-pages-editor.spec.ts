@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test'
+import { loginAs } from './helpers/auth'
+import { mcpData, mcpRequest } from './helpers/mcp'
+import { seededTenant } from './seed/manifest'
+
+test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, request, baseURL }) => {
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
+  await loginAs(request, baseURL!, 'user-e2e-ncls-owner')
+  const tenant = seededTenant('legal')
+  const title = `E2E page ${crypto.randomUUID().slice(0, 8)}`
+  const call = async (toolName: string, args: Record<string, unknown>) => {
+    const response = await mcpRequest(request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: tenant.organizationId, ...args } })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
+  type SavedPage = { id: string; title: string; updated_at: string; blocks: Array<{ id: string; type: string; data: { title?: string; items?: Array<{ title: string; description?: string }> } }> }
+  let pageId = ''
+  try {
+    await page.goto(`/dashboard/${tenant.slug}/website/pages/new`)
+    await page.getByLabel('Title', { exact: true }).fill(title)
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(page).toHaveURL(/\/website\/pages\/[0-9a-f-]{36}$/)
+    pageId = new URL(page.url()).pathname.split('/').at(-1)!
+
+    await page.getByRole('link', { name: /^Questions & answers/ }).click()
+    await page.getByLabel('Title', { exact: true }).fill('E2E questions')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page).toHaveURL(/\/sections\/[0-9a-f-]{36}$/)
+    const section = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks
+    expect(section).toHaveLength(1)
+    expect(section[0]).toMatchObject({ type: 'faq', data: { title: 'E2E questions' } })
+
+    await page.getByRole('link', { name: /^Add an item/ }).click()
+    await page.getByLabel('Question', { exact: true }).fill('Do you offer evening consultations?')
+    await page.getByLabel('Answer', { exact: true }).fill('Yes, by appointment.')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page).toHaveURL(/\/sections\/[0-9a-f-]{36}$/)
+    const withItem = mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks[0]!
+    expect(withItem.data.items).toEqual([{ title: 'Do you offer evening consultations?', description: 'Yes, by appointment.' }])
+
+    await page.getByRole('button', { name: /^Remove/ }).click()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
+    expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
+  } finally {
+    if (pageId) await call('delete_site_page', { variant_id: pageId, updated_at: mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.updated_at })
+  }
+})

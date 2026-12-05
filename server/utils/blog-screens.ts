@@ -2,7 +2,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
-import { blockFields, type EditorBlock } from '~/server/utils/block-fields'
+import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
@@ -100,6 +100,7 @@ export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' 
   const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
 
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
+  const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type).has(slot))
   const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
     choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
     move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
@@ -171,6 +172,6 @@ export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' 
     rows: [...blocks.flatMap((_, index) => blockRows(index)), ...addRows, ...publishRows],
     save_label: post ? t('save') : t('save_draft'),
     commit: post
-      ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at, collection, content_blocks: blocks } }
-      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: `${base}/{id}`, base: { collection, content_blocks: blocks } } }
+      ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
+      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: `${base}/{id}`, base: { collection, content_blocks: blocks.map(own) } } }
 }

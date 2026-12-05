@@ -864,7 +864,8 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
     if (data.limit === undefined) data = { ...data, limit: SOCIAL_POSTS_BLOCK_DEFAULT }
     // An empty location choice is the organization-wide feed; so is an empty button.
     if (data.location_id === '') { const { location_id: _none, ...rest } = data; data = rest }
-    if (data.call_to_action === null) { const { call_to_action: _none, ...rest } = data; data = rest }
+    if (data.call_to_action === null || data.call_to_action && typeof data.call_to_action === 'object' && !Array.isArray(data.call_to_action)
+      && Object.values(data.call_to_action).every(part => typeof part === 'string' && !part.trim())) { const { call_to_action: _none, ...rest } = data; data = rest }
     const unknown = Object.keys(data).find(key => !['title', 'description', 'limit', 'location_id', 'call_to_action'].includes(key))
     if (unknown) throw new Error(`social_posts.${unknown} is not stored; the posts are read from the organization's feed.`)
     if (!Number.isInteger(data.limit) || (data.limit as number) < 1 || (data.limit as number) > SOCIAL_POSTS_BLOCK_MAX) {

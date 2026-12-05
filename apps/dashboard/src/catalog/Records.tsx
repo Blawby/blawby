@@ -33,7 +33,8 @@ const blank = (field: CatalogField): RecordRow => Object.fromEntries(field.recor
 const empty = (field: CatalogField, row: RecordRow) => field.records!.columns.every(column => column.kind === 'flag' || !(row[column.key] ?? '').trim())
 
 /** The rows a save sends: a row with every column empty is dropped, the row's `id` kept, and `null` for an empty optional column. */
-export function recordsValue(field: CatalogField, text: string): Array<Record<string, unknown>> {
+export function recordsValue(field: CatalogField, text: string): Array<Record<string, unknown> | unknown[]> {
+  if (field.records!.as_arrays) return parse(text).filter(row => !empty(field, row)).map(row => field.records!.columns.map(column => columnValue(column, row[column.key] ?? '')))
   return parse(text).filter(row => !empty(field, row)).map(row => ({
     ...(row.id ? { id: row.id } : {}),
     ...Object.fromEntries(field.records!.columns.map(column => [column.key, columnValue(column, row[column.key] ?? '')])),

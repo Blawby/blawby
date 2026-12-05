@@ -25,7 +25,7 @@ import { BUSINESS_CURRENCY_FIXED, businessCurrencyFixed, type CloudflareEnv } fr
 import { prepareFormQuestionsWrite, readFormQuestions } from '~/server/domain/form-questions'
 import { formQuestionsRevision, parseStoredFormQuestions, type FormQuestion } from '~/shared/form-questions'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { pageTasks, prepareTenantPages } from '~/server/utils/content/pages'
+import { prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
 import { recentPostCardsQuery } from '~/server/utils/post-management'
 import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
@@ -157,7 +157,7 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
       }
       return {
         success: true, settings: saved,
-        pages: pageRows, tasks: pageTasks(pageRows),
+        pages: pageRows,
         source_locale,
         articles, posts, newsletter,
         content_editors: websiteContentEditors.map(({ id, label, route }) => ({

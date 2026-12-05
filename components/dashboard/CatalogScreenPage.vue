@@ -10,7 +10,7 @@
     <CatalogPreviewDialog v-if="preview && endpoint" :endpoint="endpoint" />
     <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
       :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path"
-      :load-values="screen.localization.resource_type === 'product' ? productLocalization.load : undefined" :save-values="screen.localization.resource_type === 'product' ? productLocalization.save : undefined" />
+      :load-values="localizer?.load" :save-values="localizer?.save" />
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
     <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
@@ -21,7 +21,7 @@
     <WebsiteLogoEditor v-if="screen?.logo_edit" :edit="screen.logo_edit" @saved="changed" />
     <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
       :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path"
-      :load-values="screen.localization.resource_type === 'product' ? productLocalization.load : undefined" :save-values="screen.localization.resource_type === 'product' ? productLocalization.save : undefined" />
+      :load-values="localizer?.load" :save-values="localizer?.save" />
   </DashboardLeafPanel>
 </template>
 
@@ -44,6 +44,8 @@ const screen = ref<CatalogHead>()
 const panel = useTemplateRef('panel')
 const mediaFailure = ref('')
 const productLocalization = useProductLocalization(() => screen.value?.localization)
+const pageLocalization = usePageLocalization(() => screen.value?.localization)
+const localizer = computed(() => screen.value?.localization?.page ? pageLocalization : screen.value?.localization?.resource_type === 'product' ? productLocalization : undefined)
 // Every catalog screen on the page re-reads once one of them saves.
 const revision = useState('catalog-screen-revision', () => 0)
 const documentPath = computed(() => props.endpoint ?? '/api/account/screen?' + new URLSearchParams({

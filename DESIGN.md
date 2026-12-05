@@ -340,8 +340,8 @@ starts unpublished, with no price or booking. A bound page is public exactly
 while its Product is published.
 
 Page presentation (hero captures, image focus, story layouts, feature columns)
-belongs to the blocks declared in `utils/tenant-page-blocks.ts` and rendered by
-`TenantPageFieldControl` under Pages → page → section. A hero's product image
+belongs to the blocks declared in `utils/tenant-page-blocks.ts`; the Pages
+section screen draws each field the registry declares (`server/utils/block-fields.ts`). A hero's product image
 uses its own `featured` placement, separate from its background `media`. Crops
 change presentation only and keep the original upload.
 
@@ -401,7 +401,7 @@ The theme in `app.config.ts` and the two shells carry sizes, radii and widths;
 pages state only the control.
 
 **Headers.** The panel navbar carries Back, the title and list actions (Edit,
-Add, Manage). `DashboardListEditor` and `DashboardGridEditor` teleport their
+Add, Manage). `DashboardGridEditor` teleports its
 controls there via `dashboardPanelActionsKey`; a page never draws a second
 header. A tab root opens on a large title with actions on the same row. A
 pushed level centres a 16px semibold title between the round Back button and
@@ -618,7 +618,7 @@ name, description and amount on one screen. Context supplied by the entrance
 An empty lodging Catalog offers manual creation and Airbnb import side by side.
 
 Optional facts do not block a draft; publishing names what is missing. A task
-that truly needs steps uses `useCreateWalk`. Opening never persists an empty
+that truly needs steps is a form in steps. Opening never persists an empty
 record: the draft lives in `useState` with its idempotency key until Save draft,
 Create or Publish. A retry after failure creates nothing new and keeps the
 author's input.
@@ -646,10 +646,6 @@ Never introduce sequential API waterfalls or per-field endpoints:
   `useDashboardInvalidations`.
 
 ## Editing states
-
-`DashboardListEditor` has three states. Browse: each row is a link to the
-record's URL. Edit: the same rows with controls, and nothing navigates. Select
-(`selectable`): checkboxes, with the count and actions in the header.
 
 `DashboardGridEditor` handles media. `DashboardListItemDialog` is one leaf: a
 sheet on mobile, a dialog above. Leaf size still applies to sheets and

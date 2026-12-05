@@ -1,29 +1,13 @@
 <template>
-  <DashboardIndexPanel id="organization-pages" :title="$t('cms.pages')">
-    <template #right>
-      <UButton
-        icon="i-lucide-plus"
-        color="neutral"
-        variant="soft"
-        square
-        :aria-label="$t('cms.add_a_page')"
-        :to="newPagePath"
-      />
-    </template>
-    <TenantPageList />
-  </DashboardIndexPanel>
+  <CatalogScreenPage id="organization-pages" index :endpoint="contentScreenEndpoint(slug, 'pages')" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import TenantPageList from '~/components/dashboard/TenantPageList.vue'
-const { t } = useI18n()
-
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { contentScreenEndpoint } from '~/shared/catalog-screen'
 
 definePageMeta({ layout: 'dashboard' })
-
-useSeoMeta({ title: () => t('cms.pages_blawby_dashboard'), robots: 'noindex, nofollow' })
-
-const level = useRouteLevel()
-const newPagePath = computed(() => `${level.path.value}/new`)
+useSeoMeta({ robots: 'noindex, nofollow' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
 </script>

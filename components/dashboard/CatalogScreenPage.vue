@@ -1,9 +1,14 @@
 <template>
   <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :create="screen?.create_open" :column="column ?? 'reading'">
     <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
+    <template v-if="screen?.header_action?.to" #right>
+      <UButton :icon="screen.header_action.icon" color="neutral" variant="soft" square :aria-label="screen.header_action.label" :to="screen.header_action.to" />
+    </template>
     <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
     <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
     <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
+    <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
+      :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path" />
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
     <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
@@ -12,7 +17,7 @@
       :preview-alt="screen.media_edit.preview_alt" :title="screen.media_edit.title" :empty-label="screen.media_edit.upload_label" :change-label="screen.media_edit.upload_label"
       :remove-label="screen.media_edit.remove_label" @update:model-value="saveMedia" />
     <WebsiteLogoEditor v-if="screen?.logo_edit" :edit="screen.logo_edit" @saved="changed" />
-    <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type"
+    <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
       :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path" />
   </DashboardLeafPanel>
 </template>

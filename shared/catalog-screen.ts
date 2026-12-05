@@ -119,7 +119,7 @@ const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
   kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order', 'palette', 'navigation']),
-  choices: z.array(z.object({ value: z.string(), label: z.string(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
+  choices: z.array(z.object({ value: z.string(), label: z.string(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
   values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
@@ -251,7 +251,7 @@ const catalogScreenSchema = z.object({
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. */
-    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.literal('POST'), base: z.record(z.string(), z.unknown()).optional() }),
+    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT']), base: z.record(z.string(), z.unknown()).optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
@@ -275,8 +275,10 @@ const catalogScreenSchema = z.object({
     labels: z.record(z.string(), z.string()),
   }).optional(),
   localization: z.object({
-    organization_id: z.string(), resource_type: z.enum(['collection', 'product']), resource_id: z.string(), resource_label: z.string(),
-    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.string().nullable() })), settings_path: z.string(),
+    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization']), resource_id: z.string(), resource_label: z.string(),
+    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.string().nullable(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
+    /** Opened by a row of the list this document shows rather than by a button of its own. */
+    row_trigger: z.boolean().optional(),
   }).optional(),
   allow_unchanged: z.boolean().optional(),
   empty_group: z.string().optional(), empty_title: z.string().optional(), empty_illustration: z.string().optional(),

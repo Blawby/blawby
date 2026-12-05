@@ -21,7 +21,7 @@ export function useConfirm(ink: CatalogInk | undefined) {
         <Text style={{ color: ink.secondary }}>{ask.description}</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
           <Pressable accessibilityRole="button" onPress={() => close(false)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{ask.cancelLabel}</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => close(true)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.accent }}><Text style={{ color: ink.background }}>{ask.confirmLabel}</Text></Pressable>
+          <Pressable testID="catalog-confirm" accessibilityRole="button" onPress={() => close(true)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.accent }}><Text style={{ color: ink.background }}>{ask.confirmLabel}</Text></Pressable>
         </View>
       </View>
     </View> : <View />}

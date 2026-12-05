@@ -1,8 +1,5 @@
 <template>
-  <!-- The settings provider holds what the leaves still on Vue read; the list is the screen. -->
-  <OrganizationSettingsPage surface="preferences">
-    <CatalogScreenPage id="organization-preferences" index :endpoint="screen.endpoint" :org-slug="screen.slug" @saved="screen.saved()" />
-  </OrganizationSettingsPage>
+  <CatalogScreenPage id="organization-preferences" index :endpoint="screen.endpoint" :org-slug="screen.slug" @saved="screen.saved()" />
 </template>
 
 <script setup lang="ts">

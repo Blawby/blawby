@@ -6,10 +6,13 @@ import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
 import { listRedirects } from '~/server/utils/content/redirects'
 import { prepareTenantPages } from '~/server/utils/content/pages'
-import { prepareSettingsPayload } from '~/server/utils/organization-settings'
+import { prepareSettingsPayload, prepareWebsiteSettings } from '~/server/utils/organization-settings'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organization-settings'
+import { siteNavigationLabelKey, siteNavigationLabels } from '~/utils/site-navigation'
+import { formQuestionsSummary } from '~/utils/form-question-editing'
+import { lodgingBookingChoices } from '~/shared/lodging-booking'
+import { consultationChoiceDefinitions, websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organization-settings'
 import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '~/shared/site-palette'
 import { organizationFontOptions } from '~/shared/organization-fonts'
 import { SETTINGS_CURRENCIES } from '~/shared/currencies'
@@ -23,14 +26,15 @@ const settingsCommit = { kind: 'save_organization_settings', path: '/api/dashboa
 /** The website settings screens: lists of leaves and each leaf's form, composed from the one settings resource and saved through the one settings operation. */
 export async function readWebsiteScreen(event: H3Event, slug: string, screen: string): Promise<CatalogScreenDocument> {
   const env = cloudflareEnv(event)
-  const plan = prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
+  const plan = screen === 'index' ? prepareWebsiteSettings({ sql: BATCH_VIEWER.organization }, env) : prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
   const pagePlan = screen === 'brand/navigation' ? prepareTenantPages({ sql: BATCH_VIEWER.organization }) : undefined
   const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
   const domainsPlan = screen === 'preferences/domains' ? { domains: prepareOrganizationDomains({ sql: BATCH_VIEWER.organization }), plan: prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) } : undefined
   const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : []]
   const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...extra])
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-  const settings = plan.read(rows.slice(0, plan.queries.length))
+  const resource = await plan.read(rows.slice(0, plan.queries.length), slug)
+  const settings = 'settings' in resource ? resource.settings : resource
   const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
   const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
   const extraRows = rows.slice(plan.queries.length)
@@ -58,17 +62,72 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
 
   const link = (id: string, label: string, to: string, summary?: string | null, icon?: string, group?: string): CatalogRow =>
     ({ id, label, summary: summary || undefined, icon, group, to, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, to.slice(website.length + 1).split('?')[0]!) } })
+  const brandHeader = (to: string): CatalogRow => {
+    const logo = settings.media.find(item => item.slot === 'logo')
+    const rating = settings.average_rating && settings.average_rating > 0 ? Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '') : '—'
+    const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
+    return { id: 'logo', label: settings.name ?? '', summary: websiteSettingsDisplay(settings, locale).vertical_label, image: logo?.public_url ?? undefined, avatar: true, to,
+      lines: [`${settings.reviews_count ?? 0} ${t('reviews')}`, `${rating} ${t('rating')}`, `${years} ${t('years_active')}`] }
+  }
+  if (screen === 'index') {
+    const display = websiteSettingsDisplay(settings, locale)
+    const published = settings.status === 'active'
+    const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; tasks: Array<{ id: string; headline: string; reason: string; to: string }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
+      content_editors: Array<{ id: string; label: string; summary: string; to: string }> }
+    const content = (id: string) => site.content_editors.find(editor => editor.id === id)
+    const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
+    const card = (id: string, editor: { label: string; summary: string; to: string } | undefined, extra: Partial<NonNullable<CatalogScreenDocument['cards']>[number]> = {}) => editor ? [{ id, label: editor.label, summary: editor.summary, to: editor.to, ...extra }] : []
+    const toggleTo = published ? 'inactive' : 'active'
+    return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: content('pages')?.to,
+      header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
+      groups: [{ id: 'status', label: '' }, ...site.tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: site.tasks.length, value_2: t(site.tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
+      cards: [
+        ...card('website-pages-featured-card', content('pages'), { photos }),
+        ...card('website-blog-featured-card', content('blog'), { photos: site.articles.map(article => article.cover?.thumbnail_url || article.cover?.public_url).filter((url): url is string => Boolean(url)).slice(0, 3) }),
+        ...card('website-posts-featured-card', content('posts')),
+        { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking` },
+      ],
+      rows: [
+        { id: 'website-status-banner', label: display.status_label, group: 'status',
+          summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
+          ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: '/api/dashboard/settings', method: 'PATCH' as const, body: { status: toggleTo } }],
+            confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
+        ...site.tasks.map(task => ({ id: `task-${task.id}`, label: task.headline, summary: task.reason, to: task.to, group: 'tasks' })),
+        ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
+          ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
+        { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },
+      ] }
+  }
+  if (screen === 'booking') {
+    const display = websiteSettingsDisplay(settings, locale)
+    const questions = settings.inquiry_questions
+    const stay = settings.vertical === 'lodging' && settings.lodging_booking_choices?.length
+    const consultation = settings.consultation_mode && settings.consultation_choices?.length
+    const rows: CatalogRow[] = [
+      ...settings.vertical === 'lodging' ? [{ id: 'payout', label: t('how_you_get_paid'), summary: t('manage_your_stripe_account_and_payouts'), to: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` }] : [],
+      { id: 'booking-intake-questions-link', label: t('intake_questions'), summary: questions.length ? formQuestionsSummary(questions, locale) : t('no_custom_questions_contact_fields_only'), to: `${website}/inquiry-form` },
+    ]
+    const choices = stay ? settings.lodging_booking_choices!.map(choice => lodgingBookingChoices(locale).find(option => option.value === choice.value)!)
+      : consultation ? settings.consultation_choices!.map(choice => consultationChoiceDefinitions(locale)[choice.value]) : []
+    const base = { title: display.booking_title, presentation: dashboardPresentation, rows, back_to: website }
+    if (!choices.length) return { ...base, fields: [] }
+    const options = choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.description }))
+    return stay
+      ? form(display.booking_title, website, [field('lodging_booking.confirmation_mode', display.booking_title, settings.lodging_booking?.confirmation_mode, 'radio', { choices: options })], { ...base, rows, commit: { ...settingsCommit, return_to: website } })
+      : form(display.booking_title, website, [field('mode', display.booking_title, settings.consultation_mode, 'radio', { choices: options })],
+        { ...base, rows, commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/consultation`, method: 'PUT' } })
+  }
   if (screen === 'brand') {
     const display = websiteSettingsDisplay(settings, locale)
-    const logo = settings.media.find(item => item.slot === 'logo')
     const navigation = settings.navigation
     const navigationSummary = navigation ? [navigation.header ? `${navigation.header.length} ${t('header_links').toLowerCase()}` : null,
       navigation.footer_columns ? `${navigation.footer_columns.length} ${t('footer_columns').toLowerCase()}` : null, navigation.header_action ? t('header_button').toLowerCase() : null].filter(Boolean).join(' · ') || t('automatic') : t('automatic')
-    const rating = settings.average_rating && settings.average_rating > 0 ? Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '') : '—'
-    const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
     return { title: t('brand'), presentation: dashboardPresentation, fields: [], back_to: website,
-      rows: [{ id: 'logo', label: settings.name ?? '', summary: display.vertical_label, image: logo?.public_url ?? undefined, avatar: true, to: `${brand}/logo`,
-        lines: [`${settings.reviews_count ?? 0} ${t('reviews')}`, `${rating} ${t('rating')}`, `${years} ${t('years_active')}`] },
+      // Translating the brand is a row of this list; the sheet it opens names the words that can be translated.
+      localization: { organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
+        fields: [{ key: 'name', label: t('brand_name'), source: settings.name }, { key: 'brand_description', label: t('description'), source: settings.brand_description, multiline: true, rows: 6 },
+          ...siteNavigationLabels(settings.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: platformText(locale, 'cms.navigation_value_1', { value_1: label }), source: label }))] },
+      rows: [brandHeader(`${brand}/logo`),
       link('name', t('brand_name'), `${brand}/name`, settings.name, 'i-lucide-building-2'),
       link('description', t('description'), `${brand}/description`, settings.brand_description || t('not_set'), 'i-lucide-file-text'),
       link('contact', t('contact_details'), `${brand}/contact`, settings.contact_email || t('not_set'), 'i-lucide-mail'),
@@ -131,6 +190,9 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
       return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: '/api/dashboard/settings', labels,
         logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
     }
+    case 'preferences/reviews': return { title: t('review_settings'), presentation: dashboardPresentation, fields: [], back_to: preferences, rows: [
+      { id: 'mode', label: t('guest_reviews'), summary: t('guest_reviews_submitted_for_publication_require_approval_reviews_imported_from_google_maps') },
+      { id: 'reviews', label: t('manage_reviews'), to: `${website}/reviews` }] }
     case 'preferences/redirects': {
       const redirects = await listRedirects(db, settings.id)
       const type = (behavior: string, status: number) => t(behavior === 'gone' ? '410_gone' : `${status}_${status === 301 || status === 308 ? 'permanent' : 'temporary'}`)

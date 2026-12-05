@@ -1,6 +1,7 @@
 import type { ComputedRef } from 'vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { organizationSettingsEditorKey } from '~/lib/components/workspace/settings/OrganizationSettingsPage.vue'
+import { websiteSettingsKey } from '~/composables/useTenantPageDraft'
+import { getErrorMessage } from '~/utils/errors'
 import type { FormQuestion } from '~/shared/form-questions'
 import type { FormQuestionWrite } from '~/utils/form-question-editing'
 
@@ -30,17 +31,26 @@ export async function useFormQuestionsOwner(): Promise<FormQuestionsOwner> {
   const route = useRoute()
   const kind = route.meta.formQuestions as FormQuestionsOwnerKind | undefined
   if (kind === 'inquiry') {
-    const editor = inject(organizationSettingsEditorKey)
-    if (!editor) throw new Error('The inquiry form questions are mounted outside the Website settings')
+    // The inquiry questions are a field of the website settings: read and replaced through the one settings operation.
+    const dashboardApi = useDashboardApi()
+    const organizationId = useDashboardOrganizationId()
+    const slug = String(route.params.org_slug)
+    type Settings = { settings: { inquiry_questions: FormQuestion[]; inquiry_questions_revision: string } }
+    const validate = (value: unknown): value is Settings => isRecord(value) && isRecord(value.settings) && Array.isArray(value.settings.inquiry_questions) && typeof value.settings.inquiry_questions_revision === 'string'
+    const { data, error, refresh } = await useAsyncData(`inquiry-questions:${organizationId}`, () => dashboardApi<Settings>('/api/dashboard/settings', { validate }))
     return {
       key: 'inquiry',
       title: 'Inquiry form',
       lead: 'Asked after name, email and phone when someone sends a message from your website. Messages already sent keep the answers they gave.',
       requiredDescription: 'Visitors can’t send a message without answering',
-      questions: editor.inquiryQuestions,
-      error: editor.editorError,
-      localization: computed(() => ({ organizationId: editor.organizationId, resourceType: 'organization', resourceId: editor.organizationId, field: 'inquiry_questions', label: 'Inquiry form' })),
-      write: editor.saveInquiryQuestions,
+      questions: computed(() => data.value?.settings.inquiry_questions ?? null),
+      error: computed(() => error.value ? getErrorMessage(error.value, 'The inquiry form could not be loaded.') : null),
+      localization: computed(() => ({ organizationId, resourceType: 'organization', resourceId: organizationId, field: 'inquiry_questions', label: 'Inquiry form' })),
+      write: async (questions) => {
+        if (!data.value) throw new Error('Read the website settings before editing the inquiry form.')
+        await dashboardApi('/api/dashboard/settings', { method: 'PATCH', body: { inquiry_questions: questions, expected_inquiry_questions_revision: data.value.settings.inquiry_questions_revision }, validate })
+        await Promise.all([refresh(), refreshNuxtData(websiteSettingsKey(slug))])
+      },
     }
   }
   if (kind === 'booking' || kind === 'stay') {

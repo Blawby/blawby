@@ -121,7 +121,6 @@ export const useAnalytics = () => {
   }
 
   const trackOrganizationCreated = (organizationId: string) => trackEvent('organization_created', { organization_id: organizationId })
-  const trackDomainConnected = (domain: string, organizationId: string) => trackEvent('domain_connected', { domain, organization_id: organizationId })
   const trackSubscriptionUpgrade = (plan: string, organizationId: string) => trackEvent('subscription_upgrade', { plan, organization_id: organizationId })
   const trackSubscriptionDowngrade = (plan: string, organizationId: string) => trackEvent('subscription_downgrade', { plan, organization_id: organizationId })
   const trackSubscriptionCheckoutSuccess = (organizationId: string, plan?: string) => trackEvent('subscription_checkout_success', { plan, organization_id: organizationId })
@@ -134,7 +133,6 @@ export const useAnalytics = () => {
   return {
     trackEvent,
     trackOrganizationCreated,
-    trackDomainConnected,
     trackSubscriptionUpgrade,
     trackSubscriptionDowngrade,
     trackSubscriptionCheckoutSuccess,

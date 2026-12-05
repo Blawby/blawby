@@ -114,6 +114,8 @@ export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
 
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.string().optional(),
+  /** Shows the row as a switch in this state; turning it runs the row's request action. */
+  checked: z.boolean().optional(),
   /** The label is a section heading of the screen (level 2), not a row that opens something. */
   heading: z.literal(true).optional(),
   search_text: z.string().optional(), lines: z.array(z.string()).optional(), value: z.string().optional(), value_detail: z.string().optional(),

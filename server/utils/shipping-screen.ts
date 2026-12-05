@@ -24,7 +24,7 @@ export async function readShippingScreen(event: H3Event, slug: string, leaf: Shi
 
   if (leaf === 'pickup') {
     return { title: t('cms.local_pickup'), lead: t('cms.buyers_can_choose_free_pickup_at_these_locations'), presentation: dashboardPresentation, fields: [],
-      rows: settings.locations.map((location): CatalogRow => ({ id: location.id, label: location.title, value: location.pickup_enabled ? t('cms.on') : t('cms.off_ca7981'),
+      rows: settings.locations.map((location): CatalogRow => ({ id: location.id, label: location.title, checked: location.pickup_enabled,
         action: { kind: 'request', label: location.title, requests: [{ path: `/api/dashboard/shipping/pickup?${new URLSearchParams({ org: slug })}`, method: 'PUT', body: { location_id: location.id, pickup_enabled: !location.pickup_enabled } }] } })) }
   }
 

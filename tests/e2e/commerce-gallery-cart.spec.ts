@@ -139,10 +139,10 @@ test('an owner enables dish pickup and the cart keeps the location and reviewed 
       await dashboard.getByRole('link', { name: 'Local pickup', exact: true }).click()
       await expect(dashboard.getByRole('heading', { name: 'Local pickup' })).toBeVisible()
       await waitForNuxtHydration(dashboard)
-      const pickup = dashboard.getByRole('button', { name: brooklyn.title, exact: true })
-      await expect(pickup).toContainText('Off')
+      const pickup = dashboard.getByRole('switch', { name: brooklyn.title, exact: true })
+      await expect(pickup).not.toBeChecked()
       await pickup.click()
-      await expect(pickup).toContainText('On')
+      await expect(pickup).toBeChecked()
       await expect(pickup).toBeEnabled()
     } finally {
       await dashboard.close()

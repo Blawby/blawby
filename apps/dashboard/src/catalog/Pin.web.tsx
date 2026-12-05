@@ -1,0 +1,62 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { Text, View } from 'react-native'
+import { message } from './ink'
+import { findTown, startingView, writePin, type PinProps } from './pinShared'
+
+let styled = false
+async function loadMapLibre() {
+  const [{ default: maplibregl }, { default: css }] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css?inline')])
+  if (!styled) { document.head.appendChild(Object.assign(document.createElement('style'), { textContent: css })); styled = true }
+  return maplibregl
+}
+
+/** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
+export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
+  const config = field.pin!
+  const container = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
+  const [failure, setFailure] = useState('')
+  const start = startingView(field, value, draft)
+  const latest = useRef(setValue)
+  latest.current = setValue
+  useEffect(() => {
+    let map: { remove(): void } | undefined
+    let live = true
+    void (async () => {
+      try {
+        const maplibregl = await loadMapLibre()
+        if (!live || !container.current) return
+        const instance = new maplibregl.Map({ container: container.current, style: config.style_url, center: start.pin ? [start.pin.longitude, start.pin.latitude] : [0, 20],
+          zoom: start.pin ? start.approximate ? 12 : 16 : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })
+        map = instance
+        instance.on('load', () => setReady(true))
+        instance.on('error', () => { if (!instance.loaded()) setFailure(config.failed_label) })
+        if (config.interactive) {
+          instance.addControl(new maplibregl.NavigationControl({ showCompass: false }))
+          let previous = instance.getCenter().wrap()
+          instance.on('moveend', event => {
+            const center = instance.getCenter().wrap()
+            const moved = center.lat !== previous.lat || center.lng !== previous.lng
+            previous = center
+            if (moved && event.originalEvent && instance.getZoom() >= 10) latest.current(writePin(center.lat, center.lng))
+          })
+        }
+        if (!start.pin) {
+          try {
+            const town = await findTown(start.town.city, start.town.region, start.town.country)
+            if (town && live && instance.getZoom() === 2) instance.jumpTo({ center: town, zoom: 13 })
+          } catch (cause) { if (live) setFailure(message(cause)) }
+        }
+      } catch { if (live) setFailure(config.failed_label) }
+    })()
+    return () => { live = false; map?.remove() }
+  }, [])
+  return <View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
+    <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(start.pin)} style={{ width: '100%', height: config.interactive ? 400 : 240 }} />
+    {ready ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
+      {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: ink.accent + '26' }} />
+        : <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#fff' }}>⌂</Text></View>}
+    </View> : <Text style={{ position: 'absolute', top: '50%', left: 0, right: 0, textAlign: 'center', color: ink.secondary }}>{config.loading_label}</Text>}
+    {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', left: 12, right: 12, top: 12, padding: 8, borderRadius: 8, backgroundColor: ink.background, color: ink.text }}>{failure}</Text> : null}
+  </View>
+}

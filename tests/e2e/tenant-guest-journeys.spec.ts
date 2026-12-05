@@ -276,7 +276,7 @@ test.describe('tenant guest journeys (disposable local/preview data only)', () =
       await loginAs(owner.request, testBaseUrl(), 'user-e2e-pottery-owner')
       const messages = await owner.newPage()
       await openTenantPage(messages, `${testBaseUrl()}/dashboard/${seededTenant('experience').slug}/messages/${conversation_id}`, {})
-      await expect(messages.getByText('Please tell me more about private pottery classes.')).toBeVisible({ timeout: 30_000 })
+      await expect(messages.locator('#dashboard-panel-organization-messages-thread').getByText('Please tell me more about private pottery classes.')).toBeVisible({ timeout: 30_000 })
     } finally {
       await owner.close()
     }

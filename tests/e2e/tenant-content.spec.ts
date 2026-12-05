@@ -365,7 +365,7 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
     await loginAs(owner.request, baseURL!)
     const inbox = await owner.newPage()
     await openTenantPage(inbox, new URL(`/dashboard/platform/messages/${conversation_id}`, baseURL).href, {})
-    await expect(inbox.getByText(message)).toBeVisible()
+    await expect(inbox.locator('#dashboard-panel-organization-messages-thread').getByText(message)).toBeVisible()
     // The owner answers in the thread; the transcript read through the API holds the reply.
     const reply = `We are looking into it ${Date.now()}`
     await inbox.getByRole('textbox', { name: 'Write a message…' }).fill(reply)

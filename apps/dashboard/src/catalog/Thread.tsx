@@ -101,6 +101,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState('')
   const [reporting, setReporting] = useState<ConversationMessage | null>(null)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
   const attempt = useRef<{ key: string; body: string; photos: PickedPhoto[] } | null>(null)
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const nearEnd = useRef(true)
@@ -348,8 +349,21 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           <Text selectable style={{ color: row.mine ? ink.background : ink.text }}>{linkParts(entry.body).map((part, index) => part.link
             ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
         {entry.unshown_files ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.unshown_files === 1 ? L('cms.sent_a_file_that_can_t_be_shown_here') : L('cms.sent_value_1_files_that_can_t_be_shown_here', { value_1: entry.unshown_files })}</Text> : null}
-        {(!data.personal ? entry.actions ?? [] : []).map(option => option.action.kind === 'route' ? <Text key={option.label} accessibilityRole="button" style={{ color: ink.secondary, fontSize: 12, textDecorationLine: 'underline' }} onPress={() => void host.openRoute(option.action as Parameters<typeof host.openRoute>[0])}>{option.label}</Text> : null)}
-        {team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? <Text accessibilityRole="button" style={{ color: ink.secondary, fontSize: 12, textDecorationLine: 'underline' }} onPress={() => { setReportReason(''); setReporting(entry) }}>{L('cms.report')}</Text> : null}
+        {(() => {
+          // The message's ⋯ menu: the server's actions for it (a maintenance job from a guest's message) and, in a team thread, Report.
+          const items = [
+            ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
+              ? [{ label: option.label, run: () => void host.openRoute(option.action as Parameters<typeof host.openRoute>[0]) }] : []),
+            ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
+          ]
+          if (!items.length) return null
+          return <View style={{ alignItems: row.mine ? 'flex-end' : 'flex-start' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={L('cms.actions_for_value_1_s_message', { value_1: entry.author })} onPress={() => setMenuFor(menuFor === entry.id ? null : entry.id)}
+              style={{ paddingHorizontal: 10, paddingVertical: 2 }}><Text style={{ color: ink.secondary }}>⋯</Text></Pressable>
+            {menuFor === entry.id ? <View accessibilityRole="menu" style={{ padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
+              {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
+          </View>
+        })()}
         {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
           {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
         {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: entry.deliveries.filter(delivery => delivery.status === 'failed').length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: entry.deliveries.filter(delivery => delivery.status === 'failed').length }) })}</Text> : null}

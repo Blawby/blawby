@@ -5,9 +5,9 @@ import { applicationLocale } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { stayCancellationPolicies, stayCheckInMethods, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
+import { stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
-import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
+import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import { stayCheckInWindow } from '~/shared/stay-arrival'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -58,11 +58,11 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
 }
 
-const PRODUCT_SCREENS = new Set(['internal-name', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
+const PRODUCT_SCREENS = new Set(['internal-name', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
 /** The leaves that save the stay's own fields or details through the one product operation. */
 async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
-  const section = screen.startsWith('description/') ? screen.slice('description/'.length) : null
+  const section = screen.startsWith('description/') ? screen.slice('description/'.length) : screen.startsWith('location/') ? screen.slice('location/'.length) : null
   if (!PRODUCT_SCREENS.has(screen) && !section) return null
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
@@ -111,6 +111,21 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
         link('arrival-time', t('check_in_checkout'), `${stayCheckInWindow(stay.check_in_time, stay.check_in_end_time)} · ${stay.check_out_time ?? t('checkout_time_not_set')}`, `${base}/house-rules/arrival-time`),
         link('additional-rules', t('additional_rules'), typeof product.details.house_rules === 'string' ? product.details.house_rules : t('add_details'), `${base}/house-rules/additional-rules`)] })
     }
+    case 'property-type': {
+      const groups = Object.entries(stayPropertyTypeGroups(locale)), types = stayPropertyTypes(locale)
+      const unset = { value: '', label: t('not_set') }
+      return form(t('property_type'), base, [
+        { key: 'stay.property_type', label: t('property_type'), kind: 'select', value: stay.property_type ?? '', choices: [{ ...unset, body: { property_type: null, property_type_group: null } },
+          ...groups.flatMap(([group, entry]) => entry.types.map(type => ({ value: type, label: `${entry.label} · ${types[type].label}`, description: types[type].description, body: { property_type: type, property_type_group: group } })))] },
+        { key: 'stay.listing_type', label: t('listing_type'), kind: 'select', value: stay.listing_type ?? '', optional: true, empty_as_null: true,
+          choices: [unset, ...Object.entries(stayListingTypes(locale)).map(([value, entry]) => ({ value, label: entry.label, description: entry.description }))] },
+        number('stay.total_floors', t('how_many_floors_in_the_building'), stay.total_floors, 1, 999, { optional: true }),
+        number('stay.listing_floor', t('which_floor_is_the_listing_on'), stay.listing_floor, 1, 999, { optional: true }),
+        number('stay.year_built', t('year_built'), stay.year_built, 1, 9999, { optional: true }),
+        number('stay.property_size', t('property_size'), stay.property_size, 0, 1_000_000, { optional: true, hint: t('the_amount_of_indoor_space_that_s_available_to_guests') }),
+        { key: 'stay.property_size_unit', label: t('size_unit'), kind: 'select', value: stay.property_size_unit ?? '', optional: true, empty_as_null: true,
+          choices: [unset, ...Object.entries(stayPropertySizeUnits(locale)).map(([value, entry]) => ({ value, label: entry.label }))] }])
+    }
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240 }], {}, { lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
     case 'availability':
@@ -137,8 +152,9 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
       ] }
     }
   }
-  const fields = productDetailFields('stay', locale).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key))
-  if (section === 'listing-description') {
+  const keys: readonly string[] = screen.startsWith('location/') ? STAY_LOCATION_DETAIL_KEYS : STAY_DESCRIPTION_DETAIL_KEYS
+  const fields = productDetailFields('stay', locale).filter(field => keys.includes(field.key))
+  if (section === 'listing-description' && screen.startsWith('description/')) {
     const tagline = productDetailFields('stay', locale).find(field => field.key === 'tagline')
     return form(t('listing_description'), base, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, remaining_label: t('available') },
       ...tagline ? [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text' as const, value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true as const, hint: t('optional') }] : []],

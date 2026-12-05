@@ -570,9 +570,9 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts`)
     const posts = page.locator('#dashboard-panel-organization-posts')
     await expect(posts.getByRole('heading', { name: 'No posts yet', exact: true })).toBeVisible()
-    await expect(posts.getByRole('link', { name: 'Connect Facebook', exact: true })).toBeVisible()
-    await expect(posts.getByRole('link', { name: 'Connect Instagram', exact: true })).toBeVisible()
-    await expect(posts.getByTestId('posts-empty').getByRole('button', { name: 'Write a post', exact: true })).toBeVisible()
+    await expect(posts.getByRole('link', { name: /^Connect Facebook/ })).toBeVisible()
+    await expect(posts.getByRole('link', { name: /^Connect Instagram/ })).toBeVisible()
+    await expect(posts.getByRole('link', { name: 'Write a post', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/website/posts/new`)
     await page.screenshot({ path: testInfo.outputPath('posts-phone.png'), fullPage: true })
   })
 

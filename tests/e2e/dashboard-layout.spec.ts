@@ -489,13 +489,20 @@ test.describe('dashboard pane hierarchy', () => {
         await page.setViewportSize(PHONE)
         await open(page, `/dashboard/${tenant.slug}/website/brand/contact`)
         const contact = page.locator('#dashboard-panel-organization-contact')
-        await contact.getByRole('textbox', { name: 'Contact email', exact: true }).fill('settings-leaf@example.test')
+        // The renderer mounts after Nuxt: text typed before it does is dropped, so type until the form holds it.
+        await expect(async () => {
+          await contact.getByRole('textbox', { name: 'Contact email', exact: true }).fill('settings-leaf@example.test')
+          await expect(contact.getByTestId('catalog-save')).toBeEnabled({ timeout: 1_000 })
+        }).toPass()
         await contact.getByTestId('catalog-save').click()
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/brand`)
         expect((await read()).contact_email).toBe('settings-leaf@example.test')
         await open(page, `/dashboard/${tenant.slug}/website/preferences/currency`)
         const currency = page.locator('#dashboard-panel-organization-currency')
-        await currency.getByRole('radio', { name: /^Euro/ }).check()
+        await expect(async () => {
+          await currency.getByRole('radio', { name: /^Euro/ }).check()
+          await expect(currency.getByTestId('catalog-save')).toBeEnabled({ timeout: 1_000 })
+        }).toPass()
         await currency.getByTestId('catalog-save').click()
         await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/preferences`)
         expect((await read()).default_currency).toBe('EUR')

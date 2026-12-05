@@ -68,7 +68,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { setRetitled(undefined) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, logo_edit: doc.logo_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.logo_edit, doc?.localization, doc?.header_action])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, logo_edit: doc.logo_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.logo_edit, doc?.localization, doc?.header_action])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)

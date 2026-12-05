@@ -55,8 +55,11 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const brand = `${website}/brand`
   const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
     const item = settings.media.find(entry => entry.slot === slot)
-    return { title, presentation: dashboardPresentation, rows: [], fields: [], back_to: back, media_edit: { organization_id: settings.id, path: settingsPath, settings_slot: slot,
-      asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, preview_alt: title, title, upload_label: upload, remove_label: t('remove_photo') } }
+    const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+      choose_label: upload, replace_label: upload, remove_label: t('remove_photo') }
+    return { title, presentation: dashboardPresentation, rows: [], back_to: back, save_label: t('save'),
+      fields: [{ key: 'media.0.asset_id', label: title, kind: 'upload', value: item?.asset_id ?? '', display_url: item?.kind === 'image' ? item.public_url : null, optional: true, empty_as_null: true, upload: photo }],
+      commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { media: [{ slot }] }, return_to: back } }
   }
   const preferences = `${website}/preferences`
   const announcementPath = `${brand}/announcement`

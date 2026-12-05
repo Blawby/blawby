@@ -273,13 +273,12 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
       document.rows = [{ id: 'name', label: 'Name', summary: 'Not named yet', placeholder: true, ...name }]
       document.create_open = name.to
     } else if (field === 'photo' && authoredSection) {
-      document.media_edit = {
-        organization_id: organization.id, path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`,
-        placement: { owner_type: 'collection', owner_id: authoredSection.id, slot: 'image' },
-        asset_id: authoredSection.image?.asset_id ?? null, preview_url: authoredSection.image?.public_url ?? null,
-        preview_alt: authoredSection.image?.alt_text || authoredSection.name,
-        title: collectionNoun === 'section' ? 'Section photo' : 'Collection photo', upload_label: authoredSection.image ? 'Change photo' : 'Choose photo', remove_label: 'Remove photo',
-      }
+      document.fields = [{ key: 'asset_id', label: collectionNoun === 'section' ? 'Section photo' : 'Collection photo', kind: 'upload', value: authoredSection.image?.asset_id ?? '', display_url: authoredSection.image?.public_url ?? null,
+        optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', max_bytes: 20 * 1024 * 1024,
+          choose_label: authoredSection.image ? 'Change photo' : 'Choose photo', replace_label: 'Change photo', remove_label: 'Remove photo' } }]
+      document.save_label = 'Save'
+      document.commit = { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`, method: 'PUT',
+        base: { placement: { owner_type: 'collection', owner_id: authoredSection.id, slot: 'image' } }, return_to: sectionLink(authoredSection.id).to }
     } else if (field === 'name' || field === 'description') {
       document.fields = [{
         key: field, label: title, kind: field === 'name' ? 'text' : 'textarea',

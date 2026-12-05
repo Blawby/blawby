@@ -386,14 +386,6 @@ const catalogScreenSchema = z.object({
       return_path_template: z.string().startsWith('/dashboard/').optional(), return_document_template: dashboardDocumentReferenceSchema.optional(),
     }),
   ]).optional(),
-  media_edit: z.object({
-    organization_id: z.string(), path: z.string().startsWith('/api/'),
-    /** A catalog or product image, set through its placement; absent for an image of the website settings. */
-    placement: z.object({ owner_type: z.enum(['collection', 'product']), owner_id: z.string(), slot: z.literal('image') }).optional(),
-    /** The website settings slot this image fills, saved through the one settings operation. */
-    settings_slot: z.enum(['favicon', 'social_share', 'announcement']).optional(),
-    asset_id: z.string().nullable(), preview_url: z.string().nullable(), preview_alt: z.string(), title: z.string(), upload_label: z.string().optional(), remove_label: z.string().optional(),
-  }).optional(),
   /** The logo and the logo for dark backgrounds: each is a picked image with a shape and a focus point, saved through the one settings operation. */
   logo_edit: z.object({
     organization_id: z.string(), path: z.string().startsWith('/api/dashboard/settings?org='),

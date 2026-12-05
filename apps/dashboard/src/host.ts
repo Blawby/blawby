@@ -78,7 +78,7 @@ export interface PickedPdf { name: string; bytes: Uint8Array }
 /** `preview` is a URL the device can draw; `file` is the device's own handle, handed back to `post`. */
 export interface PickedPhoto { name: string; preview: string; file: unknown }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign' | 'search'
+  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

@@ -5178,8 +5178,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Stripe a besoin d’informations supplémentaires sur l’entreprise pour activer les paiements par carte.",
   "cms_metadata.stay.the_dates_could_not_be_saved": "Les dates n’ont pas pu être enregistrées",
   "cms_metadata.stay.the_nights_could_not_be_saved": "Les nuits n’ont pas pu être enregistrées",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "L’aperçu n’a pas pu être fermé",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "L’appareil de l’aperçu n’a pas pu être modifié",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "Le calendrier enregistré n’a pas pu être relu",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "Le calendrier enregistré ne correspond pas aux réglages sélectionnés. Vérifiez-le avant d’effectuer une autre modification.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "Le compte Stripe est en cours de création.",

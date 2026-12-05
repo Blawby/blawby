@@ -5178,8 +5178,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Stripe richiede altre informazioni sull’attività prima di abilitare i pagamenti con carta.",
   "cms_metadata.stay.the_dates_could_not_be_saved": "Impossibile salvare le date",
   "cms_metadata.stay.the_nights_could_not_be_saved": "Impossibile salvare le notti",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "Impossibile chiudere l’anteprima",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "Impossibile cambiare il dispositivo dell’anteprima",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "Impossibile rileggere il calendario salvato",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "Il calendario salvato non corrisponde alle impostazioni selezionate. Controllalo prima di apportare un’altra modifica.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "L’account Stripe è in fase di creazione.",

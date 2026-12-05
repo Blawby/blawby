@@ -5178,8 +5178,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Stripe necesita más información del negocio para poder activar los pagos con tarjeta.",
   "cms_metadata.stay.the_dates_could_not_be_saved": "No se pudieron guardar las fechas",
   "cms_metadata.stay.the_nights_could_not_be_saved": "No se pudieron guardar las noches",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "No se pudo cerrar la vista previa",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "No se pudo cambiar el dispositivo de vista previa",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "No se pudo volver a leer el calendario guardado",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "El calendario guardado no coincide con los ajustes seleccionados. Revísalo antes de realizar otro cambio.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "Se está creando la cuenta de Stripe.",

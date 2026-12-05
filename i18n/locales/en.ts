@@ -2083,8 +2083,6 @@ export default {
       "choose_a_setting_to_change": "Choose a setting to change.",
       "check_the_night_settings": "Check the night settings",
       "choose_desktop_view_or_mobile_view_to_open_this_preview": "Choose Desktop view or Mobile view to open this preview.",
-      "the_preview_could_not_be_closed": "The preview could not be closed",
-      "the_preview_device_could_not_be_changed": "The preview device could not be changed",
       "ready": "Ready",
       "stripe_has_enabled_card_payments_for_this_business": "Stripe has enabled card payments for this business.",
       "stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Stripe needs more information from the business before card payments can be enabled.",

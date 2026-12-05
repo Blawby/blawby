@@ -5218,8 +5218,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Stripe ต้องการข้อมูลธุรกิจเพิ่มเติมก่อนเปิดใช้การชำระเงินด้วยบัตร",
   "cms_metadata.stay.the_dates_could_not_be_saved": "บันทึกวันที่ไม่ได้",
   "cms_metadata.stay.the_nights_could_not_be_saved": "บันทึกคืนเข้าพักไม่ได้",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "ปิดตัวอย่างไม่ได้",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "เปลี่ยนอุปกรณ์แสดงตัวอย่างไม่ได้",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "อ่านปฏิทินที่บันทึกไว้อีกครั้งไม่ได้",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "ปฏิทินที่บันทึกไม่ตรงกับการตั้งค่าที่เลือก ตรวจสอบปฏิทินก่อนเปลี่ยนแปลงอีกครั้ง",
   "cms_metadata.stay.the_stripe_account_is_being_created": "กำลังสร้างบัญชี Stripe",

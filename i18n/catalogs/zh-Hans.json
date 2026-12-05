@@ -5178,8 +5178,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "启用银行卡付款前，Stripe需要商家提供更多信息。",
   "cms_metadata.stay.the_dates_could_not_be_saved": "无法保存日期",
   "cms_metadata.stay.the_nights_could_not_be_saved": "无法保存住宿晚数",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "无法关闭预览",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "无法更改预览设备",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "无法重新读取已保存的日历",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "已保存的日历与所选设置不一致。再次更改之前请检查日历。",
   "cms_metadata.stay.the_stripe_account_is_being_created": "正在创建Stripe账户。",

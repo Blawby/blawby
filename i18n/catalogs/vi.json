@@ -5218,8 +5218,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "Stripe cần thêm thông tin doanh nghiệp trước khi có thể bật thanh toán bằng thẻ.",
   "cms_metadata.stay.the_dates_could_not_be_saved": "Không thể lưu các ngày",
   "cms_metadata.stay.the_nights_could_not_be_saved": "Không thể lưu các đêm",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "Không thể đóng bản xem trước",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "Không thể thay đổi thiết bị xem trước",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "Không thể đọc lại lịch đã lưu",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "Lịch đã lưu không khớp với cài đặt đã chọn. Kiểm tra lịch trước khi thực hiện thay đổi khác.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "Tài khoản Stripe đang được tạo.",

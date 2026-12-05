@@ -5218,8 +5218,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "カード決済を有効にするにはStripeに事業者の追加情報を提供する必要があります。",
   "cms_metadata.stay.the_dates_could_not_be_saved": "日付を保存できませんでした",
   "cms_metadata.stay.the_nights_could_not_be_saved": "宿泊日を保存できませんでした",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "プレビューを閉じられませんでした",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "プレビュー端末を変更できませんでした",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "保存されたカレンダーを再読み込みできませんでした",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "保存されたカレンダーが選択した設定と一致しません。次の変更を行う前にカレンダーを確認してください。",
   "cms_metadata.stay.the_stripe_account_is_being_created": "Stripeアカウントを作成しています。",

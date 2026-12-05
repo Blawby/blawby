@@ -5178,8 +5178,6 @@
   "cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled": "카드 결제를 활성화하려면 Stripe에 사업체 정보를 추가로 제공해야 합니다.",
   "cms_metadata.stay.the_dates_could_not_be_saved": "날짜를 저장하지 못했습니다",
   "cms_metadata.stay.the_nights_could_not_be_saved": "숙박일을 저장하지 못했습니다",
-  "cms_metadata.stay.the_preview_could_not_be_closed": "미리보기를 닫지 못했습니다",
-  "cms_metadata.stay.the_preview_device_could_not_be_changed": "미리보기 기기를 변경하지 못했습니다",
   "cms_metadata.stay.the_saved_calendar_could_not_be_read_back": "저장된 캘린더를 다시 읽지 못했습니다",
   "cms_metadata.stay.the_saved_calendar_does_not_match_the_selected_settings_review_the_calendar_before_making_another_ch": "저장된 캘린더가 선택한 설정과 일치하지 않습니다. 다른 변경을 하기 전에 캘린더를 검토하세요.",
   "cms_metadata.stay.the_stripe_account_is_being_created": "Stripe 계정을 생성하고 있습니다.",

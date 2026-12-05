@@ -5,7 +5,7 @@ import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { memberAccessPrincipal, membershipBySlugQuery, withViewer } from '../../server/utils/member-access.ts'
 import { executeBatch } from '../../server/db/index.ts'
 import { prepareStayCalendar } from '../../server/domain/stays.ts'
-import { readPlacesCalendar, setPlaceDates, type PlaceDay } from '../../server/domain/places.ts'
+import { readPlacesCalendar, setPlaceDates, setPlacesDates, type PlaceDay } from '../../server/domain/places.ts'
 import { localDateAt } from '../../utils/timezone.ts'
 import { readPublicProductAvailability } from '../../server/utils/public-session-booking.ts'
 import { applySchema } from './support/schema.ts'
@@ -179,6 +179,20 @@ test('the places calendar reads each location, experience and consultation with 
     await setPlaceDates(db, owner, { kind: 'offering', id: 'class', body: { from: FROM, to: TO, closed: true } })
     assert.deepEqual((await db.prepare("SELECT id, status FROM product_sessions WHERE product_id = 'class' ORDER BY starts_at").all<{ id: string; status: string }>()).results,
       [{ id: 'class-0', status: 'cancelled' }, { id: 'class-1', status: 'cancelled' }, { id: 'class-2', status: 'scheduled' }, { id: 'class-3', status: 'cancelled' }, { id: 'class-4', status: 'cancelled' }])
+
+    // The class now needs no change, but a session another request touches before the batch commits refuses every place's write.
+    const hours = () => db.prepare('SELECT special_hours FROM business_locations WHERE id = ?').bind('williamsburg').first('special_hours')
+    const before = await hours()
+    const racing = new Proxy(db, { get(target, property) {
+      if (property === 'batch') return async (...args: Parameters<D1Database['batch']>) => { await target.prepare("UPDATE product_sessions SET updated_at = '2099-01-01T00:00:00.000Z' WHERE id = 'class-0'").run(); return target.batch(...args) }
+      const value = Reflect.get(target, property)
+      return typeof value === 'function' ? value.bind(target) : value
+    } })
+    await assert.rejects(setPlacesDates(racing, owner, [
+      { kind: 'location', id: 'williamsburg', body: { from: FROM, to: TO, closed: true, weekdays: [1] } },
+      { kind: 'offering', id: 'class', body: { from: FROM, to: TO, closed: true } },
+    ]), (error: unknown) => (error as { statusCode?: number }).statusCode === 409)
+    assert.equal(await hours(), before)
   } finally {
     await runtime.dispose()
   }

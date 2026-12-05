@@ -1,52 +1,12 @@
 <template>
-  <!-- A question's essentials together, so one is never saved half-made. -->
-  <DashboardLeafPanel id="form-question-new" :title="$t('cms.new_question')" :save-label="$t('cms.add')" :saving="saving" :disabled="Boolean(problem)" :error="owner.error.value ?? saveError ?? (draft.label ? problem : null) ?? ''" @cancel="clear" @save="add">
-    <div class="space-y-8">
-      <UFormField :label="$t('cms.question')" :hint="$t('cms.value_1_value_2_available', { value_1: FORM_QUESTION_LIMITS.label - draft.label.length, value_2: FORM_QUESTION_LIMITS.label })">
-        <UInput v-model="draft.label" :maxlength="FORM_QUESTION_LIMITS.label" class="w-full" :disabled="saving" />
-      </UFormField>
-      <FormQuestionAnswerFields v-model:type="draft.type" v-model:choices="draft.choices" :disabled="saving" />
-      <SettingRow v-model="draft.required" :label="$t('cms.required')" :description="owner.requiredDescription" :disabled="saving" />
-    </div>
-  </DashboardLeafPanel>
+  <CatalogScreenPage id="form-question-new" :endpoint="screen.endpoint" :org-slug="screen.slug" />
 </template>
 
 <script setup lang="ts">
-
-
-import FormQuestionAnswerFields from '~/components/dashboard/FormQuestionAnswerFields.vue'
-import SettingRow from '~/components/dashboard/SettingRow.vue'
-import { useFormQuestionsOwner } from '~/composables/useFormQuestionsOwner'
-import { FORM_QUESTION_LIMITS } from '~/shared/form-questions'
-import { formQuestionDraft, formQuestionDraftProblem, formQuestionFromDraft, type FormQuestionDraft } from '~/utils/form-question-editing'
-import { getErrorMessage } from '~/utils/errors'
-const { locale: presentationLocale } = useI18n()
-const { t } = useI18n()
-
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { useFormQuestionsScreen } from '~/composables/useFormQuestionsScreen'
 
 definePageMeta({ layout: 'dashboard' })
-const owner = await useFormQuestionsOwner()
-const level = useRouteLevel()
-// The draft belongs to this form until it is added or dismissed.
-const draft = useState<FormQuestionDraft>(`form-question-new:${owner.key}`, () => formQuestionDraft())
-const saving = ref(false)
-const saveError = ref<string | null>(null)
-const problem = computed(() => formQuestionDraftProblem(draft.value, presentationLocale.value))
-function clear() { draft.value = formQuestionDraft(); saveError.value = null }
-
-async function add() {
-  if (saving.value || problem.value || !owner.questions.value) return
-  saving.value = true
-  saveError.value = null
-  try {
-    await owner.write([...owner.questions.value, formQuestionFromDraft(draft.value)])
-  } catch (error) {
-    saveError.value = getErrorMessage(error, t('cms.the_question_could_not_be_added'))
-    saving.value = false
-    return
-  }
-  clear()
-  saving.value = false
-  await navigateTo(level.to.value ?? '/', { replace: true })
-}
+useSeoMeta({ robots: 'noindex, nofollow' })
+const screen = useFormQuestionsScreen('question', { question_id: 'new' })
 </script>

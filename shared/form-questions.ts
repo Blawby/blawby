@@ -38,11 +38,11 @@ const labelSchema = (max: number) => z.string().trim().min(1).max(max)
 
 export const formQuestionChoiceSchema = z.object({ id: idSchema, label: labelSchema(FORM_QUESTION_LIMITS.choiceLabel) }).strict()
 
-/** `new` is the segment that opens the editor's creation screen beside a form's questions, so no question is called it. */
-const RESERVED_QUESTION_IDS = ['new']
+/** `new` and `copy` are the segments that open the editor's creation and copy screens beside a form's questions, so no question is called either. */
+const RESERVED_QUESTION_IDS = ['new', 'copy']
 
 export const formQuestionSchema = z.object({
-  id: idSchema.refine(id => !RESERVED_QUESTION_IDS.includes(id), 'new is reserved; choose another question ID'),
+  id: idSchema.refine(id => !RESERVED_QUESTION_IDS.includes(id), 'new and copy are reserved; choose another question ID'),
   label: labelSchema(FORM_QUESTION_LIMITS.label),
   type: z.enum(FORM_QUESTION_TYPES),
   required: z.boolean(),

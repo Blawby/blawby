@@ -509,6 +509,29 @@ test.describe('dashboard pane hierarchy', () => {
     } finally { await release() }
   })
 
+  test('the inquiry form adds a question from its screen and removes it from its own, read back through the settings', async ({ page }, testInfo) => {
+    const tenant = seededTenant('restaurant')
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const stored = async () => {
+      const response = await page.request.get(`/api/dashboard/settings?org=${tenant.slug}`)
+      expect(response.status(), await response.text()).toBe(200)
+      return (await response.json() as { settings: { inquiry_questions: Array<{ label: string }> } }).settings.inquiry_questions.map(question => question.label)
+    }
+    try {
+      const before = await stored()
+      await open(page, `/dashboard/${tenant.slug}/website/inquiry-form/new`)
+      const added = page.locator('#dashboard-panel-form-question-new')
+      await added.getByRole('textbox', { name: 'Question', exact: true }).fill('E2E allergies?')
+      await added.getByRole('button', { name: 'Add', exact: true }).click()
+      await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/inquiry-form`)
+      expect(await stored()).toEqual([...before, 'E2E allergies?'])
+      await page.getByRole('link', { name: /^E2E allergies\?/ }).click()
+      await page.locator('#dashboard-panel-form-question').getByRole('button', { name: 'Remove question', exact: true }).click()
+      await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/inquiry-form`)
+      expect(await stored()).toEqual(before)
+    } finally { await release() }
+  })
+
   test('a phone opens its sole location and moves between days across a month boundary', async ({ page }, testInfo) => {
     const tenant = seededTenant('legal')
     await page.setViewportSize(PHONE)

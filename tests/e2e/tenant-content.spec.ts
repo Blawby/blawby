@@ -372,7 +372,7 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
     await inbox.getByRole('button', { name: 'Send reply', exact: true }).click()
     // The composer empties once the reply is sent; until then its text is the same words as the bubble's.
     await expect(inbox.getByRole('textbox', { name: 'Write a message…' })).toHaveValue('')
-    await expect(inbox.getByText(reply)).toBeVisible()
+    await expect(inbox.locator('#dashboard-panel-organization-messages-thread').getByText(reply, { exact: true })).toBeVisible()
     await expect.poll(async () => {
       const transcript = await (await owner.request.get(`${baseURL}/api/messages/${encodeURIComponent(conversation_id)}`)).json() as { entries: Array<{ type: string; body?: string | null }> }
       return transcript.entries.some(entry => entry.type === 'message' && entry.body === reply)

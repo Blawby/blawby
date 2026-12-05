@@ -1,15 +1,15 @@
 import React, { useLayoutEffect, useState, useRef } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, TextInput, View, useColorScheme } from 'react-native'
 import { Picker } from '@react-native-picker/picker'
-import { taskFormSchema, type TaskForm, type TaskFormField } from '../../../shared/task-form'
+import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from '../../../shared/dashboard-form'
 import type { DashboardHost } from './host'
 import { newRequestId } from './requestId'
 
-function visible(f: TaskFormField, values: Record<string, string>) {
+function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => rule.values.includes(values[rule.field] ?? '')) ?? true
 }
-function formBody(doc: TaskForm, values: Record<string, string>, id: string) {
-  const body: Record<string, unknown> = { ...doc.form.body, [doc.form.idempotency_key]: id }
+function formBody(doc: DashboardForm, values: Record<string, string>, id: string) {
+  const body: Record<string, unknown> = { ...doc.form.body, ...(doc.form.idempotency_key ? { [doc.form.idempotency_key]: id } : {}) }
   for (const field of doc.fields.filter(f => visible(f, values))) {
     const raw = values[field.key] ?? ''
     const value = field.trim ? raw.trim() : raw
@@ -41,7 +41,7 @@ function recordId(payload: unknown, key: string) {
 export function DocumentForm({ host, endpoint, close, colorScheme }: {
   colorScheme?: 'light' | 'dark'; host: DashboardHost; endpoint: string; close(path?: string, saved?: boolean): Promise<void>
 }) {
-  const [doc, setDoc] = useState<TaskForm>()
+  const [doc, setDoc] = useState<DashboardForm>()
   const [values, setValues] = useState<Record<string, string>>({})
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,7 +56,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
     activeRead.current = controller.signal
     host.request(endpoint, 'GET', undefined, controller.signal).then(value => {
       if (controller.signal.aborted) return
-      const form = taskFormSchema.parse(value)
+      const form = dashboardFormSchema.parse(value)
       setValues(Object.fromEntries(form.fields.map(field => [field.key, field.value])))
       setDoc(form)
     }).catch(cause => { if (!controller.signal.aborted) setFailure(String(cause)) })
@@ -72,12 +72,14 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       const { form } = doc
       if (!savedId.current) {
         const saved = await host.request(form.path, form.method, formBody(doc, values, identifier))
-        savedId.current = recordId(saved, form.record_key)
+        savedId.current = form.record ? recordId(saved, form.record.key) : 'saved'
       }
       if (signal.aborted) return
-      const read = await host.request(form.readback_path_template.replace('{record_id}', encodeURIComponent(savedId.current)), 'GET', undefined, signal)
-      if (signal.aborted) return
-      if (recordId(read, form.record_key) !== savedId.current) throw new Error(form.error)
+      if (form.record) {
+        const read = await host.request(form.record.readback_path_template.replace('{record_id}', encodeURIComponent(savedId.current)), 'GET', undefined, signal)
+        if (signal.aborted) return
+        if (recordId(read, form.record.key) !== savedId.current) throw new Error(form.error)
+      }
       await close(form.return_to, true)
     } catch (cause) {
       if (!signal.aborted) setFailure(cause instanceof Error ? cause.message : String(cause))
@@ -116,7 +118,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}
             style={{ color, borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />}
         </View>)}
-        <Pressable testID="task-create-submit" accessibilityRole="button" disabled={busy} onPress={save} style={{ padding: 14, backgroundColor: color, borderRadius: 8 }}>
+        <Pressable testID="form-submit" accessibilityRole="button" disabled={busy} onPress={save} style={{ padding: 14, backgroundColor: color, borderRadius: 8 }}>
           <Text style={{ color: ink?.background }}>{doc.save_label}</Text></Pressable>
       </> : !failure && <ActivityIndicator />}
       {failure ? <Text accessibilityRole="alert" style={{ color }}>{failure}</Text> : null}

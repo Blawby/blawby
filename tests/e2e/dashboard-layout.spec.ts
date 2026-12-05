@@ -91,7 +91,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
   })
   const pending = page.waitForRequest(readback)
   const write = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === tasks)
-  await page.getByTestId('task-create-submit').click()
+  await page.getByTestId('form-submit').click()
   const response = await write
   expect(response.status()).toBe(201)
   const { task } = await response.json()
@@ -587,7 +587,7 @@ test.describe('dashboard pane hierarchy', () => {
     await repair.click()
     const title = 'Review the guest arrival message ' + testInfo.retry
     await task.getByLabel(/^What needs doing/).fill(title)
-    await task.getByTestId('task-create-submit').click()
+    await task.getByTestId('form-submit').click()
     const item = page.getByTestId('today-list').getByRole('listitem').filter({ hasText: title })
     await page.setViewportSize(WIDE)
     for (const colorScheme of ['light', 'dark'] as const) {

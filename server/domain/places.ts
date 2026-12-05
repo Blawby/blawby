@@ -345,7 +345,8 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
  */
 export async function setPlacesDates(db: D1Database, principal: MemberAccessPrincipal, inputs: Array<{ kind: string; id: string; body: Record<string, unknown> }>): Promise<PlacesCalendar['places']> {
   const prepared = await Promise.all(inputs.map(input => preparePlaceDates(db, principal, input)))
-  const statements = prepared.flatMap(place => place.statements)
+  // An offering's sessions are guarded by its location's hours as read: they run before the location's own write changes them.
+  const statements = [...prepared.filter(place => place.kind === 'offering'), ...prepared.filter(place => place.kind === 'location')].flatMap(place => place.statements)
   if (statements.length) {
     await executeBatch(db, statements, { operation: 'Set place dates' }).catch((error: unknown) => {
       if (bookingBatchWriteRefused(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'The schedule changed while saving these days. Reload the calendar and try again.', cause: error })

@@ -397,8 +397,9 @@ test('All Homes edits a night at two homes through one form and one write', asyn
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
 
     await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify(ids), ...window })}`)
-    await page.locator('#dashboard-panel-stay-nights').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
-    await page.getByTestId('catalog-confirm').click()
+    const reset = page.locator('#dashboard-panel-stay-nights')
+    await reset.getByRole('radio', { name: /^Reset nights\?/ }).click()
+    await reset.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
   } finally {
     // The fixture's nights return to what they were before the journey.
@@ -450,7 +451,7 @@ test('Places blocks a day at two places through the keyboard range, one form and
   } finally {
     // The fixture's places return to the day being open.
     for (const place of places) {
-      const response = await page.request.put(`/api/dashboard/places/${place.kind}/${place.id}/dates`, { data: { from: day, to: addLocalDays(day, 1), closed: false } })
+      const response = await page.request.put(`/api/dashboard/places/${place.kind}/${place.id}/dates`, { params: { org: tenant.slug }, data: { from: day, to: addLocalDays(day, 1), closed: false } })
       expect(response.status(), await response.text()).toBe(200)
     }
     expect(await states()).toEqual({ [ids[0]!]: false, [ids[1]!]: false })

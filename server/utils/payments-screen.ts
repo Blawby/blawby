@@ -33,7 +33,9 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
 }
 
 export async function readDashboardApi<T>(event: H3Event, slug: string, path: string, method: 'GET' | 'POST' = 'GET', params: Record<string, string> = {}): Promise<T> {
-  const response = await serverFetch(`${path}?${new URLSearchParams({ org: slug, ...params })}`, { method, headers: event.req.headers })
+  // A nested request carries the Workers runtime of the one it answers, or the route finds no D1 binding.
+  const request = Object.assign(new Request(new URL(`${path}?${new URLSearchParams({ org: slug, ...params })}`, event.url.origin), { method, headers: event.req.headers }), { runtime: event.req.runtime })
+  const response = await serverFetch(request)
   if (!response.ok) throw new HTTPError({ statusCode: response.status, statusMessage: `${path} failed`, data: await response.json().catch(() => undefined) })
   return await response.json() as T
 }

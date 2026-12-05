@@ -65,7 +65,8 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
     const active = locations.filter(entry => entry.status === 'active')
     const chosen = locations.find(entry => entry.id === query.location_id) ?? (active.length === 1 ? active[0] : undefined)
     if (!active.length) throw new HTTPError({ statusCode: 409, message: t('no_active_value_1_is_assigned_to_this_value_2', { value_1: placeLabel, value_2: t(service ? 'consultation' : 'experience') }) })
-    timezone = chosen?.timezone ?? ''
+    // With several places the zone follows the selected place, which the choice labels show; a fixed lead would go stale.
+    timezone = active.length === 1 ? chosen!.timezone : ''
     const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
     fields.push(
       { key: 'location_id', label: placeLabel, kind: 'select', value: chosen?.id ?? '', choices: active.map(entry => ({ value: entry.id, label: active.length > 1 ? `${entry.title} · ${entry.timezone}` : entry.title })) },

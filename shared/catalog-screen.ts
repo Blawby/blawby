@@ -254,6 +254,9 @@ const catalogScreenSchema = z.object({
   /** The Airbnb sync checklist: connect an account, check the listings that sync, add what Airbnb left out, apply, and follow the background work. Data reads through `api_path`. */
   airbnb_sync: z.object({ api_path: z.string().startsWith('/api/organizations/'), entitled: z.boolean(), can_manage: z.boolean(), products_to: z.string().startsWith('/dashboard/'),
     billing_to: z.string().optional(), noun: z.string(), plural: z.string(), labels: z.record(z.string(), z.string()), members_path: z.string().optional() }).optional(),
+  /** Moving stays and blocked dates out of Hostaway: pick the export, match columns and homes, review, import, check the calendars. */
+  hostaway_migration: z.object({ api_path: z.literal('/api/dashboard/stays/migration'), airbnb_to: z.string().startsWith('/dashboard/'), bookings_to: z.string().startsWith('/dashboard/'),
+    instructions_url: z.string().url(), messages: z.record(z.string(), z.string()) }).optional(),
   notification_control: notificationControlSchema.optional(),
   commit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
@@ -372,4 +375,14 @@ export function integrationScreenEndpoint(slug: string, provider: string, accoun
 /** Google Maps: the list of locations, or one location's leaf (`search` offers a different place). */
 export function googleMapsScreenEndpoint(slug: string, location?: string | null, search?: boolean) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider: 'google-maps', ...location ? { location } : {}, ...search ? { search: 'true' } : {} })
+}
+
+/** The Hostaway migration screen. */
+export function hostawayMigrationEndpoint(slug: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'hostaway-migration' })
+}
+
+/** The Connections list, filtered to one plan (`all` shows every row). */
+export function integrationsListEndpoint(slug: string, plan = 'all') {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integrations', plan })
 }

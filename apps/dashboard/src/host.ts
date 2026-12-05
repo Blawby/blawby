@@ -49,6 +49,8 @@ export interface DashboardHost {
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
   /** The device's photo chooser: the chosen image is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number): Promise<unknown | undefined>
+  /** The device's file chooser for a text file (a CSV export): its name and contents; nothing chosen resolves undefined. */
+  pickTextFile?(accept: string, maxBytes: number): Promise<{ name: string; text: string } | undefined>
   /** The reader's appearance preference on this device. */
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */

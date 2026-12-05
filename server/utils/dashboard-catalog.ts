@@ -1,3 +1,5 @@
+import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
+import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { readWebsiteScreen } from '~/server/utils/website-screen'
@@ -89,6 +91,8 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
     return { document: await readWebsiteScreen(event, slug, query.screen) }
   }
+  if (query.view === 'integrations') return { document: await readIntegrationsListScreen(event, slug, typeof query.plan === 'string' ? query.plan : 'all') }
+  if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
   if (query.view === 'integration') {
     if (typeof query.provider !== 'string' || !documentedIntegration(query.provider)) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
     if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }

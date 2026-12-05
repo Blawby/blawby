@@ -89,6 +89,19 @@ const host: DashboardHost = {
   },
   clipboard: { write: text => navigator.clipboard.writeText(text) },
   install: { available: () => pwa.canInstall.value, prompt: async () => { await pwa.promptInstall() }, subscribe: fn => watch(pwa.canInstall, fn) },
+  pickTextFile: (accept, maxBytes) => new Promise((resolve, reject) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = accept
+    input.addEventListener('cancel', () => resolve(undefined))
+    input.addEventListener('change', () => {
+      const file = input.files?.[0]
+      if (!file) { resolve(undefined); return }
+      if (file.size > maxBytes) { reject(new Error(`Choose a file no larger than ${maxBytes / 1_000_000} MB.`)); return }
+      file.text().then(text => resolve({ name: file.name, text }), reject)
+    })
+    input.click()
+  }),
   upload: (path, field, maxBytes) => new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'

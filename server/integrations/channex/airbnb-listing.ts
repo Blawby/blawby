@@ -138,6 +138,13 @@ async function readListingRecord(env: ChannexEnv, channelId: string, listingId: 
   return record
 }
 
+/** The listing fields Airbnb keeps from the host's own edits while connected software manages them (`locked_attributes`, e.g. `listing.wifi_network`). */
+export async function lockedListingAttributes(env: ChannexEnv, channelId: string, listingId: string): Promise<string[]> {
+  const locked = (await readListingRecord(env, channelId, listingId)).locked_attributes ?? []
+  if (!Array.isArray(locked) || locked.some(attribute => typeof attribute !== 'string')) throw new ChannexDataError('Airbnb returned locked attributes that are not a list of names')
+  return locked as string[]
+}
+
 async function listingRecord(env: ChannexEnv, channelId: string, listingId: string): Promise<JsonRecord> {
   try {
     return await readListingRecord(env, channelId, listingId)

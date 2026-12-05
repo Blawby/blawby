@@ -1,0 +1,10 @@
+{
+  "cli": { "version": ">= 18.0.0", "appVersionSource": "remote" },
+  "build": {
+    "production": { "autoIncrement": true, "env": { "EXPO_PUBLIC_API_BASE_URL": "https://blawby.com" } },
+    "staging": { "distribution": "internal", "env": { "EXPO_PUBLIC_API_BASE_URL": "https://staging.blawby.com" } }
+  },
+  "submit": {
+    "production": { "ios": { "ascAppId": "6823834381" } }
+  }
+}

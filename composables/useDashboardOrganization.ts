@@ -1,5 +1,5 @@
 import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/calendar-capabilities'
-import { localizeWorkspaceDescription, workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
+import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardFetch, type DashboardRequestScope } from '~/composables/dashboardFetch'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { organizationRoles } from '~/utils/organization-access'
@@ -68,6 +68,7 @@ export const isDashboardWorkspaceLink = (value: unknown): value is DashboardWork
 interface DashboardContextResponse {
   success: boolean
   organization: DashboardOrganization
+  personal_workspace: WorkspaceDescription
   locations: DashboardLocation[]
   has_unread: boolean
   workspaces: DashboardWorkspaceLink[]
@@ -127,6 +128,7 @@ const isDashboardContextResponse = (value: unknown): value is DashboardContextRe
   isRecord(value)
   && value.success === true
   && isDashboardOrganization(value.organization)
+  && workspaceDescriptionSchema.safeParse(value.personal_workspace).success
   && typeof value.has_unread === 'boolean'
   && Array.isArray(value.workspaces)
   && value.workspaces.every(isDashboardWorkspaceLink)
@@ -168,6 +170,7 @@ function dashboardContextKey(scope: DashboardRequestScope | null) {
  * scope ever renders with the previous organization's context or none.
  */
 export function useDashboardContext(scope: DashboardRequestScope) {
+  const { $appLocale: locale } = useNuxtApp()
   return useAsyncData<DashboardContextResponse>(
     dashboardContextKey(scope),
     async (_nuxtApp, { signal }) => {
@@ -179,7 +182,7 @@ export function useDashboardContext(scope: DashboardRequestScope) {
       }
       return dashboardFetch('/api/dashboard/context', scope, { signal, validate: isDashboardContextResponse })
     },
-    { dedupe: 'defer' },
+    { dedupe: 'defer', watch: [locale] },
   )
 }
 
@@ -190,7 +193,6 @@ export function useDashboardContext(scope: DashboardRequestScope) {
  */
 export function useDashboardOrganization() {
   const nuxtApp = useNuxtApp()
-  const { locale } = useI18n()
   const scope = useDashboardRouteScope()
   const contextKey = computed(() => dashboardContextKey(scope.value))
 
@@ -199,13 +201,8 @@ export function useDashboardOrganization() {
   /** Why the route's context could not be loaded, as Nuxt recorded it. */
   const error = computed(() => scope.value ? nuxtApp.payload._errors[contextKey.value] ?? null : null)
 
-  const organization = computed(() => {
-    const saved = state.value?.organization
-    return saved ? { ...saved, workspace: localizeWorkspaceDescription(saved.workspace, locale.value) } : null
-  })
-  const workspaces = computed(() => state.value?.workspaces.map(link => ({ ...link,
-    workspace: localizeWorkspaceDescription(link.workspace, locale.value),
-  })) ?? null)
+  const organization = computed(() => state.value?.organization ?? null)
+  const workspaces = computed(() => state.value?.workspaces ?? null)
   const organizationId = computed(() => organization.value?.id ?? null)
   const locations = computed(() => state.value?.locations ?? [])
   /** Whether the organization has a module, and so whether its screens exist. */

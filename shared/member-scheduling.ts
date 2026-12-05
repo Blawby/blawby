@@ -1,7 +1,26 @@
+import { z } from 'zod'
 import { isRecord } from '~/utils/api-clients'
 
 export interface WorkingHours { weekday: number; start: string; end: string }
 export interface SchedulingInterval { start: string; end: string }
+export const memberSchedulingSettingsSchema = z.object({
+  member_id: z.string(), organization_id: z.string(),
+  timezone: z.string().min(1).nullable(),
+  weekly: z.array(z.object({ weekday: z.number().int(), start: z.string(), end: z.string() })).nullable(),
+  time_off: z.array(z.object({ start: z.string(), end: z.string() })).nullable(),
+  public_name: z.string().nullable(), public_photo_url: z.string().nullable(), public_bio: z.string().nullable(),
+  public_approved: z.union([z.literal(0), z.literal(1)]),
+  calendar_account_id: z.string().nullable(), calendar_ids: z.array(z.string()),
+  updated_at: z.string(), updated_by: z.string(),
+  calendar_status: z.enum(['internal', 'disconnected', 'ready']),
+}).refine(value => value.timezone === null ? value.weekly === null && value.time_off === null : value.weekly !== null && value.time_off !== null)
+export type MemberSchedulingSettings = z.infer<typeof memberSchedulingSettingsSchema>
+export const memberSchedulingResponseSchema = z.object({
+  scheduling: memberSchedulingSettingsSchema.nullable(),
+  calendar_sync: z.boolean().optional(),
+})
+export type MemberSchedulingResponse = z.infer<typeof memberSchedulingResponseSchema>
+
 export interface PublicProvider { name: string; photo_url: string | null; bio: string | null }
 export function isPublicProvider(value: unknown): value is PublicProvider {
   return isRecord(value) && typeof value.name === 'string' && Boolean(value.name.trim())

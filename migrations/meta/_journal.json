@@ -78,6 +78,13 @@
       "when": 1796366170062,
       "tag": "0010_normal_tyger_tiger",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796389459868,
+      "tag": "0011_careers_jobs",
+      "breakpoints": true
     }
   ]
 }

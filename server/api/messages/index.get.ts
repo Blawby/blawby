@@ -8,10 +8,15 @@ import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } fro
 import { withViewer } from '~/server/utils/member-access'
 import { executeBatch, type BatchQuery } from '~/server/db'
 import { prepareUnreadMailboxes, readGuestInbox } from '~/server/domain/guest-threads/repository'
+import { readInboxScreen } from '~/server/utils/inbox-screen'
 import { finalizeRequestMetrics } from '~/server/utils/request-metrics'
 
 export default defineHandler(async event => {
   const { organization_id: organizationId, ...filters } = getQuery(event)
+  if (filters.view === 'screen') {
+    if (organizationId !== undefined) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose the workspace by its published screen link' })
+    return jsonResponse(finalizeRequestMetrics(event, 'messages-screen', await readInboxScreen(event, filters)), { headers: { 'cache-control': 'private, no-store' } })
+  }
   if (filters.view === 'unread') {
     if (organizationId !== undefined || Object.keys(filters).some(key => key !== 'view')) throw new HTTPError({ statusCode: 400, message: 'Unread badges cover the account and all workspaces', data: { code: 'INVALID_QUERY', field: 'view' } })
     const env = cloudflareEnv(event)

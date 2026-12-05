@@ -23,6 +23,7 @@ export interface SeedTenant {
   media: Record<string, { id: string; public_url: string }>
   collections: Record<string, { id: string; name: string; location_id: string | null }>
   categories: Record<string, { id: string; name: string }>
+  careerJobs: Record<string, { id: string; slug: string; title: string }>
 }
 
 export interface SeedManifest {

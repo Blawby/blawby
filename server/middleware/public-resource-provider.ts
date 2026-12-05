@@ -3,6 +3,7 @@ import { HTTPError, defineHandler  } from 'nitro';
 import type { PublicResourceProvider } from '~/utils/public-resource-provider'
 import { readPublicRoute } from '~/server/utils/public-route'
 import { readPublicAuthoredPage } from '~/server/utils/public-tenant-pages'
+import { readPublicCareerJobs } from '~/server/utils/public-career-jobs'
 import { preparePublicInquiryForm, readPublicInquiryForm } from '~/server/domain/form-questions'
 import { readPublicOrganizationLanguage, readPublicSourceLocale } from '~/server/utils/localization'
 import { loadPublicShell } from '~/server/utils/public-shell'
@@ -39,6 +40,10 @@ export default defineHandler((event) => {
     if (options.resourceKind === 'document') {
       if (options.organizationId !== event.context.organizationId) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
       return finalizeRequestMetrics(event, 'public-authored-page-ssr', await readPublicAuthoredPage(event, options.query))
+    }
+    if (options.resourceKind === 'careers') {
+      if (options.organizationId !== event.context.organizationId) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
+      return finalizeRequestMetrics(event, 'public-careers-ssr', await readPublicCareerJobs(event, options.organizationId, options.query))
     }
     if (options.resourceKind === 'shell') {
       const payload = await loadPublicShell(event, options.organizationId, {

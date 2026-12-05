@@ -72,6 +72,8 @@ test('redirects are written all or none, refused where they could not run, and s
     await refused([{ from_path: '/a', to_path: '/b', behavior: 'gone' }], 400, /to_path must be omitted when behavior is gone/)
     await refused([{ from_path: '/blog/live-post', to_path: '/b' }], 409, /is the published article "Live post"/)
     await refused([{ from_path: '/contact', to_path: '/b' }], 409, /is served by a built-in page/)
+    await refused([{ from_path: '/careers', to_path: '/b' }], 409, /is reserved for Careers listings/)
+    await refused([{ from_path: '/careers/staff-attorney', to_path: '/b' }], 409, /is reserved for Careers listings/)
     await refused([{ from_path: '/a', to_path: '/b' }, { from_path: '/b', to_path: '/c' }], 409, /redirects\[0\]\.to_path \/b is itself redirected/)
     await refused([{ from_path: '/a', to_path: '/b' }, { from_path: '/a', to_path: '/c' }], 409, /redirects\[1\]\.from_path \/a appears twice/)
     await refused([], 400, /1 to 100 rows/)

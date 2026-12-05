@@ -30,6 +30,7 @@ export interface CmsPageCapability {
 // Organization content editors open in the dashboard on both web and iOS.
 export const websiteContentEditors = ([
   { id: 'pages', label: 'Pages' },
+  { id: 'careers', label: 'Careers' },
   { id: 'blog', label: 'Blog' },
   { id: 'newsletter', label: 'Newsletter' },
   { id: 'posts', label: 'Posts' },

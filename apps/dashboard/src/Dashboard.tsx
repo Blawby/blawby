@@ -1,8 +1,11 @@
 import React from 'react'
 import type { DashboardProps } from './host'
-import { Today } from './Today'
+import { Screen } from './Screen'
 import { AllHomesScreen } from './calendar'
+import { InsightsScreen } from './insights/InsightsScreen'
 
 export function Dashboard(props: DashboardProps) {
-  return props.screen === 'all_homes' ? <AllHomesScreen {...props} /> : <Today key={props.documentPath} {...props} />
+  if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
+  if (props.screen === 'insights') return <InsightsScreen {...props} />
+  return props.screen === 'today' ? <Screen key={props.documentPath} {...props} /> : <Screen {...props} />
 }

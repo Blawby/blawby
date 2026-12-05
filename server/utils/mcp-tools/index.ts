@@ -21,6 +21,7 @@ import { CONVERSATION_TOOLS, handleConversationTools } from './conversations'
 import { TASK_TOOLS, handleTaskTools } from './tasks'
 import { GOODS_TOOLS, handleGoodsTools } from './goods'
 import { SUBMISSIONS_TOOLS, handleSubmissionsTools } from './submissions'
+import { CAREERS_TOOLS, handleCareersTools } from './careers'
 import { GOOGLE_ADS_TOOLS, handleGoogleAdsTools } from './google-ads'
 import { META_ADS_TOOLS, handleMetaAdsTools } from './meta-ads'
 import { AIRBNB_TOOLS, handleAirbnbTools } from './airbnb'
@@ -67,6 +68,7 @@ export const MCP_PUBLIC_TOOLS: McpToolDefinition[] = [
   ...REVIEWS_TOOLS,
   ...ORGANIZATIONS_TOOLS,
   ...SUBMISSIONS_TOOLS,
+  ...CAREERS_TOOLS,
   ...BOOKINGS_TOOLS,
   ...STAYS_TOOLS,
   ...GUEST_MESSAGING_TOOLS,
@@ -138,6 +140,7 @@ const DOMAIN_HANDLERS: Record<string, (_ctx: McpExecutorContext) => Promise<unkn
   reviews: handleReviewsTools,
   organizations: handleOrganizationsTools,
   submissions: handleSubmissionsTools,
+  careers: handleCareersTools,
   bookings: handleBookingsTools,
   stays: handleStaysTools,
   guest_messaging: handleGuestMessagingTools,

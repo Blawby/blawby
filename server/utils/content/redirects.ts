@@ -4,6 +4,7 @@ import { executeBatch, queryAll, type BatchQuery, type DbClient } from '~/server
 import { badRequest } from '~/server/utils/api-response'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { isCareerJobPath } from '~/shared/career-jobs'
 import { isClaimedPublicPath } from '~/shared/tenant-page-paths'
 import { ARTICLE_COLLECTIONS } from '~/utils/article-collections'
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
@@ -184,6 +185,7 @@ export async function createRedirects(db: DbClient, input: {
     if (storedFrom.has(fromKey)) conflict(`${label}.from_path ${row.from_path} already has a redirect`)
     const page = pages.find(candidate => candidate.locale === row.locale && candidate.path === row.pagePath)
     if (page) conflict(`${label}.from_path ${row.from_path} is the page "${page.title}"; a redirect there would never run`)
+    if (isCareerJobPath(row.pagePath)) conflict(`${label}.from_path ${row.from_path} is reserved for Careers listings`)
     const article = articles.find((candidate) => {
       if (candidate.locale !== row.locale) return false
       const prefix = ARTICLE_COLLECTIONS[(candidate.collection ?? 'blog') as keyof typeof ARTICLE_COLLECTIONS]?.pathPrefix

@@ -1,4 +1,6 @@
 import type { NotificationSheet } from '~/shared/today-screen'
+import type { NotificationControl } from '~/shared/device-notifications'
+import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { WebPushEnv } from './web-push'
 import type { ApnsEnv } from './apns'
 import type { FcmEnv } from './fcm'
@@ -35,5 +37,14 @@ export function configuredNotificationPlatforms(env: WebPushEnv & ApnsEnv & FcmE
     web: Boolean(env.NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim()),
     ios: [env.APNS_KEY_ID, env.APNS_TEAM_ID, env.APNS_BUNDLE_ID, env.APNS_PRIVATE_KEY].every(value => Boolean(value?.trim())),
     android: Boolean(env.FCM_SERVICE_ACCOUNT?.trim()),
+  }
+}
+
+/** The account settings row for this device: the same states the Today sheet offers. */
+export function deviceNotificationControl(locale: string): NotificationControl {
+  return {
+    title: platformText(locale, 'cms_metadata.device_notifications.title'),
+    presentation: dashboardPresentation, button: dashboardButton, max_width: 576,
+    states: deviceNotificationStates(locale),
   }
 }

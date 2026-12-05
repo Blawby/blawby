@@ -22,21 +22,27 @@
 
 <script setup lang="ts">
 import { ClientOnly } from '#components'
-import { dashboardProductId, rendersProductCreation, rendersCatalogEditor, rendersDashboardCalendar, rendersWebsiteDocument } from '~/utils/dashboard-document'
+import { accountScreenView } from '~/shared/account-screen'
+import { dashboardProductId, rendersProductCreation, rendersCatalogMenu, rendersDashboardCalendar, rendersWebsiteDocument } from '~/utils/dashboard-document'
 import '~/assets/css/dashboard.css'
 
 const nuxt = useNuxtApp()
 const route = useRoute()
+function rendersDashboardRoute() {
+  if (accountScreenView(route.path)) return true
+  const slug = route.params.org_slug
+  if (typeof slug !== 'string') return false
+  const panel = route.path.slice(`/dashboard/${slug}`.length)
+  return rendersDashboardCalendar(route.path, route.query)
+    || rendersCatalogMenu(panel)
+    || rendersProductCreation(panel, route.query)
+    || Boolean(dashboardProductId(panel))
+    || rendersWebsiteDocument(panel, route.query)
+    || /^\/dashboard\/[^/]+(?:\/(?:bookings\/[^/]+|locations(?:\/.*)?|products|earnings(?:\/(?:performance|payouts))?|integrations(?:\/google-calendar)?))?\/?$/.test(route.path)
+}
 const { locale } = useI18n()
 // Keep the shell mounted when navigating from a private dashboard document.
-const document = useState('dashboard:server-document', () => (import.meta.server || nuxt.isHydrating)
-  && typeof route.params.org_slug === 'string'
-  && (rendersDashboardCalendar(route.path, route.query)
-    || rendersCatalogEditor(route.path.slice(`/dashboard/${route.params.org_slug}`.length))
-    || rendersProductCreation(route.path.slice(`/dashboard/${route.params.org_slug}`.length), route.query)
-    || Boolean(dashboardProductId(route.path.slice(`/dashboard/${route.params.org_slug}`.length)))
-    || rendersWebsiteDocument(route.path.slice(`/dashboard/${route.params.org_slug}`.length), route.query)
-    || /^\/dashboard\/[^/]+(?:\/(?:bookings\/[^/]+|locations(?:\/.*)?|products|earnings(?:\/(?:performance|payouts))?|integrations(?:\/google-calendar)?))?\/?$/.test(route.path)))
+const document = useState('dashboard:server-document', () => (import.meta.server || nuxt.isHydrating) && rendersDashboardRoute())
 const wrapper = document.value ? 'div' : ClientOnly
 // The browser's own online state; back online, every screen reads again rather than keeping the failure it met offline.
 const offline = ref(false)
@@ -54,13 +60,6 @@ if (import.meta.client) {
   onBeforeUnmount(() => {
     window.removeEventListener('online', update)
     window.removeEventListener('offline', update)
-  })
-}
-
-if (import.meta.client && 'serviceWorker' in navigator) {
-  usePwaInstall()
-  void navigator.serviceWorker.register('/sw.js', { scope: '/dashboard/' }).catch((error) => {
-    nuxt.callHook('vue:error', error, null, 'dashboard-service-worker-registration')
   })
 }
 

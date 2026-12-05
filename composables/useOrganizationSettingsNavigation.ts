@@ -1,9 +1,7 @@
 import type { EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
-import type { DashboardScopeHeaderModel } from '~/lib/components/workspace/dashboard/DashboardScopeHeader.vue'
-import { dashboardMenuSchema, type DashboardMenu } from '~/shared/dashboard-menu'
 import { dashboardFetch } from '~/composables/dashboardFetch'
-import { onboardingLink } from '~/composables/useOnboardingFlow'
-import type { WebsiteOnboardingResumeAction } from '~/shared/onboarding-flow'
+import { ACCOUNT_MENU_PATH } from '~/shared/account-screen'
+import { isCatalogScreenDocument } from '~/shared/catalog-screen'
 
 // The rows on Menu. Menu is a launcher: every row is a destination of its own
 // — Website, Posts, Locations, Team, Plan and billing — or an action, with no headings. The Menu
@@ -15,43 +13,33 @@ import type { WebsiteOnboardingResumeAction } from '~/shared/onboarding-flow'
 // organization keeps that organization's Menu.
 export function useOrganizationSettingsNavigation(
   organization: Ref<{ id: string; slug: string } | null>,
-  scopeModel: Readonly<Ref<DashboardScopeHeaderModel | null>>,
-  resumeAction?: Readonly<Ref<WebsiteOnboardingResumeAction | null | undefined>>,
 ) {
   const route = useRoute()
   const router = useRouter()
-  const { t, locale } = useI18n()
+  const { locale } = useI18n()
 
-  const base = computed(() => organization.value ? `/dashboard/${encodeURIComponent(organization.value.slug)}` : null)
+  const accountMenu = useAsyncData(
+    () => organization.value ? 'dashboard-menu:personal:inactive' : `dashboard-menu:personal:${locale.value}`,
+    async (_app, { signal }) => organization.value ? null : await applicationFetch('/api/account/screen', {
+      query: { path: ACCOUNT_MENU_PATH }, validate: isCatalogScreenDocument, signal,
+    }),
+    { dedupe: 'defer' },
+  )
 
   const permissionLoad = useAsyncData(
     () => `dashboard-menu:${organization.value?.id ?? ''}:${locale.value}`,
     async (_app, { signal }) => {
       const target = organization.value
       if (!target) return null
-      return { ...await dashboardFetch<DashboardMenu>('/api/dashboard/menu', { orgSlug: target.slug }, { signal, validate: (value): value is DashboardMenu => dashboardMenuSchema.safeParse(value).success }), organizationId: target.id }
+      return { screen: await dashboardFetch('/api/dashboard/menu', { orgSlug: target.slug }, { query: { view: 'screen' }, signal, validate: isCatalogScreenDocument }), organizationId: target.id }
     }, { dedupe: 'defer' },
   )
-  const permissions = computed(() => permissionLoad.data.value?.organizationId === organization.value?.id ? permissionLoad.data.value?.permissions ?? null : null)
-
-  // Airbnb's "Switch to hosting": one organization switches straight to it;
-  // several open the list under Account settings; none offers to start one.
-  const switchRow = computed(() => {
-    const organizations = (scopeModel.value?.peers ?? []).filter(peer => peer.id)
-    if (organizations.length === 1) return organizations[0]!.to ? { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: t('cms_metadata.menu.switch_to', { name: organizations[0]!.label }), to: organizations[0]!.to } : { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: t('cms_metadata.menu.switch_to', { name: organizations[0]!.label }), action: {} }
-    if (organizations.length > 1) return { id: 'switch-organization', icon: 'i-lucide-repeat-2', label: t('cms_metadata.menu.switch_organization'), to: '/dashboard/account/profile/organizations' }
-    const action = resumeAction?.value ?? scopeModel.value?.createAction
-    return action ? { id: 'switch-organization', icon: resumeAction?.value ? 'i-lucide-arrow-right' : 'i-lucide-plus', label: action.label, to: onboardingLink(action.to, route.fullPath) } : null
-  })
+  const permissions = computed(() => permissionLoad.data.value?.organizationId === organization.value?.id ? permissionLoad.data.value?.screen.permissions ?? null : null)
 
   const items = computed(() => {
-    if (!base.value) return [
-      { id: 'account', icon: 'i-lucide-user-round-cog', label: t('cms_metadata.menu.account'), to: '/dashboard/account/profile' },
-      ...(switchRow.value ? [switchRow.value] : []),
-      { id: 'log-out', icon: 'i-lucide-log-out', label: t('cms_metadata.menu.log_out'), action: {} },
-    ]
+    if (!organization.value) return accountMenu.data.value?.rows ?? []
     const loaded = permissionLoad.data.value
-    return loaded && loaded.organizationId === organization.value?.id ? loaded.navigation : []
+    return loaded && loaded.organizationId === organization.value?.id ? loaded.screen.rows : []
   })
 
   const groups = computed<EditorNavigationGroup[]>(() => [{ id: organization.value ? 'organization' : 'account', items: items.value }])
@@ -62,5 +50,7 @@ export function useOrganizationSettingsNavigation(
     return items.value.find(item => item.to && open.has(item.to))?.id ?? null
   })
 
-  return { groups, activeItem, permissions, error: permissionLoad.error, pending: permissionLoad.pending, ready: permissionLoad, menu: permissionLoad.data, menuStatus: permissionLoad.status }
+  return { groups, activeItem, permissions, error: computed(() => organization.value ? permissionLoad.error.value : accountMenu.error.value),
+    pending: computed(() => organization.value ? permissionLoad.pending.value : accountMenu.pending.value),
+    ready: Promise.all([permissionLoad, accountMenu]), accountMenu: accountMenu.data, menu: permissionLoad.data, menuStatus: permissionLoad.status }
 }

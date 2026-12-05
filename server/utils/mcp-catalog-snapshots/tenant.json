@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:79b7f040614bcef4185d91116556cc945f963d7fa8daba08938aa68061e75417",
-  "documentationFingerprint": "sha256:7d3fefadcf95f6e26e8b2817c5c3b69ca6669c7cf64e8ab9449d1df806c9b60c",
+  "fingerprint": "sha256:e9483bc99b399f80951ed6bf3a0233fe533f73de63a9493d58ee729ad991a31f",
+  "documentationFingerprint": "sha256:e2e8643143b5d329aeba9c11bb321795d22406f0c7b96c3b61deea72c4d09dd0",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -21455,6 +21455,189 @@
         }
       ],
       "domain": "blog",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "create_career_job",
+      "title": "Create career job",
+      "description": "Create a draft career listing for this organization.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "maxLength": 30000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "employment_type": {
+                "enum": [
+                  "full_time",
+                  "part_time",
+                  "contract",
+                  "temporary",
+                  "internship"
+                ],
+                "type": "string"
+              },
+              "location": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "slug": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              "workplace_type": {
+                "enum": [
+                  "on_site",
+                  "hybrid",
+                  "remote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "slug",
+              "title",
+              "employment_type",
+              "workplace_type",
+              "description"
+            ],
+            "type": "object"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Create career job"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -52677,6 +52860,147 @@
       "uiResourceUri": null
     },
     {
+      "name": "get_career_job",
+      "title": "Get career job",
+      "description": "Read one career listing by its organization-scoped job ID.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "public_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job",
+          "public_path"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get career job"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "get_channel_post",
       "title": "Get channel post",
       "description": "Read one post from the selected connected Facebook Page, Instagram professional account or Discord channel when the user wants its current caption, media or link. Use provider_post_id from list_channel_posts with the exact target from get_social_connections. Website content is unchanged.",
@@ -55502,10 +55826,14 @@
     {
       "name": "get_organization_analytics",
       "title": "Get organization analytics",
-      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order.",
+      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); rates/orders (orders, once the business has taken one); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order. The orders page counts paid orders by the day they were paid, with captured, refunded and net collected (captured minus refunds) per currency and by source and campaign; a click to order is not a paid purchase.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "currency": {
+            "description": "Three-letter currency code. Read by the orders page only, which never combines currencies; defaults to the business currency, or the one currency the range holds when the business has none in it.",
+            "type": "string"
+          },
           "end_date": {
             "description": "Inclusive local end date in YYYY-MM-DD format. Defaults to today.",
             "type": "string"
@@ -55543,6 +55871,7 @@
               "rates/nightly-rate",
               "rates/average-value",
               "rates/income-by-channel",
+              "rates/orders",
               "conversion/booking-conversion",
               "conversion/lead-time",
               "conversion/returning",
@@ -55628,7 +55957,8 @@
                             "param": {
                               "enum": [
                                 "kind",
-                                "location_id"
+                                "location_id",
+                                "currency"
                               ],
                               "type": "string"
                             },
@@ -55727,6 +56057,7 @@
                                   "rates/nightly-rate",
                                   "rates/average-value",
                                   "rates/income-by-channel",
+                                  "rates/orders",
                                   "conversion/booking-conversion",
                                   "conversion/lead-time",
                                   "conversion/returning",
@@ -55775,6 +56106,58 @@
               }
             ]
           },
+          "labels": {
+            "additionalProperties": false,
+            "properties": {
+              "apply": {
+                "type": "string"
+              },
+              "end_date": {
+                "type": "string"
+              },
+              "last_30_days": {
+                "type": "string"
+              },
+              "last_365_days": {
+                "type": "string"
+              },
+              "last_7_days": {
+                "type": "string"
+              },
+              "opportunities": {
+                "type": "string"
+              },
+              "pages": {
+                "type": "string"
+              },
+              "performance": {
+                "type": "string"
+              },
+              "private_feedback": {
+                "type": "string"
+              },
+              "recent_issues": {
+                "type": "string"
+              },
+              "start_date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "performance",
+              "pages",
+              "apply",
+              "start_date",
+              "end_date",
+              "private_feedback",
+              "recent_issues",
+              "opportunities",
+              "last_7_days",
+              "last_30_days",
+              "last_365_days"
+            ],
+            "type": "object"
+          },
           "list": {
             "anyOf": [
               {
@@ -55782,6 +56165,69 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "also": {
+                        "default": [],
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "columns": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "label"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "empty": {
+                              "type": "string"
+                            },
+                            "heading": {
+                              "type": "string"
+                            },
+                            "rows": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cells": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "cells"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "heading",
+                            "columns",
+                            "rows",
+                            "empty"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "columns": {
                         "items": {
                           "additionalProperties": false,
@@ -55835,11 +56281,12 @@
                       }
                     },
                     "required": [
-                      "kind",
                       "heading",
                       "columns",
                       "rows",
-                      "empty"
+                      "empty",
+                      "kind",
+                      "also"
                     ],
                     "type": "object"
                   },
@@ -56064,6 +56511,7 @@
         },
         "required": [
           "index",
+          "labels",
           "title",
           "subtitle",
           "note",
@@ -74565,6 +75013,137 @@
         }
       ],
       "domain": "blog",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_career_jobs",
+      "title": "List career jobs",
+      "description": "List this organization’s career listings, including drafts and closed jobs.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "jobs": {
+            "items": {
+              "properties": {
+                "closed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "employment_type": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "published_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "draft",
+                    "published",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                "summary": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "workplace_type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "slug",
+                "title",
+                "summary",
+                "location",
+                "employment_type",
+                "workplace_type",
+                "description",
+                "status",
+                "published_at",
+                "closed_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List career jobs"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -112222,6 +112801,152 @@
       "uiResourceUri": null
     },
     {
+      "name": "set_career_job_status",
+      "title": "Set career job status",
+      "description": "Publish, close, or reopen a career listing using its last-read updated_at value.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "published",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "updated_at",
+          "status"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Set career job status"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "set_collection_products",
       "title": "Set collection products",
       "description": "Set a collection’s complete product membership and order. Supply every product ID to retain. When supplied, expected_product_ids is the full ordered snapshot being edited; a stale snapshot refuses every change. To move removed products into another explicitly named same-organization collection, supply move_to and both collections’ complete expected_product_ids. A move keeps the destination’s current order and appends source removals in source order without duplicates. Returns the source products; read the catalog to verify both sections.",
@@ -122960,6 +123685,199 @@
       "uiResourceUri": null
     },
     {
+      "name": "update_career_job",
+      "title": "Update career job",
+      "description": "Update a listing using its last-read updated_at value. Reload after a conflict.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "maxLength": 30000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "employment_type": {
+                "enum": [
+                  "full_time",
+                  "part_time",
+                  "contract",
+                  "temporary",
+                  "internship"
+                ],
+                "type": "string"
+              },
+              "location": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "slug": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              "workplace_type": {
+                "enum": [
+                  "on_site",
+                  "hybrid",
+                  "remote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "slug",
+              "title",
+              "employment_type",
+              "workplace_type",
+              "description"
+            ],
+            "type": "object"
+          },
+          "job_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "updated_at": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "updated_at",
+          "job"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "job": {
+            "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "employment_type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "published",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "workplace_type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "title",
+              "summary",
+              "location",
+              "employment_type",
+              "workplace_type",
+              "description",
+              "status",
+              "published_at",
+              "closed_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "success",
+          "job"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Update career job"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "careers",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "update_collection",
       "title": "Update collection",
       "description": "Change the selected product collection’s name, description or display position and return the saved collection. Only supplied fields change; membership uses set_collection_products and ordering several collections uses reorder_collections.",
@@ -129773,7 +130691,7 @@
     {
       "name": "update_product",
       "title": "Update product",
-      "description": "Edit a product and return its updated record. For a price change, supply the variant ID, price ID and unit_amount. Variants and prices merge by ID; omitted entries stay. Supplied details replace their current values by default. Use details_mode merge for focused fact edits, preserving unmentioned facts and clearing named facts with null. Booking setup also creates sessions and publishes the offering. For a connected Airbnb home, changed arrival/departure windows, cancellation, pet/smoking/event rules and minimum stays update supported listing settings through Channex. Unsupported connected-listing settings are refused before saving. A failed channel completion reports the committed edit with CHANNEL_PUSH_FAILED; reload before retrying. Increasing the number of live homes requires the dashboard.",
+      "description": "Edit a product and return its updated record. For a price change, supply the variant ID, price ID and unit_amount. Variants and prices merge by ID; omitted entries stay. Supplied details replace their current values by default. Use details_mode merge for focused fact edits, preserving unmentioned facts and clearing named facts with null. Booking setup also creates sessions and publishes the offering. For a connected Airbnb home, changed arrival/departure windows, cancellation, pet/smoking/event rules and minimum stays update supported listing settings through Channex. Unsupported connected-listing settings are refused before saving. Name, description, guest count, amenities, bedrooms, beds and bathrooms are saved only in Blawby: Airbnb does not let a connected app change them, so airbnb_unsynced returns the Airbnb editor page for each one changed, for the host to make the same change in Airbnb. A failed channel completion reports the committed edit with CHANNEL_PUSH_FAILED; reload before retrying. Increasing the number of live homes requires the dashboard.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -131926,6 +132844,34 @@
                   "string",
                   "null"
                 ]
+              },
+              "airbnb_unsynced": {
+                "description": "Fields saved in Blawby that Airbnb does not receive, each with its page in the listing’s Airbnb editor, for the host to make the same change in Airbnb. Empty when none were saved or the home is not syncing with Airbnb.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "airbnb_url": {
+                      "description": "The field’s page in the Airbnb listing editor; the listing’s Preferences when locked.",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "field": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "locked": {
+                      "description": "Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "airbnb_url",
+                    "locked"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
               },
               "booking": {
                 "properties": {
@@ -134525,7 +135471,8 @@
               "source",
               "created_at",
               "updated_at",
-              "channel_push"
+              "channel_push",
+              "airbnb_unsynced"
             ],
             "type": "object"
           }
@@ -143569,22 +144516,28 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "airbnb_unsynced": {
-            "description": "Airbnb editor links for supplied fields that have a mapped editor page. Each entry identifies a field saved in Blawby for the host to check and edit in Airbnb. Empty when no mapped fields were supplied or the home is not connected.",
+            "description": "Fields saved in Blawby that Airbnb does not receive, each with its page in the listing’s Airbnb editor, for the host to make the same change in Airbnb. Empty when none were saved or the home is not syncing with Airbnb.",
             "items": {
               "additionalProperties": false,
               "properties": {
                 "airbnb_url": {
+                  "description": "The field’s page in the Airbnb listing editor; the listing’s Preferences when locked.",
                   "format": "uri",
                   "type": "string"
                 },
                 "field": {
                   "minLength": 1,
                   "type": "string"
+                },
+                "locked": {
+                  "description": "Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.",
+                  "type": "boolean"
                 }
               },
               "required": [
                 "field",
-                "airbnb_url"
+                "airbnb_url",
+                "locked"
               ],
               "type": "object"
             },
@@ -144434,7 +145387,7 @@
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe"
       }
     },
     {
@@ -144595,7 +145548,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:4e62e20e1df99062c81b1fee74b2d0c9c8fa6aa9451a48702bf19e059374b5b3",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe"
       }
     },
     {
@@ -144614,7 +145567,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93",
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -144629,7 +145582,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:b3c7230f3cc8f321cf6778748488186b3246ee7dd8b0a4c14faba76aa332f448",
+        "get_organization_analytics": "sha256:8d705d1cdd0500a52acd22156d48437aaf6db7d17b2cccc7933fb793b1b2980d",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
@@ -144637,7 +145590,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
-        "update_product": "sha256:43557bb0e2f96feb3d6fb05081ab8017a4e0ec966f5fa91e6d00e93714096c93"
+        "update_product": "sha256:eaeb9b17041976f43a9e57c9b3e6f6d71ffce8a4b0020abd617c17c12494f2fe"
       }
     }
   ]

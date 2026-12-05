@@ -2,7 +2,7 @@ import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { HTTPError } from 'nitro'
 import { publishAirbnbSync, type AirbnbSyncMessage } from '~/server/events'
 import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
-import { execute, executeBatch, MAX_D1_BATCH_STATEMENTS, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, MAX_D1_BATCH_STATEMENTS, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { reportBillingUsage } from '~/server/utils/billing'
 import { ChannexConnection, type ImportStage } from './channel-connection'
@@ -115,7 +115,7 @@ function syncItems(value: unknown): Array<{ listing_id: string; product_id: stri
  * request for it. The Business plan meters the live listings after their
  * changes commit.
  */
-export async function requestAirbnbSync(env: CloudflareEnv, db: DbClient, organizationId: string, userId: string, body: { sync?: unknown; stop?: unknown; stop_listing_ids?: unknown }): Promise<AirbnbSyncListing[]> {
+export async function prepareAirbnbSyncChange(env: CloudflareEnv, db: DbClient, organizationId: string, userId: string, body: { sync?: unknown; stop?: unknown; stop_listing_ids?: unknown }) {
   const items = syncItems(body.sync)
   const sync = items.map(item => item.listing_id)
   const stopHomes = ids(body.stop, 'stop')
@@ -150,9 +150,14 @@ export async function requestAirbnbSync(env: CloudflareEnv, db: DbClient, organi
 
   const queued = [...items.map(item => ({ listing: item.listing_id, product: item.product_id ?? null, action: 'sync' as const, ownHome: item.own_home, details: item.details ? JSON.stringify(item.details) : null })),
     ...stopped.map(mapping => ({ listing: mapping.listing_id, product: mapping.product_id, action: 'stop' as const, ownHome: false, details: null }))]
-  await queueJobs(db, env, organizationId, userId, queued)
-  const named = new Set(queued.map(job => job.listing))
-  return (await readAirbnbSync(db, organizationId)).filter(listing => named.has(listing.listing_id))
+  return prepareSyncJobs(env, organizationId, userId, queued)
+}
+
+export async function requestAirbnbSync(env: CloudflareEnv, db: DbClient, organizationId: string, userId: string, body: Parameters<typeof prepareAirbnbSyncChange>[4]): Promise<AirbnbSyncListing[]> {
+  const jobs = await prepareAirbnbSyncChange(env, db, organizationId, userId, body)
+  await executeBatch(db, jobs.writes, { operation: 'Queue an Airbnb sync change' })
+  await jobs.dispatch()
+  return (await readAirbnbSync(db, organizationId)).filter(listing => jobs.listings.has(listing.listing_id))
 }
 
 /** A stop addresses an imported home on this connected account even if Airbnb removed its listing. */
@@ -169,16 +174,18 @@ async function connectedAirbnbMappings(db: DbClient, organizationId: string, ids
  * gives the row a new id, so a run still on the old request writes nothing
  * over this one. `requestedBy` is null only for a stop Blawby asks for itself.
  */
-async function queueJobs(db: DbClient, env: CloudflareEnv, organizationId: string, requestedBy: string | null, jobs: Array<{ listing: string; product: string | null; action: 'sync' | 'stop'; ownHome: boolean; details: string | null }>): Promise<void> {
+function prepareSyncJobs(env: CloudflareEnv, organizationId: string, requestedBy: string | null, jobs: Array<{ listing: string; product: string | null; action: 'sync' | 'stop'; ownHome: boolean; details: string | null }>) {
   const at = now()
   const pending = jobs.map(job => ({ ...job, id: crypto.randomUUID() }))
-  await executeBatch(db, pending.map(job => ({ query: `INSERT INTO airbnb_sync_jobs (id, organization_id, listing_id, product_id, action, own_home, details, state, requested_by, created_at, updated_at)
+  const writes: BatchQuery[] = pending.map(job => ({ query: `INSERT INTO airbnb_sync_jobs (id, organization_id, listing_id, product_id, action, own_home, details, state, requested_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
       ON CONFLICT (organization_id, listing_id) DO UPDATE SET id = excluded.id, action = excluded.action, own_home = excluded.own_home, details = excluded.details, state = 'pending', requested_by = excluded.requested_by,
         product_id = excluded.product_id, last_error_code = NULL, last_error = NULL,
         completed_at = NULL, updated_at = excluded.updated_at`,
-    params: [job.id, organizationId, job.listing, job.product, job.action, job.ownHome ? 1 : 0, job.details, requestedBy, at, at] })), { operation: 'Queue an Airbnb sync change' })
-  for (const job of pending) await publishAirbnbSync(env, { type: 'airbnb.sync_step', organization_id: organizationId, job_id: job.id })
+    params: [job.id, organizationId, job.listing, job.product, job.action, job.ownHome ? 1 : 0, job.details, requestedBy, at, at] }))
+  return { writes, listings: new Set(pending.map(job => job.listing)), async dispatch() {
+    for (const job of pending) await publishAirbnbSync(env, { type: 'airbnb.sync_step', organization_id: organizationId, job_id: job.id })
+  } }
 }
 
 /**
@@ -198,7 +205,9 @@ export async function stopAirbnbSyncForPlanEnd(db: DbClient, env: CloudflareEnv,
   if (missingListing) throw new Error(`Airbnb listing ${missingListing} is not on an account connected to this organization`)
   // One batch holds at most D1's statements per batch; an organization past Basic may have more homes than that.
   for (let start = 0; start < mappings.length; start += MAX_D1_BATCH_STATEMENTS) {
-    await queueJobs(db, env, organizationId, null, mappings.slice(start, start + MAX_D1_BATCH_STATEMENTS).map(row => ({ listing: row.listing_id, product: row.product_id, action: 'stop', ownHome: false, details: null })))
+    const jobs = prepareSyncJobs(env, organizationId, null, mappings.slice(start, start + MAX_D1_BATCH_STATEMENTS).map(row => ({ listing: row.listing_id, product: row.product_id, action: 'stop', ownHome: false, details: null })))
+    await executeBatch(db, jobs.writes, { operation: 'Queue an Airbnb sync change' })
+    await jobs.dispatch()
   }
 }
 

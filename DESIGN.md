@@ -8,6 +8,39 @@ implementation together.
 Airbnb's host tools are the reference. We aim for the same behaviour, not the
 same pixels, and where Airbnb has no equivalent we say so.
 
+## Where screens are built
+
+Decided in [#2296](https://github.com/Blawby/blawby/issues/2296). This is the
+one place the rule is written; other guidance links here.
+
+- Dashboard screens are built in `apps/dashboard` (`@blawby/dashboard`), the
+  shared Expo screens and layout renderer that draw on web, iOS and Android.
+- The app is `apps/blawby` (`@blawby/app`): expo-router routes, sign-in, push,
+  links and the EAS build and submit configuration, keeping the store
+  identities `com.krabiclaw.app` and `com.blawby.app`. It mounts screens from
+  `@blawby/dashboard`; it holds no screen of its own. There is one app: do not
+  start another Expo app or add routes to `apps/dashboard`.
+- Lists, agendas, settings and simple forms are server layout documents: the
+  server sends layout, wording and actions, and the one Expo renderer draws them.
+  Rich interaction (Calendar, All Homes, editors, photos, checkout) is a
+  hand-written Expo screen. Both read every word from the server's language
+  catalogs and call the server's operations; a screen writes no wording of its
+  own. The operation lives in one domain module shared by its HTTP route, MCP
+  tool and document.
+- Nuxt and Vue are for public tenant websites and the server (Nitro) only. Do
+  not add Vue dashboard pages, components or composables.
+- The Swift (`Blawby/blawby-ios-app`) and Kotlin (`Blawby/blawby-android-app`)
+  apps are frozen: no new features or screen changes. Only fixes that keep
+  released builds working land there. Both are deleted at cutover.
+- Brownfield (`expo-brownfield`, dashboard re-pins, AAR releases) is how the
+  Expo screens reach the frozen apps until cutover. It is transitional: do not
+  extend it or move a new screen onto it.
+
+The sections below describe screen behavior. Where they name Vue components,
+composables or `.vue` pages, those are the interim implementation of screens not
+yet moved to `apps/dashboard`; change one only to fix it, and delete it when its
+screen moves. Never build a new screen from them.
+
 ## Two axes
 
 Chain is how deep content nests. It is unbounded: an index may open another
@@ -51,18 +84,19 @@ order:
 | Messages | `O/messages` | guest and internal member conversations |
 | Menu | `O/menu` | a launcher |
 
-Menu is a launcher, not a parent. It shows the Earnings and Insights cards,
-then Website, Locations (Offices for legal services), Team, Connections, Plan
-and billing (owners and admins), Platform accounts and Platform reports
-(Better Auth admins in Blawby's own organization), Account settings, Switch to
-Personal and Log out. The desktop slideover and the phone Menu page render the
-one model in `useOrganizationSettingsNavigation`.
+The Menu opens the workspace’s reports, catalog actions, team, website, billing,
+account and help. The server document supplies their order, available actions,
+illustrations and chart geometry for every client. Desktop and mobile browsers
+use the same document as the native Menu. Earnings, Insights, and Plan and
+billing use workspace permissions. Platform accounts and reports are available
+to authorized Better Auth admins inside Blawby’s organization.
 
 | Destination | URL |
 | --- | --- |
-| Website | `O/website`: Pages, Blog, Posts, Reviews, Q&A, Brand, Preferences, Inquiry form, Website booking |
+| Website | `O/website`: Pages, Careers, Blog, Posts, Reviews, Q&A, Brand, Preferences, Inquiry form, Website booking |
 | Preferences | `O/website/preferences`: Status, Languages, Domains, Currency |
 | Pages | `O/website/pages`, a page `O/website/pages/:pageId` |
+| Careers | `O/website/careers`: tenant-scoped job listings with draft, published and closed states; applicants submit through the existing inbox |
 | Blog, Posts, Reviews, Q&A, Brand | `O/website/blog`, `/posts`, `/reviews`, `/qa`, `/brand` |
 | Newsletter | `O/website/newsletter`: retained contacts, sender email and sending-domain DNS verification; the native Website index opens the same editor |
 | Locations | `O/locations`, a location `O/locations/:locationSlug` |
@@ -127,6 +161,9 @@ conversation, where its notes and photos are kept. Eligible cards have a
 separate action to claim work or mark it as done. The header holds Today and
 Upcoming, with Add task and Add stay where the viewer has access. The Add task
 form includes a due date and assignment, plus a place when the task is a repair.
+A guest message's Create maintenance job opens the same form as a repair at the
+guest's place, with the message and its photos going with the job, and returns
+to the conversation.
 
 On an empty workspace Today, owners and admins can see a signed website
 preview when their workspace is eligible. The preview comes first. A live
@@ -690,8 +727,9 @@ card shapes. Earnings is Performance, Upcoming, Paid, Reports. Payouts is How
 you get paid, Add payout method and Need help?. When Airbnb has no equivalent,
 say so in a comment and build the smallest honest screen.
 
-One screen per concept. Today shares the Expo renderer across workspace and
-personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
+One screen per concept. Today, the Inbox, messaging settings and automatic
+messages are server layout documents drawn by the one Expo renderer, across
+workspace and personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
 `AgendaFilters` and `PaymentDetails` use a `personal-scope` prop and a scoped
 data source for the second audience. A buyer's and a tenant's booking are the
 same `BookingDetails`. A page file with list or record markup should be a

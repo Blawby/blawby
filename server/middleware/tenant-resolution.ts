@@ -1,5 +1,4 @@
 import { prepareStayHomeSetup } from '~/server/utils/stay-home-setup-draft'
-import { prepareEditorCatalog } from '~/server/utils/product-management'
 import { prepareHomesQuote } from '~/server/utils/billing'
 import { prepareStayHomeDocument } from '~/server/domain/stays'
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
@@ -37,14 +36,12 @@ import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
 import { dashboardOrganizationFrom, getDashboardSession, dashboardLocationQuery, prepareOrganizationLocations, readDashboardMembership } from '~/server/utils/dashboard-context'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
-import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole, roleAllows } from '~/server/utils/member-access'
+import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
-import { calendarConnectionQuery, calendarSettingsFromRows, readCalendarSettingsDocument } from '~/server/utils/google-calendar'
 import { prepareTenantPageEditor, websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
 import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
 import { prepareConnectionSummary, prepareWebsiteSettings } from '~/server/utils/organization-settings'
@@ -60,9 +57,9 @@ import { prepareSocialConnections, presentSocialConnections } from '~/server/uti
 import { preparePost, preparePostList } from '~/server/utils/post-management'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
-import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogEditor, needsWebsiteSettings, rendersWebsiteDocument, websiteBlogPost, websitePageVariant, websiteQuestion, websiteSocialPost } from '~/utils/dashboard-document'
+import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogMenu, needsWebsiteSettings, rendersWebsiteDocument, websiteBlogPost, websitePageVariant, websiteQuestion, websiteSocialPost } from '~/utils/dashboard-document'
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
-import { prepareDashboardCatalog, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
 import { calendarAirbnbSetupQuery, prepareDashboardBookingRead, readDashboardBookingDocument } from '~/server/utils/dashboard-bookings'
 import { publicBaseColumns, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
@@ -72,7 +69,6 @@ import { isValidCalendarDate } from '~/utils/timezone'
 import { parseDate } from '@internationalized/date'
 import { prepareBookingValueReport } from '~/server/domain/payments/earnings'
 import { prepareDashboardMenu } from '~/server/utils/dashboard-menu'
-import { prepareInsightsOverview, prepareStoredInsightsPage, insightsReader } from '~/server/domain/insights'
 import { prepareDashboardEarningsDocument } from '~/server/utils/dashboard-earnings'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
@@ -397,7 +393,7 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
 function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string, panel: string) {
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
-  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true)
+  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true, applicationLocale(event))
   const todayPresentation = { env, event, notificationOffers: false }
   const today = panel === '' ? prepareToday({
     slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
@@ -405,17 +401,12 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   }) : null
   const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
   const connections = /^\/integrations(?:\/|$)/.test(panel) ? prepareConnectionSummary(managedOrg) : null
-  const google = panel === '/integrations/google-calendar' ? [
-    calendarConnectionQuery(managedOrg),
-    calendarCoverageQuery({ organization: managedOrg.sql, user: BATCH_VIEWER.user,
-      admin: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] })) }),
-  ] : null
   const query = getQuery(event)
-  const menuDocument = /^\/products\/menu(?:\/|$)/.test(panel)
-  const catalogEditor = rendersCatalogEditor(panel)
+  const menuDocument = rendersCatalogMenu(panel)
   const productId = dashboardProductId(panel)
   const product = productId ? prepareDashboardProductRead(productId, true, undefined, {
     template: /^\/products\/[^/]+\/agreement(?:\/|$)/.test(panel),
+    collectionMembership: /^\/products\/[^/]+\/collections(?:\/|$)/.test(panel),
     access: /^\/products\/[^/]+\/team(?:\/|$)/.test(panel),
     members: /^\/products\/[^/]+\/(?:booking|team)(?:\/|$)/.test(panel),
     scheduleLocation: /^\/products\/[^/]+\/booking(?:\/|$)/.test(panel) && typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : undefined,
@@ -451,15 +442,11 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     : articleId && /\/category\/?$/.test(panel) ? blogPostCategoriesQuery(articleId, websiteEditorOrganization) : null
   const catalogRead = { products: ['read'] } as const
   const catalogRoles = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
-  const catalog = (panel === '/products' || panel === '/products/menu') && query.view !== 'menu' && query.view !== 'section'
+  const catalog = panel === '/products' || menuDocument
     ? prepareDashboardCatalog({
       organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` },
       assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: [...catalogRead.products] })) },
-    }, query) : null
-  const editorScope = { organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` }, assignedUserId: { user: BATCH_VIEWER.user,
-    unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }
-  const editorCatalogs = catalogEditor ? [{ key: 'all', plan: prepareEditorCatalog(editorScope) }] : []
-
+    }, menuDocument ? { ...query, kind: 'menu', view: 'menu' } : query) : null
   const locationSlug = dashboardLocationSlug(panel)
   const location = locationSlug ? prepareDashboardLocationOverview({ slug: locationSlug }, /^\/locations\/[^/]+\/photos\/?$/.test(panel)) : null
   const productCreation = rendersProductCreation(panel, query)
@@ -478,7 +465,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const chosenMonth = day?.slice(0, 7) ?? (typeof query.month === 'string' ? query.month : null)
   const month = day || panel === '/calendar' ? `${chosenMonth ?? earlyMonth}-01` : null
   const agenda = month && isValidCalendarDate(month) && (!day || isValidCalendarDate(day)) && !query.product_id && query.view !== 'year'
-    ? prepareDashboardAgendaDocument(db, membership, slug, {
+    ? prepareDashboardAgendaDocument(membership, slug, {
       from: month, to: parseDate(chosenMonth ? month : `${lateMonth}-01`).add({ months: 1 }).subtract({ days: 1 }).toString(),
       location_id: query.location_id === '__all__' ? undefined : query.location_id,
       assigned_member_id: query.assigned_member_id === '__all__' ? undefined : query.assigned_member_id,
@@ -486,13 +473,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     })
     : null
   const menu = panel === '/menu' ? prepareDashboardMenu(false, applicationLocale(event)) : null
-  const insightsOverview = panel === '/insights' ? prepareInsightsOverview(db, '7') : null
-  const insightsPage = /^\/insights\/([^/]+)\/([^/]+)$/.exec(panel)
-  const insightsResource = insightsPage ? `/api/dashboard/insights/${insightsPage[1]}/${insightsPage[2]}` : null
-  const insightsDetail = insightsPage && insightsPage[1] !== 'marketing' ? prepareStoredInsightsPage(db, `${insightsPage[1]}/${insightsPage[2]}`, {
-    kind: typeof query.kind === 'string' ? query.kind : undefined, location_id: typeof query.location_id === 'string' ? query.location_id : undefined,
-    start_date: typeof query.start_date === 'string' ? query.start_date : undefined, end_date: typeof query.end_date === 'string' ? query.end_date : undefined,
-  }) : null
   const bookingValueYear = Number(query.year ?? new Date().getUTCFullYear())
   const bookingValue = panel === '/earnings/booking-value' ? prepareBookingValueReport({sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({payments: ['read']}))} THEN ${BATCH_VIEWER.organization} END`}, bookingValueYear) : null
   const earningsMonths = new Set([new Date().toISOString().slice(0, 7)])
@@ -503,7 +483,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...workspace.queries.map(query => withViewer(membership, query)),
     ...(today?.queries.slice(1) ?? []),
     ...(connections?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(google?.map(query => withViewer(membership, query)) ?? []),
     ...(catalog?.queries.map(query => withViewer(membership, query)) ?? []),
     ...[...(locationList?.queries ?? []), ...(location?.queries ?? [])].map(query => withViewer(membership, query)),
     ...(product?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -514,8 +493,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(calendar ? [calendar, withViewer(membership, calendarAirbnbSetupQuery()), ...agenda?.queries ?? []] : []),
     ...(earnings?.queries ?? []),
     ...(menu?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(insightsOverview?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(insightsDetail?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(bookingValue?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(website?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -525,7 +502,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(categories ? [withViewer(membership, categories)] : []),
     ...(locales?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(domains?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...[...(post?.queries ?? []), ...(postLocations?.queries ?? []), ...(postConnections?.queries ?? []), ...editorCatalogs.flatMap(({ plan }) => plan.queries)].map(query => withViewer(membership, query)),
+    ...[...(post?.queries ?? []), ...(postLocations?.queries ?? []), ...(postConnections?.queries ?? [])].map(query => withViewer(membership, query)),
   ]
   return { queries, present }
 
@@ -549,25 +526,15 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     }
     if (connections && (viewer as { organization_wide: number }).organization_wide === 1) {
       await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))
-      if (google) await readCalendarSettingsDocument(event, slug, () => calendarSettingsFromRows(panelRows.slice(connections.queries.length)))
     }
-    if (catalog) await readDashboardCatalogDocument(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
+    if (catalog) prepareCatalogDocumentContext(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
     if (locales && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardLocales = { organization_id: organization.id, resource: locales.read(panelRows.slice(website?.queries.length ?? 0), organization.id, organization.slug) }
     if (domains && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardDomains = { organization_id: organization.id, resource: await organizationDomainsDashboardPayload(domains.read(panelRows.slice(website?.queries.length ?? 0)), organization, env, access.effective_plan) }
     if (locationList) event.context.dashboardLocations = { organization_id: organization.id, include_inactive: productCreation || menuDocument, locations: locationList.read(panelRows.slice(catalog?.queries.length ?? 0, (catalog?.queries.length ?? 0) + locationList.queries.length), organization.id).locations }
     if (location) event.context.dashboardLocation = { organization_id: organization.id, resource: location.read(panelRows.slice(locationList?.queries.length ?? 0), organization) }
-    if (editorCatalogs.length) {
-      const resources = new Map<string, unknown>()
-      let offset = panelRows.length - editorCatalogs.reduce((count, { plan }) => count + plan.queries.length, 0)
-      for (const { key, plan } of editorCatalogs) {
-        resources.set(key, { success: true, ...plan.read(panelRows.slice(offset, offset + plan.queries.length)), organization_id: organization.id })
-        offset += plan.queries.length
-      }
-      event.context.dashboardEditorCatalog = { organization_id: organization.id, resources }
-    }
     if (product && productId) {
       const locationId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null
-      const resource = await product.read(panelRows.slice(0, product.queries.length), { env, db, organization }, locationId)
+      const resource = await product.read(panelRows.slice(0, product.queries.length), { env, db, organization, locale: applicationLocale(event) }, locationId)
       event.context.dashboardProduct = { organization_id: organization.id, product_id: productId,
         path: `${locationId ? `locations/${encodeURIComponent(locationId)}/` : ''}products/${encodeURIComponent(productId)}`, resource }
       if (homeQuote && resource.product.kind === 'stay' && isOrganizationWideRole(organization.role)) {
@@ -589,9 +556,13 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       if (agenda) await agenda.apply(event, panelRows.slice(2), { env, organization })
     }
     if (earnings) earnings.apply(event, panelRows, organization)
-    if (menu) event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows) }
-    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, days: '7', value: insightsOverview.read(await insightsReader(organization, userId, applicationLocale(event)), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
-    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId, applicationLocale(event)), panelRows) }
+    if (menu) {
+      const helpUrl = env.NUXT_PUBLIC_HELP_URL
+      if (!helpUrl) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
+      event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows, {
+        help_url: helpUrl, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy),
+      }) }
+    }
     if (bookingValue) event.context.dashboardBookingValue = { slug, year: bookingValueYear, value: bookingValue.read(panelRows.slice(earnings?.queries.length ?? 0), organization.id, organization.vertical) }
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {

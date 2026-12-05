@@ -1,12 +1,11 @@
 import React from 'react'
 import { renderToString } from 'react-dom/server.edge'
 import { StyleSheet } from 'react-native'
-import type { TodayScreenResponse } from '../../../shared/today-screen'
-import { Today } from './Today'
-import type { DashboardHost } from './host'
+import { Screen } from './Screen'
+import type { DashboardHost, DashboardProps } from './host'
 
-/** Render the agenda tree that the authorized browser host will hydrate. */
-export function renderToday(document: TodayScreenResponse, origin: string, documentPath: string, route: string) {
+/** Render the screen tree that the authorized browser host will hydrate. */
+export function renderScreen(screen: Exclude<DashboardProps['screen'], 'all_homes' | 'insights'>, document: unknown, origin: string, documentPath: string, route: string) {
   const interactive = async () => { throw new Error('Dashboard actions require the browser host') }
   const host: DashboardHost = {
     apiBaseUrl: origin,
@@ -17,7 +16,7 @@ export function renderToday(document: TodayScreenResponse, origin: string, docum
     subscribeRefresh: () => () => {},
     subscribeDevice: () => () => {},
   }
-  const html = renderToString(<Today screen="today" initialDocument={document} documentPath={documentPath}
+  const html = renderToString(<Screen screen={screen} initialDocument={document} documentPath={documentPath}
     route={route} host={host} colorScheme="light" />)
   // React Native Web exposes the compiled rules alongside its server-rendered markup.
   const sheet = (StyleSheet as typeof StyleSheet & { getSheet(): { id: string; textContent: string } }).getSheet()

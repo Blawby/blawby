@@ -1,142 +1,43 @@
 <template>
-  <DashboardIndexPanel :id="personalScope ? 'account-calendar-day' : 'calendar-day'" :title="title" column="leaf">
+  <DashboardIndexPanel id="calendar-day" :title="title" column="leaf">
     <template #right>
       <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" :to="adjacentDay(-1)" :aria-label="$t('cms.previous_day')" />
       <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" :to="adjacentDay(1)" :aria-label="$t('cms.next_day')" />
-      <UButton v-if="!calendarSessions?.providerHours.value && calendarSessions?.canCreate.value" :label="$t('cms.add_availability')" icon="i-lucide-plus" :to="calendarSessions.addTo(day)" />
-      <UButton v-else-if="calendarSessions?.providerHours.value && sessionProduct?.booking" :label="$t('cms.bookable_times')" icon="i-lucide-clock" :to="sessionProduct.booking.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${sessionProduct.booking.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team`" />
+      <UButton v-if="!calendar.providerHours.value && calendar.canCreate.value" :label="$t('cms.add_availability')" icon="i-lucide-plus" :to="calendar.addTo(day)" />
+      <UButton v-else-if="calendar.providerHours.value && product.booking" :label="$t('cms.bookable_times')" icon="i-lucide-clock"
+        :to="product.booking.assigned_member_id ? `/dashboard/${route.params.org_slug}/team/${product.booking.assigned_member_id}/hours` : `/dashboard/${route.params.org_slug}/team`" />
     </template>
     <div class="space-y-6">
-      <DashboardLocationFilter v-if="!sessionProduct && !personalScope && calendar.locations.value.length > 1" v-model="filters.locationId" :items="[{ label: $t('cms.all_locations'), value: AGENDA_FILTER_ALL }, ...calendar.locations.value]" />
-      <p v-else-if="!sessionProduct && !personalScope && calendar.locations.value.length === 1" class="text-sm text-muted">{{ calendar.locations.value[0]?.label }}</p>
-      <UAlert v-if="calendar.locationError.value" color="error" :description="getErrorMessage(calendar.locationError.value, $t('cms.the_location_could_not_be_loaded'))" />
-      <p v-else-if="!sessionProduct && !personalScope && !location && calendar.locations.value.length > 1" class="text-sm text-muted">{{ $t('cms.choose_a_location_above_to_manage_availability') }}</p>
-      <UAlert v-if="errorMessage" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="errorMessage" />
-      <p v-if="calendarSessions?.creationUnavailable.value" data-testid="calendar-availability-state" class="text-sm text-muted">
-        {{ calendarSessions.creationUnavailable.value.message }}
-        <NuxtLink :to="calendarSessions.creationUnavailable.value.to" class="font-medium text-highlighted underline">{{ calendarSessions.creationUnavailable.value.label }}</NuxtLink>
+      <UAlert v-if="calendar.error.value" color="error" variant="soft" :description="getErrorMessage(calendar.error.value, $t('cms.the_day_could_not_be_loaded'))" />
+      <p v-if="calendar.creationUnavailable.value" data-testid="calendar-availability-state" class="text-sm text-muted">
+        {{ calendar.creationUnavailable.value.message }}
+        <NuxtLink :to="calendar.creationUnavailable.value.to" class="font-medium text-highlighted underline">{{ calendar.creationUnavailable.value.label }}</NuxtLink>
       </p>
-      <!--
-        Airbnb's day sheet leads with the date's state and why, and the one
-        action that flips it. A closure is the tenant's whole day, written to
-        the location's special hours — the same thing its hours leaf edits.
-      -->
-      <DashboardSurface v-if="!sessionProduct && location" :presentation="dashboardPresentation">
-        <div class="flex items-center justify-between gap-3">
-          <p class="text-sm text-muted">{{ availability.open ? $t('cms.available') : $t('cms.blocked') }}</p>
-          <span v-if="!availability.open" class="size-2 rounded-full bg-primary" aria-hidden="true" />
-        </div>
-        <p class="mt-2 text-lg font-medium text-highlighted">{{ availability.reason }}</p>
-        <UButton
-          v-if="availability.action === 'hours'"
-          class="mt-5 w-full justify-center"
-          color="neutral"
-          variant="soft"
-          size="lg"
-          :label="$t('cms.edit_hours')"
-          :to="{ path: `/dashboard/${route.params.org_slug}/calendar/settings/availability/hours`, query: route.query }"
-        />
-        <UButton
-          v-else-if="availability.action"
-          class="mt-5 w-full justify-center"
-          color="neutral"
-          variant="soft"
-          size="lg"
-          :label="availability.action === 'open' ? $t('cms.open_date') : $t('cms.block_date')"
-          :loading="saving"
-          @click="toggleClosure"
-        />
-      </DashboardSurface>
-
-      <DashboardContentLoading v-if="status === 'loading'" :label="$t('cms.loading_scheduled_times')" />
-
-      <div v-if="items.length" class="divide-y divide-default border-y border-default">
+      <DashboardContentLoading v-if="calendar.status.value === 'loading'" :label="$t('cms.loading_scheduled_times')" />
+      <div v-else-if="items.length" class="divide-y divide-default border-y border-default">
         <AgendaRow v-for="item in items" :key="item.id" :item="item" />
       </div>
-      <DashboardEmptyState v-else-if="!errorMessage && status === 'ready'" illustration="/images/empty-states/calendar.webp" :title="$t('cms.nothing_scheduled')" />
+      <DashboardEmptyState v-else-if="!calendar.error.value" illustration="/images/empty-states/calendar.webp" :title="$t('cms.nothing_scheduled')" />
     </div>
   </DashboardIndexPanel>
 </template>
 
 <script setup lang="ts">
-import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
-import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours, type SpecialHours } from '~/shared/reservation-hours'
+import AgendaRow from '~/lib/components/workspace/dashboard/AgendaRow.vue'
 import { addLocalDays, formatCalendarDate } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
-import { calendarDayKey, calendarSessionsKey } from './CalendarPage.vue'
-const { t, locale: interfaceLocale } = useI18n()
+import { calendarSessionsKey } from './CalendarPage.vue'
 
-
-// The business's day can be blocked or opened; the account's day only lists its visits.
-const props = defineProps<{ personalScope?: boolean }>()
-
+const calendar = inject(calendarSessionsKey)
+if (!calendar?.product.value) throw createError({ statusCode: 404, statusMessage: 'This session calendar is unavailable' })
+const product = calendar.product.value
 const route = useRoute()
-const { filters } = useAgendaFilters()
+const { locale } = useI18n()
+const day = computed(() => String(route.params.day))
+const title = computed(() => formatCalendarDate(day.value, locale.value, { weekday: 'long', month: 'long', day: 'numeric' }))
+const items = computed(() => calendar.itemsOn(day.value))
 function adjacentDay(offset: number) {
   const date = addLocalDays(day.value, offset)
   return { path: route.path.replace(/[^/]+$/, date), query: { ...route.query, month: date.slice(0, 7) } }
-}
-const dashboardApi = props.personalScope ? applicationFetch : useDashboardApi()
-const calendarSessions = inject(calendarSessionsKey, null)
-const sessionProduct = computed(() => calendarSessions?.product.value)
-const day = computed(() => String(route.params.day ?? ''))
-const title = computed(() => formatCalendarDate(day.value, interfaceLocale.value, { weekday: 'long', month: 'long', day: 'numeric' }))
-
-const isPlaceDates = (value: unknown): value is { place: { id: string } } =>
-  isRecord(value) && isRecord(value.place) && typeof value.place.id === 'string' && Array.isArray(value.days)
-const calendar = inject(calendarDayKey)!
-const location = computed(() => calendar.location.value ?? null)
-const agenda = computed(() => calendar.read(day.value))
-const items = computed(() => agenda.value.items)
-const status = computed(() => agenda.value.status)
-const saveError = ref<unknown>(null)
-const errorMessage = computed(() => {
-  const cause = saveError.value ?? agenda.value.error
-  return cause ? getErrorMessage(cause, t('cms.the_day_could_not_be_loaded')) : ''
-})
-
-const specialHours = computed<SpecialHours>(() => location.value ? parseSpecialHours(location.value.special_hours) : null)
-
-// Unavailable says why, the way Airbnb's sheet does: the reason is the
-// tenant's own closure and its note, an inactive location, or a weekday the
-// hours never open. A closure is undone here; a weekday is the hours' to
-// change, so the sheet leads there rather than ending.
-const availability = computed<{ open: boolean; reason: string; action: 'open' | 'block' | 'hours' | null }>(() => {
-  const record = location.value
-  if (!record) return { open: false, reason: '', action: null }
-  if (record.status !== 'active') return { open: false, reason: 'This location is not active.', action: null }
-  const closure = closureOnDate(specialHours.value, day.value)
-  if (closure) return { open: false, reason: closure.note || 'You blocked this date.', action: 'open' }
-  const dated = datedHours(specialHours.value, day.value)
-  if (dated?.kind === 'hours' && dated.periods.length === 0) return { open: false, reason: dated.note || 'You closed this date.', action: 'open' }
-  const intervals = getDateIntervals(parseOpeningHours(record.opening_hours), specialHours.value, day.value)
-  if (intervals !== null && intervals.length === 0) {
-    return { open: false, reason: `Closed on ${formatCalendarDate(day.value, interfaceLocale.value, { weekday: 'long' })}s in your hours.`, action: 'hours' }
-  }
-  return { open: true, reason: 'This date is open in your calendar.', action: 'block' }
-})
-
-const saving = ref(false)
-
-async function toggleClosure(): Promise<void> {
-  const record = location.value
-  if (!record || !availability.value.action || availability.value.action === 'hours') return
-  saving.value = true
-  saveError.value = null
-  try {
-    // The one dates write every calendar uses: the place's closures, read back.
-    await dashboardApi(`/api/dashboard/places/location/${record.id}/dates`, {
-      method: 'PUT',
-      body: { from: day.value, to: addLocalDays(day.value, 1), closed: availability.value.action === 'block', updated_at: record.updated_at },
-      validate: isPlaceDates,
-    })
-    await calendar.refreshLocation()
-  } catch (cause) {
-    saveError.value = cause
-    await calendar.refreshLocation()
-  } finally {
-    saving.value = false
-  }
 }
 </script>

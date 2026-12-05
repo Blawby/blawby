@@ -52,6 +52,7 @@ export interface PublicShellQueryIndexes {
   media: number
   pageLinks?: number
   reviews?: number
+  careerJobs: number
 }
 
 /**
@@ -114,7 +115,7 @@ export function productCatalogRows(products: readonly Product[]): PublicCatalogR
  * The site's sections and each location's, from its published catalog and its
  * content rows. Navigation, sitemap and pages all read these flags.
  */
-export function publicSections(vertical: string | null, catalog: readonly PublicCatalogRow[], contentRows: PublicContentSectionRows, hasReservations: boolean) {
+export function publicSections(vertical: string | null, catalog: readonly PublicCatalogRow[], contentRows: PublicContentSectionRows, hasReservations: boolean, hasCareerJobs = false) {
   const hasContent = (section: PublicContentSection, locationId: string | null) => contentRows[section].some(row =>
     locationId === null ? Number(row.site) === 1 : row.location_id === locationId)
   const offersSurface = (surface: string, locationId?: string) => catalog.some(row => productSurfaceOf(vertical, { kind: row.kind as Product['kind'] }) === surface
@@ -122,6 +123,7 @@ export function publicSections(vertical: string | null, catalog: readonly Public
   return {
     site: Object.fromEntries(PUBLIC_SITE_SECTIONS.map(section => [section,
       section === 'reservations' ? hasReservations
+        : section === 'careers' ? hasCareerJobs
         : section === 'menu' || section === 'products' || section === 'experiences' || section === 'stays' ? offersSurface(section)
           : hasContent(section as PublicContentSection, null),
     ])) as Record<PublicSiteSection, boolean>,
@@ -170,6 +172,7 @@ function appendPublicShellQueries(
       WHERE p.organization_id = ? AND p.kind = 'dish'` : PUBLIC_CATALOG_SECTIONS_SQL,
     previewMenu ? [organizationId, organizationId] : [organizationId]),
     content: Object.fromEntries(PUBLIC_CONTENT_SECTIONS.map(section => [section, push(PUBLIC_CONTENT_SECTION_QUERIES[section], [organizationId])])) as Record<PublicContentSection, number>,
+    careerJobs: push(`SELECT 1 FROM career_jobs WHERE organization_id = ? AND status = 'published' LIMIT 1`, [organizationId]),
     // The organization's own placements and its locations' heroes and cards,
     // in one read: the shell's logo and favicon, and each location's og:image.
     media: push(`SELECT mp.owner_type, mp.owner_id, mp.slot, ma.id AS asset_id,
@@ -298,7 +301,8 @@ export function buildPublicShellPayload(
   const sections = publicSections(organization.vertical,
     [...(results[indexes.catalog]?.results ?? []) as PublicCatalogRow[], ...productCatalogRows(experiences)],
     publicContentSectionRows(section => (results[indexes.content[section]]?.results ?? []) as PublicContentSectionRow[]),
-    rawLocations.some(location => Number(location.has_reservations) === 1))
+    rawLocations.some(location => Number(location.has_reservations) === 1),
+    Boolean(results[indexes.careerJobs]?.results?.length))
   const sourceLocations = rawLocations.map(location => {
     const locationMedia = publicLocationSocialMediaFromPlacements({ is_stay_location: location.is_stay_location },
       placements.filter(item => item.owner_type === 'business_location' && item.owner_id === location.id)

@@ -17,7 +17,7 @@
       <span class="kc-wordmark hidden text-xl lg:inline"> {{ $t('cms.blawby') }} </span>
     </NuxtLink>
 
-    <nav v-if="items.length" class="flex items-center justify-center gap-6" :aria-label="$t('cms.dashboard')">
+    <nav v-if="items.length && navigation" class="flex items-center justify-center gap-6" :aria-label="navigation.label">
       <NuxtLink
         v-for="item in items"
         :key="item.key"
@@ -32,8 +32,8 @@
       >
         <!-- The label is the link's name; the dot describes it, so Messages stays "Messages". -->
         <span data-testid="dashboard-nav-label">{{ item.label }}</span>
-        <UIcon v-if="item.badgeUnavailable" :id="`top-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="ms-1.5 size-3.5 align-[-2px] text-warning" aria-hidden="true" :aria-label="$t('cms.unread_messages_could_not_be_loaded')" data-testid="dashboard-nav-unread-unavailable" />
-        <span v-else-if="item.badge" :id="`top-nav-unread-${item.key}`" class="ms-1.5 inline-block size-2 rounded-full bg-error align-middle" aria-hidden="true" :aria-label="$t('cms.unread')" data-testid="dashboard-nav-unread" />
+        <UIcon v-if="item.badgeUnavailable" :id="`top-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="ms-1.5 align-[-2px] text-warning" :style="{ width: navigation.badge_error_size + 'px', height: navigation.badge_error_size + 'px' }" role="img" :aria-label="navigation.unread_unavailable_label" data-testid="dashboard-nav-unread-unavailable" />
+        <span v-else-if="item.badge" :id="`top-nav-unread-${item.key}`" class="ms-1.5 inline-block rounded-full bg-error align-middle" :style="{ width: navigation.badge_size + 'px', height: navigation.badge_size + 'px' }" role="img" :aria-label="navigation.unread_label" data-testid="dashboard-nav-unread" />
       </NuxtLink>
     </nav>
 
@@ -66,14 +66,14 @@
       <DashboardAccountMenu :class="items.length ? 'hidden md:inline-flex' : undefined" />
       <!-- Lit like a tab when the screen's tab is Menu, the same declaration the bottom bar reads. -->
       <UButton
-        v-if="items.length"
-        :color="menuActive ? 'primary' : 'neutral'"
+        v-if="menu"
+        :color="menu.active ? 'primary' : 'neutral'"
         variant="soft"
         square
         class="rounded-full"
-        icon="i-lucide-menu"
-        :aria-label="$t('cms.open_menu')"
-        :aria-current="menuActive ? 'page' : undefined"
+        :icon="menu.icon"
+        :aria-label="menu.label"
+        :aria-current="menu.active ? 'page' : undefined"
         data-testid="dashboard-top-nav-menu-button"
         @click="$emit('menu')"
       />
@@ -103,10 +103,10 @@ export interface DashboardTopNavItem {
 }
 
 defineProps<{
+  navigation?: import('~/utils/workspace-description').WorkspaceDescription['navigation']
   items: readonly DashboardTopNavItem[]
   homeTo: string
-  /** The screen's declared tab is Menu. */
-  menuActive?: boolean
+  menu?: DashboardTopNavItem & { icon: string }
 }>()
 
 defineEmits<{ menu: [] }>()

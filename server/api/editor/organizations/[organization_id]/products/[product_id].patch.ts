@@ -1,6 +1,7 @@
 import type { UpdateProductInput } from '~/server/types/products'
 import { jsonResponse, readRequiredBody, rethrowHttpError } from '~/server/utils/api-response'
 import { requireProductAccess } from '~/server/utils/location-access'
+import { applicationLocale } from '~/server/utils/localization'
 import { presentDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { updateProduct } from '~/server/utils/product-management'
 import { defineHandler } from 'nitro'
@@ -18,6 +19,7 @@ export default defineHandler(async (event) => {
       return jsonResponse({ error: 'Idempotency-Key must be 1 to 200 characters', code: 'VALIDATION_ERROR', field: 'idempotency_key' }, { status: 400 })
     }
     const query = getQuery(event)
+    const locale = query.editor === '1' ? applicationLocale(event) : undefined
     if (query.location_id !== undefined && (typeof query.location_id !== 'string' || !query.location_id.trim())) {
       return jsonResponse({ error: 'Invalid location_id' }, { status: 400 })
     }
@@ -25,8 +27,8 @@ export default defineHandler(async (event) => {
       organizationId: organization.id, productId, patch: body, actor: { actorId: session.user.id }, env, idempotencyKey,
     })
     if (query.editor === '1') {
-      const saved = await presentDashboardProduct({ env, db, organization }, product, query.location_id as string | undefined ?? null, true)
-      return jsonResponse({ ...saved, product: { ...saved.product, channel_push: product.channel_push } })
+      const saved = await presentDashboardProduct({ env, db, organization, locale }, product, query.location_id as string | undefined ?? null, true)
+      return jsonResponse({ ...saved, product: { ...saved.product, channel_push: product.channel_push, airbnb_unsynced: product.airbnb_unsynced } })
     }
     return jsonResponse({ success: true, product })
   } catch (error) {

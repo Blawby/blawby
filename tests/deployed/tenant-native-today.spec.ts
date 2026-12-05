@@ -4,7 +4,7 @@ import { insightsIndexSchema, insightsOverviewSchema, insightsPageSchema } from 
 import { paymentMoney } from '../../shared/payment-display'
 import { dashboardPresentationSchema } from '../../shared/dashboard-presentation'
 import { isEarningsPerformance } from '../../shared/earnings-display'
-import { isThreadListResponse } from '../../lib/components/workspace/messages/guest-thread-client'
+import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 
 const text = z.string()
 const nullableText = text.nullable()
@@ -33,11 +33,16 @@ test('the deployed dashboard reconnects and refreshes its inbox without a global
   await expect(page.getByTestId('dashboard-status-banner')).toHaveCount(0)
   const reconnected = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
   const recoveredHeartbeat = reconnected.then(socket => socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 }))
-  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/messages' && response.request().method() === 'GET')
+  // The web Inbox refreshes the screen document it renders.
+  const refreshed = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen' && response.request().method() === 'GET'
+  })
   await page.context().setOffline(false)
   const inbox = await refreshed
   expect(inbox.status()).toBe(200)
-  expect(isThreadListResponse(await inbox.json())).toBe(true)
+  const screen = layoutDocumentSchema.parse(await inbox.json()).screen
+  expect(screen.title).toBe('Messages')
   await recoveredHeartbeat
   await expect(page.getByTestId('dashboard-status-banner')).toHaveCount(0)
 })

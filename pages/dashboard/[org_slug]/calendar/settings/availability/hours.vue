@@ -1,13 +1,5 @@
-<template>
-  <!-- The location's weekly opening hours; the location's Hours index edits the same field. -->
-  <LocationHoursIndex id="calendar-settings-hours" :editor="editor" />
-</template>
-
+<template><BusinessCalendarSettingsIndex id="calendar-settings-hours" /></template>
 <script setup lang="ts">
-import LocationHoursIndex from '~/lib/components/workspace/location/LocationHoursIndex.vue'
-import { useCalendarLocationEditor } from '~/composables/useCalendarLocationEditor'
-
+import BusinessCalendarSettingsIndex from '~/components/dashboard/BusinessCalendarSettingsIndex.vue'
 definePageMeta({ layout: 'dashboard' })
-
-const editor = await useCalendarLocationEditor(null)
 </script>

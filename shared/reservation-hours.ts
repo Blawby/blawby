@@ -1,6 +1,5 @@
 import { isValidTimezone, localDateAt, localPartsAt, assertCalendarDate, addLocalDays, localNow, formatTime, MINUTE_TIME_PATTERN, calendarDateSchema as dateSchema, minuteTimeSchema as timeSchema } from '../utils/timezone.ts'
 export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-export type Weekday = (typeof WEEKDAYS)[number]
 export type WeekPoint = { day: number; hour: number; minute: number }
 export type WeeklyPeriod = { open: WeekPoint; close: WeekPoint } | { open: { day: 0; hour: 0; minute: 0 }; close?: never }
 export type OpeningHours = { periods: WeeklyPeriod[] } | null
@@ -64,10 +63,25 @@ export function parseOpeningHours(value: unknown): OpeningHours {
     if (!p.close) return [{ start: 0, end: WEEK }]
     const start = weekMinute(p.open)
     const end = weekMinute(p.close)
-    return end > start ? [{ start, end }] : [{ start, end: WEEK }, { start: 0, end }]
+    if (end > start) return [{ start, end }]
+    return end === 0 ? [{ start, end: WEEK }] : [{ start, end: WEEK }, { start: 0, end }]
   }))
   return { periods }
 }
+export function isFullDayOpeningPeriod({ open, close }: WeeklyPeriod): boolean {
+  return close !== undefined && open.hour === 0 && open.minute === 0
+    && close.day === (open.day + 1) % 7 && close.hour === 0 && close.minute === 0
+}
+
+/** The always-open storage sentinel gains individual days only in a weekly editor. */
+export function weeklyHoursForEditing(hours: OpeningHours): OpeningHours {
+  if (hours?.periods.length !== 1 || hours.periods[0]!.close) return hours
+  return { periods: WEEKDAYS.map((_, day) => ({
+    open: { day, hour: 0, minute: 0 },
+    close: { day: (day + 1) % 7, hour: 0, minute: 0 },
+  })) }
+}
+
 export function parseSpecialHours(value: unknown): SpecialHours {
   if (value === null) return null
   if (!Array.isArray(value)) throw new Error('special_hours must be an array or null')
@@ -174,11 +188,21 @@ export function getDateIntervals(hours: OpeningHours, special: SpecialHours, dat
   if (dated?.kind === 'hours') {
     periods = dated.periods.map(p => ({ start: toMinutes(p.open_time), end: toMinutes(p.close_time) + p.close_day_offset * DAY }))
   } else {
-    periods = hours?.periods.flatMap((p): HoursInterval[] => {
+    const weekly = hours?.periods
+    periods = weekly?.flatMap((p): HoursInterval[] => {
       if (!p.close) return [{ start: 0, end: DAY * 2 }]
       const start = weekMinute(p.open)
       const close = weekMinute(p.close)
-      const end = close > start ? close : close + WEEK
+      let end = close > start ? close : close + WEEK
+      // A full open day still offers times across midnight when the following
+      // weekly period starts there too. A dated override replaces that spill.
+      if (!nextReplacesSpill && start === bounds && isFullDayOpeningPeriod(p)) {
+        const nextOpening = weekly?.find(period => weekMinute(period.open) === close)
+        if (nextOpening?.close) {
+          const continuation = (weekMinute(nextOpening.close) - close + WEEK) % WEEK
+          end += Math.min(DAY, continuation)
+        }
+      }
       return [-WEEK, 0, WEEK].flatMap(offset => {
         if (start + offset >= bounds + DAY || end + offset <= bounds) return []
         if (start + offset < bounds && start + offset >= bounds - DAY && (previous || closureOnDate(special, previousDate))) return []

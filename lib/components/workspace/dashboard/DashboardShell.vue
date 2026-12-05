@@ -1,6 +1,6 @@
 <template>
   <UApp portal="#dashboard-overlays" :locale="uiLocale">
-    <div class="platform-theme" data-surface="dashboard" :data-banner="banner ? '' : undefined">
+    <div class="platform-theme" data-surface="dashboard" :style="navigationStyle" :data-banner="banner ? '' : undefined">
     <!-- Outside the fixed panel group, with the same theme and stack for drawers and their pickers. -->
     <div id="dashboard-overlays" class="relative z-50" />
     <div v-if="impersonatedBy" class="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 sm:left-1/2 sm:right-auto sm:w-1/3 sm:-translate-x-1/2 sm:px-0">
@@ -46,9 +46,10 @@
       data-testid="dashboard-status-banner"
     />
     <DashboardTopNav
-      :items="showNavChrome ? primaryNavItems : []"
+      :items="primaryNavItems.filter(item => item.key !== 'menu')"
       :home-to="topNavHomeTo"
-      :menu-active="isMenuPageActive"
+      :navigation="navigation"
+      :menu="primaryNavItems.find(item => item.key === 'menu')"
       @menu="menuOpen = true"
     />
 
@@ -68,38 +69,30 @@
     </UDashboardGroup>
 
     <nav
-      v-if="showBottomNav"
-      class="fixed inset-x-0 bottom-0 z-30 flex h-(--kc-dashboard-bottom-nav) items-stretch border-t border-default bg-default pb-[env(safe-area-inset-bottom)] md:hidden"
-      :aria-label="$t('cms.dashboard')"
+      v-if="showBottomNav && currentWorkspace && navigation"
+      :style="{ ...dashboardThemeStyle(currentWorkspace.presentation), borderTopWidth: navigation.border_width + 'px' }"
+      class="dashboard-themed fixed inset-x-0 bottom-0 z-30 flex h-(--kc-dashboard-bottom-nav) items-stretch border-default bg-default pb-[env(safe-area-inset-bottom)] md:hidden"
+      :aria-label="navigation.label"
       data-testid="dashboard-mobile-nav"
     >
       <NuxtLink
         v-for="item in primaryNavItems"
         :key="item.key"
         :to="item.to"
+        :data-testid="item.key === 'menu' ? 'dashboard-mobile-nav-menu-link' : undefined"
         prefetch-on="interaction"
-        class="flex flex-1 flex-col items-center justify-center gap-1 px-1 py-2 no-underline transition active:scale-95 duration-150"
-        :class="item.active ? 'text-primary' : 'text-dimmed hover:text-highlighted'"
+        class="flex min-w-0 flex-1 flex-col items-center justify-center no-underline"
+        :style="{ gap: navigation.gap + 'px', fontFamily: navigation.font_family, fontSize: navigation.font_size + 'px', fontWeight: item.active ? navigation.selected_font_weight : navigation.font_weight }"
+        :class="item.active ? 'text-primary' : 'text-muted hover:text-highlighted'"
         :aria-current="item.active ? 'page' : undefined"
         :aria-describedby="item.badgeUnavailable || item.badge ? `mobile-nav-unread-${item.key}` : undefined"
       >
-        <span class="relative">
-          <UIcon :name="item.icon" class="size-6 shrink-0" />
-          <UIcon v-if="item.badgeUnavailable" :id="`mobile-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="absolute -right-1.5 -top-1 size-3.5 text-warning" aria-hidden="true" :aria-label="$t('cms.unread_messages_could_not_be_loaded')" />
-          <span v-else-if="item.badge" :id="`mobile-nav-unread-${item.key}`" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-error" aria-hidden="true" :aria-label="$t('cms.unread')" />
+        <span class="relative block" :style="{ width: navigation.icon_size + 'px', height: navigation.icon_size + 'px' }">
+          <UIcon :name="item.icon" class="block size-full" />
+          <UIcon v-if="item.badgeUnavailable" :id="`mobile-nav-unread-${item.key}`" name="i-lucide-circle-alert" class="absolute text-warning" :style="badgeStyle(true)" role="img" :aria-label="navigation.unread_unavailable_label" />
+          <span v-else-if="item.badge" :id="`mobile-nav-unread-${item.key}`" class="absolute rounded-full bg-primary" :style="badgeStyle(false)" role="img" :aria-label="navigation.unread_label" />
         </span>
-        <span class="text-xs leading-tight font-medium" data-testid="dashboard-nav-label">{{ item.label }}</span>
-      </NuxtLink>
-      <NuxtLink
-        :to="menuPageTo"
-        prefetch-on="interaction"
-        class="flex flex-1 flex-col items-center justify-center gap-1 px-1 py-2 no-underline transition active:scale-95 duration-150"
-        :class="isMenuPageActive ? 'text-primary' : 'text-dimmed hover:text-highlighted'"
-        :aria-current="isMenuPageActive ? 'page' : undefined"
-        data-testid="dashboard-mobile-nav-menu-link"
-      >
-        <UIcon name="i-lucide-menu" class="size-6 shrink-0" />
-        <span class="text-xs leading-tight font-medium" data-testid="dashboard-nav-label">{{ $t('cms.menu') }}</span>
+        <span class="leading-tight" data-testid="dashboard-nav-label">{{ item.label }}</span>
       </NuxtLink>
     </nav>
     </div>
@@ -122,20 +115,20 @@
 
 <script setup lang="ts">
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
-import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardPresentation, dashboardThemeStyle } from '~/shared/dashboard-presentation'
 import { WEBSITE_ONBOARDING_CREATE_ACTION } from '~/shared/onboarding-flow'
 import DashboardTopNav from '~/lib/components/workspace/dashboard/DashboardTopNav.vue'
 import DashboardMenuSlideover from '~/lib/components/workspace/dashboard/DashboardMenuSlideover.vue'
 import type { DashboardScopeHeaderModel } from '~/lib/components/workspace/dashboard/DashboardScopeHeader.vue'
-import { dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
+import { dashboardPersonalWorkspaceKey, dashboardScopeHeaderModelKey, dashboardWorkspaceLinksKey } from '~/lib/components/workspace/dashboard/dashboardScopeHeaderContext'
 import { isDashboardWorkspaceLink, type DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
-import { localizeWorkspaceDescription, type WorkspaceSectionId } from '~/utils/workspace-description'
+import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 import { authClient } from '~/lib/auth-client'
 import { reconcileAnalyticsConsent } from '~/composables/useAnalyticsConsentReconciliation'
 import { useAnalytics } from '~/composables/useAnalytics'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-const { t, locale, uiLocale } = useI18n()
+const { t, uiLocale } = useI18n()
 
 
 
@@ -190,14 +183,15 @@ onMounted(() => {
 const dashboard = useDashboardOrganization()
 const userId = computed(() => sessionData.value?.user.id)
 const accountScope = computed(() => dashboard.scope.value === null)
-const isAccountWorkspaces = (value: unknown): value is { organizations: DashboardWorkspaceLink[] } => isRecord(value) && Array.isArray(value.organizations)
+const isAccountWorkspaces = (value: unknown): value is { organizations: DashboardWorkspaceLink[]; personal_workspace: WorkspaceDescription } => isRecord(value) && Array.isArray(value.organizations)
   && value.organizations.every(isDashboardWorkspaceLink)
+  && workspaceDescriptionSchema.safeParse(value.personal_workspace).success
 const accountWorkspaces = useAsyncData('dashboard:account-workspaces', async (_app, { signal }) => {
   const reader = userId.value
   if (!reader || !accountScope.value) return null
   // The account's organizations with their marks: the same read the Organizations list and the iOS switcher use.
   const result = await applicationFetch('/api/account/organizations', { signal, validate: isAccountWorkspaces })
-  return { user_id: reader, workspaces: result.organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })) }
+  return { user_id: reader, personal_workspace: result.personal_workspace, workspaces: result.organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })) }
 }, { immediate: false, server: false })
 if (import.meta.client) {
   watch([accountScope, userId], ([account, reader]) => {
@@ -205,9 +199,11 @@ if (import.meta.client) {
     if (account && reader) void accountWorkspaces.execute()
   }, { immediate: true })
 }
-const accountLinks = computed(() => accountWorkspaces.data.value?.user_id === userId.value
-  ? accountWorkspaces.data.value?.workspaces.map(link => ({ ...link, workspace: localizeWorkspaceDescription(link.workspace, locale.value) })) : undefined)
-const organizations = computed<readonly DashboardWorkspaceLink[]>(() => dashboard.workspaces.value ?? accountLinks.value ?? [])
+const accountLinks = computed(() => accountWorkspaces.data.value?.user_id === userId.value ? accountWorkspaces.data.value?.workspaces : undefined)
+const organizations = computed<readonly DashboardWorkspaceLink[]>(() => dashboard.state.value?.workspaces ?? accountLinks.value ?? [])
+const personalDocument = computed(() => dashboard.state.value?.personal_workspace
+  ?? (accountWorkspaces.data.value?.user_id === userId.value ? accountWorkspaces.data.value?.personal_workspace : undefined))
+provide(dashboardPersonalWorkspaceKey, personalDocument)
 provide(dashboardWorkspaceLinksKey, organizations)
 const shellScopeKnown = computed(() => !session.value.isPending && (!accountScope.value || !userId.value || Boolean(accountLinks.value)))
 // What the shell could not load replaces it only when there is nothing to show.
@@ -278,7 +274,7 @@ const organization = dashboard.organization
 //
 // Setting the active organization belongs to `/api/post-login` and to explicit
 // selection in the scope switcher, never to a side effect of visiting a route.
-const { menuPageTo, personal, organization: scopeOrganization, activeOrganizationId } = useDashboardMenu(organizations)
+const { personal, organization: scopeOrganization, activeOrganizationId } = useDashboardMenu(organizations, personalDocument)
 
 const impersonatedBy = computed(() => {
   const session = sessionData.value?.session as { impersonatedBy?: string } | undefined
@@ -322,14 +318,14 @@ const scope = computed<'organization' | 'location'>(() => routeLocationSlug.valu
 const scopeHeaderModel = computed<DashboardScopeHeaderModel>(() => {
   return {
     current: {
-      get label() { return personal.value ? t('cms.personal') : scopeOrganization.value?.name ?? t('cms.organization') },
+      label: personal.value ? personalDocument.value?.label ?? '' : scopeOrganization.value?.name ?? '',
       avatar: personal.value ? sessionData.value?.user?.image ?? undefined : scopeOrganizationAvatar.value,
       // A logo shown whole is fitted inside the avatar rather than cropped to fill it.
       avatarFit: !personal.value && (scopeOrganizationLogo.value?.presentation?.shape ?? 'original') === 'original' ? 'contain' : 'cover',
     },
     parent: null,
     // Each peer carries its mark from the workspace read (its `logo` placement); one without shows its initials.
-    peers: [{ get label() { return t('cms.personal') }, avatar: sessionData.value?.user?.image ?? undefined, active: personal.value, onSelect: () => void selectOrganization(null) }, ...organizations.value.map((org) => ({
+    peers: [...(personalDocument.value ? [{ label: personalDocument.value.label, avatar: sessionData.value?.user?.image ?? undefined, active: personal.value, onSelect: () => void selectOrganization(null) }] : []), ...organizations.value.map((org) => ({
       id: org.id,
       label: org.name,
       avatar: org.image_url ?? undefined,
@@ -338,7 +334,7 @@ const scopeHeaderModel = computed<DashboardScopeHeaderModel>(() => {
       // A route can be open in an organization the session is not active in,
       // and that peer must tell Better Auth before it navigates.
       ...(org.id === activeOrganizationId.value
-        ? { to: `/dashboard/${encodeURIComponent(org.slug)}` }
+        ? { to: org.workspace.sections[0]!.to }
         : { onSelect: () => void selectOrganization(org) }),
     }))],
     createAction: WEBSITE_ONBOARDING_CREATE_ACTION
@@ -356,7 +352,7 @@ const organizationSwitchError = ref<string | null>(null)
 // and whichever resolved last decided the session while the other was already
 // navigating — the dashboard could open an organization the session left.
 const switchingOrganization = ref(false)
-async function selectOrganization(org: { id: string, slug: string } | null) {
+async function selectOrganization(org: DashboardWorkspaceLink | null) {
   if (switchingOrganization.value) return
   switchingOrganization.value = true
   organizationSwitchError.value = null
@@ -367,7 +363,12 @@ async function selectOrganization(org: { id: string, slug: string } | null) {
   }
 }
 
-async function activateOrganization(org: { id: string, slug: string } | null) {
+async function activateOrganization(org: DashboardWorkspaceLink | null) {
+  const to = (org?.workspace ?? personalDocument.value)?.sections[0]?.to
+  if (!to) {
+    organizationSwitchError.value = 'The workspace destination is unavailable'
+    return
+  }
   const { error } = await authClient.organization.setActive({ organizationId: org?.id ?? null })
   if (error) {
     // Staying put is the honest outcome: the session is still in the old
@@ -377,12 +378,13 @@ async function activateOrganization(org: { id: string, slug: string } | null) {
     return
   }
   await session.value.refetch()
-  await navigateTo(org ? `/dashboard/${encodeURIComponent(org.slug)}` : '/dashboard/account')
+  await navigateTo(to)
 }
 
 provide(dashboardScopeHeaderModelKey, scopeHeaderModel)
 
 interface DashboardMobileNavItem {
+  indicator?: 'unread_conversations'
   key: string
   label: string
   icon: string
@@ -405,26 +407,23 @@ const activeTab = computed(() => {
   return typeof tab === 'string' ? tab : null
 })
 
+const currentWorkspace = computed(() => personal.value ? personalDocument.value : scopeOrganization.value?.workspace)
+
+const navigation = computed(() => currentWorkspace.value?.navigation)
+const navigationStyle = computed(() => navigation.value && {
+  '--kc-dashboard-bottom-nav': `calc(${navigation.value.height}px + env(safe-area-inset-bottom))`,
+})
+function badgeStyle(error: boolean) {
+  const authored = navigation.value!
+  const size = (error ? authored.badge_error_size : authored.badge_size) + 'px'
+  return { width: size, height: size, right: -authored.badge_offset_x + 'px', top: authored.badge_offset_y + 'px' }
+}
+
 /** The tabs themselves; which one is lit is answered after they are known. */
 const navTargets = computed<DashboardMobileNavItem[]>(() => {
   // A flow that creates an organization, such as onboarding, declares it has no tabs.
   if (route.meta.tabs === false || !shellScopeKnown.value) return []
-  if (personal.value) return [
-    { key: 'today', get label() { return t('cms.today') }, icon: 'i-lucide-bookmark', to: '/dashboard/account' },
-    { key: 'calendar', get label() { return t('cms.calendar') }, icon: 'i-lucide-calendar-days', to: '/dashboard/account/calendar' },
-    { key: 'messages', get label() { return t('cms.messages') }, icon: 'i-lucide-message-square', to: '/dashboard/account/messages' },
-  ]
-  const scoped = scopeOrganization.value
-  if (!scoped) return []
-  // The organization's tabs are its workspace description's sections, the list the iOS app draws too:
-  // the routed organization's own, otherwise the active organization's from the account's workspaces.
-  const description = organization.value?.id === scoped.id ? organization.value.workspace : organizations.value.find(link => link.id === scoped.id)?.workspace
-  if (!description) return []
-  const organizationBase = `/dashboard/${encodeURIComponent(scoped.slug)}`
-  // Menu is the shell's own control: a slideover at md and up, the menu page below it.
-  const routes: Record<Exclude<WorkspaceSectionId, 'menu'>, string> = { today: organizationBase, calendar: `${organizationBase}/calendar`, catalog: `${organizationBase}/products`, messages: `${organizationBase}/messages` }
-  // A section added by a deploy after this page loaded has no route in it yet; the next load draws it.
-  return description.sections.flatMap(section => Object.hasOwn(routes, section.id) ? [{ key: section.id, label: section.label, icon: section.icon, to: routes[section.id as keyof typeof routes] }] : [])
+  return currentWorkspace.value?.sections.map(({ id, label, icon, to, indicator }) => ({ key: id, label, icon, to, indicator })) ?? []
 })
 
 // The top nav (tablet and desktop, md and up) and the bottom bar (mobile, below
@@ -435,7 +434,7 @@ const menuOpen = ref(false)
 
 // The conversations with something unread, on Messages. A count that could not be read is marked as such, never shown stale.
 const { unread: unreadConversations, unavailable: unreadUnavailable } = useConversationUnread(realtime)
-const primaryNavItems = computed(() => navTargets.value.map(item => ({ ...item, active: item.key === activeTab.value, ...(item.key === 'messages' ? { badge: unreadConversations.value, badgeUnavailable: unreadUnavailable.value } : {}) })))
+const primaryNavItems = computed(() => navTargets.value.map(item => ({ ...item, active: item.key === activeTab.value, ...(item.indicator === 'unread_conversations' ? { badge: unreadConversations.value, badgeUnavailable: unreadUnavailable.value } : {}) })))
 // A signed-in owner always gets the header: the wordmark and the account menu
 // are user-scoped and need no organization. Only the nav links and the bottom
 // bar wait for an organization, because Today, Calendar, Catalog and Messages do not
@@ -449,7 +448,6 @@ const topNavHomeTo = computed(() => {
   if (personal.value) return '/dashboard/account'
   return scopeOrganization.value ? `/dashboard/${encodeURIComponent(scopeOrganization.value.slug)}` : '/dashboard'
 })
-const isMenuPageActive = computed(() => activeTab.value === 'menu')
 
 
 

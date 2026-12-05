@@ -73,6 +73,8 @@ const props = defineProps<{
   booking?: { url: string; label?: string | null } | null
   /** Context the visitor arrived with, such as the product they asked about. */
   initialMessage?: string
+  /** The published role this submission applies to. */
+  careerJobSlug?: string
   /** The site's message subjects, offered only when it asks no questions of its own. */
   subjects?: Array<{ key: string; label: string }>
   submitLabel?: string
@@ -134,6 +136,7 @@ async function submit() {
   const body = {
     name: contact.name, email: contact.email, phone: contact.phone || undefined, message: contact.message.trim(),
     ...(!questions.value.length && props.subjects?.length ? { subject: contact.subject } : {}),
+    ...(props.careerJobSlug ? { subject: 'careers', career_job_slug: props.careerJobSlug } : {}),
     consent: consentRequired.value ? contact.consent : undefined,
     answers: formAnswersInput(questions.value, answers.value), questions_revision: questionsRevision.value,
     locale: locale.value, page_path: route.path,

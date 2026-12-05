@@ -6,7 +6,8 @@ import { readTaskForm } from '~/server/utils/task-form'
 export default defineHandler(async event => {
   const organizationId = getRouterParam(event, 'organization_id')
   if (!organizationId) throw new HTTPError({ statusCode: 400, message: 'organization_id is required' })
-  const { range } = getQuery(event)
+  const { range, source_message_id: source } = getQuery(event)
   if (range !== 'today' && range !== 'upcoming') throw new HTTPError({ statusCode: 400, message: 'Choose Today or Upcoming' })
-  return jsonResponse(await readTaskForm(event, organizationId, range), { headers: { 'cache-control': 'private, no-store' } })
+  if (source !== undefined && (typeof source !== 'string' || !source.trim())) throw new HTTPError({ statusCode: 400, message: 'Choose one guest message' })
+  return jsonResponse(await readTaskForm(event, organizationId, range, source), { headers: { 'cache-control': 'private, no-store' } })
 })

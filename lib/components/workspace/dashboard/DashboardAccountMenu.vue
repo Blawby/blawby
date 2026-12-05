@@ -1,6 +1,6 @@
 <template>
   <UButton
-    :to="{ path: '/dashboard/account/profile' }"
+    :to="ACCOUNT_SETTINGS_DESTINATION.to"
     color="neutral"
     variant="ghost"
     square
@@ -12,6 +12,7 @@
 
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
+import { ACCOUNT_SETTINGS_DESTINATION } from '~/shared/account-screen'
 // A plain link, not a menu. Everything the old dropdown held — usage, settings,
 // help, docs, log out — is on the account profile page or in the menu slideover,
 // so an avatar that opens a menu that only relinks to those was a layer of

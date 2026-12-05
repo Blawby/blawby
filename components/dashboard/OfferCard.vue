@@ -19,7 +19,7 @@
     <UIcon name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted" aria-hidden="true" />
   </button>
 
-  <UModal v-model:open="open" :title="$t('cms.how_value_1_works', { value_1: offer.name })" :ui="{ content: 'max-w-lg' }">
+  <UModal v-model:open="open" :title="offerDialogTitle(offer, registryLocale)" :ui="{ content: 'max-w-lg' }">
     <template #body>
       <img :src="offer.illustration" alt="" class="size-24 object-contain" decoding="async">
       <ol class="mt-6 space-y-6">
@@ -36,8 +36,8 @@
     </template>
     <template #footer>
       <div class="w-full space-y-3">
-        <UButton v-if="dashboard.canUpdateBilling.value" size="xl" block :to="actionTo" :label="actionLabel" @click="open = false" />
-        <p v-else class="text-base text-muted">{{ $t('cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: dashboard.organization.value?.name }) }}</p>
+        <UButton v-if="canUpdateBilling ?? dashboard.canUpdateBilling.value" size="xl" block :to="actionTo" :label="actionLabel" @click="open = false" />
+        <p v-else class="text-base text-muted">{{ ownerMessage ?? $t('cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: dashboard.organization.value?.name }) }}</p>
         <p class="text-center text-sm text-muted">{{ priceLine }}</p>
       </div>
     </template>
@@ -45,20 +45,18 @@
 </template>
 
 <script setup lang="ts">
-import { offerDestination, offerPlanName as planName, offerSummary, type Offer } from '~/shared/offers'
-import { PAID_PLAN_PRICES, services } from '~/shared/billing-model'
-import { formatMinorAmount } from '~/shared/prices'
-const { t } = useI18n()
+import { offerActionLabel, offerDestination, offerDialogTitle, offerPriceLine, offerSummary, type Offer } from '~/shared/offers'
 
 const { locale: registryLocale } = useI18n()
 
-
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   offer: Offer
   /** The card's second line; the offer's own line when the surface has nothing more specific to say. */
   summary?: string
   to?: string
-}>()
+  canUpdateBilling?: boolean
+  ownerMessage?: string
+}>(), { canUpdateBilling: undefined })
 
 const dashboard = useDashboardOrganization()
 const route = useRoute()
@@ -67,13 +65,6 @@ const base = computed(() => `/dashboard/${encodeURIComponent(String(route.params
 const summary = computed(() => props.summary ?? offerSummary(props.offer, registryLocale.value))
 // The offered plan travels to the upgrade leaf, so a Starter organization following a Business offer is not handed Growth.
 const actionTo = computed(() => props.to ?? offerDestination(props.offer, base.value))
-const actionLabel = computed(() => 'plan' in props.offer.unlock ? t('cms.upgrade_to_value_1', { value_1: planName(props.offer.unlock.plan) }) : t('cms.see_value_1', { value_1: props.offer.name.toLowerCase() }))
-const priceLine = computed(() => {
-  const unlock = props.offer.unlock
-  if ('plan' in unlock) {
-    const monthly = formatMinorAmount(PAID_PLAN_PRICES[unlock.plan].monthly, 'USD', registryLocale.value, 0)
-    return `${planName(unlock.plan)} is ${monthly} per month. Change or cancel from Plan and billing.`
-  }
-  return `${services(registryLocale.value)[unlock.service].price}. ${services(registryLocale.value)[unlock.service].billing}`
-})
+const actionLabel = computed(() => offerActionLabel(props.offer, registryLocale.value))
+const priceLine = computed(() => offerPriceLine(props.offer, registryLocale.value))
 </script>

@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Blawby",
+    "slug": "blawby",
+    "scheme": "blawby",
+    "version": "2.0.0",
+    "userInterfaceStyle": "automatic",
+    "ios": { "bundleIdentifier": "com.krabiclaw.app", "supportsTablet": true, "usesAppleSignIn": true },
+    "android": { "package": "com.blawby.app" },
+    "plugins": ["expo-router", "expo-secure-store", "expo-font", "expo-localization", "expo-notifications", "expo-apple-authentication"],
+    "experiments": { "typedRoutes": true }
+  }
+}

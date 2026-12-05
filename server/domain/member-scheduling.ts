@@ -4,7 +4,7 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { assertRoleAllows, resolveOrganizationMembership, type ViewerTerms, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { addLocalDays, localDateAt, localDateTimeToInstant, isValidTimezone, isValidInstant } from '~/utils/timezone'
-import { MEMBER_BUSY_SCOPES, MEMBER_NAME_SQL, type WorkingHours, type SchedulingInterval } from '~/shared/member-scheduling'
+import { MEMBER_BUSY_SCOPES, MEMBER_NAME_SQL, type MemberSchedulingSettings, type WorkingHours, type SchedulingInterval } from '~/shared/member-scheduling'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
@@ -67,7 +67,8 @@ function validIntervals(value: unknown): SchedulingInterval[] {
   return {start:new Date(v.start).toISOString(),end:new Date(v.end).toISOString()}
  })
 }
-function memberSchedulingSummary(row: MemberScheduling, linked: boolean) {
+function memberSchedulingSummary(row: MemberScheduling, linked: boolean): MemberSchedulingSettings {
+ if (row.public_approved !== 0 && row.public_approved !== 1) throw new Error('Member profile has an invalid publishing state')
  return {
   member_id:row.member_id,organization_id:row.organization_id,timezone:row.timezone,
   weekly:row.weekly_json===null?null:JSON.parse(row.weekly_json) as WorkingHours[],time_off:row.time_off_json===null?null:JSON.parse(row.time_off_json) as SchedulingInterval[],
@@ -79,10 +80,11 @@ function memberSchedulingSummary(row: MemberScheduling, linked: boolean) {
 }
 
 /** Saved settings remain editable when the selected Google account needs reconnecting. */
-export function prepareMemberSchedulingSettings(organizationId: string, memberId: string) {
+export function prepareMemberSchedulingSettings(organizationId: string, memberId: string | BatchQuery) {
+ const member = typeof memberId === 'string' ? { query: '?', params: [memberId] } : memberId
  const query={query:`SELECT s.*,
   EXISTS(SELECT 1 FROM account a JOIN member m ON m.userId=a.userId WHERE a.id=s.calendar_account_id AND a.providerId='google' AND m.id=s.member_id AND m.organizationId=s.organization_id) linked
-  FROM member_scheduling s WHERE s.organization_id=? AND s.member_id=?`,params:[organizationId,memberId]}
+  FROM member_scheduling s WHERE s.organization_id=? AND s.member_id=${member.query}`,params:[organizationId,...member.params ?? []]}
  return {query,read(result:D1Result){
   const row=result.results[0] as (MemberScheduling & {linked:number})|undefined
   return row?memberSchedulingSummary(row,Boolean(row.linked)):null
@@ -94,26 +96,41 @@ export async function readMemberSchedulingSettings(db: DbClient, organizationId:
  return plan.read(result!)
 }
 
-/** Live calendar conflicts fail visibly when Google availability cannot be read. */
-export async function readMemberScheduling(db: DbClient, env: CloudflareEnv, organizationId: string, memberId: string) {
- const saved=await readMemberSchedulingSettings(db,organizationId,memberId)
- if (!saved) return null
- const checking = saved.calendar_status==='ready'
+type MemberCalendarConflict = { session_id: string; starts_at: string; ends_at: string; booking_count: number }
+
+/** Read candidate reservations with the saved schedule, then intersect them with Google’s answer. */
+export function prepareMemberCalendarConflicts(organizationId: string, memberId: string | BatchQuery) {
+ const member = typeof memberId === 'string' ? { query: '?', params: [memberId] } : memberId
  const now = Date.now()
- const busy = checking ? await memberBusy(env, {organization_id:organizationId,calendar_account_id:saved.calendar_account_id,calendar_ids_json:JSON.stringify(saved.calendar_ids)}, { from: new Date(now).toISOString(), until: new Date(now+BUSY_HORIZON_MS).toISOString() }) : []
- const conflicts = checking ? await queryAll<{ session_id: string; starts_at: string; ends_at: string; booking_count: number; total: number }>(db, `
-  SELECT s.id session_id,s.starts_at,s.ends_at,count(b.id) booking_count,count(*) OVER() total
+ const span = { from: new Date(now).toISOString(), until: new Date(now + BUSY_HORIZON_MS).toISOString() }
+ const query = {query:`
+  SELECT s.id session_id,s.starts_at,s.ends_at,count(b.id) booking_count
   FROM bookings b JOIN product_sessions s ON s.id=b.product_session_id AND s.organization_id=b.organization_id
    JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id
-  WHERE b.organization_id=? AND c.assigned_member_id=? AND b.status IN ('pending','confirmed') AND s.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
-   AND EXISTS(SELECT 1 FROM json_each(?) busy WHERE json_extract(busy.value,'$.start')<s.ends_at AND json_extract(busy.value,'$.end')>s.starts_at)
-  GROUP BY s.id,s.starts_at,s.ends_at ORDER BY s.starts_at,s.id LIMIT 25`, [organizationId,memberId,JSON.stringify(busy)]) : []
- return {
-  calendar_conflict_count:conflicts[0]?.total??0,
-  calendar_conflicts:conflicts.map(({total,...conflict})=>conflict),
-  ...saved,
- }
+   JOIN member_scheduling m ON m.member_id=c.assigned_member_id AND m.organization_id=b.organization_id
+  WHERE b.organization_id=? AND c.assigned_member_id=${member.query} AND b.status IN ('pending','confirmed')
+   AND m.calendar_account_id IS NOT NULL AND json_array_length(m.calendar_ids_json)>0
+   AND s.ends_at>? AND s.starts_at<?
+  GROUP BY s.id,s.starts_at,s.ends_at ORDER BY s.starts_at,s.id`, params: [organizationId, ...member.params ?? [], span.from, span.until]}
+ return { query, async read(env: CloudflareEnv, saved: MemberSchedulingSettings, result: D1Result, calendarSync?: boolean) {
+  const busy = saved.calendar_status === 'ready'
+    ? await memberBusy(env, { organization_id: organizationId, calendar_account_id: saved.calendar_account_id, calendar_ids_json: JSON.stringify(saved.calendar_ids) }, span, calendarSync)
+    : []
+  const conflicts = (result.results as MemberCalendarConflict[]).filter(session =>
+    busy.some(interval => interval.start < session.ends_at && interval.end > session.starts_at))
+  return { calendar_conflict_count: conflicts.length, calendar_conflicts: conflicts.slice(0, 25) }
+ } }
 }
+
+/** Live calendar conflicts fail visibly when Google availability cannot be read. */
+export async function readMemberScheduling(db: DbClient, env: CloudflareEnv, organizationId: string, memberId: string) {
+ const settings = prepareMemberSchedulingSettings(organizationId, memberId)
+ const conflicts = prepareMemberCalendarConflicts(organizationId, memberId)
+ const [saved, candidates] = await executeBatch(db, [settings.query, conflicts.query])
+ const schedule = settings.read(saved!)
+ return schedule ? { ...schedule, ...await conflicts.read(env, schedule, candidates!) } : null
+}
+
 export async function writeMemberScheduling(actor: SchedulingActor, memberId: string, input: {timezone?: string; weekly?: WorkingHours[]; time_off?: SchedulingInterval[]; updated_at: string | null; public_name?: string | null; public_photo_url?: string | null; public_bio?: string | null; public_approved?: boolean}) {
  const fields=['timezone','weekly','time_off','public_name','public_photo_url','public_bio','public_approved'] as const
  if(!input || typeof input!=='object' || Array.isArray(input) || (input.updated_at!==null && (typeof input.updated_at!=='string' || !isValidInstant(input.updated_at))) || Object.keys(input).some(key=>key!=='updated_at' && !fields.includes(key as typeof fields[number])) || !fields.some(key=>input[key]!==undefined))throw new HTTPError({statusCode:400,message:'Choose the settings to change and provide their current revision'})
@@ -182,11 +199,11 @@ const BUSY_HORIZON_MS = 94 * 86400000
  * established when they were selected; here the token is used and Google is
  * asked. Nothing is cached.
  */
-export async function memberBusy(env: CloudflareEnv, row: Pick<MemberScheduling, 'organization_id' | 'calendar_account_id' | 'calendar_ids_json'>, span: { from: string; until: string }): Promise<SchedulingInterval[]> {
+export async function memberBusy(env: CloudflareEnv, row: Pick<MemberScheduling, 'organization_id' | 'calendar_account_id' | 'calendar_ids_json'>, span: { from: string; until: string }, calendarSync?: boolean): Promise<SchedulingInterval[]> {
  const ids = JSON.parse(row.calendar_ids_json) as string[]
  if (!row.calendar_account_id || !ids.length) return []
  // Google Calendar sync is Business; a selection kept past the plan is not read.
- if (!await hasOrganizationEntitlement(env, row.organization_id, 'calendar_sync')) throw new HTTPError({ statusCode: 409, message: 'Google Calendar sync requires the Business plan; disconnect this busy calendar to stop checking it', data: { code: 'CALENDAR_SYNC_PLAN_REQUIRED' } })
+ if (!(calendarSync ?? await hasOrganizationEntitlement(env, row.organization_id, 'calendar_sync'))) throw new HTTPError({ statusCode: 409, message: 'Google Calendar sync requires the Business plan; disconnect this busy calendar to stop checking it', data: { code: 'CALENDAR_SYNC_PLAN_REQUIRED' } })
  const token = await linkedAccountAccessToken(env, row.calendar_account_id)
  // Google rejects the full scheduling horizon in one freeBusy request.
  const starts: number[] = []

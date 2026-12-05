@@ -3345,6 +3345,34 @@ export const member_scheduling = sqliteTable("member_scheduling", {
  check("member_scheduling_hours_check", sql`(${t.timezone} IS NULL AND ${t.weekly_json} IS NULL AND ${t.time_off_json} IS NULL) OR (${t.timezone} IS NOT NULL AND ${t.weekly_json} IS NOT NULL AND ${t.time_off_json} IS NOT NULL)`),
 ]);
 
+// A tenant's job opening has its own publication lifecycle; it is not a page
+// or Product. Applications arrive through the tenant's existing inquiry inbox.
+export const career_jobs = sqliteTable("career_jobs", {
+	id: text().primaryKey(),
+	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
+	slug: text().notNull(),
+	title: text().notNull(),
+	summary: text(),
+	location: text(),
+	employment_type: text().notNull(),
+	workplace_type: text().notNull(),
+	description: text().notNull(),
+	status: text().$type<'draft' | 'published' | 'closed'>().notNull(),
+	published_at: text(),
+	closed_at: text(),
+	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
+	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
+}, (table) => [
+	unique("career_jobs_organization_id_id_unique").on(table.organization_id, table.id),
+	unique("career_jobs_organization_slug_unique").on(table.organization_id, table.slug),
+	index("career_jobs_publication_idx").on(table.organization_id, table.status, table.updated_at),
+	check("career_jobs_instants_check", sql`(published_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', published_at, '+0 days') IS published_at) AND (closed_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', closed_at, '+0 days') IS closed_at) AND strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
+	check("career_jobs_slug_check", sql`slug GLOB '[a-z0-9]*' AND slug NOT GLOB '*[^a-z0-9-]*' AND slug NOT GLOB '*--*' AND substr(slug, -1) <> '-'`),
+	check("career_jobs_fields_check", sql`length(trim(title)) BETWEEN 1 AND 150 AND (summary IS NULL OR length(trim(summary)) <= 500) AND (location IS NULL OR length(trim(location)) <= 200) AND length(trim(description)) BETWEEN 1 AND 30000`),
+	check("career_jobs_type_check", sql`employment_type IN ('full_time', 'part_time', 'contract', 'temporary', 'internship') AND workplace_type IN ('on_site', 'hybrid', 'remote')`),
+	check("career_jobs_lifecycle_check", sql`(status = 'draft' AND published_at IS NULL AND closed_at IS NULL) OR (status = 'published' AND published_at IS NOT NULL AND closed_at IS NULL) OR (status = 'closed' AND published_at IS NOT NULL AND closed_at IS NOT NULL)`),
+]);
+
 // Relations read by Better Auth's Drizzle adapter.
 export const accountRelations = relations(account, ({ one }) => ({
   user: one(user, { fields: [account.userId], references: [user.id] }),

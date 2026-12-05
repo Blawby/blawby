@@ -10,6 +10,10 @@
     :ui="panelUi"
   >
     <template v-if="!ownsHeader" #header>
+      <template v-if="$slots.toolbar">
+        <h1 class="sr-only">{{ title }}</h1>
+        <slot name="toolbar" />
+      </template>
       <!--
         Airbnb parity: A pushed sub-page centers its compact title (16px font-semibold)
         in between the left Back button and right action icons on a single row,
@@ -18,7 +22,7 @@
         with its actions on the same row.
       -->
       <div
-        v-if="isSubPage"
+        v-else-if="isSubPage"
         class="shrink-0 items-center gap-x-3 grid min-h-16 py-3"
         :class="[dashboardGutterClass, column === 'record' ? 'grid-cols-[minmax(0,1fr)_minmax(2.5rem,auto)] border-b border-default' : 'grid-cols-[minmax(2.5rem,auto)_minmax(0,1fr)_minmax(2.5rem,auto)]', conversationRecord ? '2xl:px-12' : undefined]"
       >

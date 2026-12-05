@@ -18,7 +18,15 @@ export default defineHandler(async (event) => {
       }
       calendar = { fromInstant: new Date(query.from).toISOString(), toInstant: new Date(query.to).toISOString(), scope: 'editor' as const, now: new Date().toISOString() }
     }
-    return jsonResponse(await loadDashboardProduct(event, organizationId, query.location_id as string | undefined ?? null, productId, query.editor === '1', calendar, query.include === 'agreement_template'), { headers: { 'cache-control': 'private, no-store' } })
+    const result = await loadDashboardProduct(event, organizationId, query.location_id as string | undefined ?? null, productId, {
+      editor: query.editor === '1' || query.document === 'true' || typeof query.field === 'string', calendar,
+      template: query.include === 'agreement_template', collectionMembership: query.field === 'collections' || query.include === 'collection_membership',
+    })
+    const payload = typeof query.field === 'string' ? result.field_documents?.[query.field] : query.document === 'true' ? result.offering : result
+    if (!payload || query.field !== undefined && (typeof query.field !== 'string' || !Object.hasOwn(result.field_documents ?? {}, query.field))) {
+      throw new HTTPError({ statusCode: 404, statusMessage: 'This Product editor document is unavailable' })
+    }
+    return jsonResponse(payload, { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {
     rethrowHttpError(error)
     return jsonResponse({ error: 'Failed to load Product' }, { status: 500 })

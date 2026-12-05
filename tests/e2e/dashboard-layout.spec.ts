@@ -352,6 +352,63 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
   }
 })
 
+test('All Homes edits a night at two homes through one form and one write', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const homes = ['cabin-03', 'cabin-04'].map(key => tenant.products[key] ?? (() => { throw new Error(`The lodging fixture is missing ${key}`) })())
+  const ids = homes.map(home => home.id)
+  const read = async (window: { from: string; to: string }) => {
+    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, unit: 'nights', product_ids: JSON.stringify(ids), ...window } })
+    expect(response.status(), await response.text()).toBe(200)
+    return homeCalendarWindowSchema.pick({ homes: true }).parse(await response.json()).homes
+  }
+  // A night both homes leave open, after today in both homes' timezones.
+  const first = (await read({ from: addLocalDays(new Date().toISOString().slice(0, 10), 2), to: addLocalDays(new Date().toISOString().slice(0, 10), 40) }))
+  const night = first[0]!.nights.find(candidate => first.every(row => row.nights.find(other => other.date === candidate.date && !other.booking_id && other.available)))
+  if (!night) throw new Error('The lodging fixture has no night open at both homes')
+  const window = { from: night.date, to: addLocalDays(night.date, 1) }
+  const before = (await read(window)).map(row => ({ id: row.home.product_id, night: row.nights[0]! }))
+  const digits = first[0]!.currency_fraction_digits
+  const price = 210
+  const edited = async () => Object.fromEntries((await read(window)).map(row => [row.home.product_id, { price_minor: row.nights[0]!.price_minor, min_stay_arrival: row.nights[0]!.min_stay_arrival, source: row.nights[0]!.source }]))
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, `/dashboard/${tenant.slug}/calendar?date=${night.date}`)
+    const grid = page.getByTestId('all-homes-grid')
+    const start = grid.getByTestId(`night-${ids[0]}-${night.date}`)
+    await start.click()
+    await start.press('Shift+ArrowDown')
+    await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights` && url.searchParams.get('product_ids') === JSON.stringify(ids) && url.searchParams.get('from') === night.date)
+    const form = page.locator('#dashboard-panel-stay-nights')
+    await expect(form.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+    await form.getByRole('radio', { name: 'Set price', exact: true }).click()
+    await form.getByRole('textbox', { name: 'Set price', exact: true }).fill(String(price))
+    await form.getByRole('textbox', { name: 'Minimum nights on arrival', exact: true }).fill('3')
+    const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
+    await form.getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await saved).status()).toBe(200)
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar`)
+    // Read back through the nights route the iOS app reads, for both homes.
+    const after = await edited()
+    for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
+
+    await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify(ids), ...window })}`)
+    await page.locator('#dashboard-panel-stay-nights').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
+    await page.getByTestId('catalog-confirm').click()
+    await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
+  } finally {
+    // The fixture's nights return to what they were before the journey.
+    for (const id of ids) {
+      const response = await page.request.put(`/api/dashboard/stay-homes/${id}/nights`, { data: { ...window, reset: true } })
+      expect(response.status(), await response.text()).toBe(200)
+    }
+    release()
+  }
+})
+
 test.describe('dashboard pane hierarchy', () => {
   test.beforeEach(async ({ page, baseURL }) => {
     await dismissPreviewToolbar(page)

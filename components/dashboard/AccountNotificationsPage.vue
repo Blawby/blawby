@@ -1,45 +1,19 @@
 <template>
-  <!--
-    One row per category, each stating what currently reaches this person.
-    The category is a leaf below; where there is a pane, the first opens on
-    arrival rather than sitting beside an empty column.
-  -->
-  <DashboardIndexPanel id="account-notifications" :title="$t('cms.notifications')" :auto-open="`${level.path.value}/${NOTIFICATION_CATEGORIES[0]}`">
-    <UAlert v-if="error" color="error" variant="soft" icon="i-lucide-triangle-alert" :description="error" class="mb-6" />
-    <!-- An alert email that bounced is said here, where the address it went to is, not inside a conversation. -->
-    <UAlert v-if="bounced_email" color="error" variant="soft" icon="i-lucide-mail-warning" :title="$t('cms.alerts_to_value_1_are_bouncing', { value_1: bounced_email.address })" :description="$t('cms.the_last_one_bounced_value_1_value_2', { value_1: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(bounced_email.failed_at)), value_2: bounced_email.error ? `: ${bounced_email.error}` : '.' })" class="mb-6" />
-    <EditorNavigationList :groups="groups" :active-item="level.child.value" />
+  <DashboardIndexPanel id="account-notifications" :title="screen?.title ?? ''" :auto-open="screen?.auto_open">
+    <UAlert v-if="error" color="error" variant="soft" :description="getErrorMessage(error, 'Notifications could not be loaded.')" />
+    <DashboardScreenDocument v-else-if="screen" :document="screen" :active-item="level.child.value" />
   </DashboardIndexPanel>
 </template>
 
 <script setup lang="ts">
-import { authClient } from '~/lib/auth-client'
-import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
-import { NOTIFICATION_CATEGORIES, notificationCategoryLabels, NOTIFICATION_CATEGORY_ICONS, describeNotificationSetting } from '~/shared/notification-categories'
-const { t } = useI18n()
-
+import DashboardScreenDocument from '~/components/dashboard/DashboardScreenDocument.vue'
+import { ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_NOTIFICATIONS_SCREEN_KEY } from '~/shared/account-screen'
+import { isCatalogScreenDocument } from '~/shared/catalog-screen'
 
 const level = useRouteLevel()
-
-const session = authClient.useSession()
-const sessionData = computed(() => session.value.data)
-const { preferences, labels, bounced_email, error, load } = useNotificationPreferences(() => sessionData.value?.user?.id)
-const { locale } = useI18n()
-// Read on every visit: the labels follow the person's businesses, which change outside this screen.
-watch(() => sessionData.value?.user?.id, (userId) => {
-  if (userId) void load(true)
-}, { immediate: true })
-
-const groups = computed<EditorNavigationGroup[]>(() => [{
-  id: 'categories',
-  items: NOTIFICATION_CATEGORIES.map(category => ({
-    id: category,
-    label: labels.value?.[category] ?? notificationCategoryLabels([], locale.value)[category],
-    icon: NOTIFICATION_CATEGORY_ICONS[category],
-    summary: preferences.value ? describeNotificationSetting(preferences.value[category], locale.value) : '',
-    to: `${level.path.value}/${category}`,
-  })),
-}])
-
-useSeoMeta({ title: () => t('cms.notifications_blawby_dashboard'), robots: 'noindex, nofollow' })
+const locale = useNuxtApp().$appLocale
+const { data: screen, error } = await useAsyncData(ACCOUNT_NOTIFICATIONS_SCREEN_KEY, (_nuxt, { signal }) => (
+  applicationFetch('/api/account/screen', { query: { path: ACCOUNT_NOTIFICATIONS_PATH }, validate: isCatalogScreenDocument, signal })
+), { watch: [locale] })
+useSeoMeta({ title: 'Notifications | Blawby Dashboard', robots: 'noindex, nofollow' })
 </script>

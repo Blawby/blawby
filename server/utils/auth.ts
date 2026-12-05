@@ -1,3 +1,4 @@
+import { ACCOUNT_PHONE_OTP_LENGTH } from '~/shared/account-screen'
 import { platformText } from '~/shared/platform-locales'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { APIError, betterAuth, type Account, type BetterAuthPlugin } from 'better-auth'
@@ -1015,7 +1016,7 @@ function buildAuth(env: CloudflareEnv) {
             throw error
           }
         },
-        otpLength: 6,
+        otpLength: ACCOUNT_PHONE_OTP_LENGTH,
         expiresIn: 300,
         phoneNumberValidator: async (phone) => {
           try {
@@ -1287,12 +1288,13 @@ export async function requireIntegrationAccount(
 export async function getAuthSession(
   event: H3Event,
   env: CloudflareEnv,
-  options: { forwardCookies?: boolean; document?: DashboardAuthRead } = {},
+  options: { forwardCookies?: boolean; document?: DashboardAuthRead; authoritative?: boolean } = {},
 ): Promise<Awaited<ReturnType<ReturnType<typeof createAuth>['api']['getSession']>>> {
   const headers = event.req.headers
+  const query = options.authoritative ? { disableCookieCache: true } : undefined
   const read = async (auth: ReturnType<typeof createAuth>) => {
-    if (!options.forwardCookies) return auth.api.getSession({ headers })
-    const getSession = () => auth.api.getSession({ headers, returnHeaders: true })
+    if (!options.forwardCookies) return auth.api.getSession({ headers, query })
+    const getSession = () => auth.api.getSession({ headers, query, returnHeaders: true })
     const document = options.document
     const result = document ? await dashboardAuthRead.run(document, async () => {
       const { adapter } = await auth.$context

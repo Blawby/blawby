@@ -1,6 +1,18 @@
 import { isValidTimezone, isValidInstant, isValidCalendarDate } from '../utils/timezone'
 import { isCurrencyCode } from './currencies'
 
+export const ACCOUNT_ACTIVITY_PATH = '/dashboard/account/activity'
+export const ACCOUNT_ACTIVITY_FILTERS = [
+  { value: 'upcoming', label: 'Upcoming', to: `${ACCOUNT_ACTIVITY_PATH}/upcoming` },
+  { value: 'past', label: 'Past', to: ACCOUNT_ACTIVITY_PATH },
+  { value: 'cancelled', label: 'Cancelled', to: `${ACCOUNT_ACTIVITY_PATH}/cancelled` },
+] as const
+export const ACCOUNT_ACTIVITY_DESTINATION = {
+  label: 'Your bookings', icon: 'i-lucide-calendar-days', symbol: 'calendar', to: ACCOUNT_ACTIVITY_FILTERS[0].to,
+} as const
+
+export type AccountActivityFilter = typeof ACCOUNT_ACTIVITY_FILTERS[number]['value']
+
 export type AccountActivityKind = 'booking' | 'stay' | 'payment'
 export interface AccountActivityItem {
   kind: AccountActivityKind
@@ -32,7 +44,7 @@ export function isAccountActivityKind(value: unknown): value is AccountActivityK
 /** One account detail route for every owned visit and purchase. */
 export function accountActivityPath(kind: AccountActivityKind, id: string): string {
   if (!isAccountActivityKind(kind) || !id) throw new Error('A valid account activity kind and ID are required')
-  return `/dashboard/account/activity/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
+  return `${ACCOUNT_ACTIVITY_PATH}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
 }
 
 export function isAccountActivityItem(value: unknown): value is AccountActivityItem {
@@ -44,14 +56,11 @@ export function isAccountActivityItem(value: unknown): value is AccountActivityI
     && ((value.starts_at === null && value.ends_at === null && value.timezone === null) || ((isValidInstant(value.starts_at) || (value.kind === 'stay' && isValidCalendarDate(value.starts_at))) && (isValidInstant(value.ends_at) || (value.kind === 'stay' && isValidCalendarDate(value.ends_at))) && typeof value.starts_at === 'string' && typeof value.ends_at === 'string' && (isValidInstant(value.starts_at) && isValidInstant(value.ends_at) ? Date.parse(value.ends_at) > Date.parse(value.starts_at) : value.ends_at.slice(0, 10) > value.starts_at.slice(0, 10)) && typeof value.timezone === 'string' && isValidTimezone(value.timezone)))
     && (value.kind === 'payment' ? value.booking_id === null && value.payment_id === value.id : value.id === (value.conversation_id ?? value.booking_id) && typeof value.booking_id === 'string' && typeof value.starts_at === 'string' && typeof value.ends_at === 'string' && typeof value.timezone === 'string')
 }
-export function isAccountActivityResponse(value: unknown): value is AccountActivityResponse {
-  return record(value) && Array.isArray(value.activities) && value.activities.every(isAccountActivityItem)
-}
-/** One line of Airbnb's "Your payments": money the account paid, or money that came back. */
 
 export function isAccountActivityPath(value: unknown): value is string {
   return typeof value === 'string' && /^\/dashboard\/account\/activity\/(booking|stay|payment)\/[^/?#]+$/u.test(value)
 }
+/** One line of Airbnb's "Your payments": money the account paid, or money that came back. */
 export interface BuyerPaymentEntry {
   id: string
   kind: 'paid' | 'refunded'

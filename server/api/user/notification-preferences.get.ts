@@ -4,10 +4,11 @@
 // alert email to this account that bounced, which the inbox no longer shows
 // inside a conversation.
 
+import { defineHandler } from 'nitro'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
-import { getNotificationCategoryLabels, getNotificationPreferences } from '~/server/domain/notification-preferences'
-import { queryFirst } from '~/server/db'
+import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
+import { executeBatch } from '~/server/db'
 import { applicationLocale } from '~/server/utils/localization'
 
 export default defineHandler(async (event) => {
@@ -19,14 +20,13 @@ export default defineHandler(async (event) => {
   if (!session?.user?.id) return jsonResponse({ error: 'Authentication required' }, { status: 401 })
   const locale = applicationLocale(event)
 
-  const [preferences, labels, bounced] = await Promise.all([
-    getNotificationPreferences(db, session.user.id),
-    getNotificationCategoryLabels(db, session.user.id, locale),
-    queryFirst<{ error: string | null; updated_at: string }>(db, `SELECT error, updated_at FROM guest_thread_deliveries
-      WHERE purpose = 'owner_alert' AND channel = 'email' AND status = 'failed' AND json_extract(email_json, '$.message.to') = ?
-        AND updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days') AND created_at >= ?
-      ORDER BY updated_at DESC LIMIT 1`, [session.user.email, new Date(session.user.createdAt).toISOString()]),
-  ])
-  return jsonResponse({ preferences, labels, bounced_email: bounced ? { address: session.user.email, error: bounced.error, failed_at: bounced.updated_at } : null })
+  const preferences = prepareNotificationPreferences(session.user.id)
+  const labels = prepareNotificationCategoryLabels(session.user.id, locale)
+  const bounce = prepareNotificationBounce(session.user.id)
+  const [settingsResult, labelsResult, bounceResult] = await executeBatch(db, [preferences.query, labels.query, bounce.query])
+  return jsonResponse({
+    preferences: preferences.read(settingsResult!),
+    labels: labels.read(labelsResult!),
+    bounced_email: bounce.read(bounceResult!),
+  })
 })
-import { defineHandler } from 'nitro';

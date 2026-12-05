@@ -80,12 +80,12 @@ order:
 | Messages | `O/messages` | guest and internal member conversations |
 | Menu | `O/menu` | a launcher |
 
-Menu is a launcher, not a parent. It shows the Earnings and Insights cards,
-then Website, Locations (Offices for legal services), Team, Connections, Plan
-and billing (owners and admins), Platform accounts and Platform reports
-(Better Auth admins in Blawby's own organization), Account settings, Switch to
-Personal and Log out. The desktop slideover and the phone Menu page render the
-one model in `useOrganizationSettingsNavigation`.
+The Menu opens the workspace’s reports, catalog actions, team, website, billing,
+account and help. The server document supplies their order, available actions,
+illustrations and chart geometry for every client. Desktop and mobile browsers
+use the same document as the native Menu. Earnings, Insights, and Plan and
+billing use workspace permissions. Platform accounts and reports are available
+to authorized Better Auth admins inside Blawby’s organization.
 
 | Destination | URL |
 | --- | --- |
@@ -157,6 +157,9 @@ conversation, where its notes and photos are kept. Eligible cards have a
 separate action to claim work or mark it as done. The header holds Today and
 Upcoming, with Add task and Add stay where the viewer has access. The Add task
 form includes a due date and assignment, plus a place when the task is a repair.
+A guest message's Create maintenance job opens the same form as a repair at the
+guest's place, with the message and its photos going with the job, and returns
+to the conversation.
 
 On an empty workspace Today, owners and admins can see a signed website
 preview when their workspace is eligible. The preview comes first. A live
@@ -720,8 +723,9 @@ card shapes. Earnings is Performance, Upcoming, Paid, Reports. Payouts is How
 you get paid, Add payout method and Need help?. When Airbnb has no equivalent,
 say so in a comment and build the smallest honest screen.
 
-One screen per concept. Today shares the Expo renderer across workspace and
-personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
+One screen per concept. Today, the Inbox, messaging settings and automatic
+messages are server layout documents drawn by the one Expo renderer, across
+workspace and personal documents. `CalendarPage`, `BookingDetails`, `MessagesPage`,
 `AgendaFilters` and `PaymentDetails` use a `personal-scope` prop and a scoped
 data source for the second audience. A buyer's and a tenant's booking are the
 same `BookingDetails`. A page file with list or record markup should be a

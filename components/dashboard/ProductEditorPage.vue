@@ -1,7 +1,6 @@
 <template>
   <DashboardIndexPanel v-if="isNew" id="product" :title="pageTitle" column="reading">
     <UAlert v-if="saveError || photoError" class="mb-6" color="error" variant="soft" :description="saveError || photoError || ''" />
-    <p v-if="createdProductId && saveError" class="mb-6 text-base text-muted">{{ $t('cms.your_draft_is_saved_finish_creating_it_to_apply_the_selected_photo') }}</p>
     <fieldset :disabled="saving || creationSubmitted" class="w-full space-y-8" data-testid="product-create-form">
       <UFormField v-if="!suppliedKind" :label="$t('cms.type')" required>
         <URadioGroup v-model="creationKind" :items="creationKinds" variant="card" indicator="hidden" />
@@ -150,7 +149,7 @@
         </span>
         <span v-else-if="item.id === 'cancellation'" class="block space-y-2">
           <span class="block">{{ item.summary }}{{ product?.stay?.cancellation_policy ? $t('cms.for_short_term_stays') : '' }}</span>
-          <span v-if="product?.stay?.long_term_cancellation_policy" class="block">{{ $t('cms.value_1_for_long_term_stays', { value_1: stayLongTermCancellationPolicies(registryLocale)[product.stay.long_term_cancellation_policy].label }) }}</span>
+          <span v-if="product?.stay?.long_term_cancellation_policy" class="block">{{ $t('cms.value_1_for_long_term_stays', { value_1: stayLongTermCancellationPolicies(locale)[product.stay.long_term_cancellation_policy].label }) }}</span>
         </span>
         <span v-else :class="arrivalTab || !stayEditor ? 'line-clamp-4 whitespace-pre-line break-words' : item.id === 'description' ? 'line-clamp-4' : undefined">{{ item.summary }}</span>
       </template>
@@ -207,7 +206,8 @@
 <script lang="ts">
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { Collection, Product } from '~/server/types/products'
-import type { CatalogScreen } from '~/shared/catalog-screen'
+import { dashboardDocumentReferenceSchema, type DashboardDocumentLink } from '~/shared/dashboard-presentation'
+import { isCatalogScreenDocument, type CatalogScreen, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import type { StayAmenity, StayAmenityAnswer, StayCancellationPolicy, StayListingType, StayLongTermCancellationPolicy, StayPropertySizeUnit, StayPropertyType, StayPropertyTypeGroup } from '~/shared/stay-listing'
 import type { DashboardLocation } from '~/composables/useDashboardOrganization'
 import type { GalleryMediaItem } from '~/components/dashboard/DashboardMediaGalleryField.vue'
@@ -343,11 +343,10 @@ export interface ProductEditor {
   bookingCopy: ComputedRef<VerticalCopy>
   managesCatalog: ComputedRef<boolean>
   product: ComputedRef<Product | null>
+  fieldDocuments: ComputedRef<Record<string, CatalogScreenDocument>>
   agreementTemplate: ComputedRef<AgreementTemplateRead | null>
   /** Saved publication state, separate from the visibility leaf's draft. */
   published: ComputedRef<boolean>
-  /** The saved item's public page, or a dish's page at each of its locations; empty while nothing is public. */
-  publicLinks: ComputedRef<Array<{ key: string; label: string | null; url: string }>>
   bookingOffering: ComputedRef<boolean>
   itemLabel: ComputedRef<string>
   currency: string
@@ -406,7 +405,6 @@ export interface ProductEditor {
   /** Make the page this product owns, when it has none; opening Page content never does. */
   createPage: () => Promise<void>
   setDetail: (definition: ProductDetailField, value: ProductDetailValue) => void
-  listValue: (definition: ProductDetailField) => string[]
   textValue: (definition: ProductDetailField) => string
   weekdays: ReadonlyArray<{ value: number; label: string }>
   scheduleError: ComputedRef<string | null>
@@ -488,14 +486,9 @@ import {
   stayCheckInMethods,
   isStayPropertyType,
 } from '~/shared/stay-listing'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
-
-const { locale: registryLocale } = useI18n()
-
-
 const route = useRoute()
-const { locale } = useI18n()
 const { formatExactDateTime } = useHumanTime()
 const router = useRouter()
 const dashboardApi = useDashboardApi()
@@ -524,7 +517,6 @@ function sectionPath(section: string) {
 }
 
 const organizationId = useDashboardOrganizationId()
-const { refresh: refreshCatalog, applyProduct, collectionProductIds, setCollectionProducts } = useProductCatalog(organizationId, ref(null), false)
 const dashboard = useDashboardOrganization()
 // The context mints a site-wide preview token. Assigned Product access alone
 // does not authorize unpublished content elsewhere in the organization.
@@ -601,7 +593,7 @@ const isNew = computed(() => productId.value === 'new')
 
 
 // ── Load ────────────────────────────────────────────────
-const definitions = computed(() => form.kind ? productDetailFields(form.kind, registryLocale.value) : [])
+const definitions = computed(() => form.kind ? productDetailFields(form.kind, locale.value) : [])
 const mainHouseRuleKeys = STAY_HOUSE_RULE_DETAIL_KEYS.filter(key => key !== 'house_rules')
 const saveError = ref<string | null>(null)
 const photoError = ref<string | null>(null)
@@ -609,10 +601,12 @@ const saving = ref(false)
 
 const isOne = (value: unknown): value is { success: true, product: Product } =>
   isRecord(value) && value.success === true && isRecord(value.product) && typeof value.product.id === 'string' && Boolean(value.product.id.trim())
-const isProductRead = (value: unknown): value is { success: true; product: Product; collections: Collection[]; preview_token: string | null; public_url: string | null; public_urls: Record<string, string>; preview_url: string | null; host_profile_published: boolean | null; offering: CatalogScreen | null; locations: DashboardLocation[]; assigned_member_name: string | null } =>
+type ProductEditorResponse = { success: true; product: Product; collections: Collection[]; preview_token: string | null; public_url: string | null; public_urls: Record<string, string>; preview_url: string | null; host_profile_published: boolean | null; offering: CatalogScreen | null; field_documents: Record<string, CatalogScreenDocument>; locations: DashboardLocation[]; assigned_member_name: string | null }
+const isProductRead = (value: unknown): value is ProductEditorResponse =>
   isOne(value) && 'assigned_member_name' in value && (value.assigned_member_name === null || typeof value.assigned_member_name === 'string')
   && 'locations' in value && Array.isArray(value.locations)
   && value.locations.every(location => isRecord(location) && typeof location.id === 'string' && typeof location.slug === 'string')
+  && 'field_documents' in value && isRecord(value.field_documents) && Object.values(value.field_documents).every(isCatalogScreenDocument)
   && 'offering' in value && (value.offering === null || isRecord(value.offering) && Array.isArray(value.offering.rows))
   && 'collections' in value && Array.isArray(value.collections)
   && 'preview_token' in value && (value.preview_token === null || typeof value.preview_token === 'string')
@@ -637,24 +631,25 @@ function noteAirbnbUnsynced(entries: AirbnbUnsynced) {
 
 // The product in this scope, read before the level renders. Keyed by location
 // and product, so a scope change reads that location's prices and settings.
-type ProductEditorRead = { collections: Collection[]; product: Product; previewToken: string | null; previewUrl: string | null; publicUrl: string | null; publicUrls: Record<string, string>; hostProfilePublished: boolean | null; offering: CatalogScreen | null; locations: DashboardLocation[]; assignedMemberName: string | null; agreementTemplate: AgreementTemplateRead | null } | null
-const readsAgreement = computed(() => /\/products\/[^/]+\/agreement(?:\/|$)/.test(route.path))
-const productReadKey = computed(() => `dashboard-product:${organizationId}:${locationScope.value ?? 'organization'}:${productId.value}:${readsAgreement.value ? 'agreement' : ''}`)
+type ProductEditorRead = { collections: Collection[]; product: Product; previewToken: string | null; previewUrl: string | null; publicUrl: string | null; publicUrls: Record<string, string>; hostProfilePublished: boolean | null; offering: CatalogScreen | null; field_documents: Record<string, CatalogScreenDocument>; locations: DashboardLocation[]; assignedMemberName: string | null; agreementTemplate: AgreementTemplateRead | null } | null
+const productContext = computed(() => /\/products\/[^/]+\/agreement(?:\/|$)/.test(route.path) ? 'agreement_template'
+  : /\/products\/[^/]+\/collections(?:\/|$)/.test(route.path) ? 'collection_membership' : undefined)
+const productReadKey = computed(() => `dashboard-product:${organizationId}:${locationScope.value ?? 'organization'}:${productId.value}:${productContext.value ?? ''}`)
 const { data: loaded, error: loadFailure, pending: loadPending, refresh } = await useWebsiteIndexData<ProductEditorRead>(
   productReadKey,
   async (signal): Promise<ProductEditorRead> => {
     if (isNew.value) return null
     const id = locationId.value
     const path = `/api/editor/organizations/${organizationId}${id ? `/locations/${encodeURIComponent(id)}` : ''}/products/${encodeURIComponent(productId.value)}`
-    const response = await dashboardApi(path, { validate: isProductRead, signal, query: { editor: '1', ...(readsAgreement.value ? { include: 'agreement_template' } : {}) } })
-    if (readsAgreement.value && !isAgreementTemplateRead(response)) throw new Error(t('cms.the_agreement_template_context_could_not_be_read'))
+    const response = await dashboardApi(path, { validate: isProductRead, signal, query: { editor: '1', include: productContext.value } })
+    if (productContext.value === 'agreement_template' && !isAgreementTemplateRead(response)) throw new Error(t('cms.the_agreement_template_context_could_not_be_read'))
     if (locationScope.value === 'online' && !response.product.booking?.held_online) throw createError({ statusCode: 404, get statusMessage() { return t('cms.this_product_is_not_held_online') } })
-    return { collections: response.collections, product: response.product, previewToken: response.preview_token, previewUrl: response.preview_url, publicUrl: response.public_url, publicUrls: response.public_urls, hostProfilePublished: response.host_profile_published, offering: response.offering, locations: response.locations, assignedMemberName: response.assigned_member_name, agreementTemplate: isAgreementTemplateRead(response) ? response : null }
+    return { collections: response.collections, product: response.product, previewToken: response.preview_token, previewUrl: response.preview_url, publicUrl: response.public_url, publicUrls: response.public_urls, hostProfilePublished: response.host_profile_published, offering: response.offering, field_documents: response.field_documents, locations: response.locations, assignedMemberName: response.assigned_member_name, agreementTemplate: isAgreementTemplateRead(response) ? response : null }
   },
-
 )
 
 const product = computed(() => loaded.value?.product ?? null)
+const fieldDocuments = computed(() => loaded.value?.field_documents ?? {})
 const { locations: allOrganizationLocations, error: locationsError, pending: locationsPending } = await useOrganizationLocations({ includeInactive: true, initial: loaded.value?.locations, organization_id: loaded.value?.product.organization_id })
 const organizationLocations = computed(() => allOrganizationLocations.value.filter(entry => entry.status === 'active'))
 const location = computed(() => allOrganizationLocations.value.find(entry => entry.id === locationId.value) ?? null)
@@ -799,12 +794,12 @@ const { previewButton, previewPath, previewOpen, previewViewport, previewFailure
 const photoAssets = computed(() => product.value ? uniqueMediaAssets([...(product.value.image ? [product.value.image] : []), ...product.value.gallery]) : [])
 const photoRooms = computed(() => product.value?.stay?.photo_rooms ?? [])
 const stayPhotos = computed(() => photoAssets.value.map(mediaStillUrl).filter((url): url is string => Boolean(url)))
-const stayAmenityPreview = computed(() => (product.value?.stay?.amenities ?? []).map(code => ({ code, ...stayAmenities(registryLocale.value)[code] })).sort((left, right) => left.label.localeCompare(right.label)))
-const savedHouseRules = computed(() => product.value?.kind === 'stay' ? stayHouseRuleLines(product.value.details, value => formatTime(value, locale.value), registryLocale.value) : [])
-const arrivalSafety = computed(() => product.value?.stay ? [...staySafetyLines(product.value.details, undefined, registryLocale.value), ...stayAlarmLines(product.value.stay.amenity_answers, product.value.details, undefined, registryLocale.value)] : [])
+const stayAmenityPreview = computed(() => (product.value?.stay?.amenities ?? []).map(code => ({ code, ...stayAmenities(locale.value)[code] })).sort((left, right) => left.label.localeCompare(right.label)))
+const savedHouseRules = computed(() => product.value?.kind === 'stay' ? stayHouseRuleLines(product.value.details, value => formatTime(value, locale.value), locale.value) : [])
+const arrivalSafety = computed(() => product.value?.stay ? [...staySafetyLines(product.value.details, undefined, locale.value), ...stayAlarmLines(product.value.stay.amenity_answers, product.value.details, undefined, locale.value)] : [])
 const savedSafety = computed(() => product.value?.kind === 'stay' ? [
-  ...staySafetyLines(product.value.details, { includeNo: true }, registryLocale.value),
-  ...stayAlarmLines(product.value.stay!.amenity_answers, product.value.details, undefined, registryLocale.value),
+  ...staySafetyLines(product.value.details, { includeNo: true }, locale.value),
+  ...stayAlarmLines(product.value.stay!.amenity_answers, product.value.details, undefined, locale.value),
 ] : [])
 /**
  * A place to stay always has its stay settings. Missing or malformed ones are a
@@ -824,7 +819,7 @@ const stayConfigError = computed(() => {
     !(Number.isInteger(stay.min_nights) && stay.min_nights >= 1 && stay.min_nights <= MAX_STAY_NIGHTS) && 'minimum nights',
     !Array.isArray(stay.photo_rooms) && 'photo tour',
     !isStayAmenityAnswers(stay.amenity_answers) && 'amenity answers',
-    !(Array.isArray(stay.accessibility) && stay.accessibility.length === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value)).length && stay.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value))[index])) && 'accessibility details',
+    !(Array.isArray(stay.accessibility) && stay.accessibility.length === Object.keys(stayHomeAccessibilityDefinitions(locale.value)).length && stay.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(stayHomeAccessibilityDefinitions(locale.value))[index])) && 'accessibility details',
   ].filter(Boolean)
   return invalid.length ? t('cms.this_place_to_stay_has_invalid_stay_settings_value_1', { value_1: invalid.join(', ') }) : null
 })
@@ -838,9 +833,7 @@ async function patchProduct(body: Record<string, unknown>, idempotencyKey?: stri
   return dashboardApi(`/api/editor/organizations/${organizationId}/products/${productId.value}`, {
     method: 'PATCH', body, query: { editor: '1', location_id: locationId.value ?? undefined },
     ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
-    validate: (value): value is { success: true; product: ProductUpdate;
-      collections: Collection[]; preview_token: string | null; preview_url: string | null; public_url: string | null;
-      public_urls: Record<string, string>; host_profile_published: boolean | null; offering: CatalogScreen | null; locations: DashboardLocation[]; assigned_member_name: string | null } => isProductRead(value) && isMutation(value),
+    validate: (value): value is ProductEditorResponse & { product: ProductUpdate } => isProductRead(value) && isMutation(value),
   })
 }
 
@@ -854,7 +847,7 @@ async function reload() {
   await refresh()
   if (loadFailure.value) throw loadFailure.value
   if (product.value) editVersion.value = product.value.updated_at
-  await Promise.all([refreshCatalog(), ...(wasStay !== (product.value?.kind === 'stay') ? [dashboard.refresh()] : [])])
+  if (wasStay !== (product.value?.kind === 'stay')) await dashboard.refresh()
 }
 
 // ── The weekly schedule ─────────────────────────────────
@@ -954,7 +947,6 @@ const homeBilling = computed<{ text: string; billing?: string } | null>(() => {
 const createKeyName = `${draftKey}:idempotency`
 const createKey = useState(createKeyName, () => crypto.randomUUID())
 if (isNew.value && !form.kind && suppliedKind) form.kind = suppliedKind
-const createdProductId = useState<string | null>(`${draftKey}:created`, () => null)
 const creationSubmitted = useState(`${draftKey}:submitted`, () => false)
 const creationPhoto = useState<CoverPhotoAsset | null>(`${draftKey}:photo`, () => null)
 const creationPrice = useState(`${draftKey}:price`, () => '')
@@ -967,10 +959,10 @@ onBeforeRouteLeave((to) => {
 onBeforeRouteUpdate((to, from) => !isNew.value || !saving.value || commitNavigation || to.path === from.path
   && JSON.stringify([to.query.kind, to.query.location_id, to.query.collection_id]) === JSON.stringify([from.query.kind, from.query.location_id, from.query.collection_id]))
 onUnmounted(() => {
-  if (productId.value === 'new' && !creationSubmitted.value && !editingCreationAddress) clearNuxtState([draftKey, createKeyName, `${draftKey}:created`, `${draftKey}:submitted`, `${draftKey}:photo`, `${draftKey}:price`])
+  if (productId.value === 'new' && !creationSubmitted.value && !editingCreationAddress) clearNuxtState([draftKey, createKeyName, `${draftKey}:submitted`, `${draftKey}:photo`, `${draftKey}:price`])
 })
 const creationKind = computed({ get: () => form.kind || undefined, set: value => { form.kind = value ?? '' } })
-const creationKinds = computed(() => (PRODUCT_KINDS.map(value => ({ value, label: productKindLabels(registryLocale.value)[value], icon: PRODUCT_KIND_ICONS[value] }))))
+const creationKinds = computed(() => (PRODUCT_KINDS.map(value => ({ value, label: productKindLabels(locale.value)[value], icon: PRODUCT_KIND_ICONS[value] }))))
 const creationHomeLocation = computed(() => organizationLocations.value.find(location => location.id === form.stay_location_id))
 const creationHomeAddressPath = computed(() => creationHomeLocation.value
   ? `/dashboard/${encodeURIComponent(String(route.params.org_slug))}/locations/${encodeURIComponent(creationHomeLocation.value.slug)}/address`
@@ -1154,10 +1146,6 @@ function setDetail(definition: ProductDetailField, value: ProductDetailValue) {
   if ((typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length)) Reflect.deleteProperty(form.details, key)
   else form.details[key] = value
 }
-function listValue(definition: ProductDetailField): string[] {
-  const value = form.details[productDetailKey(definition)]
-  return Array.isArray(value) ? value : []
-}
 function textValue(definition: ProductDetailField): string {
   const value = form.details[productDetailKey(definition)]
   return typeof value === 'string' ? value : ''
@@ -1322,11 +1310,7 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
   if (!saved || loadError.value) return []
   if (saved.kind !== 'stay') {
     const screen = offeringScreen.value
-    return screen ? [{ id: saved.kind, items: [
-      ...screen.rows.filter(item => !item.optional_detail),
-      ...(['table', 'service', 'experience'].includes(saved.kind) && dashboard.organization.value?.role.split(',').includes('owner')
-        ? [{ id: 'team', get label() { return t('cms.listing_access') }, to: sectionPath('team') }] : []),
-    ] }] : []
+    return screen ? [{ id: saved.kind, items: screen.rows.filter(item => !item.optional_detail) }] : []
   }
   if (arrivalTab.value) {
     const home = arrivalHome.value
@@ -1334,7 +1318,7 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
     return [{ id: 'arrival', items: [
       { id: 'arrival-time', label: '', get summary() { return `${stayCheckInWindow(saved.stay!.check_in_time, saved.stay!.check_in_end_time)} · ${saved.stay!.check_out_time ?? t('cms.checkout_time_not_set')}` }, to: sectionPath('arrival-time') },
       { id: 'directions', get label() { return t('cms.directions') }, get summary() { return home.directions || t('cms.add_details') }, placeholder: !home.directions, to: sectionPath('directions') },
-      { id: 'check-in-method', get label() { return t('cms.check_in_method') }, get summary() { return home.check_in_method ? stayCheckInMethods(registryLocale.value)[home.check_in_method].label : t('cms.add_details') }, placeholder: !home.check_in_method, to: sectionPath('check-in-method') },
+      { id: 'check-in-method', get label() { return t('cms.check_in_method') }, get summary() { return home.check_in_method ? stayCheckInMethods(locale.value)[home.check_in_method].label : t('cms.add_details') }, placeholder: !home.check_in_method, to: sectionPath('check-in-method') },
       { id: 'wifi', get label() { return t('cms.wifi_details') }, get summary() { return home.wifi_network || t('cms.add_details') }, placeholder: !home.wifi_network, to: sectionPath('wifi') },
       { id: 'house-manual', get label() { return t('cms.house_manual') }, get summary() { return home.house_manual || t('cms.add_details') }, placeholder: !home.house_manual, to: sectionPath('house-manual') },
       { id: 'house-rules', get label() { return t('cms.house_rules') }, get summary() { return savedHouseRules.value.join('\n') || t('cms.add_details') }, placeholder: !savedHouseRules.value.length, to: sectionPath('house-rules') },
@@ -1361,9 +1345,9 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
         id: 'property-type',
         get label() { return t('cms.property_type') },
         get summary() { return saved.stay?.listing_type
-          ? `${stayListingTypes(registryLocale.value)[saved.stay.listing_type].label}${saved.stay.property_type_group ? ` · ${stayPropertyTypeGroups(registryLocale.value)[saved.stay.property_type_group].label}` : ''}`
+          ? `${stayListingTypes(locale.value)[saved.stay.listing_type].label}${saved.stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale.value)[saved.stay.property_type_group].label}` : ''}`
           : saved.stay?.property_type
-            ? `${stayPropertyTypes(registryLocale.value)[saved.stay.property_type].label}${saved.stay.property_type_group ? ` · ${stayPropertyTypeGroups(registryLocale.value)[saved.stay.property_type_group].label}` : ''}`
+            ? `${stayPropertyTypes(locale.value)[saved.stay.property_type].label}${saved.stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale.value)[saved.stay.property_type_group].label}` : ''}`
             : t('cms.choose_property_type') },
         placeholder: !saved.stay?.listing_type && !saved.stay?.property_type,
         to: sectionPath('property-type'),
@@ -1386,7 +1370,7 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
       },
       {
         id: 'accessibility', get label() { return t('cms.accessibility_features') },
-        get summary() { return saved.stay!.accessibility.filter(answer => answer.available !== null).map(answer => `${stayHomeAccessibilityDefinitions(registryLocale.value)[answer.feature].label}${answer.available === false ? ': Not available' : ''}`).join(', ') || t('cms.add_details') },
+        get summary() { return saved.stay!.accessibility.filter(answer => answer.available !== null).map(answer => `${stayHomeAccessibilityDefinitions(locale.value)[answer.feature].label}${answer.available === false ? ': Not available' : ''}`).join(', ') || t('cms.add_details') },
         placeholder: !saved.stay!.accessibility.some(answer => answer.available !== null),
         to: sectionPath('accessibility'),
       },
@@ -1394,12 +1378,12 @@ const navigationGroups = computed<EditorNavigationGroup[]>(() => {
         id: 'cancellation',
         get label() { return t('cms.cancellation_policy') },
         get summary() { return saved.stay!.cancellation_policy
-          ? stayCancellationPolicies(registryLocale.value)[saved.stay!.cancellation_policy].label
+          ? stayCancellationPolicies(locale.value)[saved.stay!.cancellation_policy].label
           : t('cms.no_policy_set') },
         placeholder: !saved.stay!.cancellation_policy,
         to: sectionPath('cancellation'),
       },
-      { id: 'agreement', label: agreementLabel('stay', false, registryLocale.value), get summary() { return saved.agreement_template ? t('cms.your_template') : saved.agreement?.file_name ?? t('cms_semantics.no_agreement') }, placeholder: !saved.agreement && !saved.agreement_template, to: sectionPath('agreement') },
+      { id: 'agreement', label: agreementLabel('stay', false, locale.value), get summary() { return saved.agreement_template ? t('cms.your_template') : saved.agreement?.file_name ?? t('cms_semantics.no_agreement') }, placeholder: !saved.agreement && !saved.agreement_template, to: sectionPath('agreement') },
       { id: 'availability', get label() { return t('cms.availability') }, get summary() { return t('cms.value_1_value_2_minimum', { value_1: saved.stay!.min_nights, value_2: saved.stay!.min_nights === 1 ? t('cms.night') : t('cms.nights') }) }, to: sectionPath('availability') },
       { id: 'guests', get label() { return t('cms.number_of_guests') }, get summary() { return `${saved.stay!.max_guests} ${saved.stay!.max_guests === 1 ? t('cms.guest_84983c') : t('cms.guests_21d1f8')}` }, to: sectionPath('guests') },
       { id: 'security-deposit', get label() { return t('cms.security_deposit') }, get summary() { return saved.stay!.deposit_minor === null ? t('cms_semantics.no_deposit') : `${minorAmountToMajor(saved.stay!.deposit_minor, currency)} ${currency}` }, placeholder: saved.stay!.deposit_minor === null, to: sectionPath('security-deposit') },
@@ -1447,7 +1431,7 @@ function rowRank(id: string) {
  * than from a list of every section a product could ever have — a product being
  * created composes its essential facts together rather than opening rows.
  */
-const openSections = computed(() => [...navigationGroups.value.flatMap(group => group.items.filter(item => (item.id !== 'page' || canPreview.value) && (item.id !== 'kind' || managesCatalog.value)).map(item => item.id)), ...additionalDetails.value.map(item => item.id), ...(!isNew.value && definitions.value.some(field => field.id === route.params.definition_id && field.key !== PRICING_NOTE_HANDLE && field.key !== 'tagline' && !isStayFocusedDetail(field.key)) ? ['attributes'] : [])])
+const openSections = computed(() => [...navigationGroups.value.flatMap(group => group.items.filter(item => (item.id !== 'page' || canPreview.value) && (item.id !== 'kind' || managesCatalog.value)).map(item => item.id)), ...additionalDetails.value.map(item => item.id), ...(Object.hasOwn(fieldDocuments.value, `attributes/${String(route.params.definition_id)}`) ? ['attributes'] : [])])
 
 // A section this product does not have 404s. A watcher, not a setup-time check:
 // moving between leaves reuses this component.
@@ -1517,7 +1501,7 @@ function catalogShapeOf() {
 }
 
 function isSafetyConcern(concern: unknown): concern is StaySafetySection {
-  return typeof concern === 'string' && Object.hasOwn(staySafetySections(registryLocale.value), concern)
+  return typeof concern === 'string' && Object.hasOwn(staySafetySections(locale.value), concern)
 }
 
 function payload(concern?: ProductConcern) {
@@ -1525,23 +1509,14 @@ function payload(concern?: ProductConcern) {
     if (!editVersion.value) throw new Error(t('cms.read_the_saved_product_before_editing_it'))
     const version = { updated_at: editVersion.value }
     if (editorKey.value === 'internal-name') return { ...version, stay: { internal_name: form.internal_name.trim() } }
-    if (editorKey.value === 'name') return { ...version, name: form.name.trim() }
     if (editorKey.value === 'description') {
       const field = stayEditor.value ? STAY_DESCRIPTION_DETAIL_KEYS.find(key => key === route.params.section) : undefined
       return field ? { ...version, details_mode: 'merge', details: { [field]: form.details[field] ?? null } }
         : { ...version, description: form.description, details_mode: 'merge', details: { tagline: form.details.tagline ?? null } }
     }
-    if (editorKey.value === 'attributes') {
-      const field = definitions.value.find(entry => entry.id === route.params.definition_id)
-      if (!field) throw new Error(t('cms.choose_a_product_detail_before_saving'))
-      return { ...version, details_mode: 'merge', details: { [field.key]: form.details[field.key] ?? null } }
-    }
   }
   if (!isNew.value && !stayEditor.value) {
     const version = { updated_at: editVersion.value }
-    if (editorKey.value === 'name') return { ...version, name: form.name.trim() }
-    if (editorKey.value === 'order-url') return { ...version, order_url: form.order_url || null }
-    if (editorKey.value === 'kind') return { ...version, kind: assertProductKind(form.kind) }
     if (editorKey.value === 'price' && typeof route.params.product_variant_id === 'string') {
       const variant = form.variants.find(entry => entry.id === route.params.product_variant_id)
       if (!variant) throw new Error(t('cms.choose_a_saved_variant_before_editing_its_price'))
@@ -1682,17 +1657,10 @@ const sectionUnchanged = computed(() => {
   if (!row) return false
   if (editorKey.value === 'internal-name') return form.internal_name.trim() === row.stay?.internal_name
   if (editorKey.value === 'security-deposit') return depositMinor() === (row.stay?.deposit_minor ?? null)
-  if (editorKey.value === 'name') return form.name.trim() === row.name
-  if (editorKey.value === 'kind') return form.kind === row.kind
-  if (editorKey.value === 'order-url') return form.order_url === (row.order_url ?? '')
   if (editorKey.value === 'description') {
     const field = stayEditor.value ? STAY_DESCRIPTION_DETAIL_KEYS.find(key => key === route.params.section) : undefined
     return field ? (form.details[field] ?? null) === (row.details[field] ?? null)
       : form.description === row.description && (form.details.tagline ?? null) === (row.details.tagline ?? null)
-  }
-  if (editorKey.value === 'attributes') {
-    const field = definitions.value.find(entry => entry.id === route.params.definition_id)
-    return Boolean(field && JSON.stringify(form.details[field.key] ?? null) === JSON.stringify(row.details[field.key] ?? null))
   }
   if (editorKey.value === 'price') {
     const variant = typeof route.params.product_variant_id === 'string' ? form.variants.find(entry => entry.id === route.params.product_variant_id) : stayEditor.value ? form.variants[0] : null
@@ -1719,12 +1687,12 @@ const saveDisabled = computed(() => saving.value
     && form.active && ((form.published && !published.value) || product.value?.active === false)
     && (homeQuotePending.value || Boolean(homeQuoteError.value) || !homeQuote.value))
   || (isNew.value
-  ? !createdProductId.value && (!form.kind || !form.name.trim() || Boolean(creationPriceError.value) || form.kind === 'stay' && (stayIncomplete() || Boolean(locationsError.value)))
+  ? !form.kind || !form.name.trim() || Boolean(creationPriceError.value) || form.kind === 'stay' && (stayIncomplete() || Boolean(locationsError.value))
   : !product.value || Boolean(loadError.value) || !sectionValid.value
     || !retryStayDefault.value && (editVersion.value !== product.value.updated_at || sectionUnchanged.value && !saveError.value)))
 const pageTitle = computed(() => isNew.value ? newTitle.value : (experienceEditor.value ? product.value?.name : form.name) || itemLabel.value)
 // Saving a draft never makes it publicly available or enables consultations.
-const saveLabel = computed(() => isNew.value ? `${createdProductId.value ? t('cms.finish_creating') : creationSubmitted.value && saveError.value ? t('cms.retry_creating') : t('cms.create')} ${creationNoun.value}` : t('cms.save'))
+const saveLabel = computed(() => isNew.value ? `${creationSubmitted.value && saveError.value ? t('cms.retry_creating') : t('cms.create')} ${creationNoun.value}` : t('cms.save'))
 
 const closeTo = ref<string | null>(null)
 async function save(target?: string, concern?: ProductConcern) {
@@ -1774,63 +1742,36 @@ async function commit(concern?: ProductConcern) {
       // sale-inactive, the page and the offer drafted before anything is sold.
       // The key makes a retry after a lost response return this product
       // rather than a second.
-      if (!creationSubmitted.value && !createdProductId.value) {
-        const targetLocationId = form.kind === 'stay' ? form.stay_location_id : id
-        if (targetLocationId) await dashboardApi(`/api/organizations/${organizationId}/locations/${encodeURIComponent(targetLocationId)}`, {
-          validate: (value): value is Record<string, unknown> => isRecord(value) && value.success === true && isRecord(value.location) && value.location.id === targetLocationId,
-        })
-        if (createCollectionId.value) {
-          await refreshCatalog()
-          collectionProductIds(createCollectionId.value)
-        }
-      }
       // Once submitted, the same authored input is retained even if the response
       // is lost; retrying must reuse its key rather than describe another item.
       creationSubmitted.value = true
-      if (!createdProductId.value) {
-        const created = await dashboardApi(`/api/editor/organizations/${organizationId}/products`, {
-          method: 'POST',
-          body: {
-            ...payload(),
-            ...(creationPrice.value.trim() ? { variants: [{ name: form.name.trim(), prices: [{ unit_amount: majorAmountToMinor(creationPrice.value.trim(), currency), currency, location_id: priceLocationId() }] }] } : {}),
-            ...(form.kind === 'service' ? { active: false } : {}),
-            idempotency_key: createKey.value,
-          },
-          validate: isOne,
-        })
-        createdProductId.value = created.product.id
-      }
-      const createdId = createdProductId.value
-      if (form.image_asset_id) await dashboardApi(`/api/editor/organizations/${organizationId}/media/placements`, {
-        method: 'PUT', body: { placement: { owner_type: 'product', owner_id: createdId, slot: 'image' }, asset_id: form.image_asset_id }, validate: isRecord,
+      const created = await dashboardApi(`/api/editor/organizations/${organizationId}/products`, {
+        method: 'POST',
+        body: {
+          ...payload(),
+          ...(creationPrice.value.trim() ? { variants: [{ name: form.name.trim(), prices: [{ unit_amount: majorAmountToMinor(creationPrice.value.trim(), currency), currency, location_id: priceLocationId() }] }] } : {}),
+          ...(form.kind === 'service' ? { active: false } : {}),
+          placement: { location_id: id, ...(createCollectionId.value ? { collection_id: createCollectionId.value } : {}),
+            ...(form.image_asset_id ? { image_asset_id: form.image_asset_id } : {}) },
+          idempotency_key: createKey.value,
+        },
+        validate: (value): value is { success: true; product: Product; editor?: DashboardDocumentLink } =>
+          isOne(value) && (value.product.kind === 'stay' || 'editor' in value && isRecord(value.editor)
+            && typeof value.editor.to === 'string' && value.editor.to.startsWith('/dashboard/') && dashboardDocumentReferenceSchema.safeParse(value.editor.document).success),
       })
-      // A product created in a location's catalog is offered there, and one
-      // created from a collection joins it — explicit writes, each named by the
-      // URL that opened creation, neither implied. The location relationship is
-      // not collection membership.
-      if (id && form.kind !== 'stay') await dashboardApi(`/api/editor/organizations/${organizationId}/products/${createdId}/locations/${id}`, {
-        method: 'PUT', body: { active: true, published: false }, validate: isRecord,
-      })
-      if (createCollectionId.value) {
-        await refreshCatalog()
-        const members = collectionProductIds(createCollectionId.value)
-        await setCollectionProducts(createCollectionId.value, members.includes(createdId) ? members : [...members, createdId], members)
-      }
       // A business's first stay product gives it `stays`, which the dashboard context carries.
-      await Promise.all([refreshCatalog(), ...(form.kind === 'stay' && !dashboard.hasFeature('stays') ? [dashboard.refresh()] : [])])
+      if (form.kind === 'stay' && !dashboard.hasFeature('stays')) await dashboard.refresh()
       // The record it became, not the `new` form it was, so Back from a saved
       // product goes to Catalog and never to an empty Add screen.
-      const destinationLocationId = form.kind === 'stay' ? form.stay_location_id : id
       commitNavigation = true
       try {
-        const destination = router.resolve({
-          path: `${catalogPath.value}/${createdId}`,
-          query: { location_id: destinationLocationId ?? undefined, ...(route.query.kind === 'dish' ? { kind: 'dish' } : {}) },
+        const destination = created.editor?.to ?? router.resolve({
+          path: `${catalogPath.value}/${created.product.id}`, query: { location_id: created.product.stay?.location_id, kind: 'stay' },
         }).fullPath
         const navigation = await navigateTo(destination, { replace: true })
         if (isNavigationFailure(navigation)) throw navigation
       } finally { commitNavigation = false }
-      clearNuxtState([draftKey, createKeyName, `${draftKey}:created`, `${draftKey}:submitted`, `${draftKey}:photo`, `${draftKey}:price`])
+      clearNuxtState([draftKey, createKeyName, `${draftKey}:submitted`, `${draftKey}:photo`, `${draftKey}:price`])
       return
     }
     if (concern === 'publication-visibility') {
@@ -1841,8 +1782,6 @@ async function commit(concern?: ProductConcern) {
       savedEditor = await patchProduct(payload(concern))
     } else if (concern !== undefined) {
       await saveBooking(concern)
-    } else if (editorKey.value === 'locations') {
-      await saveLocation()
     } else {
       const intent = stayDefaultIntent.value
       const attempt = intent === null ? null : retryStayDefault.value ?? {
@@ -1865,8 +1804,7 @@ async function commit(concern?: ProductConcern) {
       noteAirbnbUnsynced(saved.airbnb_unsynced)
       loaded.value = { product: saved, collections: savedEditor.collections, previewToken: savedEditor.preview_token,
         previewUrl: savedEditor.preview_url, publicUrl: savedEditor.public_url,
-        publicUrls: savedEditor.public_urls, hostProfilePublished: savedEditor.host_profile_published, offering: savedEditor.offering, locations: savedEditor.locations, assignedMemberName: savedEditor.assigned_member_name, agreementTemplate: isAgreementTemplateRead(savedEditor) ? savedEditor : null }
-      applyProduct(saved)
+        publicUrls: savedEditor.public_urls, hostProfilePublished: savedEditor.host_profile_published, offering: savedEditor.offering, field_documents: savedEditor.field_documents, locations: savedEditor.locations, assignedMemberName: savedEditor.assigned_member_name, agreementTemplate: isAgreementTemplateRead(savedEditor) ? savedEditor : null }
       editVersion.value = saved.updated_at
       const held = realtime.held.begin(`website:${productReadKey.value}`, businessChanged)
       realtime.held.hold(held, loaded.value, Date.now() + 30_000, 16)
@@ -1891,8 +1829,8 @@ async function commit(concern?: ProductConcern) {
   } catch (error) {
     saveError.value = getErrorMessage(error, t('cms.failed_to_save_value_1', { value_1: itemLabel.value.toLowerCase() }))
     // Only the canonical planner can prove the request never reached its write.
-    // A lost response, accepted Product or failed placement keeps its intent.
-    if (isNew.value && !createdProductId.value && error instanceof ApiClientError
+    // A lost response keeps the original creation intent and key.
+    if (isNew.value && error instanceof ApiClientError
       && (error.data.mutation_applied === false || isRecord(error.data.data) && error.data.data.mutation_applied === false)) {
       creationSubmitted.value = false
       createKey.value = crypto.randomUUID()
@@ -1915,18 +1853,6 @@ async function savePublication() {
     method: 'PUT', body: { published: form.published }, validate: isRecord,
   })
 }
-
-/** The one location the Locations leaf has open: offered there, and shown there. */
-async function saveLocation() {
-  const target = typeof route.params.location_id === 'string' ? route.params.location_id : null
-  if (!target) throw new Error(t('cms.choose_a_location_9266e4'))
-  const entry = form.locations[target]
-  if (!entry) throw new Error(t('cms.this_location_has_no_settings_to_save'))
-  await dashboardApi(`/api/editor/organizations/${organizationId}/products/${productId.value}/locations/${encodeURIComponent(target)}`, {
-    method: 'PUT', body: { active: entry.active, published: entry.published }, validate: isRecord,
-  })
-}
-
 
 /** An optional whole number as the writer reads it: empty is null. */
 const optionalCount = (value: string) => value.trim() ? Number(value) : null
@@ -2236,8 +2162,8 @@ async function updateStayAccessibility(accessibility: StayHomeAccessibility, exp
       if (!isRecord(value) || !isRecord(value.home)) return false
       const home = value.home
       return isStayPhotoMutation(value) && Array.isArray(home.accessibility)
-        && home.accessibility.length === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value)).length
-        && home.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(stayHomeAccessibilityDefinitions(registryLocale.value))[index])
+        && home.accessibility.length === Object.keys(stayHomeAccessibilityDefinitions(locale.value)).length
+        && home.accessibility.every((answer, index) => isStayHomeAccessibility(answer) && answer.feature === Object.keys(stayHomeAccessibilityDefinitions(locale.value))[index])
     },
   }))
 }
@@ -2337,10 +2263,9 @@ async function saveProductLocalization(locale: string, submitted: Record<string,
 
 useSeoMeta({ title: () => `${pageTitle.value} | Blawby Dashboard`, robots: 'noindex, nofollow' })
 provide(productEditorKey, {
+  fieldDocuments,
   reload,
   form,
-  publicLinks: computed(() => loaded.value?.publicUrl ? [{ key: 'item', label: null, url: loaded.value.publicUrl }]
-    : Object.entries(loaded.value?.publicUrls ?? {}).map(([id, url]) => ({ key: id, label: allOrganizationLocations.value.find(place => place.id === id)?.title ?? null, url }))),
   assignmentSummary: computed(assignmentSummary),
   bookingCopy,
   managesCatalog,
@@ -2394,7 +2319,6 @@ provide(productEditorKey, {
   removeStayPhotos,
   createPage,
   setDetail,
-  listValue,
   textValue,
   weekdays: WEEKDAYS,
   scheduleError,

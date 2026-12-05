@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_DEFAULTS,
@@ -43,34 +43,54 @@ function defaults(): NotificationPreferences {
  * second place that answers the question.
  */
 export async function getNotificationPreferences(db: DbClient, userId: string): Promise<NotificationPreferences> {
-  const preferences = defaults()
-  const rows = await queryAll<PreferenceRow>(
-    db,
-    'SELECT category, email_enabled, whatsapp_enabled, push_enabled FROM user_notification_preferences WHERE user_id = ?',
-    [userId],
-  )
-  for (const row of rows) {
-    if (!isNotificationCategory(row.category)) {
-      throw new HTTPError({ statusCode: 500, message: 'Stored notification category is invalid', data: { code: 'INVALID_NOTIFICATION_CATEGORY', field: 'category' } })
-    }
-    const category = row.category
-    preferences[category] = {
-      email: Boolean(row.email_enabled),
-      whatsapp: Boolean(row.whatsapp_enabled),
-      push: Boolean(row.push_enabled),
-    }
-  }
-  return preferences
+  const plan = prepareNotificationPreferences(userId)
+  return plan.read((await executeBatch(db, [plan.query]))[0]!)
 }
 
-/** Category names in the words of every business this person is a member of. */
-export async function getNotificationCategoryLabels(db: DbClient, userId: string, locale = 'en'): Promise<Record<NotificationCategory, string>> {
-  const rows = await queryAll<{ vertical: string }>(
-    db,
-    'SELECT DISTINCT o.vertical FROM member m JOIN organization o ON o.id = m.organizationId WHERE m.userId = ?',
-    [userId],
-  )
-  return notificationCategoryLabels(rows.map(row => row.vertical), locale)
+export function prepareNotificationPreferences(userId: string | BatchQuery) {
+  const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
+  const query = {
+    query: `SELECT category, email_enabled, whatsapp_enabled, push_enabled FROM user_notification_preferences WHERE user_id = ${user.query}`,
+    params: user.params,
+  }
+  return { query, read(result: D1Result): NotificationPreferences {
+    const preferences = defaults()
+    for (const row of result.results as PreferenceRow[]) {
+      if (!isNotificationCategory(row.category)) {
+        throw new HTTPError({ statusCode: 500, message: 'Stored notification category is invalid', data: { code: 'INVALID_NOTIFICATION_CATEGORY', field: 'category' } })
+      }
+      preferences[row.category] = {
+        email: Boolean(row.email_enabled),
+        whatsapp: Boolean(row.whatsapp_enabled),
+        push: Boolean(row.push_enabled),
+      }
+    }
+    return preferences
+  } }
+}
+
+export function prepareNotificationCategoryLabels(userId: string | BatchQuery, locale = 'en') {
+  const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
+  return {
+    query: { query: `SELECT DISTINCT o.vertical FROM member m JOIN organization o ON o.id = m.organizationId WHERE m.userId = ${user.query}`, params: user.params },
+    read: (result: D1Result) => notificationCategoryLabels((result.results as { vertical: string }[]).map(row => row.vertical), locale),
+  }
+}
+
+export function prepareNotificationBounce(userId: string | BatchQuery) {
+  const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
+  return {
+    query: {
+      query: `SELECT u.email AS address, d.error, d.updated_at AS failed_at FROM user u JOIN guest_thread_deliveries d
+        ON json_extract(d.email_json, '$.message.to') = u.email
+        WHERE u.id = ${user.query} AND d.purpose = 'owner_alert' AND d.channel = 'email' AND d.status = 'failed'
+        AND d.updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')
+        AND d.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', u.createdAt, 'unixepoch')
+        ORDER BY d.updated_at DESC LIMIT 1`,
+      params: user.params,
+    },
+    read: (result: D1Result) => (result.results[0] as { address: string; error: string | null; failed_at: string } | undefined) ?? null,
+  }
 }
 
 /**

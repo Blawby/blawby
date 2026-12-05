@@ -1,88 +1,21 @@
 <template>
-  <DashboardIndexPanel id="catalog-menu" :title="chosenLocation ? $t('cms.value_1_menu', { value_1: chosenLocation.title }) : $t('cms.menu')">
-    <template v-if="chosenLocation?.status !== 'active' && chosenLocation" #right><UBadge :label="$t('cms.inactive_location')" color="neutral" variant="soft" /></template>
-    <DashboardEmptyState v-if="loadError" :failure="loadError" :title="$t('cms.menu_could_not_be_loaded')" :description="loadError" />
-    <div v-else-if="!locationId || chosenLocation" class="space-y-10">
-      <section v-for="scope in scopes" :key="scope.id ?? 'shared'" :data-testid="`menu-scope-${scope.id ?? 'shared'}`">
-        <div v-if="scopes.length > 1" class="flex items-center justify-between gap-4 px-1">
-          <h2 class="text-sm font-semibold text-muted">{{ scope.title }}</h2>
-          <UButton v-if="scope.chooseTo" :to="scope.chooseTo" :label="$t('cms.edit_this_menu')" size="sm" color="neutral" variant="link" />
-        </div>
-        <CollectionList :catalog="catalog" :scope="scope.id" :read-only="scope.readOnly" />
-      </section>
-      <!-- A dish in no section is still on the menu's page, so it can be found and placed. -->
-      <section v-if="unsectioned.length" data-testid="menu-unsectioned">
-        <h2 class="mb-3 text-xl font-semibold text-highlighted">{{ $t('cms.not_in_a_section') }}</h2>
-        <CatalogProductList :products="unsectioned" :collections="catalog.collections.value" :locations="locations" :price-label="priceLabel" :active-item="level.child.value" :item-heading-level="3" />
-      </section>
-    </div>
-    <DashboardContentLoading v-else :label="$t('cms.loading_menu')" />
+  <DashboardIndexPanel id="catalog-menu" :title="screen?.title ?? ''">
+    <DashboardEmptyState v-if="error" :failure="error" :title="$t('cms.menu_could_not_be_loaded')" :description="getErrorMessage(error, $t('cms.the_menu_could_not_be_loaded'))" />
+    <DashboardScreenDocument v-else-if="screen" :document="screen" :active-item="level.child.value" @saved="refresh()" />
   </DashboardIndexPanel>
 </template>
 
 <script setup lang="ts">
-import CatalogProductList from '~/components/dashboard/CatalogProductList.vue'
-import CollectionList from '~/components/dashboard/CollectionList.vue'
+import DashboardScreenDocument from '~/components/dashboard/DashboardScreenDocument.vue'
+import { useDashboardCatalogScreen } from '~/composables/useDashboardCatalogScreen'
+import { catalogMenuLink } from '~/shared/catalog-screen'
 import { getErrorMessage } from '~/utils/errors'
-const { t } = useI18n()
-
 
 definePageMeta({ layout: 'dashboard' })
-
-const router = useRouter()
+const route = useRoute()
 const level = useRouteLevel()
-const organizationId = useDashboardOrganizationId()
 const locationId = useLocationScope()
-const catalog = useProductCatalog(organizationId, locationId)
-await catalog.load
-const { locations, error: locationsError } = await useOrganizationLocations({ includeInactive: true })
-const { priceLabel } = useCatalogPrice(locationId, locations)
-const unsectioned = computed(() => {
-  const visibleSections = new Set(catalog.collections.value.filter(collection => !locationId.value || collection.location_id === null || collection.location_id === locationId.value).map(collection => collection.id))
-  return catalog.products.value.filter(product => product.kind === 'dish' && !product.collections.some(membership => visibleSections.has(membership.collection_id)))
-})
-
-watchEffect(() => {
-  if (level.mode.value === 'yield' || !locationId.value || locationsError.value) return
-  if (!locations.value.some(location => location.id === locationId.value)) showError(createError({ statusCode: 404, get statusMessage() { return t('cms.location_not_found') } }))
-})
-
-const loadError = computed(() => {
-  const cause = catalog.error.value ?? locationsError.value
-  return cause ? getErrorMessage(cause, t('cms.the_menu_could_not_be_loaded')) : null
-})
-
-const chosenLocation = computed(() => locationId.value ? locations.value.find(location => location.id === locationId.value) : undefined)
-const titleOf = (id: string) => {
-  const location = locations.value.find(location => location.id === id)
-  if (!location) throw createError({ statusCode: 404, get statusMessage() { return t('cms.location_not_found') } })
-  return location.title
-}
-const hasShared = computed(() => catalog.collections.value.some(row => row.location_id === null))
-
-/**
- * The lists on screen, each one scope with one order. A chosen location's own
- * sections are editable; the shared sections read beside it and are edited
- * with no location chosen, where every location's menu reads with an
- * "Edit this menu" way in.
- */
-const scopes = computed(() => {
-  if (locationId.value) {
-    return [
-      { id: locationId.value, title: titleOf(locationId.value), readOnly: false, chooseTo: null },
-      ...(hasShared.value ? [{ id: null, get title() { return t('cms.shared_by_every_location') }, readOnly: true, chooseTo: level.path.value }] : []),
-    ]
-  }
-  return [
-    { id: null, get title() { return t('cms.shared_by_every_location') }, readOnly: false, chooseTo: null },
-    ...locations.value.map(location => ({
-      id: location.id,
-      get title() { return location.status === 'active' ? location.title : t('cms.value_1_inactive', { value_1: location.title }) },
-      readOnly: true,
-      chooseTo: router.resolve({ path: level.path.value, query: { location_id: location.id } }).fullPath,
-    })),
-  ]
-})
-
-useSeoMeta({ title: () => t('cms.menu_blawby_dashboard'), robots: 'noindex, nofollow' })
+const link = computed(() => catalogMenuLink(String(route.params.org_slug), locationId.value))
+const { data: screen, error, refresh } = await useDashboardCatalogScreen(link, computed(() => level.mode.value !== 'yield'))
+useSeoMeta({ title: () => screen.value?.title, robots: 'noindex, nofollow' })
 </script>

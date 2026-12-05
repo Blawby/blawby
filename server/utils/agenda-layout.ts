@@ -17,7 +17,7 @@ const group = (kind: 'row' | 'column' | 'grid', id: string, style: string, child
 const route = (to: string, native: string, presentation: Route['presentation'] = 'page'): Route => ({ kind: 'route', to, native, presentation })
 const glyph = (id: string, icon: string, symbol: string, style = 'icon'): Node => ({ kind: 'icon', id, style, icon, symbol })
 
-function personalAgendaFilters(locale: string) {
+export function personalAgendaFilters(locale: string) {
   return (['today', 'upcoming'] as const).map(value => ({
     value, label: platformText(locale, 'cms.' + value),
     to: value === 'today' ? '/dashboard/account' : '/dashboard/account?range=upcoming',
@@ -26,7 +26,7 @@ function personalAgendaFilters(locale: string) {
 }
 
 /** Both the workspace tab and the in-screen filter open the same authorized agenda. */
-function workspaceAgendaFilters(slug: string, locale: string) {
+export function workspaceAgendaFilters(slug: string, locale: string) {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   return (['today', 'upcoming'] as const).map(value => ({
     value, label: platformText(locale, 'cms.' + value),
@@ -55,7 +55,7 @@ export function businessTodayScreen(
   const operations: NonNullable<Node['options']> = []
   if (data.actions.add_task) operations.push({ label: platformText(locale, 'cms.add_task'), icon: 'i-lucide-list-plus', symbol: 'checklist',
     action: { kind: 'route', to: base + (range === 'today' ? '?create=task' : '?create=task&range=upcoming'),
-      presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range, locale) } })
+      presentation: 'dialog', return_to: taskFormReturnPath(slug, range), document: taskFormReference(organizationId, range) } })
   if (data.actions.add_stay) operations.push({ label: platformText(locale, 'cms.add_stay'), icon: 'i-lucide-bed-double', symbol: 'calendar.badge.plus',
     action: { ...route(base + '/bookings/stay/new', 'create_stay'), context: { homes: data.home_context.homes.map(home => ({ ...home })) } } })
   if (operations.length) {

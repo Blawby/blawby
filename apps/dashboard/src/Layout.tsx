@@ -1,10 +1,10 @@
-import React, { useRef, useState } from 'react'
-import { Image, Platform, Pressable, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
-import { Plus, ChevronRight, CircleCheck } from './Glyphs'
+import React, { useEffect, useRef, useState } from 'react'
+import { Image, Platform, Pressable, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Archive, BedDouble, CalendarCheck, ChevronRight, CircleCheck, Ellipsis, House, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen } from './Glyphs'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
-import type { DeviceSnapshot, DeviceCommand } from './host'
+import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
 import { fontStyle } from './fonts'
 import { WebsitePreview } from './WebsitePreview'
 
@@ -18,6 +18,7 @@ interface Props {
   deviceStates?: NotificationSheet['states']
   device?: DeviceSnapshot
   busy: boolean
+  suggestedReplies?: DashboardHost['suggestedReplies']
   action(value: DashboardLayoutAction): void
   deviceAction(value: DeviceCommand): void
 }
@@ -25,7 +26,12 @@ const commands = {
   enable: 'enableNotifications', retry_enable: 'enableNotifications', disable: 'disableNotifications',
   retry_disable: 'disableNotifications', retry_check: 'notificationState', open_system_settings: 'openSettings',
 } as const
-const icons = { 'i-lucide-plus': Plus, 'i-lucide-chevron-right': ChevronRight, 'i-lucide-circle-check': CircleCheck }
+const icons = {
+  'i-lucide-plus': Plus, 'i-lucide-chevron-right': ChevronRight, 'i-lucide-circle-check': CircleCheck, 'i-lucide-search': Search,
+  'i-lucide-settings': Settings, 'i-lucide-square-pen': SquarePen, 'i-lucide-ellipsis': Ellipsis, 'i-lucide-archive': Archive,
+  'i-lucide-mail-open': MailOpen, 'i-lucide-mail-plus': MailPlus, 'i-lucide-house': House, 'i-lucide-bed-double': BedDouble,
+  'i-lucide-calendar-check': CalendarCheck, 'i-lucide-list-plus': ListPlus,
+}
 const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
 
 function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
@@ -64,15 +70,23 @@ export function Layout(props: Props) {
   if (node.binding === 'device_actions') return <>{current?.actions.map(action =>
     <Pressable key={action.kind} testID={node.id} role="button" disabled={busy}
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
+  if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={props.action} />
+  if (node.kind === 'toggle') {
+    if (node.binding !== 'suggested_replies' || !props.suggestedReplies) throw new Error('This screen needs its suggested replies preference')
+    return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} />
+  }
+  if (node.kind === 'divider') return <View {...aria} style={[frame, { borderBottomWidth: s.border_width ?? 1, borderColor: ink.border }]} />
+  if (node.kind === 'spacer') return <View {...aria} style={[frame, { flexGrow: 1 }]} />
   if (node.kind === 'image') return <Image {...aria} accessible={Boolean(node.accessibility_label)}
     source={{ uri: new URL(node.url!, props.origin).href }} resizeMode={s.image_fit} style={{
       width: frame.width, height: frame.height, aspectRatio: frame.aspectRatio, borderRadius: s.radius,
     }} />
-  if (node.kind === 'icon') {
+  const glyph = () => {
     const Icon = icons[node.icon as keyof typeof icons]
     if (!Icon) throw new Error('Unrecognized dashboard icon ' + node.icon)
-    return <Icon size={s.width} color={label.color as string} />
+    return <Icon size={s.width ?? s.font_size ?? 20} color={label.color as string} />
   }
+  if (node.kind === 'icon') return glyph()
   if (node.kind === 'preview') {
     const viewport = s.preview_viewport_width
     if (!viewport || !s.image_ratio) throw new Error('The website preview requires a viewport width and aspect ratio')
@@ -102,8 +116,8 @@ export function Layout(props: Props) {
     ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
     : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
-  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{children}</ActionDisclosure>
-  if (node.action) return <Pressable {...aria} role={node.role ?? 'button'} disabled={busy}
+  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{node.icon && !node.children?.length ? glyph() : children}</ActionDisclosure>
+  if (node.action) return <Pressable {...aria} role={node.role ?? (node.action.kind === 'route' && node.action.presentation !== 'dialog' ? 'link' : 'button')} disabled={busy}
     style={layout} onPress={() => props.action(node.action!)}>{children}</Pressable>
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
   return <View {...aria} style={layout}>{children}</View>
@@ -132,5 +146,33 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
     {expanded && node.options?.map(option => <Pressable key={option.label} role="button"
       onPress={() => { dismiss(); action(option.action) }} style={{ padding: 10, backgroundColor: ink.card }}>
       <Text style={{ color: ink.text }}>{option.label}</Text></Pressable>)}
+  </View>
+}
+
+/** A search field that replaces the screen's route with its query as the reader types. */
+function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'origin' | 'action'> & { style: React.ComponentProps<typeof TextInput>['style'] }) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')
+  const target: Extract<DashboardLayoutAction, { kind: 'route' }> = node.action
+  const key = node.input_key
+  function search(value: string, immediate = false) {
+    clearTimeout(timer.current)
+    const url = new URL(target.to, origin)
+    if (value.trim()) url.searchParams.set(key, value.trim())
+    else url.searchParams.delete(key)
+    const navigate = () => action({ ...target, to: url.pathname + url.search, replace: true })
+    if (immediate) navigate()
+    else timer.current = setTimeout(navigate, 250)
+  }
+  return <TextInput testID={node.id} accessibilityLabel={node.accessibility_label} placeholder={node.accessibility_label} defaultValue={node.text}
+    autoFocus inputMode="search" enterKeyHint="search" style={style} onChangeText={value => search(value)} onSubmitEditing={event => search(event.nativeEvent.text, true)} />
+}
+
+function SuggestedReplies({ node, style, label, preference }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']> }) {
+  const [on, setOn] = useState(preference.read)
+  return <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+    <Text style={label}>{node.text}</Text>
+    <Switch testID={node.id} accessibilityLabel={node.accessibility_label} value={on} onValueChange={value => { preference.write(value); setOn(value) }} />
   </View>
 }

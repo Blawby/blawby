@@ -1,5 +1,8 @@
-<template><MemberAvailabilitySection section="hours" /></template>
+<template><DashboardDocumentLeaf id="member-hours" index :source="source" /></template>
 <script setup lang="ts">
-import MemberAvailabilitySection from '~/components/dashboard/MemberAvailabilitySection.vue'
-definePageMeta({layout:'dashboard'})
+import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
+import { accountAvailabilityPath } from '~/shared/account-screen'
+definePageMeta({ layout: 'dashboard' })
+const route = useRoute()
+const source = computed(() => accountAvailabilityPath(String(route.params.organization_id)) + '/hours')
 </script>

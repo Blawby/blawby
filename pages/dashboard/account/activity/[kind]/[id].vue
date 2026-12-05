@@ -1,8 +1,10 @@
 <template>
-  <BookingDetails :booking-type="kind === 'stay' ? 'booking' : kind" :booking-id="id" :editor-path="level.path.value" personal-scope />
+  <DashboardDocumentIndex v-if="kind === 'payment'" id="account-booking-details" column="record" />
+  <BookingDetails v-else booking-type="booking" :booking-id="id" :editor-path="level.path.value" personal-scope />
 </template>
 
 <script setup lang="ts">
+import DashboardDocumentIndex from '~/components/dashboard/DashboardDocumentIndex.vue'
 import BookingDetails from '~/components/dashboard/BookingDetails.vue'
 import { isAccountActivityKind } from '~/shared/account-activity'
 const { t } = useI18n()

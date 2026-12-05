@@ -33,13 +33,13 @@
       <span
         v-if="previewUrl"
         class="absolute bottom-3 right-3 rounded-full bg-default/90 px-3 py-1.5 text-xs font-medium text-highlighted shadow-sm"
-      >{{ $t('cms.change') }}</span>
+      >{{ changeLabel }}</span>
     </div>
   </MediaPicker>
 
   <UButton
     v-if="previewUrl"
-    :label="$t('cms.remove_photo')"
+    :label="removeLabel"
     color="neutral"
     variant="ghost"
     size="xs"
@@ -71,12 +71,22 @@ const props = withDefaults(defineProps<{
   accept?: 'image' | 'video' | 'any'
   title?: string
   emptyLabel?: string
+  changeLabel?: string
+  removeLabel?: string
   testid?: string
-}>(), {previewUrl: null, previewAlt: '', locationId: null, accept: 'image', testid: undefined})
-const { t } = useI18n()
-const title = computed(() => props.title === undefined ? t('cms.default_select_a_photo') : props.title)
-const emptyLabel = computed(() => props.emptyLabel === undefined ? t('cms.add_a_photo') : props.emptyLabel)
+}>(), {
+  previewUrl: null,
+  previewAlt: '',
+  locationId: null,
+  accept: 'image',
+  testid: undefined,
+})
 
+const { t } = useI18n()
+const title = computed(() => props.title ?? t('cms.default_select_a_photo'))
+const emptyLabel = computed(() => props.emptyLabel ?? t('cms.add_a_photo'))
+const changeLabel = computed(() => props.changeLabel ?? t('cms.change'))
+const removeLabel = computed(() => props.removeLabel ?? t('cms.remove_photo'))
 
 const emit = defineEmits<{
   'update:modelValue': [assetId: string | null]

@@ -2,7 +2,7 @@ import {transferBookingGuestSeat} from '~/server/domain/conversation-participant
 import {HTTPError} from 'nitro'
 import {executeBatch,queryAll,queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {CURRENT_GUEST_SQL} from '~/server/domain/conversations'
-import {loadOwnerPictures,ownerPicturesFromRows} from '~/server/notifications/hero'
+import {ownerPicturesFromRows} from '~/server/notifications/hero'
 import {mediaPlacementsQuery} from '~/server/utils/media-asset-manager'
 import {accountActivityPath,isAccountActivityItem,isBuyerPaymentEntry,type AccountActivityItem,type AccountActivityKind,type AccountActivityResponse,type BuyerPaymentEntry} from '~/shared/account-activity'
 import type { Payment } from './index'
@@ -21,13 +21,14 @@ type ActivityRow = {
  location_title:string|null; product_id:string; party_size:number
 }
 type BuyerPaymentRow = {id:string;organization_id:string;organization_name:string|null;organization_slug:string|null;currency:string;captured_amount:number;refunded_amount:number;subject_type:string;subject_id:string;price_snapshot_json:string;created_at:string;hold_conversation_id:string|null;hold_starts_at:string|null;hold_ends_at:string|null;hold_timezone:string|null}
-function prepareBuyerActivityRows(userId:string) {
+function prepareBuyerActivityRows(userId:string | BatchQuery) {
+ const user = typeof userId === 'string' ? {query:'?',params:[userId]} : userId
  // Every booking the account made on a business's site, one row each: a stay's ends are its stored instants, or its days where its home had no time.
  const queries=[
   {query:`SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END kind,COALESCE(r.id,b.id) id,r.id conversation_id,b.id booking_id,b.organization_id,o.name organization_name,o.slug organization_slug,p.name title,b.status,b.starts_at,b.ends_at,b.timezone,b.created_at,b.location_id,l.title location_title,b.product_id,b.party_size
    FROM bookings b LEFT JOIN conversations r ON r.booking_id=b.id AND r.kind='booking' JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id LEFT JOIN business_locations l ON l.id=b.location_id AND l.organization_id=b.organization_id
-   WHERE b.user_id=? AND b.owner='app' AND (r.id IS NULL OR (r.organization_id=b.organization_id AND r.kind='booking' AND r.user_id=? AND ${CURRENT_GUEST_SQL('r')}))`,params:[userId,userId]},
-  {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE p.buyer_user_id=? ORDER BY p.created_at DESC`,params:[userId]},
+   WHERE b.user_id=${user.query} AND b.owner='app' AND (r.id IS NULL OR (r.organization_id=b.organization_id AND r.kind='booking' AND r.user_id=${user.query} AND ${CURRENT_GUEST_SQL('r')}))`,params:[...user.params ?? [],...user.params ?? []]},
+  {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE p.buyer_user_id=${user.query} ORDER BY p.created_at DESC`,params:user.params},
  ]
  return {queries,read([visits,payments]:D1Result[]) {
   return {visits:visits!.results as ActivityRow[],payments:payments!.results as BuyerPaymentRow[]}
@@ -40,22 +41,23 @@ async function buyerActivityRows(db:DbClient,userId:string) {
 function visitActivity(row:ActivityRow):AccountActivityItem {
  return {kind:row.kind,id:row.id,conversation_id:row.conversation_id,booking_id:row.booking_id,payment_id:null,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:row.title,status:row.status,starts_at:row.starts_at,ends_at:row.ends_at,timezone:row.timezone,created_at:row.created_at,image_url:null,location_title:row.location_title,party_size:row.party_size}
 }
-function paymentActivity(row:BuyerPaymentRow):AccountActivityItem {
+function paymentTitle(row:BuyerPaymentRow):string {
  const snapshot:unknown=JSON.parse(row.price_snapshot_json)
  if(!snapshot||typeof snapshot!=='object'||!('title' in snapshot)||typeof snapshot.title!=='string'||!snapshot.title.trim())throw new Error('Owned payment has no immutable title')
+ return snapshot.title
+}
+function paymentActivity(row:BuyerPaymentRow):AccountActivityItem {
  // An ended/deleted session supplies no timezone. The retained hold is not an
  // operational booking; it never manufactures a calendar occurrence.
  const scheduled=!!row.hold_timezone
- return {kind:'payment',id:row.id,conversation_id:row.hold_conversation_id,booking_id:null,payment_id:row.id,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:snapshot.title,status:row.captured_amount===0?'pending':row.refunded_amount===row.captured_amount?'refunded':'captured',starts_at:scheduled?row.hold_starts_at:null,ends_at:scheduled?row.hold_ends_at:null,timezone:scheduled?row.hold_timezone:null,created_at:row.created_at,image_url:null,location_title:null,party_size:null}
+ return {kind:'payment',id:row.id,conversation_id:row.hold_conversation_id,booking_id:null,payment_id:row.id,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:paymentTitle(row),status:row.captured_amount===0?'pending':row.refunded_amount===row.captured_amount?'refunded':'captured',starts_at:scheduled?row.hold_starts_at:null,ends_at:scheduled?row.hold_ends_at:null,timezone:scheduled?row.hold_timezone:null,created_at:row.created_at,image_url:null,location_title:null,party_size:null}
 }
 function resolvePaymentActivity(rows:Awaited<ReturnType<typeof buyerActivityRows>>,payment:BuyerPaymentRow):AccountActivityItem {
  const visits=rows.visits.filter(row=>payment.subject_type==='booking'&&row.organization_id===payment.organization_id&&(row.booking_id===payment.subject_id||(row.kind==='stay'&&row.conversation_id!==null&&row.conversation_id===payment.hold_conversation_id)))
  if(visits.length>1)throw new Error('Owned payment has ambiguous visit associations')
  return visits[0]?visitActivity(visits[0]):paymentActivity(payment)
 }
-export async function buyerActivities(db:DbClient,userId:string):Promise<AccountActivityResponse> {
- const plan=prepareBuyerActivityRows(userId)
- const visits=plan.queries[0]!
+function buyerVisitPictures(visits: BatchQuery) {
  const media=mediaPlacementsQuery({
   organizationId:{sql:'mp.organization_id'},ownerType:{sql:'mp.owner_type'},
   owners:{placementIds:`SELECT picture.id FROM media_placements picture JOIN activity_picture_owners owner
@@ -63,58 +65,76 @@ export async function buyerActivities(db:DbClient,userId:string):Promise<Account
     (picture.owner_type='product' AND picture.owner_id=owner.product_id)
     OR (picture.owner_type='organization' AND picture.owner_id=owner.organization_id AND picture.slot='social_share'))`},
  })
- const results=await executeBatch(db,[...plan.queries,{
+ return {
   query:`WITH activity_picture_owners AS MATERIALIZED (
    SELECT DISTINCT organization_id,product_id FROM (${visits.query}) WHERE product_id<>''
-  ) ${media.query}`,params:[...visits.params,...media.params??[]],
- }],{operation:'Read buyer activities and pictures'})
- const rows=plan.read(results)
- const placements=results[2]!.results as Array<{organization_id:string}>
- const pictures=new Map([...new Set(rows.visits.map(row=>row.organization_id))].map(organizationId=>[
+  ) ${media.query}`,params:[...visits.params??[],...media.params??[]],
+ }
+}
+
+function buyerVisitPictureGroups(visits: ActivityRow[], result: D1Result) {
+ const placements=result.results as Array<{organization_id:string}>
+ return new Map([...new Set(visits.map(row=>row.organization_id))].map(organizationId=>[
   organizationId,ownerPicturesFromRows(organizationId,'product',
-   [...new Set(rows.visits.filter(row=>row.organization_id===organizationId).map(row=>row.product_id))],
+   [...new Set(visits.filter(row=>row.organization_id===organizationId).map(row=>row.product_id))],
    placements.filter(row=>row.organization_id===organizationId)),
  ]))
- const activities=rows.visits.map(row=>({...visitActivity(row),image_url:pictures.get(row.organization_id)!.get(row.product_id)?.imageUrl??null}))
- for(const payment of rows.payments){
-  const item=resolvePaymentActivity(rows,payment)
-  if(item.kind==='payment')activities.push(item)
- }
- for(const item of activities)if(!isAccountActivityItem(item))throw new Error('Owned activity has invalid required state')
- activities.sort((a,b)=>b.created_at.localeCompare(a.created_at)||a.id.localeCompare(b.id))
- return {activities}
+}
+
+export async function buyerActivities(db:DbClient,userId:string):Promise<AccountActivityResponse> {
+ const plan=prepareBuyerActivities(userId)
+ return plan.read(await executeBatch(db, plan.queries, {operation:'Read buyer activities and pictures'}))
+}
+
+export function prepareBuyerActivities(userId: string | BatchQuery) {
+ const plan=prepareBuyerActivityRows(userId)
+ return {queries:[...plan.queries,buyerVisitPictures(plan.queries[0]!)], read(results:D1Result[]):AccountActivityResponse {
+  const rows=plan.read(results)
+  const pictures=buyerVisitPictureGroups(rows.visits,results[2]!)
+  const activities=rows.visits.map(row=>({...visitActivity(row),image_url:pictures.get(row.organization_id)!.get(row.product_id)?.imageUrl??null}))
+  for(const payment of rows.payments){
+   const item=resolvePaymentActivity(rows,payment)
+   if(item.kind==='payment')activities.push(item)
+  }
+  for(const item of activities)if(!isAccountActivityItem(item))throw new Error('Owned activity has invalid required state')
+  activities.sort((a,b)=>b.created_at.localeCompare(a.created_at)||a.id.localeCompare(b.id))
+  return {activities}
+ }}
 }
 /** The account’s payments and completed refunds, newest first. */
 export async function buyerPayments(db:DbClient,userId:string):Promise<{entries:BuyerPaymentEntry[]}> {
- const [rows,refunds]=await Promise.all([
-  buyerActivityRows(db,userId),
-  queryAll<{id:string;payment_id:string;amount:number;created_at:string}>(db,`SELECT f.id,f.payment_id,f.amount,f.created_at FROM payment_refunds f JOIN payments p ON p.id=f.payment_id WHERE f.status='succeeded' AND p.buyer_user_id=?`,[userId]),
- ])
- const lines=rows.payments.filter(payment=>payment.captured_amount>0).map(payment=>{
-  const item=resolvePaymentActivity(rows,payment),snapshot:unknown=JSON.parse(payment.price_snapshot_json)
-  if(!snapshot||typeof snapshot!=='object'||!('title' in snapshot)||typeof snapshot.title!=='string'||!snapshot.title.trim())throw new Error('Owned payment has no immutable title')
-  const visit=rows.visits.find(row=>row.kind===item.kind&&row.id===item.id)
-  const ownerType:'product'|'business_location'=visit?.product_id?'product':'business_location'
-  const ownerId=visit?(visit.product_id??visit.location_id):null
-  return {payment,visit,title:snapshot.title,to:accountActivityPath(item.kind,item.id),owner:ownerId?{key:`${payment.organization_id}\u0000${ownerType}`,organizationId:payment.organization_id,ownerType,ownerId}:null}
- })
- const owners=new Map<string,{organizationId:string;ownerType:'product'|'business_location';ids:string[]}>()
- for(const {owner} of lines)if(owner){
-  const group=owners.get(owner.key)??{organizationId:owner.organizationId,ownerType:owner.ownerType,ids:[]}
-  group.ids.push(owner.ownerId)
-  owners.set(owner.key,group)
- }
- const pictures=new Map(await Promise.all([...owners].map(async([key,group])=>[key,await loadOwnerPictures(db,group.organizationId,group.ownerType,group.ids)] as const)))
- const entries:BuyerPaymentEntry[]=[]
- for(const {payment,visit,title,to,owner} of lines){
-  const image_url=owner?pictures.get(owner.key)?.get(owner.ownerId)?.imageUrl??null:null
-  const line={title:visit?visit.title:title,organization_name:payment.organization_name,currency:payment.currency,to,image_url,starts_at:visit?.starts_at??null,ends_at:visit?.ends_at??null,timezone:visit?.timezone??null}
-  entries.push({id:`paid:${payment.id}`,kind:'paid',created_at:payment.created_at,amount:payment.captured_amount,...line})
-  for(const refund of refunds.filter(row=>row.payment_id===payment.id))entries.push({id:`refund:${refund.id}`,kind:'refunded',created_at:refund.created_at,amount:-refund.amount,...line})
- }
- for(const entry of entries)if(!isBuyerPaymentEntry(entry))throw new Error('Owned payment line has invalid required state')
- entries.sort((a,b)=>b.created_at.localeCompare(a.created_at)||a.id.localeCompare(b.id))
- return {entries}
+ const plan=prepareBuyerPayments(userId)
+ return plan.read(await executeBatch(db,plan.queries,{operation:'Read buyer payments, refunds and pictures'}))
+}
+
+export function prepareBuyerPayments(userId:string | BatchQuery) {
+ const user = typeof userId === 'string' ? {query:'?',params:[userId]} : userId
+ const activity=prepareBuyerActivityRows(user)
+ const refunds:BatchQuery={query:`SELECT f.id,f.payment_id,f.amount,f.created_at FROM payment_refunds f
+  JOIN payments p ON p.id=f.payment_id WHERE f.status='succeeded' AND p.buyer_user_id=${user.query}`,params:user.params}
+ const queries=[...activity.queries,refunds,buyerVisitPictures(activity.queries[0]!)]
+ return {queries, read(results:D1Result[]):{entries:BuyerPaymentEntry[]} {
+  const rows=activity.read(results)
+  const refundsByPayment=Map.groupBy(results[2]!.results as {id:string;payment_id:string;amount:number;created_at:string}[], (refund) => refund.payment_id)
+  const pictures=buyerVisitPictureGroups(rows.visits,results[3]!)
+  const entries:BuyerPaymentEntry[]=[]
+  for(const payment of rows.payments){
+   if (payment.captured_amount<=0) continue
+   const title=paymentTitle(payment)
+   const item=resolvePaymentActivity(rows,payment)
+   const visit=rows.visits.find(row=>row.kind===item.kind&&row.id===item.id)
+   const line={
+    title:visit?.title??title,organization_name:payment.organization_name,currency:payment.currency,to:accountActivityPath(item.kind,item.id),
+    image_url:visit?pictures.get(payment.organization_id)?.get(visit.product_id)?.imageUrl??null:null,
+    starts_at:visit?.starts_at??null,ends_at:visit?.ends_at??null,timezone:visit?.timezone??null,
+   }
+   entries.push({id:`paid:${payment.id}`,kind:'paid',created_at:payment.created_at,amount:payment.captured_amount,...line})
+   for(const refund of refundsByPayment.get(payment.id)??[])entries.push({id:`refund:${refund.id}`,kind:'refunded',created_at:refund.created_at,amount:-refund.amount,...line})
+  }
+  for(const entry of entries)if(!isBuyerPaymentEntry(entry))throw new Error('Owned payment line has invalid required state')
+  entries.sort((a,b)=>b.created_at.localeCompare(a.created_at)||a.id.localeCompare(b.id))
+  return {entries}
+ }}
 }
 export async function buyerPaymentActivityPath(db:DbClient,userId:string,payment_id:string):Promise<string> {
  const rows=await buyerActivityRows(db,userId),payment=rows.payments.find(row=>row.id===payment_id)

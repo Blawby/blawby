@@ -1,32 +1,18 @@
 import type { InjectionKey } from 'vue'
-import type { readMemberSchedulingSettings } from '~/server/domain/member-scheduling'
-import type { WorkingHours } from '~/shared/member-scheduling'
+import { memberSchedulingResponseSchema, type MemberSchedulingResponse, type WorkingHours } from '~/shared/member-scheduling'
 
-export type MemberSchedule = Awaited<ReturnType<typeof readMemberSchedulingSettings>>
+export type MemberSchedule = MemberSchedulingResponse['scheduling']
 
-function isSchedulingResponse(value: unknown): value is { scheduling: MemberSchedule; calendar_sync?: boolean } {
-  if (!isRecord(value)) return false
-  if (value.calendar_sync !== undefined && typeof value.calendar_sync !== 'boolean') return false
-  const row = value.scheduling
-  if (row === null) return true
-  if (!isRecord(row)) return false
-  const hours = row.timezone === null
-    ? row.weekly === null && row.time_off === null
-    : typeof row.timezone === 'string' && Boolean(row.timezone)
-      && Array.isArray(row.weekly) && row.weekly.every(slot => isRecord(slot) && Number.isInteger(slot.weekday) && typeof slot.start === 'string' && typeof slot.end === 'string')
-      && Array.isArray(row.time_off) && row.time_off.every(interval => isRecord(interval) && typeof interval.start === 'string' && typeof interval.end === 'string')
-  return hours && typeof row.updated_at === 'string'
-    && Array.isArray(row.calendar_ids) && row.calendar_ids.every(id => typeof id === 'string')
-    && (row.calendar_account_id === null || typeof row.calendar_account_id === 'string')
-    && (row.public_name === null || typeof row.public_name === 'string')
-    && (row.public_photo_url === null || typeof row.public_photo_url === 'string')
-    && (row.public_bio === null || typeof row.public_bio === 'string')
-    && (row.public_approved === 0 || row.public_approved === 1)
+function isSchedulingResponse(value: unknown): value is MemberSchedulingResponse {
+  return memberSchedulingResponseSchema.safeParse(value).success
 }
 
 export const memberAvailabilityKey = Symbol('member-availability') as InjectionKey<ReturnType<typeof createMemberAvailabilityEditor>>
 
-export function createMemberAvailabilityEditor(organizationId: string, memberId: string, admin: boolean, self: boolean) {
+export function createMemberAvailabilityEditor(
+  organizationId: string, memberId: string, admin: boolean, self: boolean,
+  options: { initial?: MemberSchedulingResponse; changed?: () => Promise<void> } = {},
+) {
   const base = `/api/organizations/${organizationId}/members/${memberId}`
   const record = ref<MemberSchedule>(null)
   /** Whether the organization's plan includes Google Calendar sync; the read answers it beside the schedule. */
@@ -54,6 +40,11 @@ export function createMemberAvailabilityEditor(organizationId: string, memberId:
     record.value = value
     revert()
     baseline.value = JSON.stringify(draft.value)
+  }
+  if (options.initial) {
+    reset(options.initial.scheduling)
+    calendarSync.value = options.initial.calendar_sync === true
+    loaded.value = true
   }
   async function run(action: () => Promise<void>) {
     error.value = ''
@@ -119,11 +110,13 @@ export function createMemberAvailabilityEditor(organizationId: string, memberId:
         }
         throw cause
       }
+      await options.changed?.()
     })
   }
   async function calendar(enabled: boolean, accountId?: string) {
     await run(async () => {
       reset((await applicationFetch(`${base}/calendar`, { method: 'POST', body: { enabled, account_id: accountId }, validate: isSchedulingResponse })).scheduling)
+      await options.changed?.()
     })
   }
   return { organizationId, memberId, admin, self, record, calendarSync, draft, loaded, error, saving, dirty, recovery, revert, load, save, calendar }

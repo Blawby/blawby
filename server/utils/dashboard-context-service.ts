@@ -17,7 +17,8 @@ import { recordRequestPhase } from '~/server/utils/request-metrics'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
 import type { DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
-import { describeWorkspace } from '~/utils/workspace-description'
+import { applicationLocale } from '~/server/utils/localization'
+import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 
 /** Calendar applicability is read from the same accessible homes and sessions as its views. */
 export function prepareCalendarCapabilities(organization: BatchQuery, userId: string | { sql: string }) {
@@ -61,7 +62,7 @@ export function readDashboardWorkspaceAccess(
 ) {
   return oncePerRequest(event, `dashboard-workspace-access:${organization.id}:${includeLocations}`, async () => {
     if (preloaded) return preloaded
-    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, includeLocations)
+    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, includeLocations, applicationLocale(event))
     return plan.read(await executeBatch(db, plan.queries, { operation: 'Read dashboard workspace access' }), organization.id)
   })
 }
@@ -72,7 +73,7 @@ const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN
   WHERE mp.organization_id = o.id AND mp.owner_type = 'organization' AND mp.owner_id = o.id AND mp.slot = 'logo' AND mp.status = 'active'
   ORDER BY mp.sort_order LIMIT 1)`
 
-export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean) {
+export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean, locale: string) {
   const plan = prepareOrganizationPlan(organizationId)
   const user = typeof userId === 'string' ? '?' : userId.sql
   const calendar = prepareCalendarCapabilities({ query: typeof organizationId === 'string' ? '?' : organizationId.sql, params: typeof organizationId === 'string' ? [organizationId] : [] }, userId)
@@ -99,7 +100,7 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
         locationData: locations?.read(locationRows, resolvedId),
         has_unread: locations ? presentHasUnread(unread) : undefined,
         workspaces: (workspaces?.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string }> | undefined)
-          ?.map(({ vertical, role, ...link }): DashboardWorkspaceLink => ({ ...link, workspace: describeWorkspace({ vertical, role }) })),
+          ?.map(({ vertical, role, ...link }): DashboardWorkspaceLink => ({ ...link, workspace: describeWorkspace({ slug: link.slug, vertical, role }, locale) })),
       }
     },
   }
@@ -126,18 +127,20 @@ export async function loadDashboardContext(
   const resourcesStartedAt = performance.now()
   const access = await readDashboardWorkspaceAccess(event, context, true)
   recordRequestPhase(event, 'resources', resourcesStartedAt)
-  return presentDashboardContext(organization, access)
+  return presentDashboardContext(organization, access, applicationLocale(event))
 }
 
 export function presentDashboardContext(
   organization: DashboardOrganizationRow,
   { effective_plan, features, calendar, locationData, has_unread, workspaces }: Awaited<ReturnType<typeof readDashboardWorkspaceAccess>>,
+  locale: string,
 ) {
   const { locations, media } = locationData!
   const { memberId, ...business } = organization
   return {
     success: true as const,
-    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business), member_id: memberId },
+    personal_workspace: personalWorkspace(locale),
+    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business, locale), member_id: memberId },
     locations,
     has_unread,
     workspaces,

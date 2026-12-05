@@ -126,7 +126,7 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
       const existing = await listCollectionProducts(db, { organizationId, collectionId: section.id })
       await createProduct(db, {
         organizationId, env, actor, product: { kind: 'dish', name }, publication: { published: false },
-        firstMenuSection: { id: section.id, locationId, expectedProductIds: existing.map(row => row.id) }, idempotencyKey: creationKey,
+        placement: { collection_id: section.id, location_id: locationId, expected_product_ids: existing.map(row => row.id), first_menu: true }, idempotencyKey: creationKey,
       })
     } else if (name !== dish.name) {
       await updateProduct(db, { organizationId, env, actor, productId: dish.id, patch: { name, updated_at: dish.updated_at } })

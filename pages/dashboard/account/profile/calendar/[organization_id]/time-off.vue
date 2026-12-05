@@ -1,5 +1,5 @@
-<template><MemberTimeOffLeaf /></template>
+<template><DashboardDocumentLeaf id="member-time-off" /></template>
 <script setup lang="ts">
-import MemberTimeOffLeaf from '~/components/dashboard/MemberTimeOffLeaf.vue'
-definePageMeta({layout:'dashboard'})
+import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
+definePageMeta({ layout: 'dashboard' })
 </script>

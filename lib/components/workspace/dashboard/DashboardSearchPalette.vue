@@ -56,7 +56,7 @@ const navigationWidth = useDashboardBreakpoint('md')
 // Search reads the business's records and reuses Menu's settings destinations.
 const router = useRouter()
 const menu = useDashboardMenu()
-const navigation = useOrganizationSettingsNavigation(menu.organization, menu.scopeModel)
+const navigation = useOrganizationSettingsNavigation(menu.organization)
 const searchTerm = ref('')
 const loading = ref(false)
 /** Why the last search failed; the palette shows it in place of results. */

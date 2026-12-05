@@ -1,42 +1,59 @@
-import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
-import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
+import { defineHandler, HTTPError } from 'nitro'
+import { getQuery } from 'nitro/h3'
+import { ACCOUNT_SCREEN_PATHS, ACCOUNT_SCREEN_PATTERNS, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, accountAvailabilityPath, accountScreenReference, accountWorkspaceDeletionPath } from '~/shared/account-screen'
+import { ACCOUNT_ACTIVITY_DESTINATION } from '~/shared/account-activity'
+import { businessCalendarPatterns } from '~/shared/business-calendar'
+import { calendarSettingsPatterns } from '~/shared/calendar-settings'
+import { catalogFilterLink, catalogScreenPatterns } from '~/shared/catalog-screen'
+import { automaticMessagesPattern, inboxScreenPattern } from '~/shared/inbox-screen'
+import { personalAgendaFilters, workspaceAgendaFilters } from '~/server/utils/agenda-layout'
+import { applicationLocale } from '~/server/utils/localization'
+import { platformText } from '~/shared/platform-locales'
+import { personalWorkspace } from '~/server/utils/workspace-description'
+import { executeBatch, type BatchQuery } from '~/server/db'
+import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
+import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { roleAllows } from '~/server/utils/member-access'
-import { workspaceOperationsRoles } from '~/utils/organization-access'
-import { catalogAccess, describeWorkspace } from '~/utils/workspace-description'
-import {defineHandler,HTTPError} from 'nitro'
-import {getQuery} from 'nitro/h3'
-import {cloudflareEnv,jsonResponse} from '~/server/utils/api-response'
-import {getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead} from '~/server/utils/auth'
-import {executeBatch, type BatchQuery} from '~/server/db'
-import { mediaPlacementsQuery, groupMediaPlacements } from '~/server/utils/media-asset-manager'
-import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
-const operationsRoles = new Set<string>(workspaceOperationsRoles)
-/** The organizations this account belongs to, each with its mark, default currency, this account's role and what the workspace is (`workspace`: its label and sections): the Organizations list under Account settings, the web shell's tabs and the iOS app. */
-export default defineHandler(async event=>{
- const env=cloudflareEnv(event)
- const query = getQuery(event)
- const screen = query.view === 'workspaces'
- if (query.view !== undefined && !screen) throw new HTTPError({statusCode:400,message:'Choose a valid workspace view',data:{code:'INVALID_QUERY',field:'view'}})
- const activeOnly = query.onboarding_status === 'active'
- let draft: ReturnType<typeof prepareActiveOnboardingDraft> | undefined
- const calendar = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' })
- const queries = (user: BatchQuery): BatchQuery[] => {
-   draft = screen ? prepareActiveOnboardingDraft(user) : undefined
-   const owners = { sql: `SELECT o.id FROM member m JOIN organization o ON o.id=m.organizationId WHERE m.userId=${user.query} AND (? = 0 OR o.onboarding_status = ?)`, params: [...user.params ?? [], Number(activeOnly), 'active'] }
-   return [{ query: `SELECT o.id,o.slug,o.name,o.vertical,o.default_currency,m.role, (${calendar.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id=m.organizationId WHERE m.userId=${user.query} AND (? = 0 OR o.onboarding_status = ?) ORDER BY o.name`, params: [...calendar.query.params ?? [], ...owners.params] },
-     mediaPlacementsQuery({ organizationId: { sql: 'mp.owner_id' }, ownerType: 'organization', owners, slot: ['favicon', 'logo'] }), ...(draft ? [draft.query] : [])]
- }
- const document: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
- const session=await getAuthSession(event,env,{document,forwardCookies:true})
- if(!session)throw new HTTPError({statusCode:401,statusMessage:'Sign in to view your organizations'})
- const [members, media, draftRows] = document.results ?? await executeBatch(env.DB, queries({query:'?',params:[session.user.id]}), { operation: 'Read account workspaces' })
- const rows = members!.results as Array<{id:string;slug:string;name:string;vertical:string;default_currency:string;role:string;calendar_json:string}>
- const logos = groupMediaPlacements(media!.results)
- const organizations=await Promise.all(rows.map(async ({calendar_json,vertical,...row})=>{
-   const roles = row.role.split(',').map(value => value.trim())
-   return { ...row, workspace: describeWorkspace({ vertical, role: row.role }), catalog_access: catalogAccess(row.role), operations_access: roles.some(role => operationsRoles.has(role)), ...(screen ? { can_delete: await roleAllows({organizationId:row.id,role:row.role,permissions:{organization:['delete']}}) } : {}), calendar: calendar.decode(calendar_json), image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null }
- }))
- const website_setup_action = screen ? draft!.read(draftRows!) ? {...WEBSITE_ONBOARDING_RESUME_ACTION,kind:'resume' as const} : {...WEBSITE_ONBOARDING_CREATE_ACTION,kind:'create' as const} : undefined
- return jsonResponse({organizations,...(screen ? {website_setup_action} : {})},{headers:{'cache-control':'private, no-store'}})
+import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
+
+/** The signed-in account's workspaces and their real document destinations. */
+export default defineHandler(async event => {
+  const env = cloudflareEnv(event)
+  const locale = applicationLocale(event)
+  const query = getQuery(event)
+  const actions = query.view === 'workspaces'
+  if (query.view !== undefined && !actions) throw new HTTPError({ statusCode: 400, message: 'Choose a valid workspace view', data: { code: 'INVALID_QUERY', field: 'view' } })
+  const prepare = (user: string | BatchQuery) => prepareAccountWorkspaces(event, user, { activeOnly: query.onboarding_status === 'active', actions })
+  let plan: ReturnType<typeof prepare> | undefined
+  const document: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
+  const session = await getAuthSession(event, env, { document, forwardCookies: true, authoritative: true })
+  if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your organizations' })
+  plan ??= prepare(session.user.id)
+  const result = await plan.read(document.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read account workspaces' }))
+  const picker = { ...ACCOUNT_WORKSPACE_PICKER, label: platformText(locale, 'cms_metadata.account.organizations'), document: accountScreenReference(ACCOUNT_WORKSPACE_PICKER.to) }
+  const availability = await Promise.all(result.organizations.map(organization => roleAllows({
+    organizationId: organization.id, role: organization.role, permissions: { scheduling: ['own'] },
+  })))
+  return jsonResponse({
+    ...result, personal_workspace: personalWorkspace(locale), workspace_picker: picker,
+    account_activity: { ...ACCOUNT_ACTIVITY_DESTINATION, document: accountScreenReference(ACCOUNT_ACTIVITY_DESTINATION.to) },
+    account_settings: { ...ACCOUNT_SETTINGS_DESTINATION, label: platformText(locale, 'cms_metadata.menu.account'), document: accountScreenReference(ACCOUNT_SETTINGS_DESTINATION.to) },
+    screen_document_patterns: [...ACCOUNT_SCREEN_PATTERNS, ...result.organizations.flatMap(org => [...calendarSettingsPatterns(org.slug), ...businessCalendarPatterns(org.slug)]), inboxScreenPattern(null), ...result.organizations.flatMap(org => [inboxScreenPattern(org.slug), automaticMessagesPattern(org.slug)]),
+      ...result.organizations.flatMap(org => org.catalog_access !== 'none' ? catalogScreenPatterns(org.slug, org.catalog_access === 'products') : [])],
+    screen_documents: [
+      ...personalAgendaFilters(locale).slice(1).map(({to, document}) => ({to, document})),
+      ...ACCOUNT_SCREEN_PATHS.map(to => ({ to, document: accountScreenReference(to) })),
+      { to: '/dashboard/select-organization', document: picker.document },
+      ...result.organizations.flatMap((org, index) => {
+        const to = accountWorkspaceDeletionPath(org.id)
+        const profile = accountAvailabilityPath(org.id)
+        return [
+          ...(org.vertical === 'lodging' && org.catalog_access === 'products' ? [catalogFilterLink(org.slug, 'stay')] : []),
+          ...(availability[index] ? [{ to: profile, document: accountScreenReference(profile) }] : []),
+          ...(org.can_delete ? [{ to, document: accountScreenReference(to) }] : []),
+          ...workspaceAgendaFilters(org.slug, locale).slice(1).map(({ to, document }) => ({ to, document })),
+        ]
+      }),
+    ],
+  }, { headers: { 'cache-control': 'private, no-store' } })
 })

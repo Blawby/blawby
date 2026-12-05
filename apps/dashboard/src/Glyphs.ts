@@ -1,1 +1,1 @@
-export { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, List, Plus, Search, Settings, X } from 'lucide-react-native'
+export { Archive, BedDouble, CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Ellipsis, House, List, ListPlus, MailOpen, MailPlus, Plus, Search, Settings, SquarePen, X } from 'lucide-react-native'

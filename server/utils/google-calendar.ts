@@ -12,7 +12,6 @@ import { publishEvent } from '~/server/events'
 import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { z } from 'zod'
-import { oncePerRequest } from '~/server/utils/request-scope'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { assertOrganizationWideAccess, BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -471,11 +470,6 @@ export async function readGoogleCalendarSettings(event: H3Event, organizationId:
   const { db, env, organization, rows } = await readDashboardMemberResources(event, organizationId, queries)
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
   return includeCoverage ? calendarSettingsFromRows(rows) : calendarConnectionFromRow(rows[0]!.results[0] as CalendarConnectionRow | undefined)
-}
-
-/** The Google Calendar leaf's document: what the page's batch read, or the route's own read. */
-export function readCalendarSettingsDocument(event: H3Event, orgSlug: string, read: () => unknown) {
-  return oncePerRequest(event, `dashboard-google-calendar:${orgSlug}`, async () => read())
 }
 
 export function calendarSettingsFromRows([calendarResult, coverageResult]: D1Result[]) {

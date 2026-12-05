@@ -1,7 +1,5 @@
 <template>
-  <DashboardIndexPanel id="account-menu" :title="$t('cms.menu')" column="leaf">
-    <DashboardMenuContent />
-  </DashboardIndexPanel>
+  <DashboardMenuContent account-page />
 </template>
 
 <script setup lang="ts">

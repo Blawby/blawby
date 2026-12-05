@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-8">
+  <div class="space-y-8" :class="{ 'dashboard-document-rows': presentation }">
     <section v-for="group in groups" :key="group.id" class="space-y-3">
       <h2 v-if="group.label" class="text-sm font-semibold text-muted">
         {{ group.label }}
@@ -7,16 +7,16 @@
 
       <div :class="variant === 'cards' ? 'space-y-4' : '-mx-4'">
         <component
-          :is="item.to ? NuxtLink : item.action ? 'button' : 'div'"
+          :is="item.to ? NuxtLink : item.externalUrl ? 'a' : item.action ? 'button' : 'div'"
           v-for="(item, index) in group.items"
           :key="item.id"
-          v-bind="item.to ? { to: item.to, prefetchOn: 'interaction' } : item.action ? { type: 'button' } : {}"
-          class="group flex w-full items-center gap-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-highlighted"
+          v-bind="item.to ? { to: item.to, prefetchOn: 'interaction' } : item.externalUrl ? { href: item.externalUrl, target: item.externalUrl.startsWith('https:') ? '_blank' : undefined, rel: 'noopener noreferrer' } : item.action ? { type: 'button', disabled: item.disabled } : {}"
+          class="editor-navigation-row group flex w-full items-center gap-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-highlighted"
           :class="[
-            item.to || item.action ? 'active:scale-[0.99] duration-150' : '',
+            item.to || item.externalUrl || item.action ? 'active:scale-[0.99] duration-150' : '',
             variant === 'cards'
-              ? ['rounded-xl border-2 p-5 shadow-[0_8px_24px_rgb(0_0_0/0.08)]', item.status ? 'bg-muted shadow-none' : 'bg-elevated', item.id === activeItem ? 'border-(--ui-text-muted)' : 'border-transparent', item.to || item.action ? 'hover:border-(--ui-text-dimmed)' : '']
-              : ['min-h-20 px-4 py-4', index > 0 ? 'border-t border-default' : '', item.id === activeItem ? 'bg-elevated shadow-[inset_3px_0_0_var(--ui-primary)]' : '', item.to || item.action ? 'hover:bg-elevated' : ''],
+              ? ['rounded-xl border-2 p-5 shadow-[0_8px_24px_rgb(0_0_0/0.08)]', item.status ? 'bg-muted shadow-none' : 'bg-elevated', item.id === activeItem ? 'border-(--ui-text-muted)' : 'border-transparent', item.to || item.externalUrl || item.action ? 'hover:border-(--ui-text-dimmed)' : '']
+              : ['min-h-20 px-4 py-4', index > 0 ? 'border-t border-default' : '', item.id === activeItem ? 'bg-elevated shadow-[inset_3px_0_0_var(--ui-primary)]' : '', item.to || item.externalUrl || item.action ? 'hover:bg-elevated' : ''],
           ]"
           :data-testid="variant === 'cards' ? `editor-card-${item.id}` : `editor-row-${item.id}`"
           :aria-current="item.id === activeItem ? 'page' : undefined"
@@ -30,11 +30,12 @@
           <span
             v-if="item.lead"
             class="flex size-12 shrink-0 items-center justify-center"
+            :style="item.lead.size ? { width: `${item.lead.size}px`, height: `${item.lead.size}px` } : undefined"
             :class="{ 'overflow-hidden rounded-xl': !item.lead.image || item.lead.imageFit !== 'contain', 'bg-elevated': !item.lead.image }"
           >
             <img
               v-if="item.lead.image"
-              :src="cfImageVariant(item.lead.image, { width: 96, height: 96, fit: 'cover', format: 'auto' }) || item.lead.image"
+              :src="cfImageVariant(item.lead.image, { width: 96, height: 96, fit: item.lead.imageFit ?? 'cover', format: 'auto' }) || item.lead.image"
               alt=""
               class="size-full"
               :class="[item.lead.imageFit === 'contain' ? 'object-contain' : 'object-cover', item.lead.darkImage ? 'dark:hidden' : '']"
@@ -43,7 +44,7 @@
             >
             <img
               v-if="item.lead.image && item.lead.darkImage"
-              :src="cfImageVariant(item.lead.darkImage, { width: 96, height: 96, fit: 'cover', format: 'auto' }) || item.lead.darkImage"
+              :src="cfImageVariant(item.lead.darkImage, { width: 96, height: 96, fit: item.lead.imageFit ?? 'cover', format: 'auto' }) || item.lead.darkImage"
               alt=""
               class="hidden size-full dark:block"
               :class="item.lead.imageFit === 'contain' ? 'object-contain' : 'object-cover'"
@@ -90,14 +91,15 @@
                 decoding="async"
               >
             </span>
-            <span class="block font-semibold text-highlighted" :class="variant === 'cards' ? 'text-sm' : undefined"><span
+            <span class="editor-navigation-label block font-semibold text-highlighted" :class="variant === 'cards' ? 'text-sm' : undefined"><span
               v-if="item.status && variant === 'cards'"
               class="me-2 inline-block size-2 rounded-full align-middle"
               :class="{ success: 'bg-success', error: 'bg-error', neutral: 'bg-(--ui-text-dimmed)' }[item.status]"
             />{{ item.label }}</span>
+            <span v-for="(line, at) in item.lines" :key="at" class="editor-navigation-summary block truncate text-sm text-muted">{{ line }}</span>
             <span
-              v-if="item.summary && !item.card"
-              class="mt-1 line-clamp-2"
+              v-if="!item.lines && item.summary && !item.card"
+              class="editor-navigation-summary mt-1 line-clamp-2"
               :class="[variant === 'cards' ? 'text-base' : 'text-sm', item.placeholder ? (variant === 'cards' ? 'text-muted' : 'italic text-dimmed') : 'text-muted']"
             ><span
               v-if="item.status && variant !== 'cards'"
@@ -135,11 +137,16 @@
             control: the whole row presses, and a trailing verb names what it
             does only where the label is a noun (Languages → Localize).
           -->
+          <UBadge v-if="item.badge" :label="item.badge.label" :color="item.badge.tone" variant="subtle" size="sm" class="shrink-0" />
+          <span v-if="item.value" class="shrink-0 text-right">
+            <span class="block font-medium tabular-nums text-highlighted">{{ item.value }}</span>
+            <span v-if="item.valueDetail" class="block text-sm text-muted">{{ item.valueDetail }}</span>
+          </span>
           <span
             v-if="item.action?.label"
             class="shrink-0 text-sm font-medium text-highlighted underline underline-offset-4"
           >{{ item.action.label }}</span>
-          <UIcon v-else-if="(item.to || item.action?.opens) && variant !== 'cards'" name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" />
+          <UIcon v-else-if="(item.to || item.externalUrl || item.action?.opens) && variant !== 'cards'" name="i-lucide-chevron-right" class="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" />
         </component>
       </div>
     </section>
@@ -148,12 +155,18 @@
 
 <script setup lang="ts">
 import { NuxtLink } from '#components'
+import type { DashboardPresentation } from '~/shared/dashboard-presentation'
 import { cfImageVariant } from '~/utils/cf-image'
 
 export interface EditorNavigationItem {
   id: string
   label: string
   summary?: string
+  lines?: string[]
+  value?: string
+  valueDetail?: string
+  badge?: { label: string; tone: 'success' | 'neutral' | 'warning' | 'error' }
+  disabled?: boolean
   /** A recognizable destination or choice; plain fields need no decoration. */
   icon?: string
   /** A requirement's state ahead of the label, in place of an icon: met, or still open. */
@@ -164,13 +177,14 @@ export interface EditorNavigationItem {
    * inert rather than as a control that looks clickable and is not.
    */
   to?: string
+  externalUrl?: string
   /**
    * A mark in a fixed footprint ahead of the label: `image` when the record
    * has a picture, `icon` in its place when it has none — or on its own, for
    * a product known by its logo.
    */
   /** `alt`: the name whose initials stand in when there is no image (a workspace); `icon` otherwise. */
-  lead?: { image?: string | null; darkImage?: string; imageFit?: 'cover' | 'contain'; icon?: string; alt?: string }
+  lead?: { image?: string | null; darkImage?: string; imageFit?: 'cover' | 'contain'; icon?: string; alt?: string; size?: number }
   /** A dot ahead of the summary: the thing the row names is working, failing, or off. */
   status?: 'success' | 'error' | 'neutral'
   /** Renders the summary as absent rather than as a value. */
@@ -205,6 +219,7 @@ export interface EditorNavigationGroup {
 withDefaults(defineProps<{
   groups: EditorNavigationGroup[]
   activeItem?: string | null
+  presentation?: DashboardPresentation
   /** Rich record summaries, selected with a neutral outline. Settings retain rows. */
   variant?: 'rows' | 'cards'
 }>(), { variant: 'rows' })

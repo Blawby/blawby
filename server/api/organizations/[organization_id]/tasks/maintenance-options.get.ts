@@ -1,5 +1,6 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
+import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse } from '~/server/utils/api-response'
 import { maintenanceOptions } from '~/server/domain/tasks'
 import { organizationSession } from '~/server/utils/location-access'
@@ -9,5 +10,5 @@ export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
   if (!organizationId) throw new HTTPError({ statusCode: 400, message: 'organization_id is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'organization_id' } })
   const { db, session } = await organizationSession(event)
-  return jsonResponse(await maintenanceOptions(db, { organizationId, userId: session.user.id }), { headers: { 'cache-control': 'private, no-store' } })
+  return jsonResponse(await maintenanceOptions(db, { organizationId, userId: session.user.id, locale: applicationLocale(event) }), { headers: { 'cache-control': 'private, no-store' } })
 })

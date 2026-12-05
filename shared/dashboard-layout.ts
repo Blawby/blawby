@@ -37,17 +37,17 @@ const expectedFields: z.ZodType<ExpectedFields> = z.record(z.string().min(1), z.
 const layoutAction = z.discriminatedUnion('kind', [
   routeAction,
   z.object({ kind: z.literal('submit'), method: z.enum(['POST', 'PATCH']), endpoint: z.string().startsWith('/api/'), body: z.record(z.string(), scalar), expect: expectedFields }),
-  z.object({ kind: z.literal('dismiss_notification_offer') }),
+  z.object({ kind: z.literal('append'), document: dashboardDocumentReferenceSchema, list_id: z.string(), control_id: z.string() }), z.object({ kind: z.literal('dismiss_notification_offer') }),
 ])
 export type DashboardLayoutAction = z.infer<typeof layoutAction>
 
 const nodeFields = z.object({
-  id: z.string().min(1), kind: z.enum(['row', 'column', 'grid', 'text', 'image', 'icon', 'divider', 'menu', 'preview']),
+  id: z.string().min(1), kind: z.enum(['row', 'column', 'grid', 'text', 'image', 'icon', 'divider', 'spacer', 'menu', 'preview', 'search', 'toggle']),
   style: z.string().optional(), text: z.string().optional(), url: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
   accessibility_label: z.string().optional(), role: z.enum(['heading', 'tab', 'tablist', 'status', 'alert', 'list', 'listitem']).optional(),
-  selected: z.boolean().optional(), action: layoutAction.optional(),
-  condition: z.enum(['device_detail', 'device_error']).optional(),
-  binding: z.enum(['device_detail', 'device_error', 'device_actions']).optional(),
+  input_key: z.string().optional(), selected: z.boolean().optional(), action: layoutAction.optional(),
+  condition: z.enum(['device_offer', 'device_detail', 'device_error']).optional(),
+  binding: z.enum(['device_detail', 'device_error', 'device_actions', 'suggested_replies']).optional(),
   options: z.array(z.object({ label: z.string(), icon: z.string(), symbol: z.string(), action: layoutAction })).optional(),
 }).strict()
 export type DashboardLayoutNode = z.infer<typeof nodeFields> & { children?: DashboardLayoutNode[] }
@@ -59,5 +59,53 @@ export const dashboardLayoutSchema = z.object({
 }).strict()
 export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>
 
-export const layoutScreenSchema = z.object({ title: z.string(), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_interval_seconds: z.number().int().positive() })
+export const layoutScreenSchema = z.object({ title: z.string(), auto_open: z.string().startsWith('/dashboard/').optional(), dismiss_label: z.string().optional(), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_interval_seconds: z.number().int().positive().optional() })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>
+
+/** A layout screen response: the screen, the reader's unread state when it has one, and the session it was read for. */
+export const layoutDocumentSchema = z.object({ screen: layoutScreenSchema, has_unread: z.boolean().optional(), session_id: z.string().min(1).optional() })
+export type LayoutDocument = z.infer<typeof layoutDocumentSchema>
+type Append = Extract<DashboardLayoutAction, { kind: 'append' }>
+
+/** Whether a submit's response carries every field its action expects. */
+export function matchesExpectedFields(value: unknown, expected: ExpectedFields): boolean {
+  if (!value || typeof value !== 'object') return false
+  return Object.entries(expected).every(([key, field]) => Object.hasOwn(value, key) &&
+    (typeof field === 'object' ? matchesExpectedFields((value as Record<string, unknown>)[key], field) : (value as Record<string, unknown>)[key] === field))
+}
+
+function findNode(root: DashboardLayoutNode, id: string): DashboardLayoutNode | undefined {
+  if (root.id === id) return root
+  for (const child of root.children ?? []) {
+    const match = findNode(child, id)
+    if (match) return match
+  }
+}
+
+/** The list's next page, when the screen offers one. */
+export function nextLayoutPage(root: DashboardLayoutNode): Append | undefined {
+  if (root.action?.kind === 'append') return root.action
+  for (const child of root.children ?? []) {
+    const action = nextLayoutPage(child)
+    if (action) return action
+  }
+}
+
+function replaceNode(node: DashboardLayoutNode, id: string, replacement?: DashboardLayoutNode): DashboardLayoutNode {
+  if (!node.children) return node
+  return { ...node, children: node.children.flatMap(child => child.id === id ? (replacement ? [replacement] : []) : [replaceNode(child, id, replacement)]) }
+}
+
+/** The first page with the next page's rows appended to its list and its paging control replaced. */
+export function appendLayoutPage(first: LayoutDocument, next: LayoutDocument, action: Append): LayoutDocument {
+  const body = first.screen.layout.body
+  const list = findNode(body, action.list_id)
+  const following = next.screen.layout.body
+  const extra = findNode(following, action.list_id)
+  if (!list?.children || !extra?.children) throw new Error('The server returned an incomplete list page')
+  const ids = new Set(list.children.map(child => child.id))
+  if (extra.children.some(child => ids.has(child.id))) throw new Error('The list changed while loading. Refresh to read its current order.')
+  const merged = { ...list, children: [...list.children, ...extra.children] }
+  const combined = body.id === action.list_id ? merged : replaceNode(body, action.list_id, merged)
+  return { ...next, screen: { ...first.screen, layout: { ...first.screen.layout, body: replaceNode(combined, action.control_id, findNode(following, action.control_id)) } } }
+}

@@ -45,6 +45,28 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 }
 
 
+/** A tags field that names its choices is picked from them: a searchable checklist, grouped by each choice's group. */
+function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
+  const shown = (field.choices ?? []).filter(choice => !needle || choice.label.toLocaleLowerCase().includes(needle))
+  const groups = [...new Set(shown.map(choice => choice.group ?? ''))]
+  return <View style={{ gap: 12 }}>
+    <TextInput accessibilityLabel={field.placeholder ?? field.label} placeholder={field.placeholder} value={query} onChangeText={setQuery} style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+    {groups.map(group => <View key={group} style={{ gap: 4 }}>
+      {group ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{group}</Text> : null}
+      {shown.filter(choice => (choice.group ?? '') === group).map(choice => {
+        const on = values.includes(choice.value)
+        return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
+          onPress={() => setValues(on ? values.filter(value => value !== choice.value) : [...values, choice.value])}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}>
+          <Text style={{ color: ink.text }}>{on ? '☑' : '☐'}</Text><Text style={{ color: ink.text, flex: 1 }}>{choice.label}</Text>
+        </Pressable>
+      })}
+    </View>)}
+  </View>
+}
+
 const HEX = /^#[0-9a-f]{6}$/i
 /** A typed major amount as whole minor units, or null when it is not a positive amount with at most `digits` decimals. */
 function minorAmount(text: string, digits: number): number | null {
@@ -264,6 +286,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
+        : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>
           {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={draft[field.key] === choice.value}

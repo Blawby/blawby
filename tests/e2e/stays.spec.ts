@@ -389,9 +389,9 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await page.goto(`${publicationPath}/availability`)
     const availability = page.locator('#dashboard-panel-product-availability')
     const acceptBookings = availability.getByRole('switch', { name: 'Accept bookings', exact: true })
-    await expect(acceptBookings).toHaveAttribute('aria-checked', 'true')
+    await expect(acceptBookings).toBeChecked()
     await acceptBookings.click()
-    await expect(acceptBookings).toHaveAttribute('aria-checked', 'false')
+    await expect(acceptBookings).not.toBeChecked()
     // Commit through the real server, then fail its response: re-reading an
     // already-saved choice must still leave a visible, actionable retry.
     const availabilityFailure = 'Availability was saved, but its completion response failed.'
@@ -409,7 +409,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect(failedAvailabilityResponse.status()).toBe(503)
     expect(await failedAvailabilityResponse.json()).toMatchObject({ data: { committed: true, reason: availabilityFailure } })
     await expect(availability.getByText(availabilityFailure, { exact: true })).toBeVisible()
-    await expect(acceptBookings).toHaveAttribute('aria-checked', 'false')
+    await expect(acceptBookings).not.toBeChecked()
     await expect(availability.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
     const pausedProduct = await call<{ product: Product }>('get_product', { product_id: productId })
     expect(pausedProduct.error).toBeNull()

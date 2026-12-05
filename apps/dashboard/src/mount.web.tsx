@@ -8,7 +8,8 @@ function HydratingDashboard({ props, mounted }: { props: DashboardProps; mounted
   return <Dashboard {...props} />
 }
 
-export function createDashboardRoot(element: HTMLElement, initial?: DashboardProps) {
+/** `hydrated` runs once React has committed the server markup: until then the page's inputs belong to the server DOM, which hydration replaces. */
+export function createDashboardRoot(element: HTMLElement, initial?: DashboardProps, hydrated?: () => void) {
   if (!initial) {
     const root = createRoot(element)
     return {
@@ -22,6 +23,7 @@ export function createDashboardRoot(element: HTMLElement, initial?: DashboardPro
   const mounted = () => {
     if (!hydrating) return
     hydrating = false
+    hydrated?.()
     if (queued) root.render(<HydratingDashboard props={queued} mounted={mounted} />)
   }
   const root = hydrateRoot(element, <HydratingDashboard props={initial} mounted={mounted} />)

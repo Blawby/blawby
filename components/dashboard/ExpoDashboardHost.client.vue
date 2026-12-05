@@ -156,8 +156,8 @@ onMounted(() => {
     })
     const hydrate = Boolean(first && props.mountTarget?.hasChildNodes())
     if (!hydrate) element.replaceChildren()
-    const root = createDashboardRoot(element, hydrate ? { ...readProps(), colorScheme: 'light' } : undefined)
-    element.inert = false
+    const root = createDashboardRoot(element, hydrate ? { ...readProps(), colorScheme: 'light' } : undefined, () => { element.inert = false })
+    if (!hydrate) element.inert = false
     const stopRender = watchEffect(() => root.render(readProps()))
     cleanup(() => { stopRender(); root.unmount() })
   }, { immediate: true })

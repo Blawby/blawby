@@ -563,12 +563,12 @@ test.describe('dashboard pane hierarchy', () => {
     const restaurant = seededTenant('restaurant')
     await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic`)
-    await page.getByRole('button', { name: 'New automatic message', exact: true }).click()
+    await page.getByRole('link', { name: 'New automatic message', exact: true }).click()
     const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
     await expect(form.getByText('Tables and experiences', { exact: true })).toBeVisible()
-    await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toContainText('Reservation start')
+    await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toHaveValue('check_in')
     await form.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 hour before' })
-    await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toContainText('1 hour before')
+    await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toHaveValue('h:-1')
   })
 
   test('task creation uses one form and team messaging names its recipients', async ({ page }, testInfo) => {

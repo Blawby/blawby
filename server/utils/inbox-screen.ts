@@ -4,7 +4,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { DashboardForm, DashboardFormField } from '~/shared/dashboard-form'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
-import { automaticMessageFormReference, automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
+import { automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { parseMessageListQuery } from '~/server/domain/guest-message-schedule'
@@ -217,8 +217,8 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const base = automaticMessagesLink(slug).to
   const outbox = inboxScreenLink(slug).to + '/scheduled' + (productId ? '?' + new URLSearchParams({ product_id: productId }) : '')
   const detail = (id: string): Link => ({
-    kind: 'route', presentation: 'dialog', to: base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''),
-    return_to: automaticMessagesLink(slug, productId).to, document: automaticMessageFormReference(slug, id, productId),
+    ...link(base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''), 'automatic_message_editor'),
+    query: { ...(id !== 'new' && { template_id: id }), ...(productId && { product_id: productId }) },
   })
   const title = 'Automatic messages'
   const heading: Node[] = [{ ...label('automatic-title', title, 'heading'), role: 'heading' }]

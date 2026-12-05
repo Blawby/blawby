@@ -451,10 +451,6 @@ export default defineNuxtConfig({
       pathPrefix: false,
     },
     {
-      path: '~/lib/components/workspace/onboarding',
-      pathPrefix: false,
-    },
-    {
       path: '~/lib/components/workspace/settings',
       pathPrefix: false,
     },

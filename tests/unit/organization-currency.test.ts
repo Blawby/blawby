@@ -33,20 +33,18 @@ test('minor units follow Stripe’s API representation', () => {
   assert.throws(() => currencyFractionDigits('XYZ'), /not an ISO 4217/)
 })
 
-test('country is required, and a known time zone is editable in Location', () => {
+test('country is required, and a country with one time zone proposes it without asking', () => {
   assert.equal(step('location').canAdvance, false)
   const known = onboardingFlow({ ...answers, country: 'TH', timezone: '' })
   assert.equal(known.proposedTimezone, 'Asia/Bangkok')
   assert.equal(known.steps.some(entry => entry.id === 'timezone'), false)
-  assert.equal(known.steps.find(entry => entry.id === 'location')?.fields.at(-1)?.key, 'timezone')
   assert.equal(step('location', { country: 'TH' }).canAdvance, true)
 })
 
-test('the time zone step remains available after answering it', () => {
+test('the time zone step asks for a zone and is satisfied by answering it', () => {
   const unresolved = onboardingFlow({ ...answers, country: 'US', timezone: '' })
   assert.equal(unresolved.resumeStep, 'timezone')
-  assert.equal(unresolved.steps.find(entry => entry.id === 'location')?.fields.some(field => field.key === 'timezone'), false)
-  const answered = { ...answers, country: 'US', timezone: 'America/Los_Angeles', timezoneStepVisited: true }
+  const answered = { ...answers, country: 'US', timezone: 'America/Los_Angeles' }
   assert.equal(step('timezone', answered).canAdvance, true)
   assert.equal(onboardingFlow(answered).resumeStep, 'currency')
 })
@@ -59,5 +57,5 @@ test('currency confirms an editable proposal and finishes the website setup', ()
   assert.equal(flow.proposedCurrency, 'THB')
   assert.equal(flow.resumeStep, 'currency')
   assert.deepEqual(flow.steps.map(entry => entry.id), ['type', 'business', 'location', 'language', 'currency'])
-  assert.equal(flow.steps.at(-1)?.nextLabel, 'Finish')
+  assert.equal(flow.steps.at(-1)?.action, 'commit')
 })

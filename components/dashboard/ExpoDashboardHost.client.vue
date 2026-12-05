@@ -31,6 +31,7 @@ const session = authClient.useSession()
 const push = usePushSubscription(() => session.value.data?.session)
 const invalidations = useDashboardInvalidations()
 const appearance = usePlatformTheme()
+const { trackOrganizationCreated } = useAnalytics()
 const { value: colorMode } = appearance
 const { logOut, reauthenticate, scopeModel } = useDashboardMenu()
 const pwa = usePwaInstall()
@@ -46,6 +47,7 @@ const host: DashboardHost = {
   get selectCalendarMode() { return props.selectCalendarMode },
   loaded: document => emit('loaded', document),
   closed: () => emit('closed'),
+  organizationCreated: trackOrganizationCreated,
   printItinerary: details => {
     itinerary.value = { title: details.title, organizationName: details.organization_name, address: details.address, photoUrl: details.photo_url, hostName: details.host_name, partySize: details.party_size,
       confirmationCode: details.confirmation_code, paid: details.paid, houseManual: details.house_manual, houseRules: details.house_rules,

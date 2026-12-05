@@ -25,7 +25,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
   useEffect(() => () => { latest.current++; if (timer.current) clearTimeout(timer.current) }, [])
   function type(next: string) {
     setText(next)
-    setValues({ [field.key]: next.slice(0, 200) })
+    setValues({ [field.key]: next.slice(0, 200), ...(place.targets.place_id ? { [place.targets.place_id]: '' } : {}) })
     if (next === chosen.current) return
     chosen.current = null
     if (timer.current) clearTimeout(timer.current)
@@ -58,7 +58,10 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       const t = place.targets
       const fill: Record<string, string> = { [field.key]: suggestion.name }
       if (t.country) fill[t.country] = address.regionCode
-      if (t.address) fill[t.address] = address.addressLines.join(', ')
+      if (t.address) fill[t.address] = t.address_line_2 ? String(address.addressLines[0] ?? '') : address.addressLines.join(', ')
+      if (t.address_line_2) fill[t.address_line_2] = address.addressLines.slice(1).join(', ')
+      if (t.name) fill[t.name] = suggestion.name
+      if (t.place_id) fill[t.place_id] = suggestion.google_place_id
       if (t.city) fill[t.city] = typeof address.locality === 'string' ? address.locality : ''
       if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
@@ -67,7 +70,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     } catch (cause) { chosen.current = null; if (request === latest.current) setFailure(message(cause)) } finally { if (request === latest.current) setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
-    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus
+    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id}
       style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
     {busy ? <ActivityIndicator /> : null}
     {suggestions.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}

@@ -207,7 +207,8 @@ const catalogFieldSchema = z.object({
   pin: z.object({ target: z.string(), interactive: z.boolean(), source: z.string().optional(), city_key: z.string().optional(), region_key: z.string().optional(), country_key: z.string().optional(),
     approximate_when: z.object({ field: z.string(), value: z.string() }).optional(), style_url: z.string().url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() }).optional(),
   /** A place search fills the address fields it names from the place the reader chooses. */
-  place: z.object({ autocomplete_path: z.string().startsWith('/api/'), details_path: z.string().startsWith('/api/'), purpose: z.literal('address'), targets: z.record(z.enum(['country', 'address', 'city', 'state', 'zip_code', 'timezone']), z.string()),
+  place: z.object({ autocomplete_path: z.string().startsWith('/api/'), details_path: z.string().startsWith('/api/'), /** `address` searches street addresses; left out, the search finds businesses. */
+    purpose: z.literal('address').optional(), targets: z.partialRecord(z.enum(['country', 'address', 'address_line_2', 'city', 'state', 'zip_code', 'timezone', 'name', 'place_id']), z.string()),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.number().int().positive() }).optional(),
   edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
@@ -298,6 +299,8 @@ const catalogScreenSchema = z.object({
   airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
   steps: z.array(z.object({ id: z.string(), title: z.string(), progress: z.string(), detail: z.string().optional(), next_label: z.string().optional(), fields: z.array(z.string()),
+    /** The step ends the form, whatever follows it in the list, while these field values hold: its button reads `label`. */
+    finish: z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).min(1) }).optional(),
     apply: z.object({ response_key: z.string(), field: z.string() }).optional() })).min(1).optional(),
   active_step: z.string().optional(),
   back_step_label: z.string().optional(),
@@ -349,12 +352,16 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(), idempotency_key: z.string().optional(),
       /** The response key naming the dashboard path to open next, for a guide whose server names its next step. */
       return_key: z.string().optional(),
+      /** The response key naming the organization this request created, which the host reports to its analytics. */
+      created_organization_key: z.string().optional(),
       /** The response path (dotted) naming the record the request made, for `{id}` in `return_to` when the response is not shaped `{id}` or `{product: {id}}`. */
       id_key: z.string().optional(),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
       step_key: z.string().optional(), next_key: z.string().optional(), next_failed_label: z.string().optional(),
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
-      exit: z.object({ label: z.string(), base: z.record(z.string(), z.unknown()) }).optional() }),
+      exit: z.object({ label: z.string(), base: z.record(z.string(), z.unknown()),
+        /** What the button reads while this field is still empty: leaving then saves nothing. */
+        empty: z.object({ field: z.string(), label: z.string() }).optional() }).optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),

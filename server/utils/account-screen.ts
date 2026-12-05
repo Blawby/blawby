@@ -30,6 +30,7 @@ import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { assertRoleAllows, roleAllows } from '~/server/utils/member-access'
 import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
+import { onboardingReturnTarget, readOnboardingScreen } from '~/server/utils/onboarding-screen'
 import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
 import { formatPhone } from '~/utils/phone'
 import { getErrorMessage } from '~/utils/errors'
@@ -508,6 +509,11 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         })),
       }
     } }
+  }
+  if (view === 'onboarding') {
+    const draft = prepareActiveOnboardingDraft(user, true)
+    const returnTo = onboardingReturnTarget(event.url.searchParams.get('returnTo'))
+    return { queries: [draft.query], read: (session: AccountSession, [result]: D1Result[]) => readOnboardingScreen(env, locale, session.user.id, draft.read(result!), returnTo) }
   }
   if (view.startsWith('workspace-delete:')) {
     const organizationId = view.slice('workspace-delete:'.length)

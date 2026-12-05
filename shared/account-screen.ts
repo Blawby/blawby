@@ -18,6 +18,9 @@ export const ACCOUNT_WORKSPACE_PICKER = {
 /** Signed in with more than one business and none chosen: the screen that asks which to open. */
 export const ACCOUNT_CHOOSE_ORGANIZATION_PATH = '/dashboard/account/choose-organization'
 
+/** Website setup: the form `/dashboard/onboarding` shows. */
+export const ACCOUNT_ONBOARDING_PATH = '/dashboard/account/onboarding'
+
 export function accountWorkspaceDeletionPath(organizationId: string) {
   return `${ACCOUNT_WORKSPACE_PICKER.to}/${encodeURIComponent(organizationId)}/delete`
 }
@@ -64,6 +67,7 @@ export type AccountScreenView =
   | 'account-availability-workspaces'
   | 'account-organizations'
   | 'choose-organization'
+  | 'onboarding'
   | 'account-login'
   | 'account-payments'
   | 'account-appearance'
@@ -84,6 +88,7 @@ const ACCOUNT_SCREEN_ROUTES: Readonly<Record<string, AccountScreenView>> = {
   [ACCOUNT_AVAILABILITY_PATH]: 'account-availability-workspaces',
   [ACCOUNT_WORKSPACE_PICKER.to]: 'account-organizations',
   [ACCOUNT_CHOOSE_ORGANIZATION_PATH]: 'choose-organization',
+  [ACCOUNT_ONBOARDING_PATH]: 'onboarding',
   [ACCOUNT_LOGIN_PATH]: 'account-login',
   [ACCOUNT_NOTIFICATIONS_PATH]: 'account-notifications',
   ...Object.fromEntries(ACCOUNT_ACTIVITY_FILTERS.map(({ value, to }) => [to, `activity:${value}` as const])),

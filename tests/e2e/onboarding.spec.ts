@@ -11,8 +11,8 @@ import { WEBSITE_ONBOARDING_EXIT_PATH } from '../../shared/onboarding-flow'
 import type { Product } from '../../server/types/products'
 
 // The manual-name path of the new-site flow, driven the way an owner drives it:
-// the welcome screen, then one question per route, each advanced by the shell's
-// own footer; activation committing a private site in a new organization;
+// the server's setup form, one question at a time, each advanced by its own
+// Next button; activation committing a private site in a new organization;
 // and a real tenant preview on Today.
 // The owner then publishes from Today.
 //
@@ -74,33 +74,31 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   const name = `E2E Wizard ${Date.now().toString(36)}`
 
-  // Every step screen names itself, so waiting on it means "that step is
-  // rendered", which the URL alone does not say.
-  const step = (id: string) => page.locator(`[data-onboarding-step="${id}"]`)
-  const advance = async (label: string, next: string) => {
+  // Each step shows its place in the setup, so waiting on it means "that step
+  // is rendered", which the URL alone does not say. The steps are, in order:
+  // type, business, location, timezone, language, currency, booking.
+  const step = (position: number) => page.getByText(`Step ${position} of 7`, { exact: true })
+  const advance = async (label: string, next: number) => {
     await page.getByRole('button', { name: label, exact: true }).click()
     await expect(step(next)).toBeVisible()
   }
+  const choice = (name: string | RegExp) => page.getByRole('radio', { name, exact: typeof name === 'string' })
 
   await page.goto('/dashboard/onboarding')
-  // The shell reads the saved draft back before it renders a screen at all, and
-  // a click that lands on pre-hydration markup has no handler, so wait for the
-  // screen to say it is hydrated rather than merely present.
-  await expect(page.locator('[data-onboarding-hydrated="true"]')).toBeVisible()
 
-  await expect(step('type')).toBeVisible()
+  await expect(step(1)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
-  await expect(step('type').locator('[aria-pressed="true"]')).toHaveCount(0)
-  await expect(step('type')).toContainText('Your business website')
-  await page.getByRole('button', { name: 'Restaurant, café or bar' }).click()
-  await expect(step('type')).toContainText('Kikuzuki')
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  await choice('Restaurant, café or bar').click()
+  await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
 
   const exitSetup = async () => {
     await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
     await expect(page).toHaveURL(`${baseURL}${WEBSITE_ONBOARDING_EXIT_PATH}`)
   }
-  const continueSetup = async (next: string) => {
+  const continueSetup = async (next: number) => {
     const action = page.getByRole('link', { name: 'Continue website setup', exact: true })
     await expect(action).toHaveAttribute('href', /^\/dashboard\/onboarding(?:\?|$)/)
     await action.click()
@@ -122,62 +120,53 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(signedInAgain.headers().location).toBe(WEBSITE_ONBOARDING_EXIT_PATH)
   const personalMenu = '/dashboard/account/menu'
   await page.goto(personalMenu)
-  await continueSetup('type')
-  await expect(step('type').getByRole('button', { name: 'Restaurant, café or bar' })).toHaveAttribute('aria-pressed', 'true')
-  await advance('Continue', 'business')
+  await continueSetup(1)
+  await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
+  await advance('Continue', 2)
   await page.reload()
-  await expect(step('type')).toBeVisible()
-  await advance('Continue', 'business')
+  await expect(step(1)).toBeVisible()
+  await advance('Continue', 2)
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   await expect(page).toHaveURL(`${baseURL}${personalMenu}`)
   await page.goto(WEBSITE_ONBOARDING_EXIT_PATH)
-  await continueSetup('business')
+  await continueSetup(2)
 
   const placesRequests: string[] = []
   page.on('request', (sent) => {
     if (sent.url().includes('/api/dashboard/google-places/')) placesRequests.push(sent.url())
   })
   await page.getByRole('textbox', { name: 'Business name' }).fill(name)
-  await page.getByRole('button', { name: 'Import from Google Maps', exact: true }).click()
-  await expect(page.getByPlaceholder('Search for your business', { exact: true })).toHaveValue(name)
-  await page.getByRole('button', { name: 'Enter details manually', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Import from Google Maps', exact: true })).toHaveAttribute('placeholder', 'Search for your business')
   await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue(name)
   await exitSetup()
-  await continueSetup('business')
+  await continueSetup(2)
   await expect(page.getByRole('textbox', { name: 'Business name' })).toHaveValue(name)
-  await advance('Next', 'location')
+  await advance('Next', 3)
 
   // A country is required, while the street and city can stay empty.
   const next = page.getByRole('button', { name: 'Next', exact: true })
   await expect(next).toBeDisabled()
-  await step('location').getByRole('button', { name: 'Country', exact: true }).click()
-  await page.getByPlaceholder('Search country...').fill('Thailand')
-  await page.getByRole('option', { name: /Thailand/ }).click()
-  await expect(step('location')).toContainText('🇹🇭')
-  await expect(step('location')).toContainText('Bangkok · GMT+7')
-  await step('location').getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
+  await choice('Thailand').click()
+  await expect(choice('Thailand')).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
   await exitSetup()
-  await continueSetup('location')
-  await expect(step('location').getByRole('textbox', { name: 'City or town' })).toHaveValue('Ao Nang')
-  await step('location').getByRole('textbox', { name: 'City or town' }).clear()
-  await step('location').getByRole('button', { name: 'Country', exact: true }).click()
-  await page.getByPlaceholder('Search country...').fill('United States')
-  await page.getByRole('option', { name: 'United States', exact: true }).click()
-  await advance('Next', 'timezone')
+  await continueSetup(3)
+  await expect(choice('Thailand')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Ao Nang')
+  await page.getByRole('textbox', { name: 'City or town' }).clear()
+  await choice('United States').click()
+  await advance('Next', 4)
   await expect(next).toBeDisabled()
-  await page.getByRole('button', { name: 'Time zone', exact: true }).click()
-  await page.getByPlaceholder('Search by city, e.g. Bangkok').fill('Los Angeles')
-  await page.getByRole('option', { name: /Los Angeles/ }).click()
-  await advance('Next', 'language')
-  await advance('Back', 'timezone')
-  await expect(step('timezone')).toContainText('Los Angeles')
-  await advance('Next', 'language')
-  await page.getByRole('button', { name: 'English', exact: true }).click()
-  await advance('Next', 'currency')
-  await expect(step('currency')).toContainText('US Dollar (USD)')
-  await step('currency').getByRole('button', { name: /Pricing currency/ }).click()
-  await page.getByRole('option', { name: 'Thai Baht (THB)', exact: true }).click()
-  await expect(step('currency')).toContainText('Thai Baht (THB)')
+  await choice(/Los Angeles/).click()
+  await advance('Next', 5)
+  await advance('Back', 4)
+  await expect(choice(/Los Angeles/)).toHaveAttribute('aria-checked', 'true')
+  await advance('Next', 5)
+  await choice('English').click()
+  await advance('Next', 6)
+  await expect(choice('US Dollar (USD)')).toHaveAttribute('aria-checked', 'true')
+  await choice('Thai Baht (THB)').click()
+  await expect(choice('Thai Baht (THB)')).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0)
 
   await exitSetup()
@@ -205,7 +194,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(anonymousPreview.status()).toBe(404)
 
   await page.goto('/dashboard/onboarding')
-  await expect(step('currency')).toBeVisible()
+  await expect(step(6)).toBeVisible()
   const competingSave = await page.request.post('/api/dashboard/onboarding/drafts/active', {
     data: {
       draft_id: initialDraft.draft_id, updated_at: initialDraft.updated_at, details: { phone: '+66821234567' },
@@ -216,12 +205,12 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(competingSave.status(), await competingSave.text()).toBe(200)
   const competingRevision = (await competingSave.json() as { updated_at: string }).updated_at
   const failedExitResponse = page.waitForResponse(response => response.request().method() === 'POST'
-    && new URL(response.url()).pathname === '/api/dashboard/onboarding/drafts/active')
+    && new URL(response.url()).pathname === '/api/dashboard/onboarding/step')
   await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
   const failedExit = await failedExitResponse
   expect(failedExit.status(), await failedExit.text()).toBe(409)
   await expect(page.getByText('Website draft changed; read it before saving', { exact: true })).toBeVisible()
-  await expect(step('currency')).toBeVisible()
+  await expect(step(6)).toBeVisible()
   const newerDraft = await page.request.get('/api/dashboard/onboarding/drafts/active')
   expect(newerDraft.status(), await newerDraft.text()).toBe(200)
   expect((await newerDraft.json() as { draft: unknown }).draft).toMatchObject({
@@ -230,7 +219,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   })
 
   await page.reload()
-  await expect(step('currency')).toBeVisible()
+  await expect(step(6)).toBeVisible()
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(page).not.toHaveURL(/\/dashboard\/onboarding/)
 

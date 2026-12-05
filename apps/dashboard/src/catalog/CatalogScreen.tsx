@@ -7,6 +7,7 @@ import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } f
 import { CatalogForm } from './CatalogForm'
 import { Cards, FooterLinks, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
 import { EditableList, TargetPicker, writeListEdit } from './Lists'
+import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, Filters, Toolbar } from './Chrome'
 import { DateGrid } from './DateGrid'
@@ -148,6 +149,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <LinkCards doc={doc} host={host} ink={ink} />
       <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
       {doc.schedule_control && doc.availability_context && <Schedule doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()} />}
+      <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
         done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}

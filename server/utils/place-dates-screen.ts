@@ -39,8 +39,7 @@ export async function readPlaceDatesScreen(event: H3Event): Promise<CatalogScree
   const last = addLocalDays(to, -1)
   const weekdays = typeof query.weekdays === 'string' && query.weekdays ? query.weekdays.split(',') : []
   const fields: CatalogField[] = [
-    { key: 'availability', label: t('availability'), kind: 'radio', value: 'keep', choices: [
-      { value: 'keep', label: t('keep_each_night_s_setting'), body: {} },
+    { key: 'availability', label: t('availability'), kind: 'radio', value: '', choices: [
       { value: 'open', label: t('open_selected_value_1', { value_1: platformText(locale, 'cms_metadata.stay.dates') }), body: { closed: false } },
       { value: 'block', label: t('block_value_1', { value_1: platformText(locale, 'cms_metadata.stay.dates') }), body: { closed: true } }] },
     { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays, optional: true, empty_as_null: true as const,

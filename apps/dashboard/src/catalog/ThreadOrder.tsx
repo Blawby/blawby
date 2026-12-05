@@ -40,6 +40,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     } catch (cause) { setError(message(cause)) }
   }, [host, data.conversation_id, L])
   useEffect(() => { void load() }, [load])
+  useEffect(() => host.subscribeRefresh(() => void load()), [host, load])
   if (!order) return error ? <Text accessibilityRole="alert" style={{ color: ink.accent, marginHorizontal: 16 }}>{error}</Text> : null
   const text = { color: ink.text } as const
   const money = (amount: number) => formatMinorAmount(amount, order.currency as Parameters<typeof formatMinorAmount>[1])

@@ -55,7 +55,7 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
   const submit = () => attempt(async () => {
     if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
     const answered = checklist.items.flatMap(item => { const answer = answers[item.id]; return answer && (answer.confirmed !== undefined || answer.counted !== undefined) ? [{ id: item.id, ...answer }] : [] })
-    const fields: Record<string, string> = { checklist: JSON.stringify(answered) }
+    const fields: Record<string, string> = { checklist: JSON.stringify({ items: answered }) }
     if (note.trim()) fields.note = note.trim()
     const files = Object.entries(photos).map(([id, photo]): [string, PickedPhoto] => [`photo:${id}`, photo])
     await host.photos.post(path, fields, files)

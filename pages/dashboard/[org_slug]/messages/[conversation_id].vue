@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="organization-messages-thread" index :endpoint="endpoint" @saved="removeInboxConversation?.(threadId)" />
+  <CatalogScreenPage id="organization-messages-thread" index auto-open-once :endpoint="endpoint" @saved="removeInboxConversation?.(threadId)" />
 </template>
 
 <script setup lang="ts">

@@ -88,7 +88,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [gone, setGone] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
-  const [sheet, setSheet] = useState(false)
+  // A reservation's Manage guests/clients link arrives as ?manage=guests|clients: the people sheet opens with its management controls.
+  const manageIntent = new URLSearchParams((route ?? '').split('?')[1] ?? '').get('manage') === (data.party)
+  const [sheet, setSheet] = useState(manageIntent)
   const [checklist, setChecklist] = useState<{ checklist: TaskChecklist; path: string } | null>(null)
   const [viewer, setViewer] = useState<{ photos: string[]; at: number } | null>(null)
   const [photos, setPhotos] = useState<PickedPhoto[]>([])
@@ -126,21 +128,26 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const refresh = useCallback(async () => {
     const read = ++latest.current
     try {
-      const head = await host.request(data.api_path)
-      if (!isPage(head)) throw new Error(L('cms.conversation_request_failed'))
-      const pages: ConversationEntriesPage[] = []
-      let cursor = head.page.before
-      for (let remaining = olderCount.current; cursor != null && remaining > 0; remaining--) {
-        const previous = await host.request(`${data.api_path}?before=${cursor}`)
-        if (!isEntries(previous)) throw new Error(L('cms.loaded_messages_could_not_be_refreshed'))
-        pages.unshift(previous)
-        cursor = previous.page.before
-      }
-      if (latest.current !== read) return
+      let head: ConversationPage, pages: ConversationEntriesPage[], count: number
+      // An older page the reader loads while this read is in flight changes the count: read again so that page stays.
+      do {
+        count = olderCount.current
+        const first = await host.request(data.api_path)
+        if (!isPage(first)) throw new Error(L('cms.conversation_request_failed'))
+        head = first; pages = []
+        let cursor = head.page.before
+        for (let remaining = count; cursor != null && remaining > 0; remaining--) {
+          const previous = await host.request(`${data.api_path}?before=${cursor}`)
+          if (!isEntries(previous)) throw new Error(L('cms.loaded_messages_could_not_be_refreshed'))
+          pages.unshift(previous)
+          cursor = previous.page.before
+        }
+        if (latest.current !== read) return
+      } while (olderCount.current !== count)
       setPage(head); setOlder(pages); setFailure(''); setGone(false)
     } catch (cause) {
       if (latest.current !== read) return
-      const status = isRecord(cause) && typeof cause.status === 'number' ? cause.status : undefined
+      const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : undefined
       if (status === 401 || status === 403 || status === 404) setGone(true)
       else setFailure(message(cause))
     }
@@ -154,10 +161,14 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const loadOlder = async () => {
     if (before == null || loadingOlder) return
     setLoadingOlder(true)
+    const read = latest.current
     try {
       const previous = await host.request(`${data.api_path}?before=${before}`)
       if (!isEntries(previous) || previous.conversation_id !== data.conversation_id) throw new Error(L('cms.older_messages_could_not_be_loaded'))
+      // A refresh that started meanwhile has read the window afresh: this page may hold a message it dropped.
+      if (latest.current !== read) return
       nearEnd.current = false
+      olderCount.current += 1
       setOlder(current => [previous, ...current])
     } catch (cause) { setFailure(message(cause) || L('cms.older_messages_could_not_be_loaded')) } finally { setLoadingOlder(false) }
   }
@@ -186,7 +197,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L])
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
-  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length])
+  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id])
 
   const channel = conversation.composer.channel
   const maxPhotos = channel === 'airbnb' ? 1 : 10
@@ -422,10 +433,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View>
       {adding ? <View style={{ flexDirection: 'row', gap: 8 }}>
         {host.photos && channel !== 'team' ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
-        {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); setScheduling(sendAt ? sendAt.slice(0, 16).replace('T', ' ') : new Date(Date.now() + 3_600_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ')) }) : null}
+        {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); { const at = new Date(sendAt ?? Date.now() + 3_600_000); setScheduling(new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ')) } }) : null}
       </View> : null}
     </View>
-    {sheet ? <ThreadSheet data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} /> : null}
+    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} /> : null}
     {checklist ? <ChecklistSheet checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>

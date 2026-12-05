@@ -12,13 +12,13 @@ type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
 type Group = { action: 'rename'; name: string | null } | { action: 'add'; member_user_ids: string[] } | { action: 'remove'; user_id: string } | { action: 'leave' }
 
 /** "In this conversation": who is in it, what the reader can do to it, support and its photos. Each change is the messages or team API's own request, read back from the thread. */
-export function ThreadSheet({ data, page, host, ink, L, close, changed, left, reservationTo }: { data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, changed, left, reservationTo }: { manageFirst: boolean; data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
   const conversation = page.conversation
   const [details, setDetails] = useState<ConversationDetails | null>(null)
   const [error, setError] = useState('')
   const [name, setName] = useState(conversation.name ?? '')
-  const [manage, setManage] = useState(false)
+  const [manage, setManage] = useState(manageFirst)
   const [removing, setRemoving] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [picking, setPicking] = useState<Array<{ id: string; name: string; email: string }> | null>(null)
@@ -116,7 +116,7 @@ export function ThreadSheet({ data, page, host, ink, L, close, changed, left, re
   const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: primary ? ink.text : ink.card, opacity: busy || disabled ? 0.5 : 1 }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const heading = (label: string) => <Text accessibilityRole="header" style={{ ...text, fontSize: 18, fontWeight: '600', marginTop: 24 }}>{label}</Text>
-  const partyLabel = (key: 'cms.content_1_manage_value_1') => L(key, { value_1: party })
+  const partyLabel = (key: 'cms.content_1_manage_value_1') => L(key, { value_1: data.party_label })
   const can = details?.actions
   const photos = details ? allPhotos ? details.photos : details.photos.slice(0, 3) : []
   const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
@@ -194,7 +194,7 @@ export function ThreadSheet({ data, page, host, ink, L, close, changed, left, re
       <Text style={{ color: ink.secondary }}>{L('cms.value_1_blawby_reviews_every_report_within_24_hours', { value_1: reporting.block ? L('cms.their_conversation_moves_to_blocked_value_1_and_new_messages_from_them', { value_1: data.party_label }) : L('cms.tell_blawby_what_this_value_1_sent', { value_1: data.party_label }) })}</Text>
       <Text style={text}>{L('cms.what_is_wrong')}</Text>
       <TextInput accessibilityLabel={L('cms.what_is_wrong')} multiline maxLength={1000} value={reason} onChangeText={setReason} style={{ minHeight: 72, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
-      <View style={{ flexDirection: 'row', gap: 8 }}>{button(reporting.block ? 'Block and report' : 'Report', () => void move(reporting.block ? 'block' : 'report', reason.trim()), true, !reason.trim())}{button(L('cms.cancel'), () => setReporting(null))}</View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>{button(reporting.block ? L('cms.block_this_guest') : L('cms.report'), () => void move(reporting.block ? 'block' : 'report', reason.trim()), true, !reason.trim())}{button(L('cms.cancel'), () => setReporting(null))}</View>
     </View> : null}
   </View>
 }

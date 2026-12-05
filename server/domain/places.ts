@@ -326,6 +326,11 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
           metadata: { from, to, closed, sessions: days.count, ...(weekdays ? { weekdays: weekdays.join(',') } : {}) } }),
         publicResourceCacheInvalidationQuery(principal.organizationId, 'product-session-updated'),
       )
+    } else {
+      // Unchanged here, but read: a session another request changes before the batch commits refuses every place's write.
+      const seen = await queryFirst<{ n: number; latest: string | null }>(db, 'SELECT COUNT(*) AS n, MAX(updated_at) AS latest FROM product_sessions WHERE organization_id = ? AND product_id = ?', [principal.organizationId, id])
+      statements.push({ query: "SELECT CASE WHEN (SELECT COUNT(*) FROM product_sessions WHERE organization_id = ? AND product_id = ?) = ? AND (SELECT MAX(updated_at) FROM product_sessions WHERE organization_id = ? AND product_id = ?) IS ? THEN NULL ELSE json('PLACE_VERSION_CONFLICT') END",
+        params: [principal.organizationId, id, seen?.n ?? 0, principal.organizationId, id, seen?.latest ?? null] })
     }
   }
   return { kind, id, from, to, closed, chosen, statements, after }
@@ -344,11 +349,14 @@ export async function setPlacesDates(db: D1Database, principal: MemberAccessPrin
   if (statements.length) {
     await executeBatch(db, statements, { operation: 'Set place dates' }).catch((error: unknown) => {
       if (bookingBatchWriteRefused(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'The schedule changed while saving these days. Reload the calendar and try again.', cause: error })
-      if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) throw new HTTPError({ statusCode: 409, statusMessage: 'A place changed since it was read. Reload the calendar and try again.', data: { code: 'LOCATION_VERSION_CONFLICT' }, cause: error })
+      if (error instanceof Error && /(?:LOCATION|PLACE)_VERSION_CONFLICT/.test(error.message)) throw new HTTPError({ statusCode: 409, statusMessage: 'A place changed since it was read. Reload the calendar and try again.', data: { code: 'LOCATION_VERSION_CONFLICT' }, cause: error })
       throw error
     })
   }
-  for (const place of prepared) await place.after()
+  // Every committed place finishes its completion, then the first failure surfaces: one place's failure must not leave another's homes unpublished.
+  const completed = await Promise.allSettled(prepared.map(place => place.after()))
+  const failed = completed.find(result => result.status === 'rejected')
+  if (failed) throw failed.reason
   return Promise.all(prepared.map(async ({ kind, id, from, to, closed, chosen }) => {
     const calendar = await readPlacesCalendar(db, principal, { from, to }, { kind, id })
     const entry = calendar.places[0]

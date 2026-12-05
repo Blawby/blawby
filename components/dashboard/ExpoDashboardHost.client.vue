@@ -174,7 +174,9 @@ const host: DashboardHost = {
           if (!blob) throw new Error(`${chosen.name} could not be read as a photo.`)
           if (blob.size > maxBytes) throw new Error(`Photos must be ${maxBytes / 1024 / 1024}MB or smaller.`)
           const file = new File([blob], chosen.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
-          resolve({ name: file.name, preview: URL.createObjectURL(file), file })
+          // A data URL lives and dies with the draft; an object URL would hold the file until the page closes.
+          const preview = await new Promise<string>((done, fail) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result)); reader.onerror = () => fail(reader.error); reader.readAsDataURL(file) })
+          resolve({ name: file.name, preview, file })
         }).catch(reject)
       })
       input.click()

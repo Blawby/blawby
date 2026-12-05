@@ -1,8 +1,13 @@
 <template>
   <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :create="screen?.create_open" :column="column ?? 'reading'">
     <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
-    <template v-if="screen?.header_action?.to" #right>
-      <UButton :icon="screen.header_action.icon" color="neutral" variant="soft" square :aria-label="screen.header_action.label" :to="screen.header_action.to" />
+    <template v-if="screen?.header_action?.to || (screen?.palette && openSearch)" #right>
+      <UButton v-if="screen?.palette && openSearch" icon="i-lucide-search" :aria-label="screen.palette.title" color="neutral" variant="soft" square data-testid="dashboard-search" @click="openSearch" />
+      <NuxtLink v-if="screen?.header_action?.avatar && screen.header_action.to" :to="screen.header_action.to" :aria-label="screen.header_action.label" class="md:hidden">
+        <UAvatar :src="screen.header_action.image ?? undefined" :alt="screen.header_action.summary"
+          :style="screen.header_action.image_size ? { width: `${screen.header_action.image_size}px`, height: `${screen.header_action.image_size}px` } : undefined" />
+      </NuxtLink>
+      <UButton v-else-if="screen?.header_action?.to" :icon="screen.header_action.icon" color="neutral" variant="soft" square :aria-label="screen.header_action.label" :to="screen.header_action.to" />
     </template>
     <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
     <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
@@ -25,6 +30,7 @@ import CatalogPreviewDialog from '~/components/dashboard/CatalogPreviewDialog.vu
 import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
 import WebsiteLogoEditor from '~/components/dashboard/WebsiteLogoEditor.vue'
 import type { CatalogHead } from '@blawby/dashboard/host'
+import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 
 /**
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
@@ -33,6 +39,7 @@ import type { CatalogHead } from '@blawby/dashboard/host'
 const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
+const openSearch = inject(dashboardSearchOpenKey, null)
 const level = useRouteLevel()
 const screen = ref<CatalogHead>()
 const panel = useTemplateRef('panel')

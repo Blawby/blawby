@@ -18,7 +18,7 @@ export interface DashboardScreen {
   screen?: string
   take?: readonly string[]
   with?: Readonly<Record<string, string>>
-  component?: 'booking' | 'layout' | 'agreement-sign' | 'invite'
+  component?: 'booking' | 'layout' | 'agreement-sign' | 'invite' | 'insights'
   index?: true
   /** Stripe sends the owner back with the outcome in the address: it is read once, tracked, and the address cleaned. */
   checkoutReturn?: true
@@ -64,6 +64,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   booking('private-note', 'booking-private-note', 'private-note'),
   booking('refund', 'booking-refund', 'refund'),
 
+  { path: 'menu', id: 'organization-settings', endpoint: '/api/dashboard/menu', with: { view: 'screen' }, take: ['org=org_slug'], index: true, column: 'leaf', title: 'cms.menu_blawby_dashboard', meta: { tab: 'menu' } },
+  { path: 'insights/:section?/:page?', id: 'organization-insights', component: 'insights', meta: { tab: 'menu', back: 'menu' } },
   { path: 'earnings', id: 'earnings', view: 'earnings', leaf: 'index', take: ['?*'], index: true, name: 'cms.earnings', title: 'cms.earnings_blawby', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions', title: 'cms.transactions_blawby' },
   { path: 'earnings/booking-value', id: 'booking-value', view: 'earnings', leaf: 'booking-value', take: ['?*'], title: 'cms.confirmed_booking_value_blawby' },
@@ -157,6 +159,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('reviews', 'organization-reviews', 'reviews', { index: true, take: ['?location_id'] }),
   content('reviews/:review_id', 'organization-review-record', 'review', { take: ['review_id', '?location_id'] }),
 
+  account('menu', 'account-menu', { index: true, column: 'leaf', title: 'cms.menu_blawby', meta: { tab: 'menu' } }),
   account('activity', 'account-activity', { index: true, title: 'Past activity | Blawby', blank: true, meta: { tab: 'menu', back: 'menu' } }),
   account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] } }),
   account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),

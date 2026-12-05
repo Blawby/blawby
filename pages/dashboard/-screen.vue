@@ -2,6 +2,12 @@
   <BookingScreen v-if="screen.component === 'booking'" :id="screen.id" :leaf="leaf" :index="screen.index" />
   <ClientOnly v-else-if="screen.component === 'invite'"><ExpoDashboardHost screen="form" :document-path="endpoint!" /></ClientOnly>
   <DashboardLayoutPage v-else-if="screen.component === 'layout'" :id="screen.id" :reference="{ kind: 'layout', endpoint: screen.endpoint! }" />
+  <DashboardIndexPanel v-else-if="screen.component === 'insights'" :id="screen.id" :title="t('cms.performance')" fill>
+    <ClientOnly>
+      <ExpoDashboardHost screen="insights" :document-path="insights" class="min-h-0 flex-1" />
+      <template #fallback><DashboardContentLoading :label="t('cms.insights')" /></template>
+    </ClientOnly>
+  </DashboardIndexPanel>
   <DashboardIndexPanel v-else-if="screen.component === 'agreement-sign'" :id="screen.id" :title="t('cms.agreement')" fill>
     <template #leading><DashboardNavbarLeading :to="route.path.replace(/\/agreement\/sign$/, '')" /></template>
     <ClientOnly>
@@ -34,6 +40,16 @@ useSeoMeta({ ...title ? { title } : {}, robots: 'noindex, nofollow' })
 
 const named = (template: string) => template.replace(/:(\w+)/g, (_, param) => String(route.params[param]))
 const signing = computed(() => '/api/account/screen?' + new URLSearchParams({ path: route.path }))
+// One screen reads the overview and every metric page; its filters are the URL's.
+const insights = computed(() => {
+  const { section, page } = route.params
+  const query = new URLSearchParams({ org: String(route.params.org_slug) })
+  for (const name of ['kind', 'location_id', 'currency', 'start_date', 'end_date']) {
+    const value = route.query[name]
+    if (typeof value === 'string' && value) query.set(name, value)
+  }
+  return `/api/dashboard/insights/${section && page ? `${String(section)}/${String(page)}` : 'overview'}?${query}`
+})
 const leaf = computed(() => named(screen.leaf ?? ''))
 const orgSlug = screen.scope === 'account' ? undefined : String(route.params.org_slug)
 const textQueries = () => Object.fromEntries(Object.entries(route.query).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))

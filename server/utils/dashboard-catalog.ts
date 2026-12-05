@@ -76,6 +76,7 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
     throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   }
   const product = await loadDashboardProduct(event, { slug: slug! }, location[0] ?? null, record!, { editor: true, collectionMembership: field === 'collections' })
+  if (field && product.product.kind === 'stay') return await readListingScreen(event, slug!, record!, field)
   const document = field ? product.field_documents?.[field] : product.offering
   if (!document || field && !Object.hasOwn(product.field_documents ?? {}, field)) throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   return document

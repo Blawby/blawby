@@ -1,13 +1,11 @@
 <template>
-  <CatalogScreenPage id="product-name" :endpoint="field.endpoint" :document="field.document" @saved="p.reload()" />
+  <CatalogScreenPage id="product-name" :endpoint="field.endpoint" />
 </template>
 
 <script setup lang="ts">
 import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
-import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 
 definePageMeta({ layout: 'dashboard' })
 
-const p = inject(productEditorKey)!
 const field = useProductField(() => 'name')
 </script>

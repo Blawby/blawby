@@ -15,6 +15,7 @@ import { readPhotoScreen } from '~/server/utils/photo-screen'
 import { readOptionsScreen } from '~/server/utils/options-screen'
 import { readTeamScreen } from '~/server/utils/team-screen'
 import { readTurnoverScreen } from '~/server/utils/turnover-screen'
+import { readStayPublicationScreen } from '~/server/utils/stay-publication-screen'
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
@@ -40,7 +41,7 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
 }
 
 async function composeListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readOptionsScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
+  const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readOptionsScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readStayPublicationScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
   if (document) return document
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
@@ -147,7 +148,7 @@ async function composeListingScreen(event: H3Event, slug: string, productId: str
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
 }
 
-const PRODUCT_SCREENS = new Set(['accessibility', 'location', 'internal-name', 'amenities', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
+const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
 /** The leaves that save the stay's own fields or details through the one product operation. */
 async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
@@ -370,6 +371,11 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
   }
   const keys: readonly string[] = screen.startsWith('location/') ? STAY_LOCATION_DETAIL_KEYS : STAY_DESCRIPTION_DETAIL_KEYS
   const fields = productDetailFields('stay', locale).filter(field => keys.includes(field.key))
+  if (screen === 'description') {
+    return { title: t('description'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [
+      link('listing-description', t('listing_description'), product.description ?? '', `${base}/description/listing-description`),
+      ...fields.map(field => link(field.key, field.name, typeof product.details[field.key] === 'string' ? String(product.details[field.key]) : '', `${base}/description/${field.key}`))] }
+  }
   if (section === 'listing-description' && screen.startsWith('description/')) {
     const tagline = productDetailFields('stay', locale).find(field => field.key === 'tagline')
     return form(t('listing_description'), base, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, remaining_label: t('available') },

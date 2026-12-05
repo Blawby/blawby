@@ -158,7 +158,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       }
     }
     if (stay) {
-      field_documents.publication = { title: 'Listing status', rows: [], fields: [], presentation: dashboardPresentation, link_cards }
       return { locations, collections, offering: null, field_documents, assigned_member_name: assigned, pricing: null, kind_options: [] }
     }
     field_documents.description = form(description, [

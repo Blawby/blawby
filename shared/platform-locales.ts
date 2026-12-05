@@ -1,14 +1,14 @@
 import englishManifest from '../i18n/locales/en'
-import germanMessages from '../i18n/catalogs/de.json?raw'
-import spanishMessages from '../i18n/catalogs/es.json?raw'
-import frenchMessages from '../i18n/catalogs/fr.json?raw'
-import italianMessages from '../i18n/catalogs/it.json?raw'
-import koreanMessages from '../i18n/catalogs/ko.json?raw'
-import japaneseMessages from '../i18n/catalogs/ja.json?raw'
-import thaiMessages from '../i18n/catalogs/th.json?raw'
-import vietnameseMessages from '../i18n/catalogs/vi.json?raw'
-import simplifiedChineseMessages from '../i18n/catalogs/zh-Hans.json?raw'
-import traditionalChineseMessages from '../i18n/catalogs/zh-Hant.json?raw'
+import germanMessages from '../i18n/catalogs/de.json' with { type: 'json' }
+import spanishMessages from '../i18n/catalogs/es.json' with { type: 'json' }
+import frenchMessages from '../i18n/catalogs/fr.json' with { type: 'json' }
+import italianMessages from '../i18n/catalogs/it.json' with { type: 'json' }
+import koreanMessages from '../i18n/catalogs/ko.json' with { type: 'json' }
+import japaneseMessages from '../i18n/catalogs/ja.json' with { type: 'json' }
+import thaiMessages from '../i18n/catalogs/th.json' with { type: 'json' }
+import vietnameseMessages from '../i18n/catalogs/vi.json' with { type: 'json' }
+import simplifiedChineseMessages from '../i18n/catalogs/zh-Hans.json' with { type: 'json' }
+import traditionalChineseMessages from '../i18n/catalogs/zh-Hant.json' with { type: 'json' }
 import { flattenLocaleManifest, validateLocaleCatalog } from './platform-locale-catalog'
 import { effectScope } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -36,18 +36,12 @@ const CATALOGS: Record<string, unknown> = {
   'zh-Hant': traditionalChineseMessages,
 }
 
-// The bundler hands over a catalog's text; loading nuxt.config.ts reads the same file as parsed JSON.
-function catalogOf(source: unknown): unknown {
-  return typeof source === 'string' ? JSON.parse(source) : source
-}
-
 function nativeLabel(locale: string): string {
   const label = new Intl.DisplayNames(locale, { type: 'language' }).of(locale)
   if (!label) throw new Error(`No language name for platform locale ${locale}`)
   return label
 }
 
-// A catalog is bundled as its JSON text: a string costs nothing to evaluate, and parsing it happens with its first read.
 // Validating a catalog walks every key and naming a language builds an
 // Intl.DisplayNames, so both happen the first time that language is read rather than for all eleven at Worker startup,
 // which Cloudflare caps in CPU time.
@@ -64,7 +58,7 @@ function lazyLocale(locale: string, read: () => Readonly<Record<string, string>>
 export const PLATFORM_LOCALES: readonly PlatformLocale[] = Object.freeze([
   lazyLocale('en', () => Object.freeze(flattenLocaleManifest(englishManifest))),
   ...Object.entries(CATALOGS).map(([locale, catalog]) => lazyLocale(locale, () => {
-    const validation = validateLocaleCatalog(platformLocale('en')!.messages, catalogOf(catalog), { complete: true })
+    const validation = validateLocaleCatalog(platformLocale('en')!.messages, catalog, { complete: true })
     if (!validation.ok) throw new Error(`Bundled ${locale} locale catalog is invalid: ${validation.issue.kind}`)
     return Object.freeze(validation.messages)
   })),

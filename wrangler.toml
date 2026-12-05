@@ -13,12 +13,6 @@ minify = true
 # failed. Minification keeps function names, which is what stack traces read.
 upload_source_maps = false
 
-# The locale catalogs are uploaded beside the script as strings (nuxt.config.ts, catalog-text).
-[[rules]]
-type = "Text"
-globs = ["**/i18n/catalogs/*.json"]
-fallthrough = false
-
 # D1 lives in WNAM and every statement is a round trip to it. Smart placement
 # never moved execution (every request reported cf-placement local-*), so a
 # visitor paid 8-27 trans-continental hops per page. Run next to the database.

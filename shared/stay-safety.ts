@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from './platform-locales.ts'
 import { STAY_ALARM_AMENITIES, stayAlarmDetails, STAY_ALARM_DETAIL_KEYS, stayAmenities, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 

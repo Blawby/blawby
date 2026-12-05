@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { AmbiguousPriceError, selectPrice, type Price, type PriceRecurringInterval, type PriceSelection } from './prices.ts'
 import type { ProductKind } from './product-details.ts'

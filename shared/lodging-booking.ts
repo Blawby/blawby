@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 export const LODGING_CONFIRMATION_MODES = ['instant', 'review'] as const
 export type LodgingConfirmationMode = typeof LODGING_CONFIRMATION_MODES[number]

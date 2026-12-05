@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { MAX_ORDERED_MEDIA_ASSETS } from './media-placement-contract'
 

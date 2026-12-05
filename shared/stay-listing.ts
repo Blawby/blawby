@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from './platform-locales.ts'
 /**
  * The fixed vocabularies a place to stay is described in: what kind of place

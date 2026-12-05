@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { isStayAmenity, type StayAmenity } from './stay-listing'
 import { isStayRoomAccessibility, stayRoomAccessibilityFeatures, type StayRoomAccessibility } from './stay-accessibility'

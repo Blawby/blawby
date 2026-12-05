@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import type { ProductFeature } from '~/config/cms-registry'
 

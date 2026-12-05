@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, ownerAc } from 'better-auth/plugins/organization/access'

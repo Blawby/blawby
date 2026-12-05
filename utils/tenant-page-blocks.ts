@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { hasPublicLocationPages } from '~/utils/site-routing'
 import { parsePricingAmount, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'

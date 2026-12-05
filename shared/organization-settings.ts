@@ -1,5 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { organizationFontOptions, type OrganizationFontPreset } from './organization-fonts'
 import { lodgingBookingChoices, type LodgingBookingPolicy } from './lodging-booking'
 import { getVerticalLabel } from '~/utils/vertical-copy'

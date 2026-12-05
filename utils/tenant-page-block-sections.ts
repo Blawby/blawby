@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { tenantPageBlockRegistry, type TenantPageBlock, type TenantPageBlockType, type TenantPageField } from '~/utils/tenant-page-blocks'
 

@@ -85,11 +85,3 @@ export async function resolve(specifier, context, nextResolve) {
   }
   return nextResolve(specifier, context)
 }
-
-// Vite's `?raw` import: the file's text as the default export, as the bundler gives it.
-export async function load(url, context, nextLoad) {
-  if (!url.endsWith('?raw')) return nextLoad(url, context)
-  const { readFile } = await import('node:fs/promises')
-  const text = await readFile(fileURLToPath(url.slice(0, -'?raw'.length)), 'utf8')
-  return { format: 'module', shortCircuit: true, source: `export default ${JSON.stringify(text)}` }
-}

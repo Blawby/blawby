@@ -1,4 +1,4 @@
-import { memoize } from '~/shared/memoize'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 // The site font presets: a design choice of heading and body families, kept in
 // assets/css/font-presets.css. Thai, Vietnamese and Japanese text renders in any preset

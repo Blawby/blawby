@@ -1,10 +1,10 @@
 <template>
-  <AccountScreenPage index v-if="kind === 'payment'" id="account-booking-details" column="record" />
+  <CatalogScreenPage index v-if="kind === 'payment'" id="account-booking-details" column="record" />
   <BookingDetails v-else booking-type="booking" :booking-id="id" :editor-path="level.path.value" personal-scope />
 </template>
 
 <script setup lang="ts">
-import AccountScreenPage from '~/components/dashboard/AccountScreenPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 import BookingDetails from '~/components/dashboard/BookingDetails.vue'
 import { isAccountActivityKind } from '~/shared/account-activity'
 const { t } = useI18n()

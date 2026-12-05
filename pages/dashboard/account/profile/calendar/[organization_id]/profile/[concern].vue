@@ -1,5 +1,5 @@
-<template><AccountScreenPage id="member-profile-field" /></template>
+<template><CatalogScreenPage id="member-profile-field" /></template>
 <script setup lang="ts">
-import AccountScreenPage from '~/components/dashboard/AccountScreenPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 definePageMeta({ layout: 'dashboard' })
 </script>

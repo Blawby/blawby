@@ -1,7 +1,10 @@
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
+import type { CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 
+/** What a Vue panel around a catalog screen needs from its document: its title, where it opens, and the photo and translation editors that stay Vue. */
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'media_edit' | 'localization' | 'header_action'>
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
@@ -27,13 +30,19 @@ export interface DashboardHost {
   /** A catalog screen saved a change another screen of this host may show. */
   changed?(): void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
-  titled?(screen: { title: string; lead?: string; auto_open?: string; back_to?: string }): void
+  titled?(screen: CatalogHead): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
     /** Better Auth's account photo, offered as a member's public photo. */
-    image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void> }
+    image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void>
+    /** Make another workspace the one the reader works in, then open `to`. */
+    switchWorkspace(organizationId: string | null, to: string): Promise<void> }
+  /** The device clipboard, for copying a link. */
+  clipboard?: { write(text: string): Promise<void> }
+  /** Installing the web app, offered only while the browser can. */
+  install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
   /** The device's photo chooser: the chosen image is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number): Promise<unknown | undefined>
   /** The reader's appearance preference on this device. */

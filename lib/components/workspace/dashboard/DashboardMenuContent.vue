@@ -8,24 +8,21 @@
           :style="screen.header_action.image_size ? { width: `${screen.header_action.image_size}px`, height: `${screen.header_action.image_size}px` } : undefined" />
       </NuxtLink>
     </template>
-    <UAlert v-if="error" color="error" variant="soft" :title="getErrorMessage(error, 'The Menu could not be loaded.')" data-testid="dashboard-menu-error" />
-    <DashboardScreenDocument v-else-if="screen" :document="screen" :active-item="activeItem" />
+    <ExpoScreenEntry :key="endpoint" screen="catalog" :document-path="endpoint" :org-slug="organization?.slug" @titled="screen = $event" />
   </component>
 </template>
 
 <script setup lang="ts">
 import DashboardIndexPanel from './DashboardIndexPanel.vue'
-import DashboardScreenDocument from '~/components/dashboard/DashboardScreenDocument.vue'
+import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
+import type { CatalogHead } from '@blawby/dashboard/host'
+import { ACCOUNT_MENU_PATH } from '~/shared/account-screen'
 
 defineProps<{ accountPage?: boolean; organizationPage?: boolean }>()
 const { personal, organization } = useDashboardMenu()
-const navigation = useOrganizationSettingsNavigation(organization)
-const { activeItem, accountMenu, menu, menuStatus, error } = navigation
-await navigation.ready
-const screen = computed(() => {
-  if (personal.value) return accountMenu.value
-  const current = menu.value
-  if (menuStatus.value === 'success' && current && current.organizationId === organization.value?.id) return current.screen
-  return undefined
-})
+const screen = ref<CatalogHead>()
+// The same signed Menu document the slideover lists: the account's, or the organization's.
+const endpoint = computed(() => personal.value || !organization.value
+  ? '/api/account/screen?' + new URLSearchParams({ path: ACCOUNT_MENU_PATH })
+  : '/api/dashboard/menu?' + new URLSearchParams({ view: 'screen', org: organization.value.slug }))
 </script>

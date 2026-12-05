@@ -11,12 +11,11 @@
       class="[&_.group]:border-0 [&_.group]:py-6 [&_.font-semibold]:font-normal [&_.font-semibold]:text-base [&_.line-clamp-2]:whitespace-pre-line [&_.line-clamp-2]:break-words"
     />
   </DashboardIndexPanel>
-  <DashboardDocumentLeaf v-else id="product-description" :document="p.fieldDocuments.value.description ?? null"
-    :failure="p.loadError.value" :reload-document="p.reload" />
+  <CatalogScreenPage v-else id="product-description" :endpoint="field.endpoint" :document="field.document" @saved="p.reload()" />
 </template>
 
 <script setup lang="ts">
-import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS } from '~/shared/product-details'
@@ -28,6 +27,7 @@ const p = inject(productEditorKey)!
 const level = useRouteLevel()
 const route = useRoute()
 const router = useRouter()
+const field = useProductField(() => 'description')
 const isStay = computed(() => p.product.value?.kind === 'stay')
 const descriptionFields = computed(() => productDetailFields('stay', locale.value).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key)))
 const groups = computed<EditorNavigationGroup[]>(() => [{

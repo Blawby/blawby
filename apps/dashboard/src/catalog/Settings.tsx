@@ -43,7 +43,7 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
   return <View style={{ gap: doc.presentation.gap }}>
     {appearance.length ? <View accessibilityRole="radiogroup" accessibilityLabel={doc.selection_label} style={{ gap: doc.presentation.gap }}>
       {doc.selection_label ? <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.selection_label}</Text> : null}
-      {appearance.map(option => <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{ checked: choice === option.value }}
+      {appearance.map(option => <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label} aria-checked={choice === option.value}
         onPress={() => setChoice(option.value)} style={{ padding: 16, borderRadius: 12, borderWidth: 1, borderColor: choice === option.value ? ink.text : ink.border, gap: 2 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{option.label}</Text>
         {option.summary ? <Text style={{ color: ink.secondary }}>{option.summary}</Text> : null}
@@ -58,7 +58,7 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', gap: 12 }}>
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy || !dirty} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-      <Pressable testID="catalog-save" accessibilityRole="button" accessibilityState={{ disabled: !dirty || busy }} disabled={!dirty || busy} onPress={() => void save()}
+      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!dirty || busy} disabled={!dirty || busy} onPress={() => void save()}
         style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: dirty ? 1 : 0.4 }}>
         {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{doc.save_label}</Text>}</Pressable>
     </View>

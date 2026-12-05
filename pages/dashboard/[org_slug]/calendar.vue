@@ -16,7 +16,7 @@
       <template #fallback><DashboardContentLoading :label="$t('cms.loading_calendar')" /></template>
     </ClientOnly>
   </DashboardIndexPanel>
-  <BusinessCalendarDocument v-else panel-id="org-calendar" :screen="screen" :pending="pendingScreen" :read="readScreen" :refresh="refreshScreen">
+  <BusinessCalendarDocument v-else panel-id="org-calendar" :screen="screen" :endpoint="screenEndpoint" :pending="pendingScreen" :refresh="refreshScreen">
     <template v-if="operation?.kind === 'inventory'" #operation>
       <CalendarGrid :endpoint="operation.endpoint" :date="screen.business_calendar.date" />
     </template>
@@ -52,7 +52,7 @@ const isOffering = (value: unknown): value is Offering => isRecord(value) && isR
 const route = useRoute()
 const api = useDashboardApi()
 const settingsOpen = computed(() => /^\/dashboard\/[^/]+\/calendar\/settings(?:\/|$)/.test(route.path))
-const { result: calendarResult, document: resolved, read: readScreen } = useBusinessCalendarDocument(undefined, () => !settingsOpen.value)
+const { result: calendarResult, document: resolved, endpoint: screenEndpoint } = useBusinessCalendarDocument(undefined, () => !settingsOpen.value)
 const { pending: pendingScreen, error: screenError } = await calendarResult
 // Keep an admitted inventory or offering mounted as its dates scroll. A scope
 // or view change still waits for its own document before it displays controls.

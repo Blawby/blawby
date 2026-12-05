@@ -5,7 +5,7 @@ import { Screen } from './Screen'
 import type { DashboardHost, DashboardProps } from './host'
 
 /** Render the screen tree that the authorized browser host will hydrate. */
-export function renderScreen(screen: Exclude<DashboardProps['screen'], 'all_homes' | 'insights'>, document: unknown, origin: string, documentPath: string, route: string) {
+export function renderScreen(screen: Exclude<DashboardProps['screen'], 'all_homes' | 'insights' | 'form'>, document: unknown, origin: string, documentPath: string, route: string) {
   const interactive = async () => { throw new Error('Dashboard actions require the browser host') }
   const host: DashboardHost = {
     apiBaseUrl: origin,

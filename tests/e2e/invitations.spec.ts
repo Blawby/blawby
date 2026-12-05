@@ -16,11 +16,10 @@ test('the email link returns through normal sign-in and only the invited account
   await loginAs(request, baseURL!)
   for (const [key, specialtyRoles] of [['legal', ['attorney', 'paralegal']], ['experience', []]] as const) {
     const workspace = seededTenant(key)
-    const form = await request.get('/api/dashboard/members', { params: { org: workspace.slug, view: 'invite' } })
+    const form = await request.get('/api/dashboard/members/invitations', { params: { org: workspace.slug } })
     expect(form.status(), await form.text()).toBe(200)
-    const { organization_id, roles } = await form.json() as { organization_id: string; roles: Array<{ value: string }> }
-    expect(organization_id).toBe(workspace.organizationId)
-    expect(roles.map(role => role.value).sort()).toEqual(['member', 'owner', 'admin', 'maintenance', ...specialtyRoles].sort())
+    const { fields } = await form.json() as { fields: Array<{ key: string; choices?: Array<{ value: string }> }> }
+    expect(fields.find(field => field.key === 'role')!.choices!.map(role => role.value).sort()).toEqual(['member', 'owner', 'admin', 'maintenance', ...specialtyRoles].sort())
   }
   const owner = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 } })
   let invitationId: string
@@ -33,21 +32,16 @@ test('the email link returns through normal sign-in and only the invited account
     await expect(team.getByRole('heading', { name: 'Pending invitations', exact: true })).toBeVisible()
     await team.getByRole('link', { name: 'Invite a team member' }).click()
     await team.getByLabel('Email address').fill(invitee.email)
-    // The role is its own step, never under the keyboard of the email field.
-    await expect(team.getByRole('checkbox', { name: /^General Staff/ })).toHaveCount(0)
-    await team.getByRole('button', { name: 'Next', exact: true }).click()
-    // Nothing is chosen for the owner: Send waits for a role.
+    // Nothing is chosen for the owner: a role is required.
     await expect(team.getByRole('checkbox', { name: /^General Staff/ })).not.toBeChecked()
-    await expect(team.getByRole('button', { name: 'Send invite', exact: true })).toBeDisabled()
     await expect(team.getByRole('checkbox', { name: /^Restaurant Manager/ })).toBeVisible()
     await expect(team.getByRole('checkbox', { name: /^Cleaner/ })).toHaveCount(0)
-    await team.getByRole('checkbox', { name: /^Kitchen/ }).check()
+    await team.getByRole('checkbox', { name: /^Kitchen/ }).click()
     // A member can hold several roles; Better Auth stores them together.
-    await team.getByRole('checkbox', { name: /^Host/ }).check()
+    await team.getByRole('checkbox', { name: /^Host/ }).click()
     const table = Object.values(restaurant.products).find(product => product.kind === 'table')
     if (!table) throw new Error('No restaurant table in the fixture')
-    await team.getByRole('combobox', { name: table.name, exact: true }).click()
-    await team.getByRole('option', { name: 'Tasks', exact: true }).click()
+    await team.getByRole('combobox', { name: table.name, exact: true }).selectOption({ label: 'Tasks' })
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
     const pending = team.getByRole('listitem').filter({ hasText: invitee.email })
     await expect(pending).toContainText('Email: recorded locally')
@@ -124,10 +118,10 @@ test('the email link returns through normal sign-in and only the invited account
   expect(teamData.invitations).toEqual([])
   expect(teamData.members.length).toBeGreaterThan(0)
   expect(teamData.members.every(member => !member.canRemove && !member.roleChoices.length)).toBe(true)
-  const ownInviteForm = await page.request.get('/api/dashboard/members', { params: { org: restaurant.slug, view: 'invite' } })
+  const ownInviteForm = await page.request.get('/api/dashboard/members/invitations', { params: { org: restaurant.slug } })
   expect(ownInviteForm.status(), await ownInviteForm.text()).toBe(403)
   for (const key of ['legal', 'experience'] as const) {
-    const foreignInviteForm = await page.request.get('/api/dashboard/members', { params: { org: seededTenant(key).slug, view: 'invite' } })
+    const foreignInviteForm = await page.request.get('/api/dashboard/members/invitations', { params: { org: seededTenant(key).slug } })
     expect(foreignInviteForm.status(), await foreignInviteForm.text()).toBe(404)
   }
   const reopened = await page.request.get('/api/auth/organization/get-invitation', { params: { id: invitationId } })

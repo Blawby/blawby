@@ -176,7 +176,7 @@ test('order operations follow the permissions of the selected business', async (
             ['/api/dashboard/shipping', 404],
             ['/api/dashboard/payments', 404],
             ['/api/dashboard/payments?view=payouts', 403],
-            ['/api/dashboard/members?view=invite', 403],
+            ['/api/dashboard/members/invitations', 403],
             ['/api/billing/status', 403],
           ] as const) {
             const denied = await workspace.get(path, { params })

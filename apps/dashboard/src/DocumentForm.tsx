@@ -6,7 +6,7 @@ import type { DashboardHost } from './host'
 import { newRequestId } from './requestId'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
-  return f.visible_when?.every(rule => rule.values.includes(values[rule.field] ?? '')) ?? true
+  return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
 }
 function formBody(doc: DashboardForm, values: Record<string, string>, id: string) {
   const body: Record<string, unknown> = { ...doc.form.body, ...(doc.form.idempotency_key ? { [doc.form.idempotency_key]: id } : {}) }
@@ -14,10 +14,12 @@ function formBody(doc: DashboardForm, values: Record<string, string>, id: string
     const raw = values[field.key] ?? ''
     const value = field.trim ? raw.trim() : raw
     if (!value && !field.optional) throw new Error(field.label)
-    if (field.choices) {
+    if (field.kind === 'checkboxes') body[field.submit!.key] = value.split(',')
+    else if (field.choices) {
       const choice = field.choices.find(option => option.value === value)
       if (!choice && value) throw new Error(field.label)
       Object.assign(body, choice?.body)
+      if (field.submit?.format === 'entry' && value) body[field.submit.key] = { ...body[field.submit.key] as object, [field.submit.entry!]: value }
     } else if (field.submit) {
       let result: string | null = value
       if (!value && field.empty_as_null) result = null
@@ -104,7 +106,18 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
         {doc.rows.map(row => <Text key={row.id} style={{ color }}>{row.label}</Text>)}
         {doc.fields.filter(f => visible(f, values)).map(field => <View key={field.key} style={{ gap: 6 }}>
           <Text style={{ color }}>{field.label}</Text>
-          {field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy || Boolean(savedId.current)}
+          {field.kind === 'checkboxes' ? field.choices!.map(choice => {
+            const checked = (values[field.key] ?? '').split(',').includes(choice.value)
+            return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityLabel={choice.label} accessibilityState={{ checked, disabled: busy || Boolean(savedId.current) }}
+              disabled={busy || Boolean(savedId.current)} style={{ borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12, gap: 2 }}
+              onPress={() => setValues(v => {
+                const chosen = (v[field.key] ?? '').split(',').filter(Boolean)
+                return { ...v, [field.key]: (checked ? chosen.filter(value => value !== choice.value) : [...chosen, choice.value]).join(',') }
+              })}>
+              <Text style={{ color, fontWeight: '600' }}>{checked ? '☑ ' : '☐ '}{choice.label}</Text>
+              {choice.description ? <Text style={{ color: ink?.secondary }}>{choice.description}</Text> : null}
+            </Pressable>
+          }) : field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy || Boolean(savedId.current)}
             value={values[field.key] === 'true'} onValueChange={on => setValues(v => ({ ...v, [field.key]: String(on) }))} />
             : field.choices && (busy || savedId.current) ? <Text style={{ color }}>
               {field.choices.find(choice => choice.value === values[field.key])?.label ?? field.placeholder}

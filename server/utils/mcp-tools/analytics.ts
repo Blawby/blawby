@@ -37,7 +37,7 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
       page: { type: 'string', enum: INSIGHTS_STORED_PAGE_IDS, description: 'The page, as section/page.' },
       kind: { type: 'string', enum: ['all', ...INSIGHTS_KINDS], description: 'What is booked: stay, experience, service (consultations) or table, one the page reads and the business books. Default all. Not read by page views, top pages and sources.' },
       location_id: { type: 'string', description: 'One location. Read by rating, Bookings & rates, lead time and returning pages only.' },
-      currency: { type: 'string', description: 'Three-letter currency code. Read by the orders page only, which never combines currencies; defaults to the business currency.' },
+      currency: { type: 'string', description: 'Three-letter currency code. Read by the orders page only, which never combines currencies; defaults to the business currency, or the one currency the range holds when the business has none in it.' },
       start_date: { type: 'string', description: 'Inclusive local start date in YYYY-MM-DD format. Defaults to 29 days before end_date.' },
       end_date: { type: 'string', description: 'Inclusive local end date in YYYY-MM-DD format. Defaults to today.' },
     },

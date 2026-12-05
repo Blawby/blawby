@@ -870,7 +870,9 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
         const sources = new Map<string, { label: string; orders: typeof orders }>()
         for (const order of orders) {
           const { key, label } = source(order)
-          sources.set(key, { label, orders: [...sources.get(key)?.orders ?? [], order] })
+          const group = sources.get(key) ?? { label, orders: [] }
+          group.orders.push(order)
+          sources.set(key, group)
         }
         const row = (key: string, label: string, group: typeof orders) => ({ key, label, values: [group.length, net(group)] })
         const columns = [{ label: platformText(locale, 'cms.insights_orders'), format: 'count' as const }, { label: platformText(locale, 'cms.insights_net_collected'), format: 'money' as const }]

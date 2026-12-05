@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:6e7d477223d37ed75763e95c34f736e140c6b1dbb6e27feff32e8309f1e94b68",
-  "documentationFingerprint": "sha256:4b12b0990d2deed9939446381c81d54f16e632ff0e6abaa05eeec8bf97d1417b",
+  "fingerprint": "sha256:e9483bc99b399f80951ed6bf3a0233fe533f73de63a9493d58ee729ad991a31f",
+  "documentationFingerprint": "sha256:e2e8643143b5d329aeba9c11bb321795d22406f0c7b96c3b61deea72c4d09dd0",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -55831,7 +55831,7 @@
         "additionalProperties": false,
         "properties": {
           "currency": {
-            "description": "Three-letter currency code. Read by the orders page only, which never combines currencies; defaults to the business currency.",
+            "description": "Three-letter currency code. Read by the orders page only, which never combines currencies; defaults to the business currency, or the one currency the range holds when the business has none in it.",
             "type": "string"
           },
           "end_date": {
@@ -145582,7 +145582,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:efd2ccbc51b38762200307bc088e373beda85e211cf8486c784414acf6810116",
+        "get_organization_analytics": "sha256:8d705d1cdd0500a52acd22156d48437aaf6db7d17b2cccc7933fb793b1b2980d",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

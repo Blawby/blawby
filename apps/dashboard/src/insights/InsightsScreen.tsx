@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -28,15 +28,24 @@ export function InsightsScreen({ host, documentPath, colorScheme, route }: Props
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
   useEffect(() => {
     const controller = new AbortController()
-    host.request(path, 'GET', undefined, controller.signal).then(
-      value => { if (!controller.signal.aborted) setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } }) },
-      cause => { if (!controller.signal.aborted) setFailure({ path, message: cause instanceof Error ? cause.message : String(cause) }) },
-    )
+    host.request(path, 'GET', undefined, controller.signal)
+      .then(value => {
+        if (controller.signal.aborted) return
+        setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } })
+        setFailure(undefined)
+      })
+      .catch(cause => { if (!controller.signal.aborted) setFailure({ path, message: cause instanceof Error ? cause.message : String(cause) }) })
     return () => controller.abort()
   }, [host, path, overview, attempt])
   const colors = dashboardPresentation[mode]
+  const rendered = useRef(false)
   const shown = reading?.path === path ? reading.value : undefined
   const error = failure?.path === path ? failure.message : undefined
+  useEffect(() => {
+    if ((!shown && !error) || rendered.current) return
+    rendered.current = true
+    host.rendered?.().catch(cause => setFailure({ path, message: cause instanceof Error ? cause.message : String(cause) }))
+  }, [host, path, shown, error])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
   const open = (to: string) => host.openRoute({ to, presentation: 'page' })
   const pageLink = (id: string) => {
@@ -56,10 +65,8 @@ type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string): Promise<void>; pageLink(id: string): string }
 
 function Notice({ colors, message, retry }: { colors: Colors; message: string; retry?: () => void }) {
-  return <View style={styles.notice}>
-    <Text accessibilityRole="alert" style={{ color: colors.text }}>{message}</Text>
-    {retry ? <Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={retry}><Text style={{ color: colors.accent }}>Retry</Text></Pressable> : null}
-  </View>
+  // The message is the control: tapping it reads again, so the screen writes no wording of its own.
+  return <Pressable accessibilityRole="alert" onPress={retry} style={styles.notice}><Text style={{ color: colors.text }}>{message}</Text></Pressable>
 }
 
 function Link({ label, onPress, colors, selected, testID }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string }) {

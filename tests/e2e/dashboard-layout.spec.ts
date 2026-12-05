@@ -559,15 +559,49 @@ test.describe('dashboard pane hierarchy', () => {
     } finally { await release() }
   })
 
-  test('automatic messages use the vertical’s words and show an exact hour offset', async ({ page }) => {
+  test('an automatic message is created, edited and deleted through its form in the vertical’s words', async ({ page }, testInfo) => {
     const restaurant = seededTenant('restaurant')
+    const table = Object.values(restaurant.products).find(product => product.kind === 'table')
+    if (!table) throw new Error('No restaurant table in the fixture')
+    const title = 'Table reminder ' + testInfo.retry
+    const list = async () => {
+      const read = await page.request.get('/api/dashboard/message-templates', { params: { org: restaurant.slug, limit: '100', offset: '0' } })
+      expect(read.status()).toBe(200)
+      return (await read.json() as { templates: Array<{ id: string; title: string; body: string; version: number; schedule: Record<string, unknown> }> }).templates
+    }
     await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/new`)
     const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
     await expect(form.getByText('Tables and experiences', { exact: true })).toBeVisible()
     await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toHaveValue('check_in')
+    await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
+    await form.getByRole('textbox', { name: 'Message', exact: true }).fill('We look forward to seating you.')
+    await form.getByRole('checkbox', { name: table.name, exact: true }).click()
     await form.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 hour before' })
     await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toHaveValue('h:-1')
+    await expect(form.getByRole('textbox', { name: 'Local time', exact: true })).toHaveCount(0)
+    await form.getByTestId('form-submit').click()
+    await expect(form).toBeHidden()
+    const created = (await list()).find(template => template.title === title)
+    expect(created).toMatchObject({ body: 'We look forward to seating you.', version: 1,
+      schedule: { trigger: 'check_in', offset_hours: -1, product_ids: [table.id] } })
+
+    await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
+    await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
+    await form.getByRole('combobox', { name: 'When to send', exact: true }).selectOption({ label: 'Reservation end' })
+    await form.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 day after' })
+    await form.getByRole('textbox', { name: 'Local time', exact: true }).fill('09:30')
+    await form.getByTestId('form-submit').click()
+    await expect(form).toBeHidden()
+    expect((await list()).find(template => template.id === created!.id)).toMatchObject({
+      body: 'Your table is ready when you are.', version: 2,
+      schedule: { trigger: 'check_out', offset_days: 1, local_time: '09:30', product_ids: [table.id] } })
+
+    await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
+    await form.getByTestId('form-delete').click()
+    await form.getByTestId('form-delete').click()
+    await expect(form).toBeHidden()
+    expect((await list()).some(template => template.id === created!.id)).toBe(false)
   })
 
   test('task creation uses one form and team messaging names its recipients', async ({ page }, testInfo) => {

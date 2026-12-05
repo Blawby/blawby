@@ -131,7 +131,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
       link('name', t('brand_name'), `${brand}/name`, settings.name, 'i-lucide-building-2'),
       link('description', t('description'), `${brand}/description`, settings.brand_description || t('not_set'), 'i-lucide-file-text'),
       link('contact', t('contact_details'), `${brand}/contact`, settings.contact_email || t('not_set'), 'i-lucide-mail'),
-      link('announcement', t('announcement'), announcementPath, announcement.enabled ? announcement.headline || t('not_set') : platformText(locale, 'cms_metadata.registry.off_ca7981'), 'i-lucide-megaphone'),
+      link('announcement', t('announcement'), announcementPath, announcement.enabled ? announcement.headline || t('not_set') : t('off_ca7981'), 'i-lucide-megaphone'),
       ...(settings.palette ? [link('color', t('colors'), `${brand}/color`, settings.palette_source === 'custom' ? t('your_colors') : t('default_colors'), 'i-lucide-palette')] : []),
       link('font', t('website_font'), `${brand}/font`, display.font_label, 'i-lucide-type'),
       link('navigation', t('navigation'), `${brand}/navigation`, navigationSummary, 'i-lucide-menu'),
@@ -146,7 +146,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   }
   if (screen === 'brand/announcement') {
     const button = [announcement.cta_label, announcement.cta_url].filter(Boolean).join(' · ')
-    const visibility = announcement.enabled ? t(announcement.format === 'banner' ? 'top_banner' : 'popup_modal') : platformText(locale, 'cms_metadata.registry.off_ca7981')
+    const visibility = announcement.enabled ? t(announcement.format === 'banner' ? 'top_banner' : 'popup_modal') : t('off_ca7981')
     const row = (id: string, label: string, summary: string | undefined): CatalogRow => ({ id, label, summary: summary || undefined, to: `${announcementPath}/${id}`, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, `brand/announcement/${id}`) } })
     return { title: t('announcement'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'visibility', label: '' }, { id: 'content', label: '' }],
       rows: [{ ...row('visibility', t('show_announcement'), visibility), group: 'visibility' },

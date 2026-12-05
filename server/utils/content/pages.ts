@@ -378,17 +378,6 @@ function pageDto(row: PageRepresentationRow, document: TenantPageDocument, block
   }
 }
 
-export interface PageTask {
-  id: string
-  page_id: string
-  title: string
-  headline: string
-  reason: string
-  action_label: string
-  to: string
-  image_url?: string | null
-}
-
 export async function listTenantPages(db: DbClient, organizationId: string, opts: { locale?: string | null } = {}) {
   const plan = prepareTenantPages(organizationId, opts.locale)
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read website pages and images' }), organizationId).pages
@@ -449,39 +438,6 @@ export function prepareTenantPages(organizationId: string | { sql: string }, req
       removable: !fixedPaths.includes(normalizeTenantPagePath(row.path)),
     })) }
   }
-}
-
-export function pageTasks(pages: Awaited<ReturnType<typeof listTenantPages>>): PageTask[] {
-  const tasks: PageTask[] = []
-
-  // Pages that are empty, or a main page without a photo.
-  for (const page of pages) {
-    if (page.section_count === 0) {
-      tasks.push({
-        id: `task-empty-${page.id}`,
-        page_id: page.id,
-        title: page.title,
-        headline: `Add content: ${page.title}`,
-        reason: `This page is empty. Add sections so visitors learn about your practice and offerings.`,
-        action_label: 'Add sections',
-        to: `/dashboard/[orgSlug]/website/pages/${page.id}`,
-        image_url: page.image_url,
-      })
-    } else if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) {
-      tasks.push({
-        id: `task-photo-${page.id}`,
-        page_id: page.id,
-        title: page.title,
-        headline: `Add photo: ${page.title}`,
-        reason: `Pages with photos build client trust and appear in search result previews.`,
-        action_label: 'Add photo',
-        to: `/dashboard/[orgSlug]/website/pages/${page.id}`,
-        image_url: null,
-      })
-    }
-  }
-
-  return tasks
 }
 
 // The representation row this page is built from IS its content document row,

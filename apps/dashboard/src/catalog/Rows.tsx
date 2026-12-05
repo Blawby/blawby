@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image, Pressable, Switch, Text, View } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { icons } from '../icons'
 import { ChevronRight } from '../Glyphs'
@@ -17,13 +17,19 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <Text accessibilityRole="header" aria-level={2} style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size + 4, fontWeight: '600' }}>{row.label}</Text>
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
   </View>
+  if (row.checked !== undefined) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+    <Text style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
+    <Switch accessibilityLabel={row.label} disabled={busy} value={row.checked} onValueChange={() => press(row)} />
+  </View>
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
   const shown = editing ? row.remove?.label : value ?? row.value ?? row.summary
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
-  const nav = to && !(row.action && !editing) ? link(to, pressed) : { role: 'button' as const, onPress: pressed }
-  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')} aria-disabled={busy} aria-selected={active}
+  const href = to ?? (!editing ? row.external_url : undefined)
+  const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
+  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')}
+    accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy} aria-selected={active}
     disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
       ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
@@ -49,7 +55,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press }: {
   doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void
 }) {
-  const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined }]
+  const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined, empty_label: undefined }]
   const here = (route ?? '').split('?')[0]!
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
@@ -58,6 +64,9 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} menu={menu} />
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
+    if (!rows.length && group.empty_label) return <View key={group.id}>
+      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text>
+      <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text></View>
     return rows.length ? <View key={group.id ?? 'screen'}>
       {group.label ? <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
       {rows.map(row => button(row))}

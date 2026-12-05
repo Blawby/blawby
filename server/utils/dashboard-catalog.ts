@@ -1,7 +1,12 @@
+import { platformText } from '~/shared/platform-locales'
 import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, readBillingScreen } from '~/server/utils/billing-screen'
 import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-screen'
+import { readOrganizationTeamScreen, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
+import { readShippingScreen, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
+import { readLocationsScreen } from '~/server/utils/locations-screen'
+import { readContentScreen } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, readPaymentsScreen, type PaymentsLeaf } from '~/server/utils/payments-screen'
 import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
 import { readTeamConversationScreen } from '~/server/utils/team-conversation-screen'
@@ -50,10 +55,14 @@ export function prepareCatalogDocumentContext(event: H3Event, slug: string, data
   event.context.dashboardCatalogData = { slug, data }
 }
 
+/** The readers of a document take its values from the request's query, so a document read for a page is read as the request that document names. */
 export function readDashboardCatalogDocument(event: H3Event, slug: string, query: Record<string, unknown> = getQuery(event)) {
   const context = event.context.dashboardCatalogData as { slug: string; data: CatalogData } | undefined
+  const url = new URL(event.url)
+  url.search = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map(item => [name, String(item)] as [string, string]))).toString()
+  const read: H3Event = Object.create(event, { url: { value: url } })
   return oncePerRequest(event, `dashboard-catalog-document:${slug}:${JSON.stringify(query)}`, () =>
-    loadDashboardCatalog(event, slug, context?.slug === slug ? context.data : undefined, query))
+    loadDashboardCatalog(read, slug, context?.slug === slug ? context.data : undefined, query))
 }
 
 /** Resolve signed native deep links through the same projectors used for explicit editor links. */
@@ -99,7 +108,31 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
   return document
 }
 
+/** What the translation editor says, in the reader's language: it is the same for every record that can be translated. */
+function translationLabels(locale: string): Record<string, string> {
+  const text = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  return {
+    open: text('translations'), title: text('translate_value_1', { value_1: '{label}' }), source: text('value_1_is_the_source_language', { value_1: '{language}' }), language: text('language'),
+    choose: text('choose_a_language'), private: text('not_published_saving_this_translation_keeps_the_language_private'), unpublished: text('not_published_ec3772'),
+    loading_languages: text('loading_languages'), loading: text('loading_translation'), none: text('add_another_language_in_languages_before_translating_this_content'),
+    manage: text('manage_languages'), list_hint: text('one_item_per_line'), view_source: text('view_value_1_text', { value_1: '{language}' }), reload: text('use_saved_translation'),
+    cancel: text('cancel'), save: text('save'), failed_languages: text('failed_to_load_organization_languages'), failed_load: text('failed_to_load_translation'), failed_save: text('failed_to_save_translation'),
+  }
+}
+
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
+  const result = await readDashboardCatalog(event, organizationSlug, preloaded, query)
+  const document = (result as { document?: CatalogScreenDocument }).document
+  const slug = organizationSlug ?? dashboardOrgQueryParam(event)
+  if (document) {
+    const locale = applicationLocale(event)
+    document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
+  }
+  if (document?.localization && slug) Object.assign(document.localization, { labels: translationLabels(applicationLocale(event)), endpoint: `/api/dashboard/localization?org=${encodeURIComponent(slug)}` })
+  return result
+}
+
+async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   if (query.view === 'website') {
@@ -128,6 +161,19 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { document: await readEarningsScreen(event, slug, leaf) }
   }
+  if (query.view === 'shipping') {
+    const leaf = SHIPPING_LEAVES.find(entry => entry === query.leaf)
+    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    return { document: await readShippingScreen(event, slug, leaf) }
+  }
+  if (query.view === 'content') {
+    if (typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    return { document: await readContentScreen(event, slug, query.leaf) }
+  }
+  if (query.view === 'locations') {
+    if (typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    return { document: await readLocationsScreen(event, slug, query.leaf) }
+  }
   if (query.view === 'payments') {
     const leaf = PAYMENTS_LEAVES.find(entry => entry === query.leaf)
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
@@ -138,12 +184,17 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }
     if (query.provider === 'airbnb') return { document: await readAirbnbScreen(event, slug) }
     if (query.provider === 'vrbo') return { document: await readVrboScreen(event, slug) }
-    return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.managed === 'true') }
+    return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads') }
   }
   if (query.view === 'platform-accounts') {
     const offset = Number(query.offset ?? 0)
     if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })
     return { document: await readPlatformAccountsScreen(event, slug, offset, typeof query.user === 'string' ? query.user : null) }
+  }
+  if (query.view === 'team') {
+    const leaf = TEAM_LEAVES.find(entry => entry === query.leaf)
+    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    return { document: await readOrganizationTeamScreen(event, slug, leaf) }
   }
   if (query.view === 'team-conversation') return { document: await readTeamConversationScreen(event, slug) }
   if (query.view === 'platform-reports') return { document: await readPlatformReportsScreen(event, slug, typeof query.status === 'string' ? query.status : 'open') }
@@ -247,13 +298,12 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
       document.rows = [{ id: 'name', label: 'Name', summary: 'Not named yet', placeholder: true, ...name }]
       document.create_open = name.to
     } else if (field === 'photo' && authoredSection) {
-      document.media_edit = {
-        organization_id: organization.id, path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`,
-        placement: { owner_type: 'collection', owner_id: authoredSection.id, slot: 'image' },
-        asset_id: authoredSection.image?.asset_id ?? null, preview_url: authoredSection.image?.public_url ?? null,
-        preview_alt: authoredSection.image?.alt_text || authoredSection.name,
-        title: collectionNoun === 'section' ? 'Section photo' : 'Collection photo', upload_label: authoredSection.image ? 'Change photo' : 'Choose photo', remove_label: 'Remove photo',
-      }
+      document.fields = [{ key: 'asset_id', label: collectionNoun === 'section' ? 'Section photo' : 'Collection photo', kind: 'upload', value: authoredSection.image?.asset_id ?? '', display_url: authoredSection.image?.public_url ?? null,
+        optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', max_bytes: 20 * 1024 * 1024,
+          choose_label: authoredSection.image ? 'Change photo' : 'Choose photo', replace_label: 'Change photo', remove_label: 'Remove photo' } }]
+      document.save_label = 'Save'
+      document.commit = { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`, method: 'PUT',
+        base: { placement: { owner_type: 'collection', owner_id: authoredSection.id, slot: 'image' } }, return_to: sectionLink(authoredSection.id).to }
     } else if (field === 'name' || field === 'description') {
       document.fields = [{
         key: field, label: title, kind: field === 'name' ? 'text' : 'textarea',

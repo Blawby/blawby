@@ -3,7 +3,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, AVAILABILITY_PROFILE_CONCERNS, ACCOUNT_LOGIN_PATH, ACCOUNT_MENU_PATH, ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, getThemeOptions, accountAvailabilityPath, accountRows, accountScreenReference, accountSignOutRow, accountWorkspaceDeletionPath, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountScreenView } from '~/shared/account-screen'
 import { scopedAvailabilityReturn } from '~/shared/calendar-settings'
 import { deviceNotificationControl } from '~/server/utils/device-notifications'
-import { menuInstallPrompt } from '~/server/utils/dashboard-menu'
+import { menuInstallPrompt, searchPalette } from '~/server/utils/dashboard-menu'
 import { offer, offerActionLabel, offerDestination } from '~/shared/offers'
 import { WEEKDAYS } from '~/shared/reservation-hours'
 import type { CatalogRow, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -39,16 +39,17 @@ import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 
-function accountAvailabilityScreen(
+export function accountAvailabilityScreen(
   path: string, context: NonNullable<CatalogScreenDocument['availability_context']>,
   organization: { slug: string; name: string; canManageBilling: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
+  reference: (path: string, calendarReturn?: string) => CatalogRow['document'] = accountScreenReference,
 ): CatalogScreenDocument {
   type ScheduleControl = NonNullable<CatalogScreenDocument['schedule_control']>
   const schedule = context.scheduling
   const document: CatalogScreenDocument = { title: platformText(locale, 'cms_metadata.account.profile_availability'), presentation: dashboardPresentation, availability_context: context, fields: [], rows: [] }
   const destination = (suffix: string) => path + suffix + (calendarReturn ? '?' + new URLSearchParams({ calendar_return: calendarReturn }) : '')
   const row = (id: string, label: string, to: string, summary?: string, icon?: string, symbol?: string, group?: string): CatalogRow => ({
-    id, label, summary, icon, symbol, group, to: destination(to), document: accountScreenReference(path + to, calendarReturn),
+    id, label, summary, icon, symbol, group, to: destination(to), document: reference(path + to, calendarReturn),
   })
   const profileLabels = { name: 'Name', photo: 'Photo', bio: 'About you', published: 'Publish profile' } as const
   const week = [1, 2, 3, 4, 5, 6, 0].map(weekday => {
@@ -359,7 +360,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const photos = activity.read(activityResults).activities.flatMap(item => (
           item.image_url && (item.kind === 'payment' || item.status === 'cancelled' || !activityUpcoming(item, now)) ? [item.image_url] : []
         ))
-        return { title: platformText(locale, 'cms_metadata.workspace.menu'), presentation: dashboardPresentation, fields: [], rows, card_image_size: 48, install_prompt: menuInstallPrompt(locale),
+        return { title: platformText(locale, 'cms_metadata.workspace.menu'), presentation: dashboardPresentation, fields: [], rows, card_image_size: 48, install_prompt: menuInstallPrompt(locale), palette: searchPalette(locale),
           cards: [
             { id: 'past-activity', label: text('past_activity'), summary: text('visits_and_purchases'), to: ACCOUNT_ACTIVITY_PATH,
               icon: 'i-lucide-history', symbol: 'clock.arrow.circlepath', screen: true, image: '/images/empty-states/collections.webp', image_fit: 'contain', photos, native: 'account-activity' },

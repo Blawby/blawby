@@ -1,0 +1,126 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import type { DashboardHost } from '../host'
+import { message, type CatalogInk } from './ink'
+
+interface Language { locale: string; label: string | null; status: string; is_source: boolean | number }
+type Values = Record<string, string | string[]>
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isLanguages = (value: unknown): value is { languages: Language[] } => isRecord(value) && Array.isArray(value.languages)
+  && value.languages.every(item => isRecord(item) && typeof item.locale === 'string' && typeof item.status === 'string')
+const isValues = (value: unknown): value is { values: Values; revision?: string } => isRecord(value) && isRecord(value.values)
+const show = (value: string | string[] | undefined) => Array.isArray(value) ? value.join('\n') : value ?? ''
+
+/** Translating one record: a button, and over the screen a sheet that holds a language and the record's text in it, saved through the one localization request. */
+export function Localization({ doc, host, ink, route, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void> }) {
+  const control = doc.localization
+  const [path, query] = (route ?? '').split('?') as [string, string | undefined]
+  const search = new URLSearchParams(query)
+  const open = control !== undefined && search.get('editMode') === 'translations'
+  const locale = open ? search.get('locale') ?? '' : ''
+  const [languages, setLanguages] = useState<Language[]>()
+  const [draft, setDraft] = useState<Values>({})
+  const [baseline, setBaseline] = useState<Values>({})
+  const [revision, setRevision] = useState<string>()
+  const [loading, setLoading] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState('')
+  const latest = useRef(0)
+  const labels = control?.labels
+  const mode = useCallback((next: Record<string, string | undefined>, replace = false) => {
+    const target = new URLSearchParams(query)
+    target.delete('locale'); target.delete('editMode')
+    for (const [key, value] of Object.entries(next)) if (value) target.set(key, value)
+    return host.openRoute({ to: path + (target.size ? `?${target}` : ''), presentation: 'page', replace })
+  }, [host, path, query])
+  const request = useCallback((extra: Record<string, string>) => `${control!.endpoint!}&${new URLSearchParams({ resource_type: control!.page ? 'page' : control!.resource_type, resource_id: control!.resource_id, locale: extra.locale!,
+    fields: JSON.stringify(control!.fields.map(({ key, kind }) => ({ key, kind }))) })}`, [control])
+  useEffect(() => {
+    if (!open || !control) return
+    let current = true
+    setLanguages(undefined); setFailure('')
+    host.request(`/api/editor/organizations/${control.organization_id}/locales`).then(value => {
+      if (!isLanguages(value)) throw new Error(labels?.failed_languages)
+      const sources = value.languages.filter(item => Boolean(item.is_source) && item.status === 'published')
+      if (sources.length !== 1 || !sources[0]!.label || value.languages.some(item => !item.is_source && !item.label)) throw new Error(labels?.failed_languages)
+      if (current) setLanguages(value.languages)
+    }).catch(cause => { if (current) { setLanguages([]); setFailure(message(cause)) } })
+    return () => { current = false }
+  }, [open, host, control, labels])
+  const load = useCallback(async () => {
+    const read = ++latest.current
+    setLoaded(false); setFailure('')
+    if (!locale || !control || !languages) return
+    if (!languages.some(item => !item.is_source && item.locale === locale)) { setFailure(`${locale}`); return }
+    setLoading(true)
+    try {
+      const response = await host.request(request({ locale }))
+      if (!isValues(response)) throw new Error(labels?.failed_load)
+      if (read !== latest.current) return
+      const values = Object.fromEntries(control.fields.map(field => [field.key, field.kind === 'string-list' ? response.values[field.key] ?? [] : response.values[field.key] ?? '']))
+      setDraft(values); setBaseline(values); setRevision(response.revision); setLoaded(true)
+    } catch (cause) { if (read === latest.current) setFailure(message(cause)) } finally { if (read === latest.current) setLoading(false) }
+  }, [locale, languages, control, host, request, labels])
+  useEffect(() => { void load() }, [load])
+  if (!control) return null
+  const source = languages?.find(item => item.is_source)?.label ?? ''
+  const options = languages?.filter(item => !item.is_source) ?? []
+  const dirty = control.fields.some(field => show(draft[field.key]) !== show(baseline[field.key]))
+  const close = () => { if (!saving) void mode({}, true).catch(cause => setFailure(message(cause))) }
+  async function save() {
+    setSaving(true); setFailure('')
+    try {
+      await host.request(control!.endpoint!, 'PUT', { resource_type: control!.page ? 'page' : control!.resource_type, resource_id: control!.resource_id, locale, revision,
+        fields: control!.fields.map(({ key, kind }) => ({ key, kind })), values: draft }, undefined)
+      host.changed?.()
+      await mode({}, true)
+      await saved()
+    } catch (cause) { setFailure(message(cause)) } finally { setSaving(false) }
+  }
+  const button = (label: string, onPress: () => void, off = false, primary = false) => <Pressable key={label} accessibilityRole="button" disabled={off} onPress={onPress}
+    style={{ padding: 12, borderRadius: 8, borderWidth: primary ? 0 : 1, borderColor: ink.border, backgroundColor: primary ? ink.text : undefined, opacity: off ? 0.4 : 1 }}>
+    <Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
+  return <>
+    {!control.row_trigger && labels ? <View style={{ alignSelf: 'flex-start' }}>{button(labels.open!, () => void mode({ editMode: 'translations' }), !control.resource_id)}</View> : null}
+    {open && labels ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.title!.replace('{label}', control.resource_label)} onRequestClose={close}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={close} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(16,21,39,0.46)' }} />
+        <View accessibilityViewIsModal testID="translation-sheet" style={{ backgroundColor: ink.background, width: 720, maxWidth: '96%', maxHeight: '92%', borderRadius: 12, overflow: 'hidden' }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
+            <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.title!.replace('{label}', control.resource_label)}</Text>
+            {source ? <Text style={{ color: ink.secondary }}>{labels.source!.replace('{language}', source)}</Text> : null}
+            <Text style={{ color: ink.text }}>{labels.language}</Text>
+            {!languages ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{labels.loading_languages}</Text></View>
+              : !options.length ? <View style={{ gap: 12 }}><Text style={{ color: ink.secondary }}>{labels.none}</Text>
+                {button(labels.manage!, () => void host.openRoute({ to: control.settings_path, presentation: 'page' }).then(close))}</View>
+              : <View accessibilityRole="radiogroup" accessibilityLabel={labels.language} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {options.map(item => <Pressable key={item.locale} accessibilityRole="radio" accessibilityState={{ selected: locale === item.locale }} disabled={saving} testID={`localize-language-${item.locale}`}
+                  onPress={() => void mode({ editMode: 'translations', locale: item.locale }, true)}
+                  style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: locale === item.locale ? ink.text : ink.border }}>
+                  <Text style={{ color: ink.text }}>{item.label}{item.status === 'published' ? '' : labels.unpublished}</Text></Pressable>)}</View>}
+            {options.find(item => item.locale === locale)?.status === 'disabled' ? <Text style={{ color: ink.secondary }}>{labels.private}</Text> : null}
+            {loading ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{labels.loading}</Text></View> : null}
+            {loaded ? control.fields.map(field => <View key={field.key} style={{ gap: 6 }}>
+              <Text style={{ color: ink.text, fontWeight: '600' }}>{field.label}</Text>
+              <TextInput accessibilityLabel={field.label} testID={`localize-field-${field.key}`} editable={!saving} value={show(draft[field.key])} multiline={Boolean(field.multiline) || field.kind === 'string-list'}
+                placeholder={field.kind === 'string-list' ? labels.list_hint : undefined} placeholderTextColor={ink.secondary}
+                onChangeText={text => setDraft(current => ({ ...current, [field.key]: field.kind === 'string-list' ? text.split('\n') : text }))}
+                style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12, minHeight: field.multiline ? 96 : undefined }} />
+              <Text style={{ color: ink.secondary }}>{labels.view_source!.replace('{language}', source)}: {Array.isArray(field.source) ? field.source.join('\n') : field.source?.trim() ? field.source : '—'}</Text>
+            </View>) : null}
+            {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+            {!!failure && locale ? button(labels.reload!, () => void load(), saving || loading) : null}
+            <View style={{ flexDirection: 'row', gap: 12, justifyContent: 'flex-end' }}>
+              {button(labels.cancel!, close, saving)}
+              {saving ? <ActivityIndicator /> : null}
+              <Pressable testID="localize-save" accessibilityRole="button" disabled={!locale || loading || !loaded || !dirty || saving} onPress={() => void save()}
+                style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: !locale || loading || !loaded || !dirty || saving ? 0.4 : 1 }}><Text style={{ color: ink.background }}>{labels.save}</Text></Pressable>
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal> : null}
+  </>
+}

@@ -225,7 +225,6 @@ export function useDashboardOrganization() {
     const base = `/dashboard/${encodeURIComponent(organizationSlug)}`
     return {
       catalog: `${base}/products`,
-      newLocation: `${base}/locations/new`,
       reviews: `${base}/website/reviews`,
     }
   })

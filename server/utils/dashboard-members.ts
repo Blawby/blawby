@@ -6,7 +6,8 @@ import { HTTPError, type H3Event } from 'nitro'
 import { staffAccessWritesEnabled, staffListings } from '~/server/domain/listing-access'
 import { createAuth, organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
 import { listAllOrganizationMembers, organizationAdapter, roleAllows } from '~/server/utils/member-access'
-import { createDb, queryAll, type DbClient } from '~/server/db'
+import { createDb, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { accountAvailabilityPath } from '~/shared/account-screen'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
 import { listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesForVertical, type OrganizationRole } from '~/utils/organization-access'
 import type { GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
@@ -141,4 +142,17 @@ export async function inviteStaffMember(event: H3Event, env: CloudflareEnv, db: 
   const delivery = (await getInvitationDeliveries(db, organization.id, [invitation])).get(invitation.id)
   if (!delivery || !isDeliverySent(delivery)) throw new HTTPError({ statusCode: 502, message: delivery?.error ?? platformText(applicationLocale(event), 'cms.invitation_saved_email_delivery_is_unconfirmed'), data: { invitation_id: invitation.id } })
   return { invitation_id: invitation.id }
+}
+
+/**
+ * Changes a member's roles and says which screen the signed-in user opens next: the member for someone else, and for oneself the team when the new role still reads members, else the availability the role keeps.
+ */
+export async function changeMemberRole(event: H3Event, env: CloudflareEnv, db: DbClient, organization: { id: string; slug: string }, userId: string, body: { member_id: string; role: string[] }) {
+  const member = await queryFirst<{ userId: string }>(db, 'SELECT userId FROM member WHERE id = ? AND organizationId = ?', [body.member_id, organization.id])
+  if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found', data: { code: 'MEMBER_NOT_FOUND' } })
+  const updated = await createAuth(env).api.updateMemberRole({ headers: event.req.headers, body: { organizationId: organization.id, memberId: body.member_id, role: body.role as OrganizationRole[] } })
+  const base = `/dashboard/${encodeURIComponent(organization.slug)}`
+  if (member.userId !== userId) return { to: `${base}/team/${encodeURIComponent(body.member_id)}` }
+  const reads = await roleAllows({ organizationId: organization.id, role: updated.role, permissions: { members: ['read'] } })
+  return { to: reads ? `${base}/team` : accountAvailabilityPath(organization.id) }
 }

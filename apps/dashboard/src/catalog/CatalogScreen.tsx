@@ -11,6 +11,9 @@ import { EditableList, TargetPicker, writeListEdit } from './Lists'
 import { HostawayMigration } from './HostawayMigration'
 import { AirbnbSync } from './AirbnbSync'
 import { PlaceSearch } from './PlaceSearch'
+import { LogoEditor } from './LogoEditor'
+import { Localization } from './Localization'
+import { MediaLibraryLabels } from './MediaLibrary'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, Filters, Toolbar } from './Chrome'
@@ -22,6 +25,7 @@ import { message, type CatalogInk } from './ink'
 import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { Schedule } from './Schedule'
+import { Hours } from './Hours'
 import { Settings } from './Settings'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
@@ -67,7 +71,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { setRetitled(undefined) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, logo_edit: doc.logo_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.logo_edit, doc?.localization, doc?.header_action])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.header_action, doc?.palette])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -202,9 +206,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <LinkCards doc={doc} host={host} ink={ink} />
       <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
       {doc.schedule_control && doc.availability_context && <Schedule doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()} />}
+      {doc.location_hours && <Hours doc={doc} control={doc.location_hours} host={host} ink={ink} saved={saved} close={() => host.closed?.()} />}
       <HostawayMigration doc={doc} host={host} ink={ink} saved={saved} />
       <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <PlaceSearch doc={doc} host={host} ink={ink} saved={saved} />
+      <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} />
+      <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
       <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
@@ -226,8 +233,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
       : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
-  </View></LinkOrigin.Provider>
+  </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

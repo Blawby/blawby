@@ -10,7 +10,7 @@ import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-conne
 import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { readBusinessCalendar } from '~/server/utils/business-calendar'
 import { readDashboardCalendarSettings } from '~/server/utils/dashboard-calendar-settings'
-import { dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersWebsiteDocument, websiteBlogPost, websiteSocialPost } from '~/utils/dashboard-document'
+import { dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup } from '~/utils/dashboard-document'
 import { defineHandler, HTTPError } from 'nitro'
 import { setHeader } from 'nitro/h3'
 import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
@@ -30,7 +30,6 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
   const params = Object.fromEntries(page.searchParams)
   if (method === 'POST') return resource === '/api/dashboard/stay-homes/setup' && body !== null && typeof body === 'object' && Object.keys(body).length === 0 && rendersStayHomeSetup(panel, params)
   if (method !== 'GET') return false
-  const postDocument = Boolean(websiteSocialPost(panel)) && rendersWebsiteDocument(panel, params)
   return (/^\/api\/editor\/organizations\/[^/]+\/(?:locations\/[^/]+\/)?products\/[^/?]+(?:\/availability)?$/.test(resource) && Boolean(dashboardProductId(panel)))
     || ((/^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(resource) && query.view === 'assignment' || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(resource)) && Boolean(dashboardProductId(panel)))
     || (resource === '/api/dashboard/locations' && (/^\/dashboard\/[^/]+\/locations(?:\/|$)/.test(path) && query.status !== 'all' || rendersProductCreation(panel, params)))
@@ -42,10 +41,8 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
     || (resource === '/api/dashboard/newsletter' && /\/website\/newsletter\/?$/.test(path))
     || (resource === '/api/dashboard/settings' && (query.connections === '1' || query.view === 'website'))
     || (/^\/api\/editor\/organizations\/[^/]+\/media$/.test(resource) && /^\/dashboard\/[^/]+\/locations\/[^/]+\/photos\/?$/.test(path))
-    || (/^\/api\/editor\/organizations\/[^/]+\/(?:reviews|blog\/[^/]+|posts|qa|locations\/[^/]+\/qa|pages\/[^/]+)$/.test(resource)
-      && (!resource.endsWith('/blog/categories') || /\/website\/blog\/categories(?:\/|$)/.test(path) || Boolean(websiteBlogPost(panel))))
-    || (postDocument && (resource === '/api/integrations/social-connections' || resource === '/api/dashboard/locations' && query.organization === 'true'
-      || /^\/api\/editor\/organizations\/[^/]+\/posts\/[^/]+$/.test(resource)))
+    || (/^\/api\/editor\/organizations\/[^/]+\/(?:reviews|posts|qa|locations\/[^/]+\/qa|pages\/[^/]+)$/.test(resource))
+
 }
 
 export default defineHandler(event => {
@@ -96,8 +93,7 @@ export default defineHandler(event => {
           case '/api/dashboard/bookings/calendar':
             if (query.view === 'screen') return readBusinessCalendar(event, query.path, orgSlug)
             if (query.view === 'settings' && typeof query.path === 'string') {
-              const { document, documents, location_editor } = await readDashboardCalendarSettings(event, query.path, orgSlug)
-              return query.bundle === 'true' ? { documents, location_editor } : document
+              return (await readDashboardCalendarSettings(event, query.path, orgSlug)).document
             }
             if (query.view === 'scope') return readCalendarPlacePresence(event, query, orgSlug)
             if (query.unit !== 'nights' && query.unit !== 'slot') throw new HTTPError({ statusCode: 400, message: 'Calendar unit is required' })
@@ -110,16 +106,6 @@ export default defineHandler(event => {
             if (context?.slug !== organization.slug) throw new HTTPError({ statusCode: 500, message: 'Dashboard overview was not read for this document' })
             return query.view === 'screen' ? (context.value as { screen: CatalogScreenDocument }).screen : context.value
           }
-          case '/api/integrations/social-connections': {
-            const { env, db, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
-            const scope = event.context.dashboardPostScope as { organization_id: string; location_id: string | null } | undefined
-            if (query.locationId !== undefined && typeof query.locationId !== 'string') throw new HTTPError({ statusCode: 400, message: 'Invalid publishing scope' })
-            const locationId = typeof query.locationId === 'string' && query.locationId ? query.locationId : null
-            if (scope?.organization_id !== organization.id || scope.location_id !== locationId || query.organizationId !== undefined && query.organizationId !== organization.id) throw new HTTPError({ statusCode: 404, message: 'Publishing scope was not read for this document' })
-            if (locationId === null) await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-            if (!website?.content.has('post-connections')) throw new HTTPError({ statusCode: 404, message: 'Publishing destinations were not read for this document' })
-            return website.content.get('post-connections')
-          }
           case '/api/dashboard/locations': {
             const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
             if (query.view === 'editor') {
@@ -131,9 +117,7 @@ export default defineHandler(event => {
             if (query.organization === 'true' && (query.status === 'all') === index?.include_inactive && index?.organization_id === organization.id) return readOrganizationLocationIndex(organization, index.locations)
             const product = event.context.dashboardProduct as { organization_id: string; resource: { locations: unknown[] } } | undefined
             if (query.organization === 'true' && query.status === 'all' && product?.organization_id === organization.id) return readOrganizationLocationIndex(organization, product.resource.locations)
-            const locations = query.organization === 'true' && query.status !== 'all' ? website?.content.get('post-locations') : null
-            if (!Array.isArray(locations)) throw new HTTPError({ statusCode: 404, message: 'Locations were not read for this document' })
-            return readOrganizationLocationIndex(organization, locations)
+            throw new HTTPError({ statusCode: 404, message: 'Locations were not read for this document' })
           }
           case '/api/dashboard/newsletter': {
             const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })

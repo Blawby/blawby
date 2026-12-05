@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
 import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
-import { isTenantPageListResponse, websiteSettingsKey, type TenantPageListRow } from '~/composables/useTenantPageDraft'
+import { isTenantPageListResponse, websiteSettingsKey, type TenantPageListRow } from '~/utils/tenant-page-responses'
 import { needsWebsiteSettings } from '~/utils/dashboard-document'
 
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })

@@ -702,6 +702,43 @@ export async function arrangeProductPhotos(db: DbClient, input: Parameters<typeo
   await plan.complete()
 }
 
+/**
+ * Write a location's gallery as one ordered list in one batch. `from` is the
+ * list the caller read; when the gallery is no longer that list the write is
+ * refused with PHOTOS_CHANGED.
+ */
+export async function arrangeLocationPhotos(db: DbClient, input: {
+  organizationId: string
+  env: CloudflareEnv
+  principal: MemberAccessPrincipal
+  locationId: string
+  from: readonly string[]
+  to: readonly string[]
+}): Promise<void> {
+  const gallery: MediaPlacementKey = { owner_type: 'business_location', owner_id: input.locationId, slot: 'gallery' }
+  await authorizePlacementWrite(db, { ...input, placement: gallery })
+  if (input.to.length > MAX_ORDERED_MEDIA_ASSETS) {
+    throw new HTTPError({ statusCode: 422, statusMessage: `A location holds at most ${MAX_ORDERED_MEDIA_ASSETS} photos`, data: { code: 'PHOTO_LIMIT', field: 'photos' } })
+  }
+  const current = (await canonicalPlacementState(db, { organizationId: input.organizationId, placement: gallery })).asset_ids
+  if (current.length !== input.from.length || current.some((id, index) => id !== input.from[index])) {
+    throw new HTTPError({ statusCode: 409, statusMessage: 'The photos changed while saving; reload them and try again', data: { code: 'PHOTOS_CHANGED', field: 'photos' } })
+  }
+  const media = await hydrateMediaAssetRefs(db, {
+    organizationId: input.organizationId,
+    refs: input.to.map(asset_id => ({ asset_id })),
+    allowedKinds: allowedKindsFor(gallery),
+    fieldName: 'photos',
+  })
+  await executeBatch(db, [
+    ...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId, placement: gallery, media, now: new Date().toISOString() }),
+    organizationEventQuery({ organizationId: input.organizationId, actorId: input.principal.userId, eventType: 'media.placement_changed', entityType: 'business_location', entityId: input.locationId,
+      metadata: { operation: 'arrange', slot: 'gallery', changed_fields: ['media.gallery'] }, afterState: { asset_ids: [...input.to] } }),
+    publicResourceCacheInvalidationQuery(input.organizationId, 'location-photos-arrange'),
+  ], { operation: 'Arrange location photos' })
+  await refreshSocialCardForPlacement(db, { env: input.env, placement: gallery, principal: input.principal })
+}
+
 function buildMembershipGuardQuery(input: {
   organizationId: string
   placement: MediaPlacementKey

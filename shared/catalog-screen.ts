@@ -499,7 +499,7 @@ export function locationsScreenEndpoint(slug: string, leaf: LocationLeaf, params
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'locations', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
-export type ContentLeaf = 'qa' | 'qa-record'
+export type ContentLeaf = 'qa' | 'qa-record' | 'reviews' | 'review' | 'careers' | 'career'
 export function contentScreenEndpoint(slug: string, leaf: ContentLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'content', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }

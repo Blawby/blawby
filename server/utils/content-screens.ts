@@ -1,12 +1,16 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { prepareTenantPages } from '~/server/utils/content/pages'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { getCareerJob, listCareerJobs } from '~/server/domain/career-jobs'
+import { getDashboardContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
+import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { applicationLocale } from '~/server/utils/localization'
-import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ContentLeaf } from '~/shared/catalog-screen'
+import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath } from '~/shared/career-jobs'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
 import type { QaRow } from '~/utils/organization-qa'
 
@@ -15,6 +19,8 @@ const GENERAL = 'general'
 /** The website's written content — questions and answers, reviews, jobs, posts — as lists of rows and one form per record. */
 export async function readContentScreen(event: H3Event, slug: string, leaf: string): Promise<CatalogScreenDocument> {
   if (leaf === 'qa' || leaf === 'qa-record') return readQaScreen(event, slug, leaf)
+  if (leaf === 'reviews' || leaf === 'review') return readReviewsScreen(event, slug, leaf)
+  if (leaf === 'careers' || leaf === 'career') return readCareersScreen(event, slug, leaf)
   throw new HTTPError({ statusCode: 404, message: 'Page not found' })
 }
 
@@ -83,4 +89,109 @@ async function readQaScreen(event: H3Event, slug: string, leaf: ContentLeaf): Pr
     ...(row ? { localization: { organization_id: organization.id, resource_type: 'content_document' as const, resource_id: row.id, resource_label: row.question,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('question'), source: row.question }, { key: 'summary', label: t('answer'), source: row.answer, multiline: true, rows: 4 }] } } : {}) }
+}
+
+type ReviewRow = {
+  id: string; author_name: string; rating: number; title: string | null; content: string | null; private_feedback: string | null
+  status: 'pending' | 'approved' | 'rejected' | 'private'; created_at: string; category_ratings?: Array<{ category: string; rating: number }>
+}
+
+/** What guests wrote about the business: a list, and one record whose only decision is publish or draft. */
+async function readReviewsScreen(event: H3Event, slug: string, leaf: ContentLeaf): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const query = getQuery(event)
+  const locationId = typeof query.location_id === 'string' && query.location_id ? query.location_id : null
+  const plan = prepareOrganizationReviews({ sql: BATCH_VIEWER.organization }, locationId ? { locationId } : {})
+  const { rows, organization } = await readDashboardMemberResources(event, { slug }, plan.queries)
+  if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+  const reviews = plan.read(rows, organization.id) as unknown as ReviewRow[]
+  const base = `/dashboard/${encodeURIComponent(slug)}/website/reviews`
+  const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
+  const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
+  const tone = (status: ReviewRow['status']) => status === 'approved' ? 'success' as const : status === 'pending' ? 'warning' as const : 'neutral' as const
+
+  if (leaf === 'reviews') {
+    return { title: t('reviews'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+      empty_title: t('no_reviews_yet'), empty_illustration: '/images/empty-states/reviews.webp',
+      rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name,
+        summary: [row.title, row.content ?? (row.private_feedback ? t('private_feedback') : t('rating_only'))].filter(Boolean).join(' · '),
+        badge: { label: statusLabel(row.status), tone: tone(row.status) }, value: t('value_1_stars', { value_1: row.rating }),
+        to: `${base}/${encodeURIComponent(row.id)}${tail}`,
+        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'review', { ...(locationId ? { location_id: locationId } : {}), review_id: row.id }) } })) }
+  }
+
+  const id = typeof query.review_id === 'string' ? query.review_id : ''
+  const review = reviews.find(row => row.id === id)
+  if (!review) throw new HTTPError({ statusCode: 404, message: t('review_not_found') })
+  const questions = REVIEW_SUBJECTS.flatMap(subject => [...reviewCategories(locale)[subject]])
+  const categories = (review.category_ratings ?? []).map(rating => {
+    const question = questions.find(entry => entry.key === rating.category)
+    if (!question) throw new Error(`Unknown review category: ${rating.category}`)
+    return `${question.label} ${rating.rating}`
+  })
+  const group = (row: CatalogRow): CatalogRow => ({ ...row, group: 'main' })
+  const publishable = review.status !== 'private'
+  return { title: t('review_from_value_1', { value_1: review.author_name }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
+    lead: t('value_1_stars', { value_1: review.rating }), groups: [{ id: 'main', label: '' }],
+    fields: publishable ? [{ key: 'status', label: t('status'), hint: t('a_published_review_appears_on_your_site_a_draft_review_is_hidden'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
+      choices: [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }, { value: 'rejected', label: t('draft'), description: t('hidden_from_your_site') }] }] : [],
+    ...(publishable ? { save_label: t('save'), commit: { kind: 'submit_request' as const, path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/reviews/${encodeURIComponent(review.id)}`, method: 'PATCH' as const, return_to: `${base}${tail}` } } : {}),
+    rows: [
+      ...(review.title ? [group({ id: 'title', label: review.title })] : []),
+      ...(review.content ? [group({ id: 'content', label: review.content })] : []),
+      ...(categories.length ? [group({ id: 'categories', label: categories.join(' · ') })] : []),
+      ...(review.private_feedback ? [group({ id: 'private', label: t('private_feedback'), summary: review.private_feedback })] : []),
+      ...(publishable ? [] : [group({ id: 'private_note', label: t('the_guest_shared_this_privately_so_it_can_t_be_published') })]),
+    ] }
+}
+
+/** Job listings: a list, and one form per job with publish, close and view rows. */
+async function readCareersScreen(event: H3Event, slug: string, leaf: ContentLeaf): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const { db, organization } = await getDashboardContext(event, { organizationSlug: slug })
+  await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['read'] } })
+  const base = `/dashboard/${encodeURIComponent(slug)}/website/careers`
+  const org = `?${new URLSearchParams({ org: slug })}`
+  const api = '/api/dashboard/career-jobs'
+  const link = (to: string, target: ContentLeaf, extra: Record<string, string> = {}) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, target, extra) } })
+  const statusLabel = (status: string) => t(status === 'published' ? 'published' : status === 'closed' ? 'closed' : 'draft')
+  const employment = Object.fromEntries(CAREER_EMPLOYMENT_TYPES.map(type => [type, t(type)]))
+  const workplace = Object.fromEntries(CAREER_WORKPLACE_TYPES.map(type => [type, t(type)]))
+
+  if (leaf === 'careers') {
+    const jobs = await listCareerJobs(db, organization.id)
+    return { title: t('careers'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+      empty_title: t('no_jobs_yet'), empty_illustration: '/images/empty-states/pages.webp',
+      header_action: { id: 'add', label: t('add_a_job'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'career', { job_id: 'new' }) },
+      rows: jobs.map((job): CatalogRow => ({ id: job.id, group: 'main', label: job.title, summary: `${job.location || workplace[job.workplace_type]} · ${employment[job.employment_type]}`,
+        badge: { label: statusLabel(job.status), tone: job.status === 'published' ? 'success' : 'neutral' }, ...link(`${base}/${encodeURIComponent(job.id)}`, 'career', { job_id: job.id }) })) }
+  }
+
+  const query = getQuery(event)
+  const id = typeof query.job_id === 'string' ? query.job_id : ''
+  const creating = id === 'new'
+  const job = creating ? null : await getCareerJob(db, { organizationId: organization.id, jobId: id })
+  if (!creating && !job) throw new HTTPError({ statusCode: 404, message: 'Job not found' })
+  if (!creating) await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: { settings: ['update'] } })
+  const choices = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }))
+  const status = (next: 'published' | 'closed'): CatalogRow => ({ id: next, label: t(next === 'closed' ? 'close_listing' : job!.status === 'closed' ? 'reopen_listing' : 'publish_listing'),
+    action: { kind: 'request', label: t(next === 'closed' ? 'close_listing' : job!.status === 'closed' ? 'reopen_listing' : 'publish_listing'), return_to: base,
+      requests: [{ path: `${api}/${encodeURIComponent(job!.id)}/status${org}`, method: 'PATCH', body: { updated_at: job!.updated_at, status: next } }] } })
+  return { title: job?.title ?? t('add_a_job'), lead: t('create_a_clear_role_listing_applicants_will_contact_your_team_through_the_existing_inbox'), presentation: dashboardPresentation, back_to: base,
+    fields: [
+      { key: 'job.title', label: t('job_title'), kind: 'text', value: job?.title ?? '', trim: true, max_length: 150 },
+      { key: 'job.slug', label: t('url_slug'), hint: t('your_public_listing_will_be_at_value_1', { value_1: careerJobPath(job?.slug || 'job-title') }), kind: 'text', value: job?.slug ?? '', trim: true, max_length: CAREER_JOB_SLUG_MAX_LENGTH },
+      { key: 'job.summary', label: t('summary'), kind: 'textarea', value: job?.summary ?? '', trim: true, optional: true, empty_as_null: true, max_length: 500 },
+      { key: 'job.location', label: t('location'), kind: 'text', value: job?.location ?? '', trim: true, optional: true, empty_as_null: true, max_length: 200 },
+      { key: 'job.employment_type', label: t('employment_type'), kind: 'select', value: job?.employment_type ?? 'full_time', choices: choices(employment) },
+      { key: 'job.workplace_type', label: t('workplace'), kind: 'select', value: job?.workplace_type ?? 'on_site', choices: choices(workplace) },
+      { key: 'job.description', label: t('job_description'), kind: 'textarea', value: job?.description ?? '', trim: true, max_length: 30000 },
+    ],
+    save_label: creating ? t('save_draft') : t('save_changes'),
+    commit: { kind: 'submit_request', path: creating ? `${api}${org}` : `${api}/${encodeURIComponent(id)}${org}`, method: creating ? 'POST' : 'PATCH', ...(job ? { base: { updated_at: job.updated_at } } : {}), return_to: base },
+    rows: job ? [{ id: 'state', label: t('status'), summary: statusLabel(job.status) },
+      ...(job.slug ? [status(job.status === 'published' ? 'closed' : 'published')] : []),
+      ...(job.status === 'published' ? [{ id: 'view', label: t('view_public_listing'), external_url: `${new URL(event.req.url).origin}${careerJobPath(job.slug)}` }] : [])] : [] }
 }

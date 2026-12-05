@@ -1,12 +1,12 @@
 <template>
-  <DashboardIndexPanel id="career-job-editor" title="Add a job">
-    <CareerJobEditor />
-  </DashboardIndexPanel>
+  <CatalogScreenPage id="career-job-editor" :endpoint="contentScreenEndpoint(slug, 'career', { job_id: 'new' })" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import CareerJobEditor from '~/components/dashboard/CareerJobEditor.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { contentScreenEndpoint } from '~/shared/catalog-screen'
 
 definePageMeta({ layout: 'dashboard' })
-useSeoMeta({ title: 'Add a job | Blawby Dashboard', robots: 'noindex, nofollow' })
+useSeoMeta({ robots: 'noindex, nofollow' })
+const slug = String(useRoute().params.org_slug)
 </script>

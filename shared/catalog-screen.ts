@@ -62,6 +62,10 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('delete_account'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
     confirmation_value: z.literal('DELETE'), cancel_label: z.string(), requires_password: z.boolean(), password_label: z.string(),
     linked_apple: z.boolean(), apple_help: z.object({ label: z.string(), to: z.string().url() }).optional() }),
+  /** One request the business's own operation takes (publish a language, delete a redirect): confirmed if it names a confirmation, then the document is read again. */
+  z.object({ kind: z.literal('request'), label: z.string(),
+    requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PATCH', 'DELETE']), body: z.record(z.string(), z.string()).optional() })).min(1),
+    confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
 ])
 export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
@@ -114,8 +118,8 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order']),
-  choices: z.array(z.object({ value: z.string(), label: z.string(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order', 'palette', 'navigation']),
+  choices: z.array(z.object({ value: z.string(), label: z.string(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
   values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
@@ -123,6 +127,19 @@ const catalogFieldSchema = z.object({
   empty_as_null: z.literal(true).optional(), section: z.literal('details').optional(), placeholder: z.string().optional(), remaining_label: z.string().optional(), display_url: z.string().nullable().optional(),
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
+  /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
+  palette: z.object({
+    roles: z.array(z.object({ role: z.string(), label: z.string(), rule: z.string() })), modes: z.array(z.string()),
+    starters: z.array(z.object({ id: z.string(), label: z.string(), palette: z.record(z.string(), z.record(z.string(), z.string())) })),
+    labels: z.object({ starters: z.string(), starters_hint: z.string(), colors: z.string(), role: z.string(), use_starter: z.string(), color: z.string(), below: z.string(), note: z.string() }),
+    reset: z.object({ label: z.string(), path: z.string() }).optional(),
+  }).optional(),
+  /** A site's navigation: its stored JSON (empty while automatic), the pages a link can name and every word the editor shows. */
+  navigation: z.object({
+    pages: z.array(z.object({ id: z.string(), title: z.string(), path: z.string() })),
+    limits: z.object({ header: z.number(), children: z.number(), columns: z.number(), links: z.number() }),
+    labels: z.record(z.string(), z.string()),
+  }).optional(),
   edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
 export type CatalogField = z.infer<typeof catalogFieldSchema>
@@ -228,6 +245,13 @@ const catalogScreenSchema = z.object({
   notification_control: notificationControlSchema.optional(),
   commit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
+    /** The business settings operation `update_organization_settings` (MCP) shares: each field's key is a dotted path into its body, merged over `base`. */
+    z.object({ kind: z.literal('save_organization_settings'), path: z.string().startsWith('/api/dashboard/settings?org='), method: z.literal('PATCH'),
+      base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(),
+      /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
+      social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
+    /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. */
+    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT']), base: z.record(z.string(), z.unknown()).optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
@@ -236,13 +260,25 @@ const catalogScreenSchema = z.object({
     }),
   ]).optional(),
   media_edit: z.object({
-    organization_id: z.string(), path: z.string().startsWith('/api/editor/organizations/'),
-    placement: z.object({ owner_type: z.enum(['collection', 'product']), owner_id: z.string(), slot: z.literal('image') }),
+    organization_id: z.string(), path: z.string().startsWith('/api/'),
+    /** A catalog or product image, set through its placement; absent for an image of the website settings. */
+    placement: z.object({ owner_type: z.enum(['collection', 'product']), owner_id: z.string(), slot: z.literal('image') }).optional(),
+    /** The website settings slot this image fills, saved through the one settings operation. */
+    settings_slot: z.enum(['favicon', 'social_share', 'announcement']).optional(),
     asset_id: z.string().nullable(), preview_url: z.string().nullable(), preview_alt: z.string(), title: z.string(), upload_label: z.string().optional(), remove_label: z.string().optional(),
   }).optional(),
+  /** The logo and the logo for dark backgrounds: each is a picked image with a shape and a focus point, saved through the one settings operation. */
+  logo_edit: z.object({
+    organization_id: z.string(), path: z.string().startsWith('/api/dashboard/settings?org='),
+    logos: z.array(z.object({ slot: z.enum(['logo', 'logo_dark']), title: z.string(), hint: z.string(), picker_title: z.string(), asset_id: z.string().nullable(), preview_url: z.string().nullable(),
+      presentation: z.object({ shape: z.enum(['original', 'square', 'circle']), focus: z.object({ x: z.number(), y: z.number() }) }) })),
+    labels: z.record(z.string(), z.string()),
+  }).optional(),
   localization: z.object({
-    organization_id: z.string(), resource_type: z.enum(['collection', 'product']), resource_id: z.string(), resource_label: z.string(),
-    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.string().nullable() })), settings_path: z.string(),
+    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization']), resource_id: z.string(), resource_label: z.string(),
+    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.string().nullable(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
+    /** Opened by a row of the list this document shows rather than by a button of its own. */
+    row_trigger: z.boolean().optional(),
   }).optional(),
   allow_unchanged: z.boolean().optional(),
   empty_group: z.string().optional(), empty_title: z.string().optional(), empty_illustration: z.string().optional(),
@@ -304,4 +340,9 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
   return [...sections.map(pattern), ...(includesProductEditor ? products.map(path => ({
     ...pattern(path), excluded_values: { product_id: CATALOG_NON_PRODUCT_SEGMENTS }, excluded_query_values: { kind: ['stay'] },
   })) : [])]
+}
+
+/** A website settings screen: the list or leaf under Website, read as a catalog document. */
+export function websiteScreenEndpoint(slug: string, screen: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'website', screen })
 }

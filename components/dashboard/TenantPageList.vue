@@ -19,7 +19,7 @@
     </button>
 
     <!-- Empty State -->
-    <DashboardEmptyState v-if="!listItems.length && editor.status.value === 'success' && !editor.editorError.value" illustration="/images/empty-states/pages.webp" :title="$t('cms.no_pages_yet')" :description="$t('cms.create_your_first_page_to_start_customizing_your_storefront')">
+    <DashboardEmptyState v-if="data && !listItems.length" illustration="/images/empty-states/pages.webp" :title="$t('cms.no_pages_yet')" :description="$t('cms.create_your_first_page_to_start_customizing_your_storefront')">
       <template #actions><UButton icon="i-lucide-plus" color="neutral" :label="$t('cms.add_a_page')" :to="`${level.path.value}/new`" /></template>
     </DashboardEmptyState>
 
@@ -76,10 +76,8 @@
 import { computed, ref } from 'vue'
 import { tenantPageRows, websiteSettingsKey, type PageTask, type TenantPageListRow } from '~/composables/useTenantPageDraft'
 import PageTasksModal from '~/components/dashboard/PageTasksModal.vue'
-import { organizationSettingsEditorKey } from '~/lib/components/workspace/settings/OrganizationSettingsPage.vue'
 
 const level = useRouteLevel()
-const editor = inject(organizationSettingsEditorKey)!
 
 const tasksModalOpen = ref(false)
 const dismissedTaskIds = ref<Set<string>>(new Set())

@@ -47,9 +47,9 @@ test('Android lists the agency workspace from its first release', async ({ reque
 /** Publishes the website from its status card, as an owner does, and reads the status back. */
 async function publishWebsite(page: Page, slug: string) {
   await page.goto(`/dashboard/${slug}/website`)
-  await page.getByTestId('website-status-banner').click()
-  await page.getByTestId('confirm-status-toggle').click()
-  await expect(page.getByTestId('website-status-banner')).toContainText('Published')
+  await page.getByTestId('catalog-website-status-banner').click()
+  await page.getByTestId('catalog-confirm').click()
+  await expect(page.getByTestId('catalog-website-status-banner')).toContainText('Published')
 }
 
 test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }) => {

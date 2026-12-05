@@ -35,8 +35,6 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
   return (/^\/api\/editor\/organizations\/[^/]+\/(?:locations\/[^/]+\/)?products\/[^/]+(?:\/availability)?$/.test(resource) && Boolean(dashboardProductId(panel)))
     || ((/^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(resource) && query.view === 'assignment' || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(resource)) && Boolean(dashboardProductId(panel)))
     || (resource === '/api/dashboard/locations' && (/^\/dashboard\/[^/]+\/locations(?:\/|$)/.test(path) && query.status !== 'all' || rendersProductCreation(panel, params)))
-    || (/^\/api\/organizations\/[^/]+\/domains$/.test(resource) && /\/website\/preferences\/domains\/?$/.test(path))
-    || (/^\/api\/editor\/organizations\/[^/]+\/locales$/.test(resource) && /\/website\/preferences\/localization\/?$/.test(path))
     || (/^\/api\/dashboard\/stay-homes\/[^/]+$/.test(resource) && rendersProductArrival(panel, params))
     || (/^\/api\/organizations\/[^/]+\/billing\/homes$/.test(resource) && /^\/dashboard\/[^/]+\/products\/[^/]+\/publication(?:\/|$)/.test(path))
     || resource === '/api/dashboard/agenda' || resource === '/api/dashboard/bookings/calendar'
@@ -167,24 +165,10 @@ export default defineHandler(event => {
               if (resource !== `/api/organizations/${organization.id}/billing/homes` || quote?.organization_id !== organization.id || quote.adding !== parseHomesAdding(query.adding)) throw new HTTPError({ statusCode: 404, message: 'Home cost was not read for this document' })
               return await timeRequestPhase(event, 'stripe_quote', () => quote.read())
             }
-            if (/^\/api\/organizations\/[^/]+\/domains$/.test(resource)) {
-              const { env, db, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
-              await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-              const domains = event.context.dashboardDomains as { organization_id: string; resource: unknown } | undefined
-              if (resource !== `/api/organizations/${organization.id}/domains` || domains?.organization_id !== organization.id) throw new HTTPError({ statusCode: 404, message: 'Domains were not read for this document' })
-              return domains.resource
-            }
             if (resource.startsWith('/api/editor/') || /^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(resource)
               || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(resource)) {
-              const { env, db, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
+              const { organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
               const prefix = `/api/editor/organizations/${organization.id}/`
-              if (resource === `${prefix}locales` && query.view === 'progress') {
-                await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-                const locales = event.context.dashboardLocales as { organization_id: string; resource: unknown } | undefined
-                if (locales?.organization_id !== organization.id) throw new HTTPError({ statusCode: 404, message: 'Languages were not read for this document' })
-                return locales.resource
-              }
-
               const location = event.context.dashboardLocation as { organization_id: string; resource: { location: { location: { id: string } }; gallery?: unknown } } | undefined
               if (resource === `${prefix}media` && location?.organization_id === organization.id && query.owner_type === 'business_location'
                 && query.owner_id === location.resource.location.location.id && query.slot === 'gallery' && query.limit === '100' && location.resource.gallery) return location.resource.gallery

@@ -1,8 +1,6 @@
 import { prepareStayHomeSetup } from '~/server/utils/stay-home-setup-draft'
 import { prepareHomesQuote } from '~/server/utils/billing'
 import { prepareStayHomeDocument } from '~/server/domain/stays'
-import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
-import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
 import { prepareDashboardLocationOverview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { PUBLIC_CACHE_REVISION_SQL, cachedHtml, publicCacheRevision } from '~/server/utils/edge-cache'
 // Tenant resolution middleware: every host, Blawby's own included, resolves
@@ -417,8 +415,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const websiteDocument = rendersWebsiteDocument(panel, query)
   const website = websiteDocument && needsWebsiteSettings(panel) ? prepareWebsiteSettings(managedOrg, env) : null
   const newsletter = /^\/website\/newsletter\/?$/.test(panel) ? prepareNewsletterDashboard(managedOrg, env, event) : null
-  const locales = panel === '/website/preferences/localization' ? prepareOrganizationLanguageSettings(managedOrg, true) : null
-  const domains = panel === '/website/preferences/domains' ? prepareOrganizationDomains(managedOrg) : null
   const websitePanel = websiteDocument ? panel.split('/')[2] : undefined
   const websiteList = prepareWebsitePanel(websitePanel === 'posts' ? { sql: BATCH_VIEWER.organization } : managedOrg, websitePanel, query, websiteQuestion(panel))
   const variantId = websitePageVariant(panel)
@@ -500,8 +496,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(article?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(categories ? [withViewer(membership, categories)] : []),
-    ...(locales?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(domains?.queries.map(query => withViewer(membership, query)) ?? []),
     ...[...(post?.queries ?? []), ...(postLocations?.queries ?? []), ...(postConnections?.queries ?? [])].map(query => withViewer(membership, query)),
   ]
   return { queries, present }
@@ -528,8 +522,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))
     }
     if (catalog) prepareCatalogDocumentContext(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
-    if (locales && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardLocales = { organization_id: organization.id, resource: locales.read(panelRows.slice(website?.queries.length ?? 0), organization.id, organization.slug) }
-    if (domains && (viewer as { organization_wide: number }).organization_wide === 1) event.context.dashboardDomains = { organization_id: organization.id, resource: await organizationDomainsDashboardPayload(domains.read(panelRows.slice(website?.queries.length ?? 0)), organization, env, access.effective_plan) }
     if (locationList) event.context.dashboardLocations = { organization_id: organization.id, include_inactive: productCreation || menuDocument, locations: locationList.read(panelRows.slice(catalog?.queries.length ?? 0, (catalog?.queries.length ?? 0) + locationList.queries.length), organization.id).locations }
     if (location) event.context.dashboardLocation = { organization_id: organization.id, resource: location.read(panelRows.slice(locationList?.queries.length ?? 0), organization) }
     if (product && productId) {

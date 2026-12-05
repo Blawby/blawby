@@ -64,3 +64,6 @@ export function currencyForCountry(country: string | null | undefined): Currency
   if (typeof country !== 'string') return null
   return COUNTRY_CURRENCIES[country.trim().toUpperCase()] ?? null
 }
+
+/** The currencies the settings screen offers, the ones every payout market lists. */
+export const SETTINGS_CURRENCIES: readonly CurrencyCode[] = ['USD', 'AUD', 'BRL', 'BGN', 'CAD', 'CLP', 'CNY', 'COP', 'CRC', 'CZK', 'DKK', 'EGP', 'AED', 'EUR', 'GHS', 'HKD', 'HUF', 'INR', 'IDR', 'ILS', 'JPY', 'KZT', 'KES', 'MYR', 'MXN', 'MAD', 'TWD', 'NZD', 'NOK', 'PEN', 'PHP', 'PLN', 'GBP', 'QAR', 'RON', 'SAR', 'SGD', 'ZAR', 'KRW', 'SEK', 'CHF', 'THB', 'TRY', 'UGX', 'UAH', 'UYU', 'VND']

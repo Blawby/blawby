@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
@@ -7,7 +7,9 @@ import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
 import { stayCancellationPolicies, stayCheckInMethods, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
-import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS } from '~/shared/product-details'
+import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
+import { stayCheckInWindow } from '~/shared/stay-arrival'
+import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -56,7 +58,7 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
 }
 
-const PRODUCT_SCREENS = new Set(['internal-name', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
+const PRODUCT_SCREENS = new Set(['internal-name', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
 /** The leaves that save the stay's own fields or details through the one product operation. */
 async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
@@ -77,7 +79,38 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
     ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...extra })
   const policyChoices = (policies: Record<string, { label: string; terms: readonly string[] }>) => Object.entries(policies).map(([value, policy]) => ({ value, label: policy.label, description: policy.terms.join('\n') }))
   const policyLabel = (policies: Record<string, { label: string }>, value: string | null) => value ? policies[value]?.label ?? '' : t('not_set')
+  const link = (id: string, label: string, summary: string, to: string): CatalogRow =>
+    ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
   switch (screen) {
+    case 'security-deposit': {
+      const currency = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization.default_currency
+      if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
+      const digits = currencyFractionDigits(currency)
+      const major = stay.deposit_minor === null || stay.deposit_minor === undefined ? '' : (stay.deposit_minor / 10 ** digits).toFixed(digits)
+      return form(t('security_deposit'), base, [{ key: 'stay.deposit_minor', label: platformText(locale, 'cms.amount_value_1', { value_1: currency }), kind: 'money', value: major, optional: true, minor_digits: digits, hint: t('leave_empty_for_none') }], {},
+        { lead: t('the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part') })
+    }
+    case 'arrival-time': case 'house-rules/arrival-time':
+      return form(t('check_in_checkout'), screen === 'arrival-time' ? base : `${base}/house-rules`, [
+        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' },
+        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' },
+        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' }])
+    case 'house-rules': {
+      const rules = Object.entries(stayHouseRuleToggles(locale))
+      const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
+      const fields: CatalogField[] = rules.flatMap(([key, rule]): CatalogField[] => {
+        const quiet: Record<string, null> = key === 'quiet_hours' ? { quiet_hours_start: null, quiet_hours_end: null } : {}
+        return [{ key: `details.${key}`, label: rule.name, kind: 'radio', value: state(product.details[key as keyof typeof product.details]), choices: [
+          { value: 'yes', label: t('yes'), body: { [key]: true } }, { value: 'no', label: t('no'), body: { [key]: false, ...quiet } }, { value: 'unset', label: t('not_set'), body: { [key]: null, ...quiet } }] },
+        ...key === 'quiet_hours' ? ['quiet_hours_start', 'quiet_hours_end'].map((time): CatalogField => ({ key: `details.${time}`, label: time === 'quiet_hours_start' ? t('start_time') : t('end_time'), kind: 'select',
+          value: typeof product.details[time as 'quiet_hours_start'] === 'string' ? String(product.details[time as 'quiet_hours_start']) : '', visible_when: [{ field: 'details.quiet_hours', values: ['yes'] }],
+          choices: STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: value })) })) : []]
+      })
+      fields.push(number('stay.max_guests', t('number_of_guests'), stay.max_guests, 1, 99))
+      return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { rows: [
+        link('arrival-time', t('check_in_checkout'), `${stayCheckInWindow(stay.check_in_time, stay.check_in_end_time)} · ${stay.check_out_time ?? t('checkout_time_not_set')}`, `${base}/house-rules/arrival-time`),
+        link('additional-rules', t('additional_rules'), typeof product.details.house_rules === 'string' ? product.details.house_rules : t('add_details'), `${base}/house-rules/additional-rules`)] })
+    }
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240 }], {}, { lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
     case 'availability':

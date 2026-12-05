@@ -46,6 +46,13 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 
 
 const HEX = /^#[0-9a-f]{6}$/i
+/** A typed major amount as whole minor units, or null when it is not a positive amount with at most `digits` decimals. */
+function minorAmount(text: string, digits: number): number | null {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text)
+  if (!match || (match[2]?.length ?? 0) > digits) return null
+  const minor = Number(match[1] + (match[2] ?? '').padEnd(digits, '0'))
+  return Number.isSafeInteger(minor) && minor > 0 ? minor : null
+}
 // The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
 const ROLE_PAIRS: Record<string, string[]> = {
   text: ['text on ground', 'text on surface'], muted: ['secondary text on ground', 'secondary text on surface'],
@@ -143,6 +150,8 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     if (field.kind === 'palette') { try { const value = JSON.parse(text) as Record<string, Record<string, string>>; return field.palette!.modes.every(mode => field.palette!.roles.every(entry => HEX.test(value[mode]?.[entry.role] ?? ''))) } catch { return false } }
     if (field.kind === 'navigation') return navigationValid(text)
     if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (field.min === undefined || Number(text) >= field.min) && (field.max === undefined || Number(text) <= field.max)
+    if (field.kind === 'time') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || /^([01]\d|2[0-3]):[0-5]\d$/.test(text.trim())
+    if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })
   const reset = () => { setBaseline(doc); setDraft(initial(doc)); setLists(initialLists(doc)); setFailure('') }
@@ -180,7 +189,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         if (field.kind === 'palette') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
-        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : !value && field.empty_as_null ? null : value }
+        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value ? minorAmount(value, field.minor_digits ?? 2) : null) : !value && field.empty_as_null ? null : value }
       })
       if (commit.kind === 'submit_request') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
@@ -263,7 +272,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
             <Text style={{ color: ink.text }}>{choice.label}</Text>{choice.description ? <Text style={{ color: ink.secondary }}>{choice.description}</Text> : null}</Pressable>)}
         </View>
           : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
+            inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' || field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => setDraft(current => ({ ...current, [field.key]: next }))} style={input} />}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

@@ -1,9 +1,10 @@
 <template>
-  <ProductArrivalTimeEditor />
+  <CatalogScreenPage id="product-arrival-time" :endpoint="screen.endpoint" @saved="screen.saved()" />
 </template>
 
 <script setup lang="ts">
-import ProductArrivalTimeEditor from '~/components/dashboard/ProductArrivalTimeEditor.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 
 definePageMeta({ layout: 'dashboard' })
+const screen = useListingScreen('house-rules/arrival-time')
 </script>

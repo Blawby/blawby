@@ -393,7 +393,7 @@ test('Today resumes the activated restaurant menu without borrowing another busi
   expect((await guide.json()).step).toMatchObject({ id: 'section', title: 'What should your first menu section be called?' })
   const screen = await request.get('/api/dashboard/catalog', { params: { org: created.organization_slug, document: 'true', view: 'offering_setup', location_id: created.location_id } })
   expect(screen.status(), await screen.text()).toBe(200)
-  expect((await screen.json()).document).toMatchObject({ title: 'What should your first menu section be called?', fields: [expect.objectContaining({ key: 'values.name' })],
+  expect((await screen.json()).document).toMatchObject({ title: 'What should your first menu section be called?', fields: [expect.objectContaining({ key: 'values.section' })],
     commit: { kind: 'submit_request', method: 'POST', return_key: 'to', base: { action: 'next', step: 'section' } } })
 
   const established = seededTenant('restaurant')

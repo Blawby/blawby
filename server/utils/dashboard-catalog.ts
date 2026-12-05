@@ -124,6 +124,10 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   const result = await readDashboardCatalog(event, organizationSlug, preloaded, query)
   const document = (result as { document?: CatalogScreenDocument }).document
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
+  if (document) {
+    const locale = applicationLocale(event)
+    document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
+  }
   if (document?.localization && slug) Object.assign(document.localization, { labels: translationLabels(applicationLocale(event)), endpoint: `/api/dashboard/localization?org=${encodeURIComponent(slug)}` })
   return result
 }

@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { LibraryButton } from './MediaLibrary'
 
 type Edit = NonNullable<CatalogScreenDocument['logo_edit']>
 type Draft = Edit['logos'][number]
@@ -65,6 +66,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
       {logo.preview_url ? <Image source={{ uri: logo.preview_url }} accessibilityLabel={logo.title} resizeMode="contain" style={{ width: 160, height: 80, alignSelf: 'flex-start' }} /> : null}
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         {button(logo.asset_id ? labels.replace ?? logo.picker_title : logo.picker_title, () => void choose(logo))}
+        <LibraryButton host={host} uploadPath={edit.upload.path} accept="image" disabled={busy} ink={ink} pick={choice => change(logo.slot, current => ({ ...current, asset_id: choice.asset_id, preview_url: choice.url }))} />
         {logo.asset_id ? button(labels.remove_photo ?? '', () => change(logo.slot, current => ({ ...current, asset_id: null, preview_url: null }))) : null}
       </View>
       {logo.preview_url ? <>

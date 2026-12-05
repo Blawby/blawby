@@ -13,6 +13,7 @@ import { AirbnbSync } from './AirbnbSync'
 import { PlaceSearch } from './PlaceSearch'
 import { LogoEditor } from './LogoEditor'
 import { Localization } from './Localization'
+import { MediaLibraryLabels } from './MediaLibrary'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, Filters, Toolbar } from './Chrome'
@@ -232,8 +233,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
       : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
-  </View></LinkOrigin.Provider>
+  </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

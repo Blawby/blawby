@@ -406,6 +406,8 @@ const catalogScreenSchema = z.object({
     /** The editor's words, set once for every translatable record. */
     labels: z.record(z.string(), z.string()).optional(), endpoint: z.string().optional(),
   }).optional(),
+  /** The words of choosing a photo already in the library, shared by every photo field of the screen. */
+  media_library: z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() }).optional(),
   allow_unchanged: z.boolean().optional(),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: catalogScreenActionSchema.optional(),

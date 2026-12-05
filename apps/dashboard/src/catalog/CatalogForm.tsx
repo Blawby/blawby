@@ -9,6 +9,7 @@ import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 import { PhotosControl } from './Photos'
+import { LibraryButton } from './MediaLibrary'
 import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
@@ -102,6 +103,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
     {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
     <View style={{ flexDirection: 'row', gap: 8 }}>
       {button(value ? upload.replace_label : upload.choose_label, () => { void choose() })}
+      <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} disabled={disabled || busy} ink={ink} pick={choice => { setValue(choice.asset_id); setShown({ url: choice.url, name: null }) }} />
       {value && field.optional ? button(upload.remove_label, () => { setValue(''); setShown({ url: null, name: null }) }) : null}
     </View>
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

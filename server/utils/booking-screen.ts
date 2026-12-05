@@ -14,7 +14,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-const BOOKING_CONCERNS = ['enabled', 'duration', 'seatings', 'capacity', 'notice', 'confirmation', 'assignment', 'payment', 'party', 'guest-terms', 'location'] as const
+const BOOKING_CONCERNS = ['duration', 'seatings', 'capacity', 'notice', 'confirmation', 'assignment', 'payment', 'party', 'guest-terms', 'location'] as const
 
 /** An offering's booking settings: the index and one leaf per concern, saved through the one booking operation. */
 export async function readBookingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
@@ -30,7 +30,7 @@ export async function readBookingScreen(event: H3Event, slug: string, productId:
   const config = product.booking
   const legal = product.kind === 'service'
   const table = product.kind === 'table'
-  if (concern && concern !== 'enabled' && !config) throw new HTTPError({ statusCode: 404, message: 'Booking settings not found' })
+  if (concern && !config) throw new HTTPError({ statusCode: 404, message: 'Booking settings not found' })
   const copy = getVerticalCopy(legal ? 'service' : 'experience', locale)
   const occurrence = legal ? 'consultation' : 'session'
   const currency = organization.default_currency
@@ -75,8 +75,8 @@ export async function readBookingScreen(event: H3Event, slug: string, productId:
       commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}/availability`, method: 'PUT',
         base: { location_id: locationId, weekday: day[1] }, return_to: `${index}/schedule?location_id=${encodeURIComponent(locationId)}` } }
   }
-  if (concern === 'enabled') {
-    if (config) throw new HTTPError({ statusCode: 404, message: 'Booking settings not found' })
+  if (!concern && !config) {
+    // Nothing is set up yet: the index is the form that sets it up.
     return form(legal ? t('consultation_calendar') : t('booking_calendar'), [
       radio('assigned_member_id', copy.assigneeLabel, '', memberChoices),
       ...(legal ? [] : [radio('scheduling_mode', t('book_the_value_1_s_working_hours', { value_1: copy.assigneeNoun }), 'business', [
@@ -145,8 +145,7 @@ export async function readBookingScreen(event: H3Event, slug: string, productId:
   const row = (id: string, label: string, summary: string): CatalogRow =>
     ({ id, label, summary, to: `${index}/${id}`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, `booking/${id}`) } })
   const items: CatalogRow[] = []
-  if (!config) items.push(row('enabled', legal ? t('consultation_calendar') : t('booking_calendar'), t('not_set')))
-  else {
+  if (config) {
     const money = (minor: number) => formatMinorAmount(minor, currency)
     items.push(
       table ? row('seatings', t('seatings'), `${config.duration_minutes} · ${config.seating_interval_minutes}`) : row('duration', t('duration'), config.duration_minutes ? String(config.duration_minutes) : t('not_set')),

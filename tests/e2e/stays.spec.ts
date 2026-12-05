@@ -179,7 +179,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await waitForNuxtHydration(page)
   const nightlyPrice = page.locator('#dashboard-panel-product-price')
   await nightlyPrice.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
-  const priceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/editor/organizations/${organizationId}/products/${productId}`)
+  const priceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/dashboard/stay-homes/${productId}`)
   await nightlyPrice.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await priceSaved).status()).toBe(200)
   await expect(page).toHaveURL(url => url.pathname.endsWith(`/products/${productId}`))

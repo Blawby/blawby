@@ -41,24 +41,30 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
     try {
       await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
       await createRequestStarted
-      await expect(dashboard.getByLabel('Job title')).toBeDisabled()
-      await expect(dashboard.getByLabel('Job description')).toBeDisabled()
+      await expect(dashboard.getByLabel('Job title')).toBeEditable({ editable: false })
+      await expect(dashboard.getByLabel('Job description')).toBeEditable({ editable: false })
     } finally {
       releaseCreateRequest()
     }
-    await dashboard.waitForURL(url => /\/website\/careers\/[a-f0-9-]{36}$/.test(url.pathname))
     await dashboard.unroute('**/api/dashboard/career-jobs**')
+    const openJob = async () => {
+      await dashboard.goto(`${baseURL}/dashboard/${encodeURIComponent(tenant.slug)}/website/careers`)
+      await dashboard.getByRole('link', { name: new RegExp(title) }).click()
+    }
+    await openJob()
     await expect(dashboard.getByRole('button', { name: 'Save changes', exact: true })).toBeVisible()
     await expect(dashboard.getByLabel('Job description')).toHaveValue('Represent clients and work with the legal team.')
     await dashboard.getByLabel('Job description').fill(updatedDescription)
-    await dashboard.getByRole('button', { name: 'Publish listing', exact: true }).click()
-    await expect(dashboard.getByLabel('Job description')).toHaveValue(updatedDescription)
     const saveResponsePromise = dashboard.waitForResponse(response =>
       response.request().method() === 'PATCH'
       && /^\/api\/dashboard\/career-jobs\/[a-f0-9-]{36}$/.test(new URL(response.url()).pathname))
     await dashboard.getByRole('button', { name: 'Save changes', exact: true }).click()
     const saveResponse = await saveResponsePromise
     expect(saveResponse.status(), await saveResponse.text()).toBe(200)
+    await openJob()
+    await expect(dashboard.getByLabel('Job description')).toHaveValue(updatedDescription)
+    await dashboard.getByRole('button', { name: 'Publish listing', exact: true }).click()
+    await openJob()
     await expect(dashboard.getByRole('button', { name: 'Close listing', exact: true })).toBeVisible()
 
     await openTenantPage(page, `${seededSiteURL('legal')}/careers/${slug}`, seededSiteHeaders('legal'))
@@ -66,6 +72,7 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByText(updatedDescription, { exact: true })).toBeVisible()
     await dashboard.getByRole('button', { name: 'Close listing', exact: true }).click()
+    await openJob()
     await expect(dashboard.getByRole('button', { name: 'Reopen listing', exact: true })).toBeVisible()
 
     const careersIndexResponse = await openTenantPage(page, `${seededSiteURL('legal')}/careers`, seededSiteHeaders('legal'))

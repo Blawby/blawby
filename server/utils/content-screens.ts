@@ -1,6 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { prepareTenantPages } from '~/server/utils/content/pages'
+import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { getCareerJob, listCareerJobs } from '~/server/domain/career-jobs'
 import { getDashboardContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
@@ -9,9 +10,11 @@ import { applicationLocale } from '~/server/utils/localization'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ContentLeaf } from '~/shared/catalog-screen'
 import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath } from '~/shared/career-jobs'
+import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
+import { formatCalendarDate } from '~/utils/timezone'
 import type { QaRow } from '~/utils/organization-qa'
 
 const GENERAL = 'general'
@@ -21,6 +24,7 @@ export async function readContentScreen(event: H3Event, slug: string, leaf: stri
   if (leaf === 'qa' || leaf === 'qa-record') return readQaScreen(event, slug, leaf)
   if (leaf === 'reviews' || leaf === 'review') return readReviewsScreen(event, slug, leaf)
   if (leaf === 'careers' || leaf === 'career') return readCareersScreen(event, slug, leaf)
+  if (leaf === 'categories' || leaf === 'category') return readCategoriesScreen(event, slug, leaf)
   throw new HTTPError({ statusCode: 404, message: 'Page not found' })
 }
 
@@ -194,4 +198,72 @@ async function readCareersScreen(event: H3Event, slug: string, leaf: ContentLeaf
     rows: job ? [{ id: 'state', label: t('status'), summary: statusLabel(job.status) },
       ...(job.slug ? [status(job.status === 'published' ? 'closed' : 'published')] : []),
       ...(job.status === 'published' ? [{ id: 'view', label: t('view_public_listing'), external_url: `${new URL(event.req.url).origin}${careerJobPath(job.slug)}` }] : [])] : [] }
+}
+
+/** A collection's categories: its tree in the owner's order, and one form per category with move and remove rows. */
+async function readCategoriesScreen(event: H3Event, slug: string, leaf: ContentLeaf): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const query = getQuery(event)
+  if (query.collection !== undefined && !isArticleCollection(query.collection)) throw new HTTPError({ statusCode: 400, message: t('choose_an_article_collection') })
+  const categoryId = typeof query.category_id === 'string' ? query.category_id : ''
+  const selected = leaf === 'category' && categoryId
+    ? { sql: `(SELECT collection FROM article_categories WHERE organization_id = ${BATCH_VIEWER.organization} AND id = ?)`, params: [categoryId] }
+    : (query.collection ?? 'blog') as ArticleCollection
+  const plan = articleCategoriesQuery({ sql: BATCH_VIEWER.organization }, selected)
+  const { rows, organization } = await readDashboardMemberResources(event, { slug }, [plan])
+  if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+  const categories = readArticleCategories(rows[0]!.results)
+  const collection: ArticleCollection = categories[0]?.collection ?? (isArticleCollection(query.collection) ? query.collection : 'blog')
+  const base = `/dashboard/${encodeURIComponent(slug)}/website/blog/categories`
+  const tail = `?${new URLSearchParams({ collection })}`
+  const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog/categories`
+  const link = (to: string, target: ContentLeaf, extra: Record<string, string> = {}) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, target, { collection, ...extra }) } })
+
+  if (leaf === 'categories') {
+    const depth = (id: string | null): number => id ? 1 + depth(categories.find(row => row.id === id)?.parent_id ?? null) : 0
+    const filters = slug === 'platform' ? ARTICLE_COLLECTION_SLUGS.map(value => ({ value, label: ARTICLE_COLLECTIONS[value].label, to: `${base}?${new URLSearchParams({ collection: value })}`,
+      document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'categories', { collection: value }) } })) : []
+    return { title: t('categories'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+      ...(filters.length ? { filters, filter_label: t('collection'), active_filter: collection } : {}),
+      empty_title: t('no_categories_yet'), empty_illustration: '/images/empty-states/collections.webp',
+      header_action: { id: 'add', label: t('add_a_category'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'category', { category_id: 'new' }) },
+      rows: categories.map((row): CatalogRow => ({ id: row.id, group: 'main', label: `${'\u2003'.repeat(depth(row.parent_id))}${row.name}`,
+        ...(row.updated_at ? { summary: t('updated_value_1', { value_1: formatCalendarDate(row.updated_at, locale, { month: 'short', day: 'numeric', year: 'numeric' }) }) } : {}),
+        ...link(`${base}/${encodeURIComponent(row.id)}${tail}`, 'category', { category_id: row.id }) })) }
+  }
+
+  const creating = categoryId === 'new'
+  const category = creating ? null : categories.find(row => row.id === categoryId) ?? null
+  if (!creating && !category) throw new HTTPError({ statusCode: 404, message: t('category_not_found') })
+  const list = `${base}${tail}`
+  const siblings = category ? categories.filter(row => row.parent_id === category.parent_id) : []
+  const at = category ? siblings.findIndex(row => row.id === category.id) : -1
+  const move = (direction: -1 | 1): CatalogRow[] => {
+    if (!category || !siblings[at + direction]) return []
+    const ids = siblings.map(row => row.id)
+    ;[ids[at], ids[at + direction]] = [ids[at + direction]!, ids[at]!]
+    return [{ id: direction < 0 ? 'up' : 'down', label: t(direction < 0 ? 'move_up' : 'move_down'), action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), return_to: list,
+      requests: [{ path: `${api}/order`, method: 'PUT', body: { collection, parent_id: category.parent_id, category_ids: ids } }] } }]
+  }
+  // Under another category of the collection, or at the top; never under itself or anything beneath it.
+  const excluded = new Set<string>(category ? [category.id] : [])
+  for (let grew = true; grew;) {
+    grew = false
+    for (const row of categories) if (row.parent_id && excluded.has(row.parent_id) && !excluded.has(row.id)) { excluded.add(row.id); grew = true }
+  }
+  return { title: category?.name ?? t('new_category'), presentation: dashboardPresentation, back_to: list,
+    fields: creating ? [{ key: 'name', label: t('name'), kind: 'text', value: '', trim: true }] : [
+      { key: 'name', label: t('name'), kind: 'text', value: category!.name, trim: true },
+      { key: 'description', label: t('description'), kind: 'textarea', value: category!.description ?? '', trim: true, optional: true, empty_as_null: true },
+      { key: 'parent_id', label: t('parent'), kind: 'select', value: category!.parent_id ?? '', empty_as_null: true,
+        choices: [{ value: '', label: t('top_level') }, ...categories.filter(row => !excluded.has(row.id)).map(row => ({ value: row.id, label: row.name }))] },
+    ],
+    save_label: creating ? t('create') : t('save'),
+    commit: { kind: 'submit_request', path: creating ? api : `${api}/${encodeURIComponent(categoryId)}`, method: creating ? 'POST' : 'PATCH', ...(creating ? { base: { collection } } : {}), return_to: list },
+    rows: category ? [...move(-1), ...move(1), { id: 'remove', label: t('remove_category'), action: { kind: 'request' as const, label: t('remove_category'), return_to: list,
+      requests: [{ path: `${api}/${encodeURIComponent(categoryId)}`, method: 'DELETE' as const }] } }] : [],
+    ...(category ? { localization: { organization_id: organization.id, resource_type: 'article_category' as const, resource_id: category.id, resource_label: category.name,
+      settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
+      fields: [{ key: 'name', label: t('name'), source: category.name }, { key: 'description', label: t('description'), source: category.description, multiline: true }] } } : {}) }
 }

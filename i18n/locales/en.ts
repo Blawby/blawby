@@ -4769,6 +4769,7 @@ export default {
     "add_new": "Add new",
     "no_matching_rooms_or_spaces": "No matching rooms or spaces.",
     "loading_map": "Loading map",
+    "remove_category": "Remove category",
     "add_a_job": "Add a job",
     "edit_job": "Edit job",
     "no_jobs_yet": "No jobs yet",

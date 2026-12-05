@@ -108,6 +108,8 @@ export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
 
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.string().optional(),
+  /** The label is a section heading of the screen (level 2), not a row that opens something. */
+  heading: z.literal(true).optional(),
   search_text: z.string().optional(), lines: z.array(z.string()).optional(), value: z.string().optional(), value_detail: z.string().optional(),
   eyebrow: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
   optional_detail: z.boolean().optional(), image: z.string().nullable().optional(), image_fit: z.enum(['contain', 'cover']).optional(),

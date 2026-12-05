@@ -393,7 +393,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
             {field.map_preview.previews[draft[field.key] ?? ''] ? <Text style={{ color: ink.secondary }}>{field.map_preview.previews[draft[field.key]!]!.caption}</Text> : null}
           </View> : null}
         </View>
-          : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
+          : <TextInput accessibilityLabel={field.label} role={field.kind === 'number' ? 'spinbutton' : undefined} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' || field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} style={input} />}
     </View>)}

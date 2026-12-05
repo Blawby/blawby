@@ -69,12 +69,14 @@ export async function readAccountBookingScreen(event: H3Event, user: SessionUser
     add({ id: 'agreement', group: 'agreement', label: agreement.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text', value: agreementStatusLine(agreement, locale), external_url: agreement.signed_url ?? agreement.url })
     if (agreement.can_sign) add({ id: 'sign', group: 'agreement', label: t('sign'), icon: 'i-lucide-pen-line', to: `${base}/agreement/sign` })
   }
-  const labels: Record<string, string> = { changes: '', when: '', actions: '', details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', payments: t('payment_info'), support: t('get_support_anytime') }
+  const labels: Record<string, string> = { changes: '', when: '', actions: '', details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t('get_support_anytime') }
   const finish = (gallery: string[], itinerary: CatalogItinerary | null): CatalogScreenDocument => {
     if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
     add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
+    const hostName = rows.find(row => row.id === 'host')?.label
+    labels.host = hostName ? t('hosted_by_value_1', { value_1: hostName }) : ''
     return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows, ...(itinerary ? { itinerary } : {}), ...(gallery.length ? { gallery: { label: t('photos'), urls: gallery } } : {}),
-      groups: ['summary', 'changes', 'when', 'actions', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
+      groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
       back_to: ACCOUNT_ACTIVITY_PATH }
   }
 
@@ -87,9 +89,9 @@ export async function readAccountBookingScreen(event: H3Event, user: SessionUser
     const guide = home.arrival_guide
     const status = processing ? tx('payment.processing') : stay.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : stay.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval')
       : stay.status === 'cancelled' ? t('cancelled') : stay.status === 'pending' ? t('awaiting_review') : null
-    add({ id: 'summary', group: 'summary', label: home.name, ...(status ? { badge: { label: status, tone: stay.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
-    if (home.host) add({ id: 'host_line', group: 'summary', label: t('hosted_by_value_1', { value_1: home.host.name }) })
-    if (stay.guest_name) add({ id: 'guest', group: 'summary', label: stay.guest_name, image: stay.guest_image_url, avatar: true })
+    add({ id: 'summary', group: 'summary', heading: true, label: home.name, ...(status ? { badge: { label: status, tone: stay.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
+    if (home.host) add({ id: 'host', group: 'host', label: home.host.name, avatar: true, image: home.host.photo_url })
+    if (stay.guest_name) add({ id: 'guest', group: 'party', label: stay.guest_name, image: stay.guest_image_url, avatar: true })
     if (actions.includes('pay') || actions.includes('view_payment')) {
       const label = tx(actions.includes('view_payment') ? 'payment.view_payment' : 'payment.continue_to_pay')
       add({ id: 'pay', group: 'summary', label, icon: 'i-lucide-credit-card', action: request(`/api/account/bookings/${encodeURIComponent(stay.id)}/pay`, {}, label, undefined, { open_response_url: 'pay_url' }) })
@@ -117,7 +119,7 @@ export async function readAccountBookingScreen(event: H3Event, user: SessionUser
     }
     if (messages) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `${messages}?manage=guests` })
     const guests = stay.party_size ?? stay.adults + stay.children
-    add({ id: 'party', group: 'details', label: t('who_s_coming'), value: `${guests} ${guests === 1 ? 'guest' : 'guests'}` })
+    add({ id: 'party', group: 'party', label: `${guests} ${guests === 1 ? 'guest' : 'guests'}` })
     add({ id: 'code', group: 'details', label: t('confirmation_code'), value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase(), copy_value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase() })
     if (policy) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policy.terms[0] ?? policy.summary, lines: policy.terms.slice(1) })
     if (stay.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: stay.cancellation_reason })
@@ -160,9 +162,9 @@ export async function readAccountBookingScreen(event: H3Event, user: SessionUser
   const noun = resolveBookingPresentation(record.product_kind, record.vertical, locale).noun
   const actions = record.available_actions
   const status = record.status === 'cancelled' ? t('cancelled') : record.status === 'pending' ? t('awaiting_review') : null
-  add({ id: 'summary', group: 'summary', label: record.product_kind === 'table' ? record.location_title : record.name, ...(status ? { badge: { label: status, tone: record.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
-  if (record.host) add({ id: 'host_line', group: 'summary', label: t('hosted_by_value_1', { value_1: record.host.name }) })
-  if (record.guest_name) add({ id: 'guest', group: 'summary', label: record.guest_name, image: record.guest_image_url, avatar: true, ...((record.party_size ?? 1) > 1 ? { value: `+${(record.party_size ?? 1) - 1}` } : {}) })
+  add({ id: 'summary', group: 'summary', heading: true, label: record.product_kind === 'table' ? record.location_title : record.name, ...(status ? { badge: { label: status, tone: record.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
+  if (record.host) add({ id: 'host', group: 'host', label: record.host.name, avatar: true, image: record.host.photo_url })
+  if (record.guest_name) add({ id: 'guest', group: 'party', label: record.guest_name, image: record.guest_image_url, avatar: true })
   if (record.pending_change && record.conversation_id) {
     add({ id: 'pending-lead', group: 'changes', label: t('value_1_requested_a_change', { value_1: record.organization_name }) })
     for (const [label, terms] of [[tx('booking.change_before'), record.pending_change.before], [tx('booking.change_proposed'), record.pending_change.after]] as const) {
@@ -186,7 +188,7 @@ export async function readAccountBookingScreen(event: H3Event, user: SessionUser
         { title: t('cancel_value_1', { value_1: noun }), detail, confirm_label: t('cancel_value_1', { value_1: noun }), cancel_label: t('keep_value_1', { value_1: noun }) }) })
   }
   if (messages) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: copy.guestsLabelPlural }), icon: 'i-lucide-users-round', to: `${messages}?manage=${record.vertical === 'service' ? 'clients' : 'guests'}` })
-  if (record.party_size !== null) add({ id: 'party', group: 'details', label: t('who_s_coming'), value: resolveBookingPresentation(record.product_kind, record.vertical, locale).formatCount(record.party_size) })
+  if (record.party_size !== null) add({ id: 'party', group: 'party', label: resolveBookingPresentation(record.product_kind, record.vertical, locale).formatCount(record.party_size) })
   add({ id: 'code', group: 'details', label: t('confirmation_code'), value: owned.booking_id.slice(0, 8).toUpperCase(), copy_value: owned.booking_id.slice(0, 8).toUpperCase() })
   const policy = record.policy?.items.find(item => item.id === 'cancellation')?.text
   if (policy) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policy })

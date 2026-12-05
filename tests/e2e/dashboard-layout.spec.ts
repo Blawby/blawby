@@ -248,7 +248,7 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     viewport.before = { x: before.x, y: before.y }
     await stay.click()
     await expect(page).toHaveURL(june.to)
-    await expect(page.locator('#dashboard-panel-booking-details').getByText(cabin.name, { exact: true }).first()).toBeVisible()
+    await expect(page.locator('#dashboard-panel-booking-details').getByRole('heading', { name: cabin.name, exact: true })).toBeVisible()
     await page.goBack()
     await expect(page).toHaveURL(path)
     await expect(stay).toBeInViewport()

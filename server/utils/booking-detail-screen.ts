@@ -92,15 +92,14 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
   const pending = (managed?.status ?? timed?.status) === 'pending'
   const statusLabel = managed ? managed.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : managed.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval') : managed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null
     : timed ? timed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null : null
-  add({ id: 'summary', group: 'summary', label: title, ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
+  add({ id: 'summary', group: 'summary', heading: true, label: title, ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
   const readiness = managed?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'summary', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
     status: readiness.state === 'ready' ? readiness.shortage ? 'neutral' : 'success' : readiness.urgent ? 'error' : 'neutral' })
   const partySize = managed?.party_size ?? timed?.party_size ?? stayParty
   const host = place?.host ?? timed?.host
-  if (host) add({ id: 'host_line', group: 'summary', label: t('hosted_by_value_1', { value_1: host.name }) })
-  if (guestName) add({ id: 'guest', group: 'summary', label: guestName, image: timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null), avatar: true,
-    ...(partySize > 1 ? { value: `+${partySize - 1}` } : {}) })
+  if (host) add({ id: 'host', group: 'host', label: host.name, avatar: true, image: host.photo_url })
+  if (guestName) add({ id: 'guest', group: 'party', label: guestName, image: timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null), avatar: true })
 
   // A request waiting on the business, and a change a guest or the business proposed.
   if (managed?.request_status === 'awaiting_approval' && actions.includes('confirm')) {
@@ -151,7 +150,7 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
 
   // The people and the facts of the reservation.
   const partyLine = stay ? `${partySize} ${partySize === 1 ? 'guest' : 'guests'}` : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
-  if (partyLine) add({ id: 'party', group: 'details', label: t('who_s_coming'), value: partyLine, ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
+  if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
@@ -246,10 +245,10 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
   add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
 
   const labels: Record<string, string> = { changes: tx('booking.change_review'), when: '', actions: '', details: t('reservation_details'), agreement: agreement?.label ?? (deposit ? depositLabel(kind, locale) : ''), getting_there: t('getting_there'),
-    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? t('hosted_by_value_1', { value_1: host.name }) : '', payments: t('payment_info'), support: t('get_support_anytime') }
+    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? t('hosted_by_value_1', { value_1: host.name }) : '', party: t('who_s_coming'), payments: t('payment_info'), support: t('get_support_anytime') }
   return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     ...(itinerary ? { itinerary } : {}),
     ...(place?.photo_urls.length || timed?.resource_photo_urls.length ? { gallery: { label: t('photos'), urls: place?.photo_urls ?? timed?.resource_photo_urls ?? [] } } : {}),
-    groups: ['summary', 'changes', 'when', 'actions', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
+    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
     back_to: `/dashboard/${org}` }
 }

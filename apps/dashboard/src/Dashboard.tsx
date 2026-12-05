@@ -6,6 +6,7 @@ import { DocumentForm } from './DocumentForm'
 import { CatalogScreen } from './catalog/CatalogScreen'
 import { InsightsScreen } from './insights/InsightsScreen'
 import { AgreementPrepareScreen } from './agreement/PrepareScreen'
+import { SearchScreen } from './SearchScreen'
 import { AgreementSignScreen } from './agreement/SignScreen'
 
 // A calendar's filters, search and month jumps change its document while the reader types, so they keep one screen mounted.
@@ -14,6 +15,7 @@ const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashb
 export function Dashboard(props: DashboardProps) {
   if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
   if (props.screen === 'insights') return <InsightsScreen {...props} />
+  if (props.screen === 'search') return <SearchScreen key={props.documentPath} {...props} />
   if (props.screen === 'agreement_prepare') return <AgreementPrepareScreen key={props.documentPath} {...props} />
   if (props.screen === 'agreement_sign') return <AgreementSignScreen key={props.documentPath} {...props} />
   if (props.screen === 'catalog') return <CatalogScreen key={catalogKey(props.documentPath)} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} initialDocument={props.initialDocument} />

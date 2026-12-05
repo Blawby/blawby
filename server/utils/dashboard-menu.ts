@@ -31,6 +31,9 @@ export function menuInstallPrompt(locale: string) {
   }
 }
 
+/** The heading each kind of search result sits under. */
+const SEARCH_GROUPS = { product: 'Catalog', collection: 'Catalog', location: 'Locations', qa: 'Q&A', post: 'Posts', page: 'Pages', blog: 'Articles', thread: 'Messages', member: 'Team', media: 'Media', doc: 'Guides', faq: 'Help answers' }
+
 export function prepareDashboardMenu(native = false, locale = 'en') {
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms_metadata.menu.${key}`, values)
   const month = new Date().toISOString().slice(0, 7), year = Number(month.slice(0, 4))
@@ -137,6 +140,11 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
       image_size: 40, to: profileTo, icon: 'i-lucide-user', symbol: 'person.crop.circle', document: accountScreenReference(profileTo) },
     footer_links: [{ label: platformText(locale, 'cms.terms_of_service'), to: '/policies/terms' }, { label: platformText(locale, 'cms.privacy_policy'), to: '/policies/privacy' }],
     install_prompt: menuInstallPrompt(locale),
+    palette: {
+      title: platformText(locale, 'cms.search'), placeholder: platformText(locale, 'cms.search_733626'), results_path: `/api/dashboard/search?org=${encodeURIComponent(organization.slug)}`,
+      empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value}' }), failure_label: platformText(locale, 'cms.search_could_not_be_completed'), close_label: platformText(locale, 'cms.close'),
+      groups: SEARCH_GROUPS, fallback_group: 'Results',
+    },
   }
   return { title: screen.title, navigation, permissions, primary_action, promo, presentation: dashboardPresentation, cards, insights: index, screen }
   } }

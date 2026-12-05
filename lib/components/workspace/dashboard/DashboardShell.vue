@@ -60,10 +60,9 @@
     <UDashboardGroup
       :ui="{ base: ['z-40', showNavChrome ? 'top-(--kc-dashboard-banner) md:top-(--kc-dashboard-chrome-top)' : 'top-(--kc-dashboard-chrome-top)', showBottomNav ? 'max-md:bottom-(--kc-dashboard-bottom-nav)' : ''].join(' ') }"
     >
-      <LazyDashboardSearchPalette
-        v-if="dashboardSearchMounted"
-        v-model:open="dashboardSearchOpen"
-      />
+      <ClientOnly v-if="dashboardSearchOpen && scopeOrganization">
+        <ExpoDashboardHost screen="search" :document-path="`/api/dashboard/menu?org=${encodeURIComponent(scopeOrganization.slug)}&view=screen`" class="absolute size-0 overflow-hidden" @closed="dashboardSearchOpen = false" />
+      </ClientOnly>
 
       <slot />
     </UDashboardGroup>
@@ -114,6 +113,7 @@
 </template>
 
 <script setup lang="ts">
+import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.vue'
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import { dashboardPresentation, dashboardThemeStyle } from '~/shared/dashboard-presentation'
 import { WEBSITE_ONBOARDING_CREATE_ACTION } from '~/shared/onboarding-flow'
@@ -163,9 +163,7 @@ const { trackDashboardVisited, setUserId } = useAnalytics()
 const impersonationError = ref<string | null>(null)
 const stoppingImpersonation = ref(false)
 const dashboardSearchOpen = ref(false)
-const dashboardSearchMounted = ref(false)
 function openDashboardSearch() {
-  dashboardSearchMounted.value = true
   dashboardSearchOpen.value = true
 }
 provide(dashboardSearchOpenKey, openDashboardSearch)

@@ -491,7 +491,7 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('5')
   await saveForm()
   // An earlier run's cancelled record at this time stays; the one this journey made is the scheduled one.
-  const created = (await read()).find(session => session.status === 'scheduled')
+  const created = (await read()).find(session => session.status === 'scheduled' && session.location_id === location.id)
   expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
 
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)

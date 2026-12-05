@@ -293,7 +293,7 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
     }
     if (!('prepared' in plan)) {
       // Unchanged here, but read: another request changing it before the batch commits refuses every place's write.
-      statements.push({ query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ? AND updated_at IS ?) THEN NULL ELSE json('LOCATION_VERSION_CONFLICT') END", params: [principal.organizationId, row.id, row.updated_at ?? null] })
+      statements.push({ query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ? AND updated_at IS ?) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END", params: [principal.organizationId, row.id, row.updated_at ?? null] })
     }
     if ('prepared' in plan) {
       statements.push(...plan.statements)
@@ -313,6 +313,8 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
     }
     const offering = await queryFirst<{ id: string }>(db, `SELECT p.id FROM products p JOIN product_booking_configs c ON c.product_id = p.id AND c.organization_id = p.organization_id WHERE p.organization_id = ? AND p.id = ? AND p.kind IN ('experience', 'service')`, [principal.organizationId, id])
     if (!offering) fail(404, 'Place not found')
+    // Read before the calendar, so the guard compares with the state the preparation uses.
+    const seen = await queryFirst<{ n: number; latest: string | null }>(db, 'SELECT COUNT(*) AS n, MAX(updated_at) AS latest FROM product_sessions WHERE organization_id = ? AND product_id = ?', [principal.organizationId, id])
     const calendar = (await readSlots(db, principal.env, {
       organization: { query: '?', params: [principal.organizationId] }, products: { query: 'SELECT ?', params: [id] },
       ...instants({ from, to }), scope: 'editor', now,
@@ -328,8 +330,7 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
       )
     } else {
       // Unchanged here, but read: a session another request changes before the batch commits refuses every place's write.
-      const seen = await queryFirst<{ n: number; latest: string | null }>(db, 'SELECT COUNT(*) AS n, MAX(updated_at) AS latest FROM product_sessions WHERE organization_id = ? AND product_id = ?', [principal.organizationId, id])
-      statements.push({ query: "SELECT CASE WHEN (SELECT COUNT(*) FROM product_sessions WHERE organization_id = ? AND product_id = ?) = ? AND (SELECT MAX(updated_at) FROM product_sessions WHERE organization_id = ? AND product_id = ?) IS ? THEN NULL ELSE json('PLACE_VERSION_CONFLICT') END",
+      statements.push({ query: "SELECT CASE WHEN (SELECT COUNT(*) FROM product_sessions WHERE organization_id = ? AND product_id = ?) = ? AND (SELECT MAX(updated_at) FROM product_sessions WHERE organization_id = ? AND product_id = ?) IS ? THEN NULL ELSE json_extract('{}', 'PLACE_VERSION_CONFLICT') END",
         params: [principal.organizationId, id, seen?.n ?? 0, principal.organizationId, id, seen?.latest ?? null] })
     }
   }

@@ -91,6 +91,16 @@ export function Thread({ doc, host, ink, route, dialog }: { doc: CatalogScreenDo
   // A reservation's Manage guests/clients link arrives as ?manage=guests|clients: the people sheet opens with its management controls.
   const manageIntent = new URLSearchParams((route ?? '').split('?')[1] ?? '').get('manage') === (data.party)
   const [sheet, setSheet] = useState(manageIntent)
+  // Arriving at this conversation with the management query while it is already open (a reservation beside it) opens the sheet; closing it stays the reader's.
+  useEffect(() => { if (manageIntent) setSheet(true) }, [manageIntent])
+  // A conversation read in a hidden tab is not read: its messages wait until the page is shown.
+  const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const change = () => setVisible(document.visibilityState !== 'hidden')
+    document.addEventListener('visibilitychange', change)
+    return () => document.removeEventListener('visibilitychange', change)
+  }, [])
   const [checklist, setChecklist] = useState<{ checklist: TaskChecklist; path: string } | null>(null)
   const [viewer, setViewer] = useState<{ photos: string[]; at: number } | null>(null)
   const [photos, setPhotos] = useState<PickedPhoto[]>([])
@@ -192,6 +202,7 @@ export function Thread({ doc, host, ink, route, dialog }: { doc: CatalogScreenDo
   // Opening a conversation reads it through to the newest message: one position for this reader, never a GET that writes.
   const [readError, setReadError] = useState('')
   const readNewest = useCallback(async () => {
+    if (!visible) return
     if (!newest || newest.sequence <= (page.page.read_through ?? 0)) return
     if (!page.entries.some(entry => entry.type !== 'day' && (entry.type !== 'message' || entry.author_user_id !== data.viewer_user_id))) return
     if (readThrough.current === newest.id) return
@@ -201,7 +212,7 @@ export function Thread({ doc, host, ink, route, dialog }: { doc: CatalogScreenDo
       if (!isRecord(result) || result.read !== true) throw new Error(L('cms.message_read_state_could_not_be_saved'))
       setReadError('')
     } catch (cause) { readThrough.current = null; setReadError(message(cause) || L('cms.message_read_state_could_not_be_saved')) }
-  }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L])
+  }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, visible])
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
   useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id])

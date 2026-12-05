@@ -44,7 +44,7 @@ const screen = ref<CatalogHead>()
 const panel = useTemplateRef('panel')
 const mediaFailure = ref('')
 const leftIndex = ref(false)
-watch(() => level.mode.value, mode => { if (mode !== 'index') leftIndex.value = true })
+watch(() => level.mode.value, mode => { if (mode !== 'index') leftIndex.value = true }, { immediate: true })
 const autoOpen = computed(() => props.autoOpenOnce && leftIndex.value ? null : screen.value?.auto_open)
 const productLocalization = useProductLocalization(() => screen.value?.localization)
 // Every catalog screen on the page re-reads once one of them saves.

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '../../../../shared/goods'
@@ -29,9 +29,13 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
   const [tracking, setTracking] = useState('')
   const [trackingUrl, setTrackingUrl] = useState('')
   const [saving, setSaving] = useState(false)
+  const fulfilled = useRef(0)
   const load = useCallback(async () => {
+    const started = fulfilled.current
     try {
       const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ conversation_id: data.conversation_id })}`)
+      // A fulfillment finished while this read was in flight: its answer is older than the saved order.
+      if (fulfilled.current !== started) return
       if (!isRecord(result) || !isRecord(result.capabilities)) throw new Error(L('cms.the_order_could_not_be_loaded'))
       const next = result.order as Order | null
       setOrder(next); setCapabilities(result.capabilities as unknown as Capabilities)
@@ -60,6 +64,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       const action = canMarkReady ? 'ready' : 'fulfill'
       const saved = await host.request(`/api/dashboard/orders/${encodeURIComponent(order.id)}/${action}`, 'POST', action === 'fulfill' ? { carrier: carrier.trim() || null, tracking_number: tracking.trim() || null, tracking_url: trackingUrl.trim() || null } : undefined)
       if (!isRecord(saved) || !isRecord(saved.order)) throw new Error(L('cms.the_order_could_not_be_updated'))
+      fulfilled.current++
       setOrder(saved.order as unknown as Order)
       if (isRecord(saved.capabilities)) setCapabilities(saved.capabilities as unknown as Capabilities)
       await changed()

@@ -475,6 +475,40 @@ test.describe('dashboard pane hierarchy', () => {
     } finally { await release() }
   })
 
+  test('website settings leaves save through the settings operation and read back', async ({ page }, testInfo) => {
+    const tenant = seededTenant('restaurant')
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const read = async () => {
+      const response = await page.request.get(`/api/dashboard/settings?org=${tenant.slug}`)
+      expect(response.status(), await response.text()).toBe(200)
+      return (await response.json() as { settings: { contact_email: string | null; announcement: { headline: string } | null; default_currency: string } }).settings
+    }
+    try {
+      const before = await read()
+      try {
+        await page.setViewportSize(PHONE)
+        await open(page, `/dashboard/${tenant.slug}/website/brand/contact`)
+        const contact = page.locator('#dashboard-panel-organization-contact')
+        await contact.getByRole('textbox', { name: 'Contact email', exact: true }).fill('settings-leaf@example.test')
+        await contact.getByTestId('catalog-save').click()
+        await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/brand`)
+        expect((await read()).contact_email).toBe('settings-leaf@example.test')
+        await open(page, `/dashboard/${tenant.slug}/website/preferences/currency`)
+        const currency = page.locator('#dashboard-panel-organization-currency')
+        await currency.getByRole('radio', { name: /^Euro/ }).check()
+        await currency.getByTestId('catalog-save').click()
+        await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/preferences`)
+        expect((await read()).default_currency).toBe('EUR')
+      } finally {
+        const restored = await page.request.patch('/api/dashboard/settings', { data: { contact_email: before.contact_email ?? '', default_currency: before.default_currency } })
+        expect(restored.status(), await restored.text()).toBe(200)
+        const after = await read()
+        expect(after.contact_email ?? '').toBe(before.contact_email ?? '')
+        expect(after.default_currency).toBe(before.default_currency)
+      }
+    } finally { await release() }
+  })
+
   test('a phone opens its sole location and moves between days across a month boundary', async ({ page }, testInfo) => {
     const tenant = seededTenant('legal')
     await page.setViewportSize(PHONE)

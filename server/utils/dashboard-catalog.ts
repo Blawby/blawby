@@ -1,3 +1,4 @@
+import { readWebsiteScreen } from '~/server/utils/website-screen'
 import { prepareDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import type { BatchQuery } from '~/server/db'
@@ -82,6 +83,10 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  if (query.view === 'website') {
+    if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
+    return { document: await readWebsiteScreen(event, slug, query.screen) }
+  }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query)
   let organization: DashboardOrganizationRow

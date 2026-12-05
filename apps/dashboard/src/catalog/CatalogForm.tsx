@@ -4,6 +4,16 @@ import type { CatalogField, CatalogScreenDocument } from '../../../../shared/cat
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 
+function setPath(target: Record<string, unknown>, path: string, value: unknown) {
+  const keys = path.split('.')
+  const last = keys.pop()!
+  let node = target
+  for (const key of keys) node = (isRecord(node[key]) ? node[key] : node[key] = {}) as Record<string, unknown>
+  node[last] = value
+}
+function getPath(source: Record<string, unknown>, path: string): unknown {
+  return path.split('.').reduce<unknown>((node, key) => isRecord(node) ? node[key] : undefined, source)
+}
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
 
@@ -27,7 +37,7 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void }) {
-  const commit = doc.commit?.kind === 'save_catalog_fields' ? doc.commit : undefined
+  const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
@@ -35,6 +45,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
   const dirtyRef = useRef(false)
   const dirty = baseline.fields.some(field => field.kind === 'tags' ? JSON.stringify(lists[field.key]) !== JSON.stringify(field.values) : draft[field.key] !== field.value)
@@ -51,9 +62,10 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     setLists(initialLists(doc))
   }, [doc])
   if (!commit) return null
-  const toggles = doc.fields.filter(field => field.kind === 'toggle')
-  const fields = doc.fields.filter(field => field.kind !== 'toggle')
-  const valid = doc.fields.every(field => {
+  const shown = (field: CatalogField) => field.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true
+  const toggles = doc.fields.filter(field => field.kind === 'toggle' && shown(field))
+  const fields = doc.fields.filter(field => field.kind !== 'toggle' && shown(field))
+  const valid = doc.fields.filter(shown).every(field => {
     const text = draft[field.key] ?? ''
     if (field.kind === 'tags') {
       const values = lists[field.key] ?? []
@@ -62,12 +74,21 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })
   const reset = () => { setBaseline(doc); setDraft(initial(doc)); setLists(initialLists(doc)); setFailure('') }
+  /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
+  async function finishSocialCards(path: string, refreshId: string) {
+    let next: unknown
+    do {
+      const batch = await host.request(path, 'POST', { refresh_id: refreshId })
+      if (!isRecord(batch) || !isRecord(batch.refresh) || batch.refresh.id !== refreshId) throw new Error('The social card refresh could not be verified.')
+      next = batch.refresh.status === 'pending' ? batch.next_cursor : null
+    } while (next)
+  }
   async function save() {
     if (!commit || !dirty || !valid || busy) return
     setBusy(true)
     setFailure('')
     try {
-      const sent = baseline.fields.filter(field => !field.disabled).map(field => {
+      const sent = baseline.fields.filter(field => !field.disabled && shown(field)).map(field => {
         if (field.kind === 'tags') {
           const entries = lists[field.key] ?? []
           return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entries }
@@ -77,6 +98,27 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
       })
+      if (commit.kind === 'save_organization_settings') {
+        const body: Record<string, unknown> = structuredClone(commit.base ?? {})
+        for (const field of sent) setPath(body, field.key, field.value)
+        const response = await host.request(commit.path, commit.method, body)
+        const settings = isRecord(response) && response.success === true && isRecord(response.settings) ? response.settings : undefined
+        if (!settings) throw new Error('The server did not confirm the change.')
+        if (!sent.every(field => {
+          const actual = getPath(settings, field.key)
+          return Array.isArray(field.value) ? JSON.stringify(actual) === JSON.stringify(field.value) : (actual ?? '') === (field.value ?? '')
+        })) throw new Error('The saved changes could not be verified.')
+        const refresh = settings.social_card_refresh
+        if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
+          setUnfinishedRefresh(refresh.id)
+          await finishSocialCards(commit.social_cards.path, refresh.id)
+          setUnfinishedRefresh('')
+        }
+        await saved()
+        if (commit.return_to) go(commit.return_to, true)
+        else if (doc.close_on_save) host.closed?.()
+        return
+      }
       const body: Record<string, unknown> = { ...commit.body }
       const details = Object.fromEntries(sent.filter(field => field.section === 'details').map(field => [field.key, field.value]))
       if (Object.keys(details).length) body.details = details
@@ -125,6 +167,11 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
             onChangeText={next => setDraft(current => ({ ...current, [field.key]: next }))} style={input} />}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
+      <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
+        style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
+    </View> : null}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
       <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!dirty || !valid || busy} disabled={!dirty || !valid || busy} onPress={() => void save()}

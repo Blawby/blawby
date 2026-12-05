@@ -228,6 +228,11 @@ const catalogScreenSchema = z.object({
   notification_control: notificationControlSchema.optional(),
   commit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
+    /** The business settings operation `update_organization_settings` (MCP) shares: each field's key is a dotted path into its body, merged over `base`. */
+    z.object({ kind: z.literal('save_organization_settings'), path: z.literal('/api/dashboard/settings'), method: z.literal('PATCH'),
+      base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(),
+      /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
+      social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
@@ -304,4 +309,9 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
   return [...sections.map(pattern), ...(includesProductEditor ? products.map(path => ({
     ...pattern(path), excluded_values: { product_id: CATALOG_NON_PRODUCT_SEGMENTS }, excluded_query_values: { kind: ['stay'] },
   })) : [])]
+}
+
+/** A website settings screen: the list or leaf under Website, read as a catalog document. */
+export function websiteScreenEndpoint(slug: string, screen: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'website', screen })
 }

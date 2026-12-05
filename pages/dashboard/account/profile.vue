@@ -1,9 +1,9 @@
 <template>
-  <AccountScreenPage id="account-profile" index :path="ACCOUNT_SETTINGS_DESTINATION.to" />
+  <CatalogScreenPage id="account-profile" index :path="ACCOUNT_SETTINGS_DESTINATION.to" />
 </template>
 
 <script setup lang="ts">
-import AccountScreenPage from '~/components/dashboard/AccountScreenPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 import { ACCOUNT_SETTINGS_DESTINATION } from '~/shared/account-screen'
 
 // Account settings is a row on Menu, which is where Back goes.

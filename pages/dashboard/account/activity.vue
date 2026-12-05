@@ -1,7 +1,7 @@
-<template><AccountScreenPage index id="account-activity" :path="ACCOUNT_ACTIVITY_PATH" /></template>
+<template><CatalogScreenPage index id="account-activity" :path="ACCOUNT_ACTIVITY_PATH" /></template>
 
 <script setup lang="ts">
-import AccountScreenPage from '~/components/dashboard/AccountScreenPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 import { ACCOUNT_ACTIVITY_PATH } from '~/shared/account-activity'
 
 definePageMeta({ layout: 'dashboard', tab: 'menu', back: 'menu' })

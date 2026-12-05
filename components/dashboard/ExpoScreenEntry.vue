@@ -10,13 +10,14 @@
 <script setup lang="ts">
 import type { Directive } from 'vue'
 import ExpoDashboardHost from './ExpoDashboardHost.client.vue'
+import type { CatalogHead } from '@blawby/dashboard/host'
 import { z } from 'zod'
 import { todayScreenResponseSchema } from '~/shared/today-screen'
 import { catalogScreenDocumentSchema } from '~/shared/catalog-screen'
 import { layoutDocumentSchema, type LayoutDocument } from '~/shared/dashboard-layout'
 
-const props = defineProps<{ screen: 'today' | 'layout' | 'catalog'; documentPath: string; orgSlug?: string; refreshKey?: number }>()
-const emit = defineEmits<{ loaded: [document: Pick<LayoutDocument, 'screen' | 'has_unread'>]; titled: [screen: { title: string; lead?: string; auto_open?: string; back_to?: string }]; closed: []; changed: [] }>()
+const props = defineProps<{ screen: 'today' | 'layout' | 'catalog'; documentPath: string; orgSlug?: string; refreshKey?: number; document?: unknown }>()
+const emit = defineEmits<{ loaded: [document: Pick<LayoutDocument, 'screen' | 'has_unread'>]; titled: [screen: CatalogHead]; closed: []; changed: [] }>()
 const route = useRoute()
 const surface = useTemplateRef('surface')
 // Vue owns the container. React owns its children, including the initial HTML.
@@ -31,9 +32,12 @@ const key = 'expo-dashboard:' + requestedPath
 // Keep the initial read tied to this URL and this page navigation; history and workspace
 // changes use the authenticated browser host and its current session.
 const { data: initial, error } = await useAsyncData(key, async () => {
-  const provider = event?.context.dashboardDocumentProvider as { today(slug: string): Promise<unknown> } | undefined
+  if (props.screen === 'catalog' && props.document !== undefined) return catalogScreenDocumentSchema.parse(props.document)
+  const provider = event?.context.dashboardDocumentProvider as { today(slug: string): Promise<unknown>; catalog(slug: string, query: Record<string, string>): Promise<unknown> } | undefined
+  const catalog = import.meta.server && props.screen === 'catalog' && props.orgSlug && requestedPath.startsWith('/api/dashboard/catalog?') ? provider : undefined
   const value: unknown = import.meta.server && props.screen === 'today' && props.orgSlug && provider ? await provider.today(props.orgSlug)
-    : await applicationFetch(requestedPath, { validate: isRecord })
+    : catalog ? (await catalog.catalog(props.orgSlug!, Object.fromEntries(new URLSearchParams(requestedPath.split('?')[1]))) as { document: unknown }).document
+      : await applicationFetch(requestedPath, { validate: isRecord })
   if (props.screen === 'catalog') return catalogScreenDocumentSchema.parse(value)
   return (props.screen === 'today' ? todayScreenResponseSchema : layoutDocumentSchema).extend({ session_id: z.string().min(1) }).parse(value)
 }, { getCachedData: (id, app) => app.isHydrating ? app.payload.data[id] : undefined })

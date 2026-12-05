@@ -454,7 +454,7 @@ test.describe('dashboard pane hierarchy', () => {
         await open(page, `/dashboard/${tenant.slug}/products/menu/${source.id}?kind=dish`)
         const section = page.locator('#dashboard-panel-menu-section')
         await section.getByTestId('list-editor-toggle').click()
-        await section.getByRole('checkbox', { name: 'Select Margherita', exact: true }).check()
+        await section.getByRole('checkbox', { name: 'Margherita', exact: true }).check()
         await section.getByTestId('product-move-open').click()
         const dialog = page.getByRole('dialog', { name: 'Move item', exact: true })
         await dialog.getByRole('radio', { name: /Starters/ }).check()
@@ -816,11 +816,12 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`${services}/products`)
       await expectPanes(page, ['catalog'])
       const catalogService = page.getByTestId('catalog-grid').getByTestId(`selector-item-${productId}`)
-      await expect(catalogService).toHaveAttribute('href', `${services}/products/${productId}`)
       await expect(catalogService).toContainText(renamed)
       await expect(catalogService).toContainText('No photo')
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
+      await catalogService.click()
+      await expect(page).toHaveURL(`${services}/products/${productId}`)
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },

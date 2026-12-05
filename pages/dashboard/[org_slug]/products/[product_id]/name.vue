@@ -1,12 +1,13 @@
 <template>
-  <DashboardDocumentLeaf id="product-name" :document="p.fieldDocuments.value['name'] ?? null" :failure="p.loadError.value" :reload-document="p.reload" />
+  <CatalogScreenPage id="product-name" :endpoint="endpoint" @saved="p.reload()" />
 </template>
 
 <script setup lang="ts">
-import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 
 definePageMeta({ layout: 'dashboard' })
 
 const p = inject(productEditorKey)!
+const endpoint = useProductFieldEndpoint(() => 'name')
 </script>

@@ -1,7 +1,7 @@
-<template><AccountScreenPage index id="account-activity-cancelled" /></template>
+<template><CatalogScreenPage index id="account-activity-cancelled" /></template>
 
 <script setup lang="ts">
-import AccountScreenPage from '~/components/dashboard/AccountScreenPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 
 definePageMeta({ layout: 'dashboard', dashboardFrame: true })
 useSeoMeta({ title: 'Cancelled | Blawby', robots: 'noindex, nofollow' })

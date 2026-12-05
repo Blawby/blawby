@@ -28,5 +28,5 @@ export function useBusinessCalendarDocument(day?: MaybeRefOrGetter<string | unde
       return { source: request, document }
     },
   )
-  return { result, read, document: computed(() => result.data.value?.source === source.value ? result.data.value.document : undefined) }
+  return { result, read, endpoint: computed(() => link.value.document.endpoint), document: computed(() => result.data.value?.source === source.value ? result.data.value.document : undefined) }
 }

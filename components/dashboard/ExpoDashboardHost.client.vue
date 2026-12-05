@@ -22,7 +22,8 @@ const push = usePushSubscription(() => session.value.data?.session)
 const invalidations = useDashboardInvalidations()
 const appearance = usePlatformTheme()
 const { value: colorMode } = appearance
-const { logOut, reauthenticate } = useDashboardMenu()
+const { logOut, reauthenticate, scopeModel } = useDashboardMenu()
+const pwa = usePwaInstall()
 const calendar = useIntegrationConnection('google', MEMBER_BUSY_SCOPES)
 
 function snapshot(): DeviceSnapshot {
@@ -52,6 +53,12 @@ const host: DashboardHost = {
       await calendar.connect({ access_type: 'offline', prompt: 'consent select_account' }, linkedAccountId)
       if (calendar.error.value) throw new Error(calendar.error.value)
     },
+    switchWorkspace: (organizationId, to) => app.runWithContext(async () => {
+      const peer = scopeModel.value?.peers.find(peer => (peer.id ?? null) === organizationId)
+      if (!peer) throw new Error('Could not find this workspace.')
+      if (peer.onSelect) peer.onSelect()
+      else await navigateTo(to)
+    }),
     refreshSession: async () => {
       await session.value.refetch()
       if (session.value.error) throw new Error(session.value.error.message || 'Your session could not be refreshed.')
@@ -61,6 +68,8 @@ const host: DashboardHost = {
       await refreshNuxtData('dashboard:account-workspaces')
     }),
   },
+  clipboard: { write: text => navigator.clipboard.writeText(text) },
+  install: { available: () => pwa.canInstall.value, prompt: async () => { await pwa.promptInstall() }, subscribe: fn => watch(pwa.canInstall, fn) },
   upload: (path, field, maxBytes) => new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'

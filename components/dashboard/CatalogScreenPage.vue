@@ -1,0 +1,56 @@
+<template>
+  <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :create="screen?.create_open" :column="column ?? 'reading'">
+    <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
+    <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
+    <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
+  </DashboardIndexPanel>
+  <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
+    <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
+    <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
+    <DashboardCoverPhotoField v-if="screen?.media_edit" :organization-id="screen.media_edit.organization_id" :model-value="screen.media_edit.asset_id" :preview-url="screen.media_edit.preview_url"
+      :preview-alt="screen.media_edit.preview_alt" :title="screen.media_edit.title" :empty-label="screen.media_edit.upload_label" :change-label="screen.media_edit.upload_label"
+      :remove-label="screen.media_edit.remove_label" @update:model-value="saveMedia" />
+    <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type"
+      :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path" />
+  </DashboardLeafPanel>
+</template>
+
+<script setup lang="ts">
+import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
+import type { CatalogHead } from '@blawby/dashboard/host'
+import { getErrorMessage } from '~/utils/errors'
+
+/**
+ * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
+ * The cover-photo and translation editors a document names are Vue editors, not catalog controls, so they sit under the screen.
+ */
+const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string }>()
+const emit = defineEmits<{ saved: [] }>()
+const route = useRoute()
+const screen = ref<CatalogHead>()
+const panel = useTemplateRef('panel')
+const mediaFailure = ref('')
+// Every catalog screen on the page re-reads once one of them saves.
+const revision = useState('catalog-screen-revision', () => 0)
+const documentPath = computed(() => props.endpoint ?? '/api/account/screen?' + new URLSearchParams({
+  path: props.path ?? route.path,
+  ...(props.path === undefined && typeof route.query.calendar_return === 'string' && route.path.startsWith('/dashboard/account/profile/calendar/') ? { calendar_return: route.query.calendar_return } : {}),
+}))
+function changed() {
+  revision.value++
+  emit('saved')
+}
+async function saveMedia(assetId: string | null) {
+  const action = screen.value?.media_edit
+  if (!action) return
+  mediaFailure.value = ''
+  try {
+    await applicationFetch(action.path, { method: 'PUT', body: { placement: action.placement, asset_id: assetId },
+      validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids)
+        && (assetId ? value.asset_ids.length === 1 && value.asset_ids[0] === assetId : value.asset_ids.length === 0) })
+    changed()
+  } catch (cause) {
+    mediaFailure.value = getErrorMessage(cause, 'The photo could not be saved.')
+  }
+}
+</script>

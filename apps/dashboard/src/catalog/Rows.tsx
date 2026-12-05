@@ -8,14 +8,15 @@ import type { CatalogInk } from './ink'
 const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
 /** One document row: its label, value and badge, and a chevron when it opens something. */
-export function RowButton({ row, doc, ink, value, active, busy, press }: {
-  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; press(row: CatalogRow): void
+export function RowButton({ row, doc, ink, value, active, busy, editing, press }: {
+  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void
 }) {
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
-  const opens = Boolean(row.to && !row.action || row.external_url)
-  const shown = value ?? row.value ?? row.summary
+  const to = editing ? row.remove?.to : row.to
+  const opens = Boolean(to && !row.action || !editing && row.external_url)
+  const shown = editing ? row.remove?.label : value ?? row.value ?? row.summary
   return <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" accessibilityLabel={row.label} accessibilityState={{ disabled: busy, selected: active }}
-    disabled={busy || !(row.action || row.to || row.external_url)} onPress={() => press(row)}
+    disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} onPress={() => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)}
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
       ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
         : { borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }) }}>
@@ -35,16 +36,16 @@ export function RowButton({ row, doc, ink, value, active, busy, press }: {
 }
 
 /** The rows of a document in its groups, in order; a group with no rows is not shown. */
-export function RowGroups({ doc, ink, valueFor, route, busy, press }: {
-  doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; press(row: CatalogRow): void
+export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press }: {
+  doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void
 }) {
   const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined }]
   const here = (route ?? '').split('?')[0]!
   return <>{groups.map(group => {
-    const rows = doc.rows.filter(row => !doc.groups || row.group === group.id)
+    const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id))
     return rows.length ? <View key={group.id ?? 'screen'}>
       {group.label ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
-      {rows.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={valueFor(row)} busy={busy} press={press}
+      {rows.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={valueFor(row)} busy={busy} editing={editing} press={press}
         active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} />)}
     </View> : null
   })}</>

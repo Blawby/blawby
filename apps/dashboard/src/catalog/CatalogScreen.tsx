@@ -1,32 +1,49 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, ScrollView, Text, useColorScheme, View } from 'react-native'
-import { catalogScreenDocumentSchema, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
+import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { BusinessCalendarControls, calendarMain, useDateSelection } from './BusinessCalendar'
+import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
+import { CatalogForm } from './CatalogForm'
+import { Cards, FooterLinks, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
+import { EditableList, TargetPicker, writeListEdit } from './Lists'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, Filters, Toolbar } from './Chrome'
 import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { message } from './ink'
+import { message, type CatalogInk } from './ink'
 import { RowGroups } from './Rows'
 import { Schedule } from './Schedule'
 import { Settings } from './Settings'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown }) {
-  const [doc, setDoc] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
+  const [raw, setDoc] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
   const [failure, setFailure] = useState('')
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
   const [busy, setBusy] = useState(false)
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [shown, setShown] = useState(Number.POSITIVE_INFINITY)
+  const [targets, setTargets] = useState<CatalogListEdit>()
+  const [activation, setActivation] = useState<{ action: Extract<CatalogScreenAction, { kind: 'review_home_activation' }>; review: ActivationReview }>()
+  const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
+  const doc = useMemo(() => raw && calendarMain(raw), [raw])
+  const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
+  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const asking = useConfirm(ink)
   const reload = useCallback(async () => {
     const read = ++latest.current
     try {
       const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
-      if (latest.current === read) { setDoc(parsed); setFailure('') }
+      if (latest.current === read) { setDoc(parsed); setFailure(''); setActivation(undefined) }
     } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
   }, [host, endpoint])
   const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
@@ -35,8 +52,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const stop = host.subscribeRefresh(() => void reload())
     return () => { latest.current++; stop() }
   }, [host, reload])
-  useEffect(() => { if (doc) host.titled?.({ title: doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to }) }, [host, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to])
-  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
+  useEffect(() => { if (doc) host.titled?.({ title: doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.localization, doc?.header_action])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -51,8 +68,18 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
   const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
-  const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
-  const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider') ? oauthErrorMessage(query.get('error'), query.get('error_description')) : ''
+  const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
+  const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
+  async function deleteSection(action: DeleteCatalogSection) {
+    if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
+    const result = await host.request(action.path, 'DELETE')
+    if (!isRecord(result) || result.success !== true || result.collection_id !== action.collection_id) throw new Error('The section could not be verified as deleted.')
+    if (action.return_to) { host.changed?.(); await host.openRoute({ to: action.return_to, presentation: 'page', replace: true }) } else await saved()
+  }
+  const pinned = new Set(doc?.groups?.filter(group => group.pinned).map(group => group.id))
+  const paged = doc?.rows.filter(row => !row.group || !pinned.has(row.group)) ?? []
+  const showing = new Set(paged.slice(0, shown).map(row => row.id))
+  const visible = (row: CatalogRow) => showing.has(row.id) || Boolean(row.group && pinned.has(row.group))
   function press(row: CatalogRow) {
     const action = row.action
     return act(async () => {
@@ -60,6 +87,23 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
       } else if (isConfirmation(action)) setConfirmation(action)
+      else if (action.kind === 'join_invitation') setInvitation(action)
+      else if (action.kind === 'switch_workspace') await account().switchWorkspace(action.organization_id, action.to)
+      else if (action.kind === 'review_home_activation') setActivation({ action, review: parseActivationReview(await host.request(action.quote_path)) })
+      else if (action.kind === 'catalog_list_edit') {
+        if (!action.selected_ids?.length) throw new Error('The product to edit was not supplied.')
+        if (action.mode === 'remove') {
+          await writeListEdit(host, action, action.expected_ids.filter(item => !action.selected_ids!.includes(item)), action.expected_ids)
+          await reload()
+        } else setTargets(action)
+      } else if (action.kind === 'remove_product_location') {
+        if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
+        const result = await host.request(action.path, 'DELETE')
+        const product = isRecord(result) && result.success === true && isRecord(result.product) ? result.product : undefined
+        if (!product || product.id !== action.product_id || !Array.isArray(product.locations) || !product.locations.every(entry => isRecord(entry) && entry.location_id !== action.location_id)) throw new Error('The location could not be verified as removed.')
+        host.changed?.()
+        await host.openRoute({ to: action.return_to, presentation: 'page', replace: true })
+      } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
       else if (action.kind === 'request_password_reset') await account().navigate(action.to)
@@ -71,19 +115,45 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       } else throw new Error(`This screen cannot ${action.kind.replaceAll('_', ' ')} yet.`)
     })
   }
-  return <View style={{ flex: 1, minHeight: 0, backgroundColor: ink?.background }}>
-    {doc && ink ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>
+  const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
+      <Issues doc={doc} ink={ink} />
+      {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} />}
       <Toolbar doc={doc} ink={ink} go={go} />
       <Filters doc={doc} ink={ink} go={go} />
-      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} />}
+      <Intro doc={doc} ink={ink} go={go} />
+      <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
+      <Tiles doc={doc} ink={ink} query={query} go={go} />
+      <Cards doc={doc} ink={ink} go={go} />
+      <InstallPrompt doc={doc} host={host} ink={ink} />
+      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
       <EmptyState doc={doc} ink={ink} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} valueFor={row => row.device_value === 'appearance' ? row.device_value_labels?.[host.appearance?.read() ?? 'system'] : undefined} press={press} />}
+      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} />
+      {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
+        <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
+      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} editing={editing} visible={visible} valueFor={row => row.device_value === 'appearance' ? row.device_value_labels?.[host.appearance?.read() ?? 'system'] : undefined} press={press} />}
+      {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
+        confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
+      {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}
+      <LinkCards doc={doc} host={host} ink={ink} />
       <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
       {doc.schedule_control && doc.availability_context && <Schedule doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()} />}
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
+      {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
+        done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
+      {invitation && <InvitationPanel action={invitation} host={host} ink={ink} cancel={() => setInvitation(undefined)} />}
+      {doc.more_label && shown < paged.length ? <Pressable accessibilityRole="button" onPress={() => setShown(shown + (doc.page_size ?? 0))} style={{ padding: 14, borderRadius: 8, backgroundColor: ink.card, alignItems: 'center' }}>
+        <Text style={{ color: ink.text }}>{doc.more_label}</Text></Pressable> : null}
+      <FooterLinks doc={doc} ink={ink} go={go} />
       {confirmation && <Confirmation key={confirmation.kind} action={confirmation} host={host} ink={ink} cancel={() => setConfirmation(undefined)} />}
-    </ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
+      {targets && <TargetPicker action={targets} host={host} ink={ink} cancel={() => setTargets(undefined)} done={async () => { setTargets(undefined); await saved() }} />}
+      {asking.dialog}
+  </>
+  // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
+  const fit = Boolean(raw?.business_calendar?.operation)
+  return <View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
+    {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
+      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
   </View>
 }

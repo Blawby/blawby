@@ -12,7 +12,7 @@ export function Toolbar({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: doc.presentation.gap }}>
     {doc.toolbar.map(item => {
       const Icon = item.replace && item.icon ? icons[item.icon as keyof typeof icons] : undefined
-      return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityRole="button" accessibilityLabel={item.label} disabled={!item.to}
+      return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityRole={item.to ? 'link' : 'button'} accessibilityLabel={item.label} disabled={!item.to}
         onPress={() => item.to && go(item.to, item.replace)}
         style={{ minHeight: 40, minWidth: 40, paddingHorizontal: Icon ? 0 : 16, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
         {Icon ? <Icon size={20} color={ink.text} /> : <Text style={{ color: ink.text }}>{item.label}</Text>}</Pressable>
@@ -35,7 +35,7 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
 
 export function EmptyState({ doc, ink }: { doc: CatalogScreenDocument; ink: CatalogInk }) {
   const empty = doc.empty_title && !doc.fields.length && !doc.issues?.length && !doc.date_grid
-    && !doc.rows.some(row => !doc.empty_group || row.group === doc.empty_group)
+    && !doc.intro && !doc.cards?.length && !doc.rows.some(row => !doc.empty_group || row.group === doc.empty_group)
   if (!empty) return null
   return <View style={{ alignItems: 'center', gap: doc.presentation.gap, padding: 24 }}>
     {doc.empty_illustration ? <Image accessibilityIgnoresInvertColors source={{ uri: doc.empty_illustration }} resizeMode="contain"

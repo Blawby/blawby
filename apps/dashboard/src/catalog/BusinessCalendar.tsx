@@ -1,0 +1,187 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
+import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import type { DashboardHost } from '../host'
+import { message, type CatalogInk } from './ink'
+
+type Control = BusinessCalendarScreen
+type Filter = NonNullable<Control['location_filter']>
+type Go = (to: string, replace?: boolean) => void
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The document as the calendar shows it: booking-search rows and the append control belong to the search results, not the grid. */
+export function calendarMain(doc: CatalogScreenDocument): CatalogScreenDocument {
+  const control = doc.business_calendar
+  if (!control) return doc
+  return {
+    ...doc,
+    rows: doc.rows.filter(row => row.group !== 'booking-search'),
+    groups: doc.groups?.filter(group => group.id !== 'booking-search'),
+    toolbar: doc.toolbar?.filter(row => !row.append),
+    empty_title: control.operation || control.search?.value && doc.empty_title === control.search.empty_label ? undefined : doc.empty_title,
+  }
+}
+
+export interface DateSelection {
+  selecting: boolean; from: string; to: string; range: { from: string; to: string } | null
+  choose(day: string): void; start(): void; stop(): void; setFrom(value: string): void; setTo(value: string): void
+}
+
+/** The days a reader picks to block or open: a first day, then a last. */
+export function useDateSelection(reset: unknown): DateSelection {
+  const [selecting, setSelecting] = useState(false)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  useEffect(() => { setSelecting(false) }, [reset])
+  const range = isValidCalendarDate(from) && (!to || isValidCalendarDate(to)) ? { from: from < (to || from) ? from : to || from, to: from > to ? from : to } : null
+  return { selecting, from, to, range, setFrom, setTo,
+    choose(day) { if (!from || to) { setFrom(day); setTo('') } else setTo(day) },
+    start() { setSelecting(true); setFrom(''); setTo('') }, stop() { setSelecting(false) } }
+}
+
+function withValue(destination: string, key: string, value: string) {
+  const target = new URL(destination, 'https://calendar.local')
+  if (value) target.searchParams.set(key, value)
+  else target.searchParams.delete(key)
+  return target.pathname + target.search
+}
+
+function Choice({ filter, ink, go }: { filter: Filter; ink: CatalogInk; go: Go }) {
+  const [open, setOpen] = useState(false)
+  const current = filter.choices.find(choice => choice.value === filter.value)
+  return <>
+    <Pressable accessibilityRole="combobox" accessibilityLabel={filter.label} onPress={() => setOpen(true)} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
+      <Text style={{ color: ink.text }}>{current?.label ?? filter.label}</Text></Pressable>
+    <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Pressable accessibilityLabel={filter.label} onPress={() => setOpen(false)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+        <View accessibilityViewIsModal style={{ maxHeight: '80%', maxWidth: 420, width: '100%', alignSelf: 'center', borderRadius: 16, backgroundColor: ink.background, padding: 8 }}>
+          <ScrollView>
+            {filter.choices.map(choice => <Pressable key={choice.value} accessibilityRole="menuitem" accessibilityState={{ selected: choice.value === filter.value }}
+              onPress={() => { setOpen(false); go(choice.to, true) }} style={{ padding: 14, borderRadius: 8, backgroundColor: choice.value === filter.value ? ink.card : undefined }}>
+              <Text style={{ color: ink.text }}>{choice.label}</Text></Pressable>)}
+          </ScrollView>
+        </View>
+      </Pressable>
+    </Modal>
+  </>
+}
+
+/** A calendar's scope filters, search, month jump, availability and date selection — everything above its grid. */
+export function BusinessCalendarControls({ doc, host, ink, go, saved, selection, route }: {
+  doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
+  selection: DateSelection; route?: string
+}) {
+  const control = doc.business_calendar
+  const [text, setText] = useState(control?.search?.value ?? '')
+  const [failure, setFailure] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [appending, setAppending] = useState(false)
+  const [extra, setExtra] = useState<CatalogRow[]>([])
+  const [appended, setAppended] = useState<CatalogRow | null | undefined>()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const sent = useRef(control?.search?.value ?? '')
+  useEffect(() => { setFailure(''); setExtra([]); setAppended(undefined); clearTimeout(timer.current) }, [route])
+  useEffect(() => { if ((control?.search?.value ?? '') !== sent.current) { sent.current = control?.search?.value ?? ''; setText(sent.current) } }, [control?.search?.value])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  if (!control) return null
+  const filters = [control.location_filter, control.kind_filter, control.assignee_filter]
+    .filter((filter): filter is Filter => !!filter && filter.choices.length > (control.day && filter === control.location_filter ? 2 : 1))
+  const searchRows = [...doc.rows.filter(row => row.group === 'booking-search'), ...extra]
+  const append = appended === undefined ? doc.toolbar?.find(row => row.append) : appended
+  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 10 }
+  function type(value: string) {
+    const action = control!.search
+    setText(value)
+    if (!action) return
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => { sent.current = value.trim(); go(withValue(action.to, action.input_key, value.trim()), true) }, 250)
+  }
+  function jump(value: string) {
+    const action = control!.date_picker
+    if (action && /^\d{4}-\d{2}$/.test(value) && isValidCalendarDate(`${value}-01`)) go(withValue(action.to, action.input_key, value), true)
+  }
+  async function openFound(row: CatalogRow) {
+    const anchor = row.query?.calendar_to
+    if (anchor && row.to) { go(anchor, true); go(row.to) } else if (row.to) go(row.to)
+  }
+  async function loadMore() {
+    const action = append
+    if (!action?.document || !action.append_group || appending) return
+    setAppending(true)
+    setFailure('')
+    try {
+      const page = catalogScreenDocumentSchema.parse(await host.request(action.document.endpoint))
+      const existing = new Set(searchRows.map(row => row.id))
+      setExtra(current => [...current, ...page.rows.filter(row => row.group === action.append_group && !existing.has(row.id))])
+      setAppended(page.toolbar?.find(row => row.append && row.append_group === action.append_group) ?? null)
+    } catch (cause) { setFailure(message(cause)) } finally { setAppending(false) }
+  }
+  async function save(action: { path: string; method: 'PUT'; readback: string; location_id: string; body: { from: string; to: string; closed: boolean; updated_at: string } }) {
+    if (saving) return
+    setSaving(true)
+    setFailure('')
+    try {
+      const days = Array.from({ length: Math.round((Date.parse(action.body.to) - Date.parse(action.body.from)) / 86_400_000) }, (_, index) => addLocalDays(action.body.from, index))
+      const valid = (value: unknown): value is { place: { id: string }; days: { date: string; closed: boolean }[] } => {
+        if (!isRecord(value) || !isRecord(value.place) || value.place.id !== action.location_id || !Array.isArray(value.days)) return false
+        const actual = new Map(value.days.flatMap(day => isRecord(day) && typeof day.date === 'string' ? [[day.date, day] as const] : []))
+        return days.every(date => {
+          const day = actual.get(date)
+          if (!day) return false
+          if (action.body.closed) return day.closed === true
+          return day.closed === false || (isRecord(day.held) && day.held.kind === 'hours')
+        })
+      }
+      if (!valid(await host.request(action.path, action.method, action.body))) throw new Error('The change could not be verified.')
+      const readback = await host.request(action.readback + (action.readback.includes('?') ? '&' : '?') + new URLSearchParams({ from: action.body.from, to: action.body.to }))
+      if (!isRecord(readback) || !Array.isArray(readback.places) || !readback.places.some(valid)) throw new Error('The saved dates could not be verified.')
+      await saved()
+      selection.stop()
+    } catch (cause) { setFailure(message(cause)) } finally { setSaving(false) }
+  }
+  const button = (label: string, onPress: () => void, extra: { disabled?: boolean; solid?: boolean } = {}) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+    disabled={saving || extra.disabled} onPress={onPress} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, backgroundColor: extra.solid ? ink.text : ink.card, opacity: saving || extra.disabled ? 0.5 : 1 }}>
+    <Text style={{ color: extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
+  const chosen = selection.range
+  const picking = control.selection
+  return <View style={{ gap: doc.presentation.gap }}>
+    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+      {filters.map(filter => <Choice key={filter.label} filter={filter} ink={ink} go={go} />)}
+      {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
+      {control.search ? <TextInput accessibilityLabel={control.search.label} placeholder={control.search.label} inputMode="search" value={text} onChangeText={type} style={{ ...input, minWidth: 200 }} /> : null}
+      {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" defaultValue={control.date_picker.value.slice(0, 7)} onChangeText={jump} style={{ ...input, minWidth: 120 }} /> : null}
+      {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
+    </View>
+    {control.day && control.location_filter?.choices.length === 2 ? <Text style={{ color: ink.secondary }}>{control.location_filter.choices[1]?.label}</Text> : null}
+    {control.location_hint ? <Text style={{ color: ink.secondary }}>{control.location_hint}</Text> : null}
+    {control.availability ? <View style={{ padding: 16, gap: 8, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
+      <Text style={{ color: ink.secondary }}>{control.availability.title}</Text>
+      <Text style={{ color: ink.text, fontSize: 18, fontWeight: '500' }}>{control.availability.detail}</Text>
+      {control.availability.action?.kind === 'route' ? <Pressable accessibilityRole="link" onPress={() => go(control.availability!.action!.kind === 'route' ? (control.availability!.action as { to: string }).to : '')}
+        style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.background }}><Text style={{ color: ink.text }}>{control.availability.action.label}</Text></Pressable>
+        : control.availability.action?.kind === 'submit' ? <Pressable accessibilityRole="button" disabled={saving} onPress={() => save(control.availability!.action as Parameters<typeof save>[0])}
+          style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.background }}>
+          {saving ? <ActivityIndicator /> : <Text style={{ color: ink.text }}>{control.availability.action.label}</Text>}</Pressable> : null}
+    </View> : null}
+    {selection.selecting && picking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
+      <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{picking.labels.first_date}</Text>
+        <TextInput accessibilityLabel={picking.labels.first_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.from} onChangeText={selection.setFrom} style={input} /></View>
+      <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{picking.labels.last_date}</Text>
+        <TextInput accessibilityLabel={picking.labels.last_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.to} onChangeText={selection.setTo} style={input} /></View>
+      {button(picking.labels.block, () => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed: true, updated_at: picking.updated_at } }), { disabled: !chosen, solid: true })}
+      {button(picking.labels.open, () => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed: false, updated_at: picking.updated_at } }), { disabled: !chosen })}
+      {button(picking.labels.cancel, () => selection.stop())}
+    </View> : null}
+    {control.search?.value ? <View testID="calendar-booking-search" style={{ gap: 8 }}>
+      {!searchRows.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{control.search.empty_label}</Text>
+        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} accessibilityRole="link" accessibilityLabel={row.label} onPress={() => void openFound(row)}
+          style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+          <Text style={{ color: ink.text, fontWeight: '500' }} numberOfLines={1}>{row.label}</Text>
+          {row.summary ? <Text style={{ color: ink.secondary, fontSize: 12 }} numberOfLines={1}>{row.summary}</Text> : null}
+        </Pressable>)}
+      {append ? button(append.label, () => void loadMore(), { disabled: appending }) : null}
+    </View> : null}
+  </View>
+}

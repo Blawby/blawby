@@ -76,18 +76,5 @@
 
 
 
-/*
- * Earnings bars and their legend (EarningsBars, EarningsBreakdown, the Menu's
- * Earnings card). A month is one column, rounded on top with a soft glow of
- * the accent; each source is a step of the accent (`--earnings-tint`) with no
- * gap between them, and a legend dot is the colour of the part it names.
- */
-.earnings-stack { --earnings-color: var(--earnings-accent); box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--earnings-color) 70%, transparent); }
-.dark .earnings-stack { --earnings-color: var(--earnings-accent-dark); }
-.earnings-part { background: linear-gradient(rgb(255 255 255 / .28), rgb(255 255 255 / 0) 70%), color-mix(in srgb, var(--earnings-accent) var(--earnings-tint), var(--ui-bg)); }
-.dark .earnings-part { background: linear-gradient(rgb(255 255 255 / .18), rgb(255 255 255 / 0) 70%), color-mix(in srgb, var(--earnings-accent-dark) var(--earnings-tint), var(--ui-bg)); }
-.earnings-dot { display: inline-block; width: .5625rem; height: .5625rem; border-radius: 9999px; flex: none; background: color-mix(in srgb, var(--earnings-accent) var(--earnings-tint), var(--ui-bg)); }
-.dark .earnings-dot { background: color-mix(in srgb, var(--earnings-accent-dark) var(--earnings-tint), var(--ui-bg)); }
-
 .dashboard-themed { --ui-primary: var(--dashboard-accent-light); --ui-bg: var(--dashboard-background-light); --ui-bg-elevated: var(--dashboard-card-light); --ui-bg-muted: var(--dashboard-card-light); --ui-text: var(--dashboard-text-light); --ui-text-highlighted: var(--dashboard-text-light); --ui-text-muted: var(--dashboard-secondary-light); --ui-border: var(--dashboard-border-light); background: var(--ui-bg); color: var(--ui-text); }
 .dark .dashboard-themed { --ui-primary: var(--dashboard-accent-dark); --ui-bg: var(--dashboard-background-dark); --ui-bg-elevated: var(--dashboard-card-dark); --ui-bg-muted: var(--dashboard-card-dark); --ui-text: var(--dashboard-text-dark); --ui-text-highlighted: var(--dashboard-text-dark); --ui-text-muted: var(--dashboard-secondary-dark); --ui-border: var(--dashboard-border-dark); }

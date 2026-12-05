@@ -74,6 +74,8 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional(),
     /** Where to go once they succeed, for a request that removes the screen it was made from. */
     return_to: z.string().startsWith('/dashboard/').optional() }),
+  /** A file the reader saves: a CSV the server wrote (`text`) or one an endpoint answers with (`path`). */
+  z.object({ kind: z.literal('download'), label: z.string(), filename: z.string(), path: z.string().startsWith('/api/').optional(), text: z.string().optional() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
 ])
 export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
@@ -462,4 +464,9 @@ export function integrationsListEndpoint(slug: string, plan = 'all') {
 
 export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-method' | 'surcharge' | 'unpaid') {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'payments', leaf })
+}
+
+export type EarningsLeaf = 'index' | 'performance' | 'booking-value' | 'payouts' | 'payout' | 'refunds' | 'refund-approval' | 'transactions'
+export function earningsScreenEndpoint(slug: string, leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'earnings', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }

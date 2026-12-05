@@ -1,29 +1,13 @@
 <template>
- <DashboardLeafPanel id="approve-refund" :title="$t('cms.approve_refund')" :footer="false">
-  <UAlert v-if="error" color="error" :description="error.message" />
-  <template v-else-if="data"><p class="font-semibold">{{ WORDING[data.action].question }} {{ paymentMoney(data.amount,data.currency, moneyLocale) }}?</p><p v-if="data.note" class="mt-2 text-muted">“{{ data.note }}”</p><p class="mt-2">{{ $t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }}</p><UButton class="mt-4" color="error" :loading="working" :disabled="done" @click="approve">{{ WORDING[data.action].button }}</UButton><p v-if="done" class="mt-3">{{ $t('cms.refund_submitted_to_stripe') }}</p></template>
-  <UAlert v-if="failure" class="mt-4" color="error" :description="failure" />
- </DashboardLeafPanel>
+  <CatalogScreenPage id="approve-refund" :endpoint="endpoint" :org-slug="slug" />
 </template>
+
 <script setup lang="ts">
-import {paymentMoney} from '~/shared/payment-display'
-import {isCurrencyCode} from '~/shared/currencies'
-import type {RefundAuthorizationAction} from '~/server/domain/payments'
-const { locale: moneyLocale } = useI18n()
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { earningsScreenEndpoint } from '~/shared/catalog-screen'
 
-const { t } = useI18n()
-
-definePageMeta({layout:'dashboard'})
-const route=useRoute(),api=useDashboardApi(),working=ref(false),done=ref(false),failure=ref('')
-type Action=RefundAuthorizationAction
-type Approval={id:string;action:Action;amount:number;note:string|null;currency:string;payment_id:string}
-// Declining or cancelling a paid booking returns the whole payment with it, as Airbnb's host cancellation does.
-const WORDING:Record<Action,{question:string;button:string}>={
- refund:{question:'Send a refund of',button:'Approve and send refund'},
- reject_booking:{question:'Decline the booking and refund',button:'Approve decline and full refund'},
- cancel_booking:{question:'Cancel the booking and refund',button:'Approve cancellation and full refund'},
-}
-const approvalId=computed(()=>{if(typeof route.query.id!=='string'||!route.query.id.trim())throw createError({statusCode:400,get statusMessage() { return t('cms.refund_authorization_id_is_required') }});return route.query.id})
-const {data,error}=await useAsyncData(()=>`refund-approval:${route.params.org_slug}:${approvalId.value}`,()=>api<Approval>('/api/dashboard/payments/authorization',{query:{id:approvalId.value},validate:(v:unknown):v is Approval=>isRecord(v)&&v.id===approvalId.value&&typeof v.action==='string'&&Object.hasOwn(WORDING,v.action)&&Number.isSafeInteger(v.amount)&&Number(v.amount)>0&&(v.note===null||typeof v.note==='string')&&isCurrencyCode(v.currency)&&typeof v.payment_id==='string'}))
-async function approve(){if(working.value||done.value||!data.value)return;working.value=true;failure.value='';try{await api('/api/dashboard/payments/refund',{method:'POST',body:{action:'approve',authorization_id:data.value.id},validate:(v:unknown):v is Record<string,unknown>=>isRecord(v)&&typeof v.stripe_refund_id==='string'});done.value=true}catch(error){failure.value=getErrorMessage(error,t('cms.refund_could_not_be_completed'))}finally{working.value=false}}
+definePageMeta({ layout: 'dashboard' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
+const endpoint = computed(() => earningsScreenEndpoint(slug, 'refund-approval', Object.fromEntries(Object.entries(route.query).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))))
 </script>

@@ -1,5 +1,6 @@
 import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
+import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-screen'
 import { PAYMENTS_LEAVES, readPaymentsScreen, type PaymentsLeaf } from '~/server/utils/payments-screen'
 import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
@@ -100,6 +101,11 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   }
   if (query.view === 'integrations') return { document: await readIntegrationsListScreen(event, slug, typeof query.plan === 'string' ? query.plan : 'all') }
   if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
+  if (query.view === 'earnings') {
+    const leaf = EARNINGS_LEAVES.find(entry => entry === query.leaf)
+    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    return { document: await readEarningsScreen(event, slug, leaf) }
+  }
   if (query.view === 'payments') {
     const leaf = PAYMENTS_LEAVES.find(entry => entry === query.leaf)
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })

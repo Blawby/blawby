@@ -32,8 +32,8 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
   }
 }
 
-async function read<T>(event: H3Event, slug: string, path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
-  const response = await serverFetch(`${path}?${new URLSearchParams({ org: slug })}`, { method, headers: event.req.headers })
+export async function readDashboardApi<T>(event: H3Event, slug: string, path: string, method: 'GET' | 'POST' = 'GET', params: Record<string, string> = {}): Promise<T> {
+  const response = await serverFetch(`${path}?${new URLSearchParams({ org: slug, ...params })}`, { method, headers: event.req.headers })
   if (!response.ok) throw new HTTPError({ statusCode: response.status, statusMessage: `${path} failed`, data: await response.json().catch(() => undefined) })
   return await response.json() as T
 }
@@ -54,7 +54,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
   const org = `?${new URLSearchParams({ org: slug })}`
 
   if (leaf === 'unpaid') {
-    const { bookings } = await read<{ bookings: UnpaidBooking[] }>(event, slug, '/api/dashboard/payments/unpaid')
+    const { bookings } = await readDashboardApi<{ bookings: UnpaidBooking[] }>(event, slug, '/api/dashboard/payments/unpaid')
     return { title: t('cms.payments_to_collect'), lead: t('cms.rent_past_its_due_day_stays_that_began_unpaid_and_deposits_or'), presentation: dashboardPresentation, fields: [],
       empty_title: t('cms.no_overdue_payments'), empty_illustration: '/images/empty-states/payments.webp',
       rows: bookings.map(row => ({ id: row.booking_id, label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'credit-card', status: 'error' as const,
@@ -66,11 +66,11 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
   }
 
   const canManage = await roleAllows({ ...organization, permissions: { payments: ['integration'] } })
-  let { account, payout } = await read<Connect>(event, slug, '/api/dashboard/connect')
+  let { account, payout } = await readDashboardApi<Connect>(event, slug, '/api/dashboard/connect')
   // Coming back from Stripe's onboarding, or while it is still reviewing: ask Stripe where the account stands.
   if (account?.stripe_account_id && account.status !== 'ready' && canManage) {
-    account = (await read<{ account: StripeConnectedAccount }>(event, slug, '/api/dashboard/connect/status', 'POST')).account
-    payout = (await read<Connect>(event, slug, '/api/dashboard/connect')).payout
+    account = (await readDashboardApi<{ account: StripeConnectedAccount }>(event, slug, '/api/dashboard/connect/status', 'POST')).account
+    payout = (await readDashboardApi<Connect>(event, slug, '/api/dashboard/connect')).payout
   }
 
   if (leaf === 'surcharge') {
@@ -87,7 +87,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
   if (leaf === 'payout-method') {
     const status = connectStatusPresentation(account?.status, locale)
     const needsCountry = !account?.stripe_account_id
-    const choices = canManage && needsCountry ? await read<{ countries: string[]; suggested_country: string | null }>(event, slug, '/api/dashboard/connect/countries') : null
+    const choices = canManage && needsCountry ? await readDashboardApi<{ countries: string[]; suggested_country: string | null }>(event, slug, '/api/dashboard/connect/countries') : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
     if (payout) {
@@ -110,7 +110,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
       rows: [...rows, ...help.rows], groups: [{ id: 'help', label: help.group.label }], ...form }
   }
 
-  const unpaid = (await read<{ bookings: UnpaidBooking[] }>(event, slug, '/api/dashboard/payments/unpaid')).bookings
+  const unpaid = (await readDashboardApi<{ bookings: UnpaidBooking[] }>(event, slug, '/api/dashboard/payments/unpaid')).bookings
   const help = paymentsHelp(locale)
   const rows: CatalogRow[] = [
     { id: 'payout-method', label: account ? t('cms.how_you_get_paid') : t('cms.accept_online_payments'), ...link('payout-method'),

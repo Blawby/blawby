@@ -131,6 +131,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const to = action.return_to
         const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
         if (!announce(response, () => void act(leave))) await leave()
+      } else if (action.kind === 'download') {
+        if (!host.download || action.text === undefined && !action.path) throw new Error('This device cannot save the file.')
+        await host.download(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'channex_setup') {

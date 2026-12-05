@@ -118,6 +118,15 @@ const host: DashboardHost = {
     })
     input.click()
   }),
+  async download(filename, source) {
+    const text = 'text' in source ? source.text : await app.runWithContext(() => applicationFetch(apiPath(source.path, window.location.origin), { validate: (value): value is string => typeof value === 'string' }))
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.click()
+    URL.revokeObjectURL(url)
+  },
   appearance: { read: () => appearance.preference.value, write: value => appearance.setPreference(value) },
   suggestedReplies: { read: () => suggestedReplies.value, write: value => { suggestedReplies.value = value } },
   request(path, method = 'GET', body, signal) {

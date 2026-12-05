@@ -49,6 +49,8 @@ export interface DashboardHost {
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
   /** The device's file chooser for a text file (a CSV export): its name, size and, when within `maxBytes`, its contents; nothing chosen resolves undefined. */
   pickTextFile?(accept: string, maxBytes: number): Promise<{ name: string; size: number; text: string } | undefined>
+  /** Saves a file on this device: its text, or what the endpoint at `path` answers with. */
+  download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf'): Promise<unknown | undefined>
   /** The reader's appearance preference on this device. */

@@ -6,7 +6,7 @@ import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { MENU_INSTALL_PROMPT } from '~/shared/dashboard-menu'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { earningsParts, earningsSourceTint, type EarningsMonth } from '~/shared/earnings-display'
+import { earningsChart } from '~/server/utils/earnings-chart'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/utils/workspace-description'
@@ -29,27 +29,6 @@ export function menuInstallPrompt(locale: string) {
     detail: platformText(locale, 'cms.add_to_home_screen_for_full_screen_access'),
     button_label: platformText(locale, 'cms.install'),
   }
-}
-
-function reportChart(months: EarningsMonth[]): NonNullable<CatalogRow['chart']> {
-  const { light, dark } = dashboardPresentation
-  const tint = (accent: string, card: string, percent: number) => '#' + [1, 3, 5].map(offset => {
-    const amount = Number.parseInt(accent.slice(offset, offset + 2), 16)
-    const background = Number.parseInt(card.slice(offset, offset + 2), 16)
-    return Math.round((amount * percent + background * (100 - percent)) / 100).toString(16).padStart(2, '0')
-  }).join('')
-  const periods = months.map(month => {
-    const parts = earningsParts(month).filter(part => part.amount > 0)
-    return { parts, total: parts.reduce((sum, part) => sum + part.amount, 0) }
-  })
-  const maximum = Math.max(1, ...periods.map(period => period.total))
-  return { height: 40, gap: 4, bars: periods.map(({ parts, total }) => ({
-    height: Math.max(1, total / maximum * 100),
-    segments: parts.map(part => {
-      const percent = earningsSourceTint(part.key) ?? 100
-      return { height: part.amount / total * 100, light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
-    }),
-  })) }
 }
 
 export function prepareDashboardMenu(native = false, locale = 'en') {
@@ -139,7 +118,7 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
       ...cards.map((card): CatalogRow => ({
         id: card.id, label: card.title, value: card.value, summary: card.detail, symbol: card.symbol,
         to: `${base}/${card.id}`, native: card.id, photos: card.photos, card_style: 'report',
-        ...(card.months.length ? { chart: reportChart(card.months) } : {}),
+        ...(card.months.length ? { chart: earningsChart(card.months) } : {}),
       })),
       ...(primary_action ? [{
         ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, image: '/images/offers/create-listing.webp',

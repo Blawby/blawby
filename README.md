@@ -14,7 +14,7 @@ Open source under [AGPL-3.0](LICENSE).
 - **Security:** [SECURITY.md](SECURITY.md).
 - **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Nuxt 5 nightly + Nitro 3 + Cloudflare Workers + D1.
+Nuxt 5 nightly + Nitro 3 + Cloudflare Workers + D1. Public tenant websites are Nuxt; dashboard screens are Expo in `apps/dashboard` (see `DESIGN.md`, "Where screens are built").
 
 **Package manager: yarn only.** Never npm or pnpm.
 

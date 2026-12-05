@@ -8,6 +8,30 @@ implementation together.
 Airbnb's host tools are the reference. We aim for the same behaviour, not the
 same pixels, and where Airbnb has no equivalent we say so.
 
+## Where screens are built
+
+Decided in [#2296](https://github.com/Blawby/blawby/issues/2296). This is the
+one place the rule is written; other guidance links here.
+
+- Dashboard screens are built in `apps/dashboard`, an Expo app that renders on
+  web, iOS and Android. It becomes the one app built and submitted with EAS,
+  keeping the store identities `com.krabiclaw.app` and `com.blawby.app`.
+- Lists, agendas, settings and simple forms are server layout documents: the
+  server sends layout, wording and actions, and the one Expo renderer draws them.
+  Rich interaction (Calendar, All Homes, editors, photos, checkout) is a
+  hand-written Expo screen. Both read every word from the server's language
+  catalogs and call the server's operations; a screen writes no wording of its
+  own. The operation lives in one domain module shared by its HTTP route, MCP
+  tool and document.
+- Nuxt and Vue are for public tenant websites and the server (Nitro) only. Do
+  not add Vue dashboard pages, components or composables.
+- The Swift (`Blawby/blawby-ios-app`) and Kotlin (`Blawby/blawby-android-app`)
+  apps are frozen: no new features or screen changes. Only fixes that keep
+  released builds working land there. Both are deleted at cutover.
+- Brownfield (`expo-brownfield`, dashboard re-pins, AAR releases) is how the
+  Expo screens reach the frozen apps until cutover. It is transitional: do not
+  extend it or move a new screen onto it.
+
 ## Two axes
 
 Chain is how deep content nests. It is unbounded: an index may open another

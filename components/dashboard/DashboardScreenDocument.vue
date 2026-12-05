@@ -3,8 +3,11 @@
     <UAlert v-for="issue in document.issues" :key="issue.group" color="error" variant="soft" :title="issue.title" :description="issue.detail" />
     <UAlert v-if="actionError" color="error" variant="soft" :description="actionError" />
     <div v-if="document.toolbar?.length" class="flex flex-wrap justify-end gap-2">
-      <UButton v-for="item in document.toolbar" :key="item.id" :label="item.label" :icon="item.icon" :to="item.to" :replace="item.replace"
-        color="neutral" variant="soft" :data-testid="`catalog-${item.id}`" @click="item.action && act(item.id)" />
+      <!-- In-place steps (previous, today, next) are the calendar's round ghost controls; a stepping chevron is named by its label. -->
+      <UButton v-for="item in document.toolbar" :key="item.id" :label="item.replace && item.icon ? undefined : item.label" :aria-label="item.label"
+        :icon="item.icon" :to="item.to" :replace="item.replace" :square="Boolean(item.replace && item.icon)"
+        color="neutral" :variant="item.replace ? 'ghost' : 'soft'" :class="item.replace ? 'h-10 rounded-full' : undefined"
+        :data-testid="`catalog-${item.id}`" @click="item.action && act(item.id)" />
     </div>
     <nav v-if="document.filter_label && linkedFilters.length" class="flex flex-wrap gap-2" :aria-label="document.filter_label">
       <UButton v-for="filter in linkedFilters" :key="filter.value" :label="filter.label" :to="filter.to"

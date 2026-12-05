@@ -358,6 +358,34 @@ test.describe('dashboard pane hierarchy', () => {
     await loginAs(page.request, baseURL!)
   })
 
+  test('The team opens a member, changes their role, and restores it', async ({ page, baseURL }) => {
+    const tenant = seededTenant('restaurant')
+    const memberId = tenant.memberIds['user-e2e-demo-role-owner']!
+    const roleOf = async () => {
+      const roster = await page.request.get(`${baseURL}/api/auth/organization/list-members`, { params: { organizationId: tenant.organizationId, limit: 100 } })
+      expect(roster.status()).toBe(200)
+      return (await roster.json() as { members: Array<{ id: string; role: string }> }).members.find(member => member.id === memberId)!.role
+    }
+    expect(await roleOf()).toBe('owner')
+    await page.setViewportSize(WIDE)
+    const change = async (add: RegExp, remove: RegExp) => {
+      await open(page, `/dashboard/${tenant.slug}/team`)
+      await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
+      await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
+      await page.getByRole('checkbox', { name: add }).click()
+      await page.getByRole('checkbox', { name: remove }).click()
+      await page.getByTestId('form-submit').click()
+      await expect(page).toHaveURL(new RegExp(`/team/${memberId}$`))
+    }
+    try {
+      await change(/^Admin/, /^Owner/)
+      expect(await roleOf()).toBe('admin')
+    } finally {
+      if (await roleOf() !== 'owner') await change(/^Owner/, /^Admin/)
+    }
+    expect(await roleOf()).toBe('owner')
+  })
+
   test('Account links open the same notification controls in the browser and the signed document', async ({ page }) => {
     await page.setViewportSize(PHONE)
     const read = async (endpoint: string) => {

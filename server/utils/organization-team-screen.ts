@@ -72,7 +72,7 @@ export async function readOrganizationTeamScreen(event: H3Event, slug: string, l
       fields: [{ key: 'role', label: t('role_for_value_1', { value_1: name }), kind: 'tags', value: '', values: member.roleChoices.map(choice => choice.value).filter(value => held.includes(value)),
         choices: member.roleChoices.map(choice => ({ value: choice.value, label: organizationRoleLabel(choice.value, locale) })) }],
       rows: [], save_label: t('save'),
-      commit: { kind: 'submit_request', path: `${AUTH}/update-member-role`, method: 'POST', base: { organizationId: organization.id, memberId: member.id }, return_to: `${base}/${encodeURIComponent(member.id)}` } }
+      commit: { kind: 'submit_request', path: `/api/dashboard/members/role?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { member_id: member.id }, return_key: 'to' } }
   }
 
   const invitation = data.invitations.find(row => row.id === query.invitation_id)

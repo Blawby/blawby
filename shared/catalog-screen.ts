@@ -67,8 +67,12 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
     confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional(),
     /** Where to go once they succeed, for a request that removes the screen it was made from. */
-    return_to: z.string().startsWith('/dashboard/').optional() }),
+    return_to: z.string().startsWith('/dashboard/').optional(),
+    /** The key of a URL in the last response to open once they succeed: a payment page the server just created. */
+    open_response_url: z.string().optional() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
+  /** The document's itinerary, printed or saved as a PDF by the device. */
+  z.object({ kind: z.literal('print_itinerary'), label: z.string() }),
 ])
 export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
 
@@ -84,6 +88,17 @@ const catalogDialogSchema = z.object({
   title: z.string(), steps: z.array(z.object({ label: z.string(), detail: z.string(), icon: z.string(), symbol: z.string() })),
   action: z.object({ label: z.string(), to: z.string(), native: z.string().optional() }), price_line: z.string(),
 })
+
+const catalogItinerarySchema = z.object({
+  title: z.string(), organization_name: z.string(), address: z.string().nullable(), photo_url: z.string().nullable(), host_name: z.string().nullable(),
+  party_size: z.number().int().positive(), confirmation_code: z.string(), paid: z.array(z.object({ amount: z.number().int(), currency: z.string() })),
+  schedule: z.discriminatedUnion('unit', [
+    z.object({ unit: z.literal('nights'), check_in_date: z.string(), check_out_date: z.string(), check_in_time: z.string().nullable(), check_out_time: z.string().nullable() }),
+    z.object({ unit: z.literal('slot'), starts_at: z.string(), ends_at: z.string(), timezone: z.string() }),
+  ]),
+  house_manual: z.string().nullable().optional(), house_rules: z.array(z.string()).optional(),
+})
+export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
 
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.string().optional(),
@@ -238,6 +253,10 @@ const catalogScreenSchema = z.object({
   destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),
+  /** Photos shown across the top, one to a page. */
+  gallery: z.object({ label: z.string(), urls: z.array(z.string()) }).optional(),
+  /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
+  itinerary: catalogItinerarySchema.optional(),
   card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string(), missing_image_hint: z.string() }).optional(),
   search: z.object({ label: z.string(), empty_label: z.string() }).optional(),
   rows: z.array(catalogRowSchema), cards: z.array(catalogRowSchema).optional(), fields: z.array(catalogFieldSchema),

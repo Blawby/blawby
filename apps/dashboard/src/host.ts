@@ -1,6 +1,6 @@
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
-import type { CatalogScreenDocument } from '../../../shared/catalog-screen'
+import type { CatalogItinerary, CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 
 /** What a Vue panel around a catalog screen needs from its document: its title, where it opens, and the photo and translation editors that stay Vue. */
@@ -26,6 +26,8 @@ export interface DashboardHost {
   /** Each document the screen shows, for a host that titles its panel, opens the first row or badges unread. */
   /** A form screen closed, saved or not, for a host that opened it over its own page. */
   closed?(): void
+  /** Prints or saves an itinerary as a PDF, where the device can. */
+  printItinerary?(itinerary: CatalogItinerary): void
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
   /** A catalog screen saved a change another screen of this host may show. */
   changed?(): void

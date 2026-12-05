@@ -4,7 +4,7 @@ import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { MAX_AGREEMENT_BYTES } from '~/server/domain/agreements'
-import { agreementLabel } from '~/shared/agreements'
+import { agreementLabel, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
@@ -31,6 +31,20 @@ const SIGN_LABELS = [
 /** A label's own `{name}` slots stay in it for the screen to fill: the values are the slots themselves. */
 const SLOTS = { name: '{name}', agreement: '{agreement}', status: '{status}', value_1: '{value_1}', value_2: '{value_2}' }
 
+const agreementEndpoints = (conversation: string) => {
+  const base = `/api/messages/${encodeURIComponent(conversation)}/agreement`
+  return { generate: `${base}/generate`, send: `${base}/send`, sign: `${base}/sign`, store: `${base}/store` }
+}
+
+/** The screen a signer reads and signs the document on; the business and the booking's own account open the same one. */
+export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; conversation: string; back: string; label: string }): AgreementScreen {
+  const { agreement, conversation, back, label } = input
+  if (!agreement?.can_sign) throw new HTTPError({ statusCode: 404, message: 'There is nothing for you to sign' })
+  const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
+  const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
+  return { mode: 'sign', intent: 'send', title: label, locale, back_to: back, labels, max_bytes: MAX_AGREEMENT_BYTES, endpoints: agreementEndpoints(conversation), sign: { agreement, default_name: viewer?.name ?? '' } }
+}
+
 /** A booking's agreement screens: the document being prepared for signing, or the one a signer reviews. */
 export async function readBookingAgreementScreen(event: H3Event, slug: string, bookingId: string, mode: string, intent?: unknown): Promise<AgreementScreen> {
   if (mode !== 'prepare' && mode !== 'sign') throw new HTTPError({ statusCode: 404, message: 'Agreement screen not found' })
@@ -46,18 +60,12 @@ export async function readBookingAgreementScreen(event: H3Event, slug: string, b
   const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
   const kind = night ? 'stay' : timed?.product_kind
   if (!kind) throw new HTTPError({ statusCode: 404, message: 'This booking has no agreement' })
-  const base = `/api/messages/${encodeURIComponent(conversation)}/agreement`
-  const endpoints = { generate: `${base}/generate`, send: `${base}/send`, sign: `${base}/sign`, store: `${base}/store` }
+  const endpoints = agreementEndpoints(conversation)
   const labelsFor = (keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, t(key, SLOTS)]))
   const agreement = record.agreement
   const label = agreement?.label ?? agreementLabel(kind, false, locale)
 
-  if (mode === 'sign') {
-    if (!agreement?.can_sign) throw new HTTPError({ statusCode: 404, message: 'There is nothing for you to sign' })
-    const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
-    return { mode, intent: 'send', title: label, locale, back_to: back, labels: labelsFor(SIGN_LABELS), max_bytes: MAX_AGREEMENT_BYTES, endpoints, sign: { agreement, default_name: viewer?.name ?? '' } }
-  }
-
+  if (mode === 'sign') return agreementSignScreen(locale, { agreement, conversation, back, label })
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
   if (!signers) throw new HTTPError({ statusCode: 403, message: t('this_booking_has_no_agreement_you_can_manage') })
   const day = (date: string) => formatCalendarDate(date, locale)

@@ -14,6 +14,7 @@ import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { paymentMoney } from '~/shared/payment-display'
 import { bookingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { agreementStatusLine } from '~/shared/agreements'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
 
@@ -124,6 +125,35 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
     { save_label: t('review_refund'), lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(remaining, payment.currency, locale) }) })
   }
 
+  // The agreement the booking carries now: its file, who signed and what the viewer can do with it. Preparing one is its own screen.
+  if (leaf === 'agreement') {
+    const agreement = 'agreement' in record ? record.agreement : undefined
+    const conversation = 'conversation_id' in record ? record.conversation_id : null
+    if (!agreement || typeof conversation !== 'string') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
+    const agreementPath = `/api/messages/${encodeURIComponent(conversation)}/agreement`
+    // A booking's document is a private link to the media route, which saves it when asked; the listing's own agreement is a public file.
+    const download = new URL(agreement.signed_url ?? agreement.url)
+    if (download.pathname.startsWith('/api/media/')) download.searchParams.set('download', '1')
+    const rows: CatalogRow[] = [{ id: 'file', group: 'file', label: agreement.file_name, icon: 'i-lucide-file-text', external_url: agreement.url,
+      summary: agreement.source === 'listing' ? t('agreement_from_listing') : agreement.status === 'stored' ? t('agreement_signed_copy') : t('agreement_for_booking') }]
+    for (const signer of agreement.signers) rows.push({ id: signer.key, group: 'signers', label: signer.key === agreement.viewer_signer_key ? t('you_08b041') : signer.name, avatar: true,
+      summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, 'UTC', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
+      ...(signer.signed_at ? { status: 'success' as const } : {}) })
+    if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: `${back}/agreement/sign` })
+    if (agreement.can_manage && agreement.status !== 'signed') {
+      rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: `${back}/agreement/prepare` },
+        { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: `${back}/agreement/prepare?intent=store` })
+      if (agreement.source === 'booking') {
+        const label = agreement.status === 'stored' ? t('remove_signed_copy') : t('cancel_signing_request')
+        rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',
+          action: { kind: 'request', label, requests: [{ path: `${agreementPath}/cancel`, method: 'POST', body: {} }], confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } })
+      }
+    }
+    rows.push({ id: 'download', group: 'actions', label: agreement.signed_url ? t('download_signed_pdf') : t('download'), icon: 'i-lucide-download', external_url: download.href })
+    return { title: agreement.label, lead: agreementStatusLine(agreement, locale), presentation: dashboardPresentation, fields: [], rows, back_to: back,
+      groups: [{ id: 'file', label: '' }, { id: 'signers', label: t('signers') }, { id: 'actions', label: '' }] }
+  }
+
   // A deposit: what the business asks for and what it holds, then one form for each thing it can record.
   const deposit = 'deposit' in record ? record.deposit ?? null : null
   if (leaf === 'deposit' || leaf === 'deposit-required' || leaf.startsWith('deposit-entry-')) {
@@ -180,6 +210,42 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
   }
 
   // An appointment's change request: the sessions it can move to, grouped by day, and the party; nothing moves until the guest accepts.
+  // Cancelling states what follows and lets the business say why; the note travels with the notification the guest receives.
+  if (leaf === 'cancel') {
+    const version = night?.version ?? timed?.version
+    const guestName = night?.guest_name ?? timed?.guest_name ?? ''
+    const first = guestName.trim().split(/\s+/)[0] || guestName
+    if (version === null || version === undefined || !(night?.available_actions ?? timed?.available_actions)?.includes('cancel')) throw notFound('This booking cannot be cancelled')
+    let title: string
+    let lead: string
+    let cancelLabel: string
+    let keepLabel: string
+    if (night) {
+      if (!isCurrencyCode(night.currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(night.currency) }))
+      const held = night.online_payments.reduce((sum, online) => sum + online.captured_minor - online.refunded_minor, 0)
+      title = guestName ? t('cancel_value_1_s_stay', { value_1: guestName }) : t('cancel_this_stay')
+      lead = held > 0 ? t('cancel_stay_refund_details', { guest: guestName || platformText(locale, 'cms_metadata.today.the_guest'), amount: formatMinorAmount(held, night.currency, locale) })
+        : night.request_status ? t('cancel_stay_request_details') : t('cancel_stay_details')
+      cancelLabel = t('cancel_stay')
+      keepLabel = t('keep_stay')
+    } else {
+      if (!timed?.product_kind) throw notFound('This booking cannot be cancelled')
+      const noun = resolveBookingPresentation(timed.product_kind, timed.vertical, locale).noun
+      const refundable = (timed.payments ?? []).reduce((sum, entry) => sum + entry.payment.captured_amount - entry.payment.refunded_amount, 0)
+      const currency = timed.payments?.[0]?.payment.currency
+      title = t('cancel_value_1', { value_1: noun })
+      lead = [t('value_1_is_told_the_value_2_was_cancelled_value_3', { value_1: first, value_2: noun, value_3: '' }).trim(),
+        refundable > 0 && currency ? t('their_value_1_payment_is_refunded_in_full_you_approve_that_next', { value_1: paymentMoney(refundable, currency, locale) }) : '',
+        t('this_cannot_be_undone')].filter(Boolean).join(' ')
+      cancelLabel = title
+      keepLabel = t('keep_value_1', { value_1: noun })
+    }
+    return form(title, [{ key: 'reason', label: t('add_a_note_for_value_1', { value_1: first }), kind: 'textarea', value: '', max_length: 500, trim: true, optional: true, omit_empty: true,
+      placeholder: t('let_them_know_why_and_what_happens_next'), hint: t('optional') }],
+    { kind: 'submit_request', path: `${path}/cancel?org=${org}`, method: 'POST', base: { version }, idempotency_key: 'idempotency_key', return_to: back },
+    { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true })
+  }
+
   if (leaf === 'change') {
     if (!timed || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('edit') && !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
     const from = timed.booking_date

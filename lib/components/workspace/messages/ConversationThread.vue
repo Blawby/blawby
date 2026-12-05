@@ -26,7 +26,7 @@
             </p>
 
             <p v-else-if="item.type === 'reservation'" class="my-2 text-center text-xs text-muted">
-              {{ item.text ? `${item.text} ` : '' }}<NuxtLink :to="item.to" class="font-medium text-highlighted underline underline-offset-4" prefetch prefetch-on="interaction" data-testid="conversation-show-reservation" :title="reservationRead.error.value?.message" @pointerenter="prefetchReservation(item.to)" @focus="prefetchReservation(item.to)">{{ $t('cms.show_reservation') }}</NuxtLink>
+              {{ item.text ? `${item.text} ` : '' }}<NuxtLink :to="item.to" class="font-medium text-highlighted underline underline-offset-4" prefetch prefetch-on="interaction" data-testid="conversation-show-reservation">{{ $t('cms.show_reservation') }}</NuxtLink>
             </p>
 
             <!-- What Blawby says in a team conversation sits in the middle, as Airbnb's own lines and cards do: a job is a card with its Done, a reminder is a line. -->
@@ -199,13 +199,6 @@ const props = withDefaults(defineProps<{ threadId: string; personalScope?: boole
 const agreementOpen = ref(false)
 const signingAgreement = ref<BookingAgreementRecord | null>(null)
 const signingOpen = ref(false)
-const reservationRead = useDashboardReservationPrefetch()
-const router = useRouter()
-function prefetchReservation(to: string) {
-  if (props.personalScope) return
-  const id = router.resolve(to).params.record_id
-  if (typeof id === 'string') reservationRead.prefetch(id)
-}
 const emit = defineEmits<{ done: [messageId: string]; accept: [messageId: string]; decline: [messageId: string] }>()
 
 const dashboard = useDashboardOrganization()

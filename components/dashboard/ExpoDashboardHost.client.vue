@@ -1,4 +1,9 @@
-<template><div v-if="!mountTarget" ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" /></template>
+<template>
+  <div v-if="!mountTarget" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />
+    <ReservationItinerary v-if="itinerary" v-model:open="itineraryOpen" :itinerary="itinerary" :confirmation-code="itinerary.confirmationCode" />
+  </div>
+</template>
 
 <script setup lang="ts">
 import 'maplibre-gl/dist/maplibre-gl.css' // the home setup pin map is MapLibre GL JS
@@ -7,6 +12,7 @@ import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
 import pdfModuleUrl from 'pdfjs-dist/build/pdf.min.mjs?url'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import ReservationItinerary, { type ReservationItineraryDetails } from '~/components/dashboard/ReservationItinerary.vue'
 import { authClient } from '~/lib/auth-client'
 import { MEMBER_BUSY_SCOPES } from '~/shared/member-scheduling'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
@@ -16,6 +22,8 @@ const props = defineProps<{ screen: DashboardProps['screen']; documentPath: stri
 const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>>; closed: []; changed: []; titled: Parameters<NonNullable<DashboardHost['titled']>> }>()
 const suggestedReplies = useSuggestedReplies(useDashboardOrganization().organizationId)
 const surface = useTemplateRef('surface')
+const itinerary = ref<(ReservationItineraryDetails & { confirmationCode: string }) | null>(null)
+const itineraryOpen = computed({ get: () => itinerary.value !== null, set: open => { if (!open) itinerary.value = null } })
 const app = useNuxtApp()
 const route = useRoute()
 const router = useRouter()
@@ -39,6 +47,13 @@ const host: DashboardHost = {
   get selectCalendarMode() { return props.selectCalendarMode },
   loaded: document => emit('loaded', document),
   closed: () => emit('closed'),
+  printItinerary: details => {
+    itinerary.value = { title: details.title, organizationName: details.organization_name, address: details.address, photoUrl: details.photo_url, hostName: details.host_name, partySize: details.party_size,
+      confirmationCode: details.confirmation_code, paid: details.paid, houseManual: details.house_manual, houseRules: details.house_rules,
+      schedule: details.schedule.unit === 'nights'
+        ? { unit: 'nights', checkInDate: details.schedule.check_in_date, checkOutDate: details.schedule.check_out_date, checkInTime: details.schedule.check_in_time, checkOutTime: details.schedule.check_out_time }
+        : { unit: 'slot', startsAt: details.schedule.starts_at, endsAt: details.schedule.ends_at, timezone: details.schedule.timezone } }
+  },
   changed: () => emit('changed'),
   titled: screen => emit('titled', screen),
   account: {

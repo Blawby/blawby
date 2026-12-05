@@ -4,6 +4,7 @@ import type { CatalogField, CatalogScreenDocument } from '../../../../shared/cat
 import type { DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
+import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 
@@ -338,6 +339,13 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
             disabled={busy || field.disabled} onPress={() => setDraft(current => ({ ...current, [field.key]: choice.value }))}
             style={{ padding: 14, borderRadius: 12, borderWidth: 1, borderColor: draft[field.key] === choice.value ? ink.text : ink.border }}>
             <Text style={{ color: ink.text }}>{choice.label}</Text>{choice.description ? <Text style={{ color: ink.secondary }}>{choice.description}</Text> : null}</Pressable>)}
+          {field.map_preview ? <View style={{ gap: 8 }}>
+            {field.map_preview.previews[draft[field.key] ?? '']?.embed_url
+              ? <View accessibilityLabel={field.map_preview.previews[draft[field.key]!]!.title} style={{ height: 288, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
+                <WebsitePreview url={field.map_preview.previews[draft[field.key]!]!.embed_url!} embeddingOrigin={field.map_preview.previews[draft[field.key]!]!.embed_url!} label={field.map_preview.previews[draft[field.key]!]!.title} /></View>
+              : <Text style={{ color: ink.secondary }}>{field.map_preview.empty}</Text>}
+            {field.map_preview.previews[draft[field.key] ?? ''] ? <Text style={{ color: ink.secondary }}>{field.map_preview.previews[draft[field.key]!]!.caption}</Text> : null}
+          </View> : null}
         </View>
           : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' || field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}

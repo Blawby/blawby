@@ -26,6 +26,7 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { stayHomeAccessibilityDefinitions, isStayHomeAccessibilityFeature, stayRoomAccessibilityDefinitions, isStayRoomAccessibilityFeature } from '~/shared/stay-accessibility'
 import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes } from '~/shared/stay-photos'
 import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
+import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -89,10 +90,21 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
       return form(t('address'), `${base}/location`, [field('address', t('street_address'), true), field('city', t('city_or_town'), true), field('state', t('state_or_territory'), false), field('zip_code', t('postal_code'), false),
         { key: 'address.country', label: t('country'), kind: 'text', value: address?.country ?? '', max_length: 2, trim: true, placeholder: 'US' }])
     }
-    case 'location/sharing':
-      return form(t('location_sharing'), `${base}/location`, [{ key: 'stay_map_sharing', label: t('location_sharing'), kind: 'radio', value: home.stay_map_sharing, choices: [
+    case 'location/sharing': {
+      const { product: listing, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+      const place = locations?.find(entry => entry.id === listing.stay?.location_id)
+      if (!place) throw new Error(t('the_listing_s_saved_location_could_not_be_found'))
+      // What each choice would show guests, projected the way the public page projects it.
+      const preview = (mode: 'general' | 'specific') => {
+        const shown = projectPublicLocation(place, { is_stay_location: 1, stay_map_sharing: mode })
+        return { embed_url: shown.map_embed_url ?? null, title: t(shown.public_area?.approximate ? 'general_location_preview' : 'specific_location_preview'),
+          caption: mode === 'specific' && !shown.public_area?.center ? t('add_a_map_pin_to_show_your_home_s_specific_location_until') : t(shown.public_area?.approximate ? 'your_listing_shows_the_approximate_area_your_exact_pin_and_street_address' : 'your_listing_shows_a_precise_pin_your_street_address_stays_private') }
+      }
+      return form(t('location_sharing'), `${base}/location`, [{ key: 'stay_map_sharing', label: t('location_sharing'), kind: 'radio', value: home.stay_map_sharing,
+        map_preview: { previews: { general: preview('general'), specific: preview('specific') }, empty: t('add_an_address_or_map_pin_to_preview_the_location_guests_will') }, choices: [
         { value: 'general', label: t('show_general_location') },
         { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }])
+    }
     case 'price': {
       if (!isCurrencyCode(home.currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(home.currency)
@@ -177,7 +189,12 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
       const available = stay.beds === null ? 0 : Math.max(0, stay.beds - elsewhere)
       const types = Object.entries(stayBedTypes(locale))
       return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE)),
-        { sleeping_arrangements: types.map(([type]) => ({ type })) }, { lead: stay.beds === null ? t('choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds')
+        { sleeping_arrangements: types.map(([type]) => ({ type })) }, {
+          // Clearing returns the room to unanswered, which the form's zero counts cannot say.
+          ...(room.sleeping_arrangements !== null ? { rows: [{ id: 'clear', label: t('clear_details'), value: t('clear_details'), action: { kind: 'request' as const, label: t('clear_details'),
+            requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { expected_details_version: room.details_version, sleeping_arrangements: null } }],
+            return_to: roomBase } }] } : {}),
+          lead: stay.beds === null ? t('choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds')
           : t('choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here', { value_1: available, value_2: stay.beds }) })
     }
     if (leaf === 'privacy') {

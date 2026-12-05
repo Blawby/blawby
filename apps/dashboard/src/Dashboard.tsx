@@ -5,6 +5,8 @@ import { AllHomesScreen } from './calendar'
 import { DocumentForm } from './DocumentForm'
 import { CatalogScreen } from './catalog/CatalogScreen'
 import { InsightsScreen } from './insights/InsightsScreen'
+import { AgreementPrepareScreen } from './agreement/PrepareScreen'
+import { AgreementSignScreen } from './agreement/SignScreen'
 
 // A calendar's filters, search and month jumps change its document while the reader types, so they keep one screen mounted.
 const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashboard/bookings/calendar?') ? '/api/dashboard/bookings/calendar' : documentPath
@@ -12,6 +14,8 @@ const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashb
 export function Dashboard(props: DashboardProps) {
   if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
   if (props.screen === 'insights') return <InsightsScreen {...props} />
+  if (props.screen === 'agreement_prepare') return <AgreementPrepareScreen key={props.documentPath} {...props} />
+  if (props.screen === 'agreement_sign') return <AgreementSignScreen key={props.documentPath} {...props} />
   if (props.screen === 'catalog') return <CatalogScreen key={catalogKey(props.documentPath)} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} initialDocument={props.initialDocument} />
   // A form that did not load names no return route; closing it goes up one level from the page that opened it.
   if (props.screen === 'form') return <DocumentForm key={props.documentPath} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath}

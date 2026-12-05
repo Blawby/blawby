@@ -1853,6 +1853,8 @@
   "cms.whole_site": "Ganze Website",
   "cms.delivery_days_at_least": "Liefertage, mindestens",
   "cms.delivery_days_at_most": "Liefertage, höchstens",
+  "cms.new_stay": "Neuer Aufenthalt",
+  "cms.create_stay": "Aufenthalt erstellen",
   "cms.free_price": "Kostenlos",
   "cms.business_plan_name": "Business",
   "cms.service_requirements": "Voraussetzungen",

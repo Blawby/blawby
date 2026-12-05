@@ -1,14 +1,11 @@
-import type { StayDetail } from '~/server/domain/stays'
-import { computed, inject, onBeforeUnmount, onMounted, provide, ref, shallowRef, toValue, watch, type InjectionKey, type MaybeRefOrGetter, type Ref, type ShallowRef } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, provide, ref, shallowRef, toValue, watch, type InjectionKey, type MaybeRefOrGetter, type Ref } from 'vue'
 import { isDashboardInvalidation, type DashboardInvalidation } from '~/shared/dashboard-invalidations'
 import type { ConversationPage } from '~/shared/messages-contract'
 
 export type DashboardInvalidationStatus = 'closed' | 'connecting' | 'open' | 'failed'
 
-type SavedReservation = Omit<StayDetail, 'id'> & { booking_id: string; unit: 'nights' }
 
 export interface DashboardInvalidationConnection {
-  savedReservation: ShallowRef<SavedReservation | null>
   status: Ref<DashboardInvalidationStatus>
   readyForReuse: Readonly<Ref<boolean>>
   event: Ref<DashboardInvalidation | null>
@@ -92,13 +89,12 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
   const status = ref<DashboardInvalidationStatus>('closed')
   const readyForReuse = computed(() => status.value === 'open' && Boolean(reader.value))
   const held = heldReads(status, reads)
-  const savedReservation = shallowRef<SavedReservation | null>(null)
   // `nuxt dev` cannot carry this socket: its dev server answers the upgrade
   // with a plain 200. Realtime runs under
   // `yarn dev:worker`, staging and production; here the dashboard stays on its
   // reads instead of retrying a connection that cannot open and reporting it.
   if (import.meta.dev) {
-    return { status, readyForReuse, event: shallowRef(null), reconnectEpoch: ref(0), accessEnded: ref(0), savedReservation, conversationReads, held }
+    return { status, readyForReuse, event: shallowRef(null), reconnectEpoch: ref(0), accessEnded: ref(0), conversationReads, held }
   }
 
   const event = shallowRef<DashboardInvalidation | null>(null)
@@ -267,13 +263,12 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
     } else connect()
   }
 
-  watch(path, () => { savedReservation.value = null; resetConnection() }, { flush: 'sync' })
+  watch(path, () => { resetConnection() }, { flush: 'sync' })
   watch(status, value => {
     if (value !== 'open') reads.clear()
   }, { flush: 'sync' })
   watch(reader, (next, previous) => {
     reads.clear()
-    savedReservation.value = null
     // Learning the identity of the session already used in the handshake does not change it.
     if (previous !== undefined && next !== undefined && next !== previous) resetConnection()
   }, { flush: 'sync' })
@@ -298,7 +293,7 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
     status.value = 'closed'
   })
 
-  return { status, readyForReuse, event, reconnectEpoch, accessEnded, savedReservation, conversationReads, held }
+  return { status, readyForReuse, event, reconnectEpoch, accessEnded, conversationReads, held }
 }
 
 export function provideDashboardInvalidations(organizationSlug: Readonly<Ref<string | null>>, personal: Readonly<Ref<boolean>>, reader: Readonly<Ref<string | undefined>>, sessionPending: Readonly<Ref<boolean>>): DashboardInvalidationConnection {

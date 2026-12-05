@@ -1,10 +1,14 @@
-<template><div v-if="!mountTarget" ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" /></template>
+<template>
+  <div v-if="!mountTarget" ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />
+  <ReservationItinerary v-if="itinerary" v-model:open="itineraryOpen" :itinerary="itinerary" :confirmation-code="itinerary.confirmationCode" />
+</template>
 
 <script setup lang="ts">
 import 'maplibre-gl/dist/maplibre-gl.css' // the home setup pin map is MapLibre GL JS
 import { createDashboardRoot } from '@blawby/dashboard/web'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
+import ReservationItinerary, { type ReservationItineraryDetails } from '~/components/dashboard/ReservationItinerary.vue'
 import { authClient } from '~/lib/auth-client'
 import { MEMBER_BUSY_SCOPES } from '~/shared/member-scheduling'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
@@ -16,6 +20,8 @@ const dashboardOrganization = useDashboardOrganization()
 const suggestedReplies = useSuggestedReplies(dashboardOrganization.organizationId)
 const subscription = useOrganizationSubscription()
 const surface = useTemplateRef('surface')
+const itinerary = ref<(ReservationItineraryDetails & { confirmationCode: string }) | null>(null)
+const itineraryOpen = computed({ get: () => itinerary.value !== null, set: open => { if (!open) itinerary.value = null } })
 const app = useNuxtApp()
 const route = useRoute()
 const router = useRouter()
@@ -39,6 +45,13 @@ const host: DashboardHost = {
   get selectCalendarMode() { return props.selectCalendarMode },
   loaded: document => emit('loaded', document),
   closed: () => emit('closed'),
+  printItinerary: details => {
+    itinerary.value = { title: details.title, organizationName: details.organization_name, address: details.address, photoUrl: details.photo_url, hostName: details.host_name, partySize: details.party_size,
+      confirmationCode: details.confirmation_code, paid: details.paid, houseManual: details.house_manual, houseRules: details.house_rules,
+      schedule: details.schedule.unit === 'nights'
+        ? { unit: 'nights', checkInDate: details.schedule.check_in_date, checkOutDate: details.schedule.check_out_date, checkInTime: details.schedule.check_in_time, checkOutTime: details.schedule.check_out_time }
+        : { unit: 'slot', startsAt: details.schedule.starts_at, endsAt: details.schedule.ends_at, timezone: details.schedule.timezone } }
+  },
   changed: () => emit('changed'),
   titled: screen => emit('titled', screen),
   account: {
@@ -131,6 +144,27 @@ const host: DashboardHost = {
     })
     input.click()
   }),
+  pdf: {
+    pick: maxBytes => new Promise((resolve, reject) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = 'application/pdf'
+      input.addEventListener('cancel', () => resolve(undefined))
+      input.addEventListener('change', () => {
+        const file = input.files?.[0]
+        if (!file) { resolve(undefined); return }
+        if (file.size > maxBytes) { reject(new Error(`PDFs must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
+        file.arrayBuffer().then(buffer => resolve({ name: file.name, bytes: new Uint8Array(buffer) }), reject)
+      })
+      input.click()
+    }),
+    post: (path, file, fields) => {
+      const body = new FormData()
+      body.append('file', new File([file.bytes.slice()], file.name, { type: 'application/pdf' }))
+      for (const [key, value] of Object.entries(fields)) body.append(key, value)
+      return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), { method: 'POST', body, validate: isRecord }))
+    },
+  },
   async download(filename, source) {
     const text = 'text' in source ? source.text : await app.runWithContext(() => applicationFetch(apiPath(source.path, window.location.origin), { validate: (value): value is string => typeof value === 'string' }))
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))

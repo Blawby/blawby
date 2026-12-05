@@ -73,7 +73,9 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
     confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional(),
     /** Where to go once they succeed, for a request that removes the screen it was made from. */
-    return_to: z.string().startsWith('/dashboard/').optional() }),
+    return_to: z.string().startsWith('/dashboard/').optional(),
+    /** The key of a URL in the last response to open once they succeed: a payment page the server just created. */
+    open_response_url: z.string().optional() }),
   /** A file the reader saves: a CSV the server wrote (`text`) or one an endpoint answers with (`path`). */
   z.object({ kind: z.literal('download'), label: z.string(), filename: z.string(), path: z.string().startsWith('/api/').optional(), text: z.string().optional() }),
   /** Better Auth Stripe's subscription calls, made by the host that holds the session: checkout (a plan change), restoring a cancelled plan, Stripe's billing portal. */
@@ -81,6 +83,8 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('restore_subscription'), label: z.string() }),
   z.object({ kind: z.literal('open_stripe_billing_portal'), label: z.string() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
+  /** The document's itinerary, printed or saved as a PDF by the device. */
+  z.object({ kind: z.literal('print_itinerary'), label: z.string() }),
 ])
 export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
 
@@ -97,8 +101,21 @@ const catalogDialogSchema = z.object({
   action: z.object({ label: z.string(), to: z.string(), native: z.string().optional() }), price_line: z.string(),
 })
 
+const catalogItinerarySchema = z.object({
+  title: z.string(), organization_name: z.string(), address: z.string().nullable(), photo_url: z.string().nullable(), host_name: z.string().nullable(),
+  party_size: z.number().int().positive(), confirmation_code: z.string(), paid: z.array(z.object({ amount: z.number().int(), currency: z.string() })),
+  schedule: z.discriminatedUnion('unit', [
+    z.object({ unit: z.literal('nights'), check_in_date: z.string(), check_out_date: z.string(), check_in_time: z.string().nullable(), check_out_time: z.string().nullable() }),
+    z.object({ unit: z.literal('slot'), starts_at: z.string(), ends_at: z.string(), timezone: z.string() }),
+  ]),
+  house_manual: z.string().nullable().optional(), house_rules: z.array(z.string()).optional(),
+})
+export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
+
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.string().optional(),
+  /** The label is a section heading of the screen (level 2), not a row that opens something. */
+  heading: z.literal(true).optional(),
   search_text: z.string().optional(), lines: z.array(z.string()).optional(), value: z.string().optional(), value_detail: z.string().optional(),
   eyebrow: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
   optional_detail: z.boolean().optional(), image: z.string().nullable().optional(), image_fit: z.enum(['contain', 'cover']).optional(),
@@ -133,7 +150,9 @@ const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
   kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records']),
-  choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional() })).optional(),
+  choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional(),
+    /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
+    sets: z.record(z.string(), z.string()).optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
   values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
@@ -184,6 +203,8 @@ const catalogFieldSchema = z.object({
   }).optional(),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.literal(true).optional(),
+  /** A money field that may be negative: a refund recorded on a stay. */
+  signed: z.literal(true).optional(),
   /** An optional field left empty is left out of the request, where an empty value would be refused. */
   omit_empty: z.literal(true).optional(),
   /** Keys that change to empty when this field's text changes by the reader: an edited address no longer places its pin. */
@@ -256,6 +277,10 @@ const catalogScreenSchema = z.object({
   destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),
+  /** Photos shown across the top, one to a page. */
+  gallery: z.object({ label: z.string(), urls: z.array(z.string()) }).optional(),
+  /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
+  itinerary: catalogItinerarySchema.optional(),
   card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string(), missing_image_hint: z.string() }).optional(),
   search: z.object({ label: z.string(), empty_label: z.string() }).optional(),
   rows: z.array(catalogRowSchema), cards: z.array(catalogRowSchema).optional(), fields: z.array(catalogFieldSchema),
@@ -332,6 +357,8 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(), idempotency_key: z.string().optional(),
       /** The response key naming the dashboard path to open next, for a guide whose server names its next step. */
       return_key: z.string().optional(),
+      /** The response path (dotted) naming the record the request made, for `{id}` in `return_to` when the response is not shaped `{id}` or `{product: {id}}`. */
+      id_key: z.string().optional(),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
       step_key: z.string().optional(), next_key: z.string().optional(), next_failed_label: z.string().optional(),
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
@@ -431,6 +458,23 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
 /** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
 export function listingScreenEndpoint(slug: string, productId: string, screen: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen })
+}
+
+/** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent. */
+export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
+  const scope: Record<string, string> = Object.fromEntries(['payment', 'back'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
+}
+
+/** A purchase the business received (a payment's page): its detail, or one of its small forms. */
+export function purchaseScreenEndpoint(slug: string, paymentId: string, leaf: string, query: Record<string, string> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'purchase', booking: paymentId, leaf, ...query })
+}
+
+/** The form that records a stay the business took itself, for the home and dates the calendar named. */
+export function stayNewEndpoint(slug: string, query: Record<string, unknown>) {
+  const scope = Object.fromEntries(['product_id', 'check_in_date', 'check_out_date'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_new', ...scope })
 }
 
 /** The form that creates a product, for the kind, location and collection the catalog named. */

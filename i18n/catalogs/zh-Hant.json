@@ -1853,6 +1853,8 @@
   "cms.whole_site": "整個網站",
   "cms.delivery_days_at_least": "送達天數（至少）",
   "cms.delivery_days_at_most": "送達天數（至多）",
+  "cms.new_stay": "新增住宿",
+  "cms.create_stay": "建立住宿",
   "cms.free_price": "免費",
   "cms.business_plan_name": "商業版",
   "cms.service_requirements": "要求",

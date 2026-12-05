@@ -6,7 +6,7 @@ import { BusinessCalendarControls, calendarMain, useDateSelection } from './Busi
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
 import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
 import { CatalogForm } from './CatalogForm'
-import { Cards, FooterLinks, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
+import { Cards, FooterLinks, Gallery, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
 import { EditableList, TargetPicker, writeListEdit } from './Lists'
 import { HostawayMigration } from './HostawayMigration'
 import { AirbnbSync } from './AirbnbSync'
@@ -132,6 +132,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         if (action.confirm && !await asking.confirm({ title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label })) return
         let response: unknown
         for (const request of action.requests) response = await host.request(request.path, request.method, request.body)
+        const target = action.open_response_url && isRecord(response) ? response[action.open_response_url] : undefined
+        if (action.open_response_url) {
+          if (typeof target !== 'string') throw new Error(`The response had no ${action.open_response_url}.`)
+          await host.openRoute({ to: target, presentation: 'external' })
+          return
+        }
         const to = action.return_to
         const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
         if (!announce(response, () => void act(leave))) await leave()
@@ -161,6 +167,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const { url } = await host.request(action.path, 'POST', { return_path: action.return_path }) as { url?: unknown }
         if (typeof url !== 'string' || !url.startsWith('https://billing.stripe.com/')) throw new Error('The billing portal did not return a Stripe link.')
         await account().navigate(url)
+      } else if (action.kind === 'print_itinerary') {
+        if (!doc?.itinerary || !host.printItinerary) throw new Error('This device cannot print the itinerary.')
+        host.printItinerary(doc.itinerary)
       } else throw new Error(`This screen cannot ${action.kind.replaceAll('_', ' ')} yet.`)
     })
   }
@@ -170,6 +179,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} />}
       <Toolbar doc={doc} ink={ink} go={go} />
       <Filters doc={doc} ink={ink} go={go} />
+      <Gallery doc={doc} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={query} go={go} />

@@ -1893,6 +1893,8 @@
   "cms.whole_site": "サイト全体",
   "cms.delivery_days_at_least": "配送日数（最短）",
   "cms.delivery_days_at_most": "配送日数（最長）",
+  "cms.new_stay": "新しい滞在",
+  "cms.create_stay": "滞在を作成",
   "cms.free_price": "無料",
   "cms.business_plan_name": "ビジネス",
   "cms.service_requirements": "要件",

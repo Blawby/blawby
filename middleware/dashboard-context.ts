@@ -24,8 +24,6 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
   const scope = useDashboardRouteScope(to).value
   if (!scope) return
 
-  const isReservation = typeof to.params.record_id === 'string' && !to.params.booking_type
-    && /^dashboard-org_slug-(?:bookings|messages-conversation_id-reservation)(?:-|$)/.test(String(to.name))
   if (import.meta.server) {
     const context = useDashboardContext(scope)
     const provider = useRequestEvent()?.context.dashboardDocumentProvider as {
@@ -45,8 +43,6 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
         provider?.read(scope.orgSlug, '/api/dashboard/payments', { view: 'performance', year: Number(month.slice(0, 4)), month }))])
     } else if (/^\/dashboard\/[^/]+\/integrations(?:\/google-calendar)?\/?$/.test(to.path)) {
       await Promise.allSettled([context, provider?.read(scope.orgSlug, '/api/dashboard/settings', { connections: '1' })])
-    } else if (isReservation) {
-      await Promise.all([context, useDashboardReservation(scope, String(to.params.record_id))])
     } else {
       await context
     }

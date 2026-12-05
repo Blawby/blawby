@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Image, Modal, Pressable, Text, TextInput, View } from 'react-native'
+import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { icons } from '../icons'
@@ -10,6 +10,16 @@ import { useLink } from './link'
 type Go = (to: string, replace?: boolean) => void
 const iconFor = (name?: string) => name ? icons[name as keyof typeof icons] : undefined
 const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
+
+/** The photos a document opens with, swiped across one to a page. */
+export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
+  const [width, setWidth] = useState(0)
+  if (!doc.gallery?.urls.length) return null
+  return <ScrollView accessibilityLabel={doc.gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} onLayout={event => setWidth(event.nativeEvent.layout.width)}
+    style={{ borderRadius: doc.presentation.corner_radius }}>
+    {doc.gallery.urls.map(url => <Image key={url} accessibilityIgnoresInvertColors source={{ uri: url }} resizeMode="cover" style={{ width: width || 320, aspectRatio: 4 / 3 }} />)}
+  </ScrollView>
+}
 
 /** Guided first-run choices above a catalog. */
 export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {

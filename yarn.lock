@@ -1287,6 +1287,7 @@ __metadata:
     lucide-react: "npm:^0.577.0"
     lucide-react-native: "npm:^0.577.0"
     maplibre-gl: "npm:5.24.1"
+    pdfjs-dist: "npm:6.4.299"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
     react-native: "npm:0.88.1"

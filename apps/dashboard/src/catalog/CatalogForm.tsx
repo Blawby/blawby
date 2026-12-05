@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -60,7 +60,7 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
         return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
           onPress={() => setValues(on ? values.filter(value => value !== choice.value) : [...values, choice.value])}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}>
-          <Text style={{ color: ink.text }}>{on ? '☑' : '☐'}</Text><Text style={{ color: ink.text, flex: 1 }}>{choice.label}</Text>
+          <Text style={{ color: ink.text }}>{on ? '☑' : '☐'}</Text>{choice.image ? <Image source={{ uri: choice.image }} accessibilityLabel={choice.label} style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}<Text style={{ color: ink.text, flex: 1 }}>{choice.label}</Text>
         </Pressable>
       })}
     </View>)}

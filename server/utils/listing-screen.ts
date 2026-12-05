@@ -19,6 +19,9 @@ import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
+import { stayHomeAccessibilityDefinitions, isStayHomeAccessibilityFeature, stayRoomAccessibilityDefinitions, isStayRoomAccessibilityFeature } from '~/shared/stay-accessibility'
+import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes } from '~/shared/stay-photos'
+import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -121,16 +124,17 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
 }
 
-const PRODUCT_SCREENS = new Set(['location', 'internal-name', 'amenities', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
+const PRODUCT_SCREENS = new Set(['accessibility', 'location', 'internal-name', 'amenities', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
 /** The leaves that save the stay's own fields or details through the one product operation. */
 async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
   const detail = screen.startsWith('location/') ? screen.slice('location/'.length) : null
+  const accessibility = screen.startsWith('accessibility/') || screen.startsWith('photo/rooms/')
   const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' ? null : detail
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
-  if (!PRODUCT_SCREENS.has(screen) && !section && !safety) return null
+  if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility) return null
   const locale = applicationLocale(event)
-  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
   const stay = product.stay
   if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
@@ -146,6 +150,70 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
   const policyLabel = (policies: Record<string, { label: string }>, value: string | null) => value ? policies[value]?.label ?? '' : t('not_set')
   const link = (id: string, label: string, summary: string, to: string): CatalogRow =>
     ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
+  const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
+  const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, label: string, among?: string[]): CatalogField[] => [
+    { key: 'accessibility.available', label, kind: 'radio', value: answer.available === null ? '' : answer.available ? 'yes' : 'no', choices: [
+      { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } }] },
+    { key: 'accessibility.photo_ids', label: t('photos'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
+      choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
+  if (screen.startsWith('photo/rooms/')) {
+    // A room's own facts (beds, bathroom, amenities, accessibility), saved through the home's room operation at the version read.
+    const [, , roomId, leaf, feature] = screen.split('/')
+    const room = stay.photo_rooms.find(entry => entry.id === roomId)
+    if (!room || !leaf) throw new HTTPError({ statusCode: 404, message: 'Room not found' })
+    const roomBase = `${base}/photo/rooms/${encodeURIComponent(room.id)}`
+    const roomForm = (title: string, fields: CatalogField[], write: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
+      title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
+      commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
+        base: { expected_details_version: room.details_version, ...write }, return_to: roomBase },
+    })
+    if (leaf === 'beds') {
+      // A bed type left at none is not sent: the room operation drops it.
+      const elsewhere = stay.photo_rooms.filter(entry => entry.id !== room.id).reduce((sum, entry) => sum + (entry.sleeping_arrangements ?? []).reduce((count, bed) => count + bed.count, 0), 0)
+      const available = stay.beds === null ? 0 : Math.max(0, stay.beds - elsewhere)
+      const types = Object.entries(stayBedTypes(locale))
+      return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE)),
+        { sleeping_arrangements: types.map(([type]) => ({ type })) }, { lead: stay.beds === null ? t('choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds')
+          : t('choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here', { value_1: available, value_2: stay.beds }) })
+    }
+    if (leaf === 'privacy') {
+      if (room.type !== 'bedroom') throw new HTTPError({ statusCode: 404, message: 'Bedroom not found' })
+      return roomForm(t('bedroom_privacy'), [{ key: 'private_attached_bathroom', label: t('private_attached_bathroom'), kind: 'radio', value: room.private_attached_bathroom === null ? 'unset' : room.private_attached_bathroom ? 'yes' : 'no', choices: [
+        { value: 'unset', label: t('privacy_details_aren_t_specified'), body: { private_attached_bathroom: null } }, { value: 'yes', label: t('yes'), body: { private_attached_bathroom: true } }, { value: 'no', label: t('no'), body: { private_attached_bathroom: false } }] }],
+      {}, { lead: t('is_there_a_bathroom_attached_to_this_bedroom_that_s_just_for') })
+    }
+    if (leaf === 'amenities') {
+      const amenities = stayAmenities(locale)
+      return roomForm(t('add_amenities'), [{ key: 'amenities', label: t('amenities'), kind: 'tags', value: '', values: [...room.amenities], optional: true, placeholder: t('search_amenities'),
+        choices: stay.amenities.map(code => ({ value: code, label: amenities[code].label })) }], {}, { lead: t('let_guests_know_which_amenities_are_in_this_room_or_space') })
+    }
+    if (leaf === 'accessibility') {
+      if (room.type !== 'bedroom') throw new HTTPError({ statusCode: 404, message: 'Bedroom not found' })
+      const definitions = stayRoomAccessibilityDefinitions(locale)
+      if (!feature) return { title: t('accessibility_features'), presentation: dashboardPresentation, fields: [], back_to: roomBase, rows: room.accessibility.map(answer => ({ id: answer.feature, label: definitions[answer.feature].label,
+        summary: answer.available === null ? t('add_details') : answer.available === false ? t('not_available') : `${answer.photo_ids.length} ${answer.photo_ids.length === 1 ? t('photo_55c64d') : t('photos')}`,
+        to: `${roomBase}/accessibility/${answer.feature}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `photo/rooms/${room.id}/accessibility/${answer.feature}`) } })) }
+      const answer = isStayRoomAccessibilityFeature(feature) ? room.accessibility.find(entry => entry.feature === feature) : undefined
+      if (!answer) throw new HTTPError({ statusCode: 404, message: 'Accessibility feature not found' })
+      return { ...roomForm(definitions[answer.feature].label, accessibilityFields(answer, definitions[answer.feature].label, room.photo_ids), { accessibility: { feature: answer.feature } }), commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
+        base: { expected_details_version: room.details_version, accessibility: { feature: answer.feature } }, return_to: `${roomBase}/accessibility` } }
+    }
+    throw new HTTPError({ statusCode: 404, message: 'Room screen not found' })
+  }
+  if (screen === 'accessibility' || screen.startsWith('accessibility/')) {
+    // What the home offers guests who need it: each feature is yes with its photos, or no, and saves through the home's accessibility operation.
+    const definitions = stayHomeAccessibilityDefinitions(locale)
+    const feature = screen.slice('accessibility/'.length)
+    const answers = stay.accessibility
+    if (!feature) return { title: t('accessibility_features'), presentation: dashboardPresentation, fields: [], back_to: base, rows: answers.map(answer => link(answer.feature, definitions[answer.feature].label,
+      answer.available === null ? t('add_details') : answer.available === false ? t('not_available') : `${answer.photo_ids.length} ${answer.photo_ids.length === 1 ? t('photo_55c64d') : t('photos')}`, `${base}/accessibility/${answer.feature}`)) }
+    const answer = isStayHomeAccessibilityFeature(feature) ? answers.find(entry => entry.feature === feature) : undefined
+    if (!answer) throw new HTTPError({ statusCode: 404, message: 'Accessibility feature not found' })
+    return { title: definitions[answer.feature].label, presentation: dashboardPresentation, rows: [], save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
+      fields: accessibilityFields(answer, definitions[answer.feature].label),
+      commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/accessibility?org=${encodeURIComponent(slug)}`, method: 'PATCH',
+        base: { updated_at: product.updated_at, accessibility: { feature: answer.feature } }, return_to: `${base}/accessibility` } }
+  }
   switch (screen) {
     case 'security-deposit': {
       const currency = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization.default_currency

@@ -587,20 +587,21 @@ test.describe('dashboard pane hierarchy', () => {
       schedule: { trigger: 'check_in', offset_hours: -1, product_ids: [table.id] } })
 
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
-    await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
-    await form.getByRole('combobox', { name: 'When to send', exact: true }).selectOption({ label: 'Reservation end' })
-    await form.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 day after' })
-    await form.getByRole('textbox', { name: 'Local time', exact: true }).fill('09:30')
-    await form.getByTestId('form-submit').click()
-    await expect(form).toBeHidden()
+    const editor = page.getByRole('dialog', { name: title, exact: true })
+    await editor.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
+    await editor.getByRole('combobox', { name: 'When to send', exact: true }).selectOption({ label: 'Reservation end' })
+    await editor.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 day after' })
+    await editor.getByRole('textbox', { name: 'Local time', exact: true }).fill('09:30')
+    await editor.getByTestId('form-submit').click()
+    await expect(editor).toBeHidden()
     expect((await list()).find(template => template.id === created!.id)).toMatchObject({
       body: 'Your table is ready when you are.', version: 2,
       schedule: { trigger: 'check_out', offset_days: 1, local_time: '09:30', product_ids: [table.id] } })
 
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
-    await form.getByTestId('form-delete').click()
-    await form.getByTestId('form-delete').click()
-    await expect(form).toBeHidden()
+    await editor.getByTestId('form-delete').click()
+    await editor.getByTestId('form-delete').click()
+    await expect(editor).toBeHidden()
     expect((await list()).some(template => template.id === created!.id)).toBe(false)
   })
 

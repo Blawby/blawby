@@ -111,7 +111,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, db
     title: text('cms.invite_a_team_member'), presentation: dashboardPresentation, rows: [],
     save_label: text('cms_metadata.registry.send_invite_76a13f'), cancel_label: text('cms.cancel'),
     fields: [
-      field('email', text('cms.email_address'), 'email', { trim: true, max_length: 320 }),
+      field('email', text('cms.email_address'), 'email', { trim: true, max_length: 320, submit: { key: 'email', format: 'text' } }),
       field('role', text('cms.role'), 'checkboxes', {
         choices: roles.map(value => ({ value, label: definitions[value].label, description: definitions[value].description })),
         submit: { key: 'role', format: 'list' },

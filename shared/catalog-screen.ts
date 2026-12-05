@@ -494,6 +494,11 @@ export function platformAccountsEndpoint(slug: string, offset = 0, user?: string
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-accounts', offset: String(offset), ...user ? { user } : {}, ...organization ? { organization } : {} })
 }
 
+/** The platform reports screen: the reports of one status. */
+export function platformReportsEndpoint(slug: string, status: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-reports', status })
+}
+
 /** One connection leaf (Facebook, Discord, Google Analytics, Search Console, Google Ads, Meta Ads, YouTube): `account` is the linked account just signed in, `managed` the managed-ads choice. */
 export function integrationScreenEndpoint(slug: string, provider: string, account?: string | null, managed?: boolean) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider, ...account ? { account_id: account } : {}, ...managed ? { managed: 'true' } : {} })

@@ -3119,8 +3119,6 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "Der gespeicherte Standort des Inserats wurde nicht gefunden.",
   "cms.the_listing_version_could_not_be_read": "Die Inseratsversion konnte nicht gelesen werden",
   "cms.the_location_could_not_be_loaded": "Der Standort konnte nicht geladen werden",
-  "cms.log_out_confirmation": "Möchtest du dich wirklich abmelden?",
-  "cms.value_1_is_value_2_per_month_change_or_cancel_from_plan_and_billing": "{value_1} kostet {value_2} pro Monat. Ändern oder kündigen unter Plan und Abrechnung.",
   "cms.maintenance_job_created": "Instandhaltungsauftrag erstellt",
   "cms.the_maintenance_job_could_not_be_created": "Der Instandhaltungsauftrag konnte nicht erstellt werden",
   "cms.the_map_could_not_load": "Die Karte konnte nicht geladen werden.",
@@ -6030,5 +6028,10 @@
   "vertical.service.word": "Beratung",
   "vertical.thank_you": "Vielen Dank, {name}!",
   "vertical.time": "Uhrzeit",
-  "vertical.what_guests_say": "Was unsere Gäste sagen."
+  "vertical.what_guests_say": "Was unsere Gäste sagen.",
+  "cms.setup_needed": "Einrichtung erforderlich",
+  "cms.setup_website": "{name}: Die Website-Einrichtung ist nicht abgeschlossen",
+  "cms.setup_no_menu": "{name}: keine veröffentlichte Speisekarte",
+  "cms.setup_unpriced_dishes": "{name}: {count} veröffentlichtes Gericht hat keinen Preis | {name}: {count} veröffentlichte Gerichte haben keinen Preis",
+  "cms.setup_no_payments": "{name}: Zahlungen sind nicht aktiviert"
 }

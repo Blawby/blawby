@@ -149,7 +149,7 @@ export function offerPriceLine(item: Offer, locale = 'en') {
   const unlock = item.unlock
   if ('plan' in unlock) {
     const monthly = formatMinorAmount(PAID_PLAN_PRICES[unlock.plan].monthly, 'USD', locale, 0)
-    return platformText(locale, 'cms.value_1_is_value_2_per_month_change_or_cancel_from_plan_and_billing', { value_1: offerPlanName(unlock.plan), value_2: monthly })
+    return `${offerPlanName(unlock.plan)} is ${monthly} per month. Change or cancel from Plan and billing.`
   }
   return `${services(locale)[unlock.service].price}. ${services(locale)[unlock.service].billing}`
 }

@@ -177,7 +177,7 @@ import DashboardCoverPhotoField from '~/components/dashboard/DashboardCoverPhoto
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
 import DashboardDocumentField from '~/components/dashboard/DashboardDocumentField.vue'
 import SettingRow from '~/components/dashboard/SettingRow.vue'
-import { ACCOUNT_NOTIFICATIONS_SCREEN_KEY, ACCOUNT_SETTINGS_SCREEN_KEY, ACCOUNT_WORKSPACES_SCREEN_KEY } from '~/shared/account-screen'
+import { ACCOUNT_NOTIFICATIONS_SCREEN_KEY, ACCOUNT_SETTINGS_SCREEN_KEY } from '~/shared/account-screen'
 
 const props = defineProps<{
   document: CatalogScreenDocument
@@ -425,7 +425,8 @@ async function confirmAction() {
     if (action.kind === 'sign_out') await logOut()
     else if (action.kind === 'delete_workspace') {
       await authClient.organization.delete({ organizationId: action.organization_id }, { throw: true })
-      await refreshNuxtData([ACCOUNT_WORKSPACES_SCREEN_KEY, ACCOUNT_SETTINGS_SCREEN_KEY, 'dashboard:account-workspaces'])
+      clearNuxtData(key => key.startsWith('account-document-index:'))
+      await refreshNuxtData([ACCOUNT_SETTINGS_SCREEN_KEY, 'dashboard:account-workspaces'])
       await navigateTo(action.return_path, { replace: true })
     } else {
       await authClient.deleteUser(action.requires_password ? { password: password.value } : {}, { throw: true })

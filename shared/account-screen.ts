@@ -20,7 +20,6 @@ export function accountWorkspaceDeletionPath(organizationId: string) {
 }
 
 const ACCOUNT_SCREEN_ENDPOINT = '/api/account/screen'
-export const ACCOUNT_WORKSPACES_SCREEN_KEY = 'account-workspaces-screen'
 export const ACCOUNT_AVATAR_MAX_BYTES = 5 * 1024 * 1024
 export const ACCOUNT_PHONE_OTP_LENGTH = 6
 export const ACCOUNT_MENU_PATH = '/dashboard/account/menu'
@@ -121,7 +120,7 @@ export function getThemeOptions(locale: string) {
 export function accountSignOutRow(locale = 'en'): AccountRow {
   const label = platformText(locale, 'cms_metadata.account.log_out')
   return { id: 'log-out', label, icon: 'i-lucide-log-out', symbol: 'rectangle.portrait.and.arrow.right', native: 'sign-out',
-    action: { kind: 'sign_out', label, confirmation: platformText(locale, 'cms.log_out_confirmation'), cancel_label: platformText(locale, 'cms.cancel') } }
+    action: { kind: 'sign_out', label, confirmation: 'Are you sure you want to log out?', cancel_label: platformText(locale, 'cms.cancel') } }
 }
 
 export function accountRows(input: AccountRowsInput, locale = 'en'): AccountRow[] {

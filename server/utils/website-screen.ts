@@ -21,7 +21,6 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-const settingsCommit = { kind: 'save_organization_settings', path: '/api/dashboard/settings', method: 'PATCH' } as const
 
 /** The website settings screens: lists of leaves and each leaf's form, composed from the one settings resource and saved through the one settings operation. */
 export async function readWebsiteScreen(event: H3Event, slug: string, screen: string): Promise<CatalogScreenDocument> {
@@ -41,6 +40,8 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
+  const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
+  const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const
     const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
     commit: { ...settingsCommit, return_to: to }, ...extra,
@@ -54,7 +55,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const brand = `${website}/brand`
   const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
     const item = settings.media.find(entry => entry.slot === slot)
-    return { title, presentation: dashboardPresentation, rows: [], fields: [], back_to: back, media_edit: { organization_id: settings.id, path: '/api/dashboard/settings', settings_slot: slot,
+    return { title, presentation: dashboardPresentation, rows: [], fields: [], back_to: back, media_edit: { organization_id: settings.id, path: settingsPath, settings_slot: slot,
       asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, preview_alt: title, title, upload_label: upload, remove_label: t('remove_photo') } }
   }
   const preferences = `${website}/preferences`
@@ -90,7 +91,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
       rows: [
         { id: 'website-status-banner', label: display.status_label, group: 'status',
           summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
-          ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: '/api/dashboard/settings', method: 'PATCH' as const, body: { status: toggleTo } }],
+          ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
             confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
         ...site.tasks.map(task => ({ id: `task-${task.id}`, label: task.headline, summary: task.reason, to: task.to, group: 'tasks' })),
         ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
@@ -166,7 +167,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
         labels: { starters: t('start_from_a_palette'), starters_hint: t('each_sets_light_and_dark_colors_together_you_can_adjust_any_of'), colors: t('your_colors'), role: t('role'),
           use_starter: platformText(locale, 'cms.use_the_value_1_palette', { value_1: '{role}' }), color: platformText(locale, 'cms.value_1_value_2_hex_color', { value_1: '{role}', value_2: '{mode}' }),
           below: platformText(locale, 'cms.below_value_1_1', { value_1: '{minimum}' }), note: t('borders_tints_and_hover_states_are_made_from_these_ratios_are_wcag') },
-        ...(settings.palette_source === 'custom' ? { reset: { label: t('use_the_default_colors'), path: '/api/dashboard/settings' } } : {}),
+        ...(settings.palette_source === 'custom' ? { reset: { label: t('use_the_default_colors'), path: settingsPath } } : {}),
       } })])
     }
     case 'brand/navigation': {
@@ -187,7 +188,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
         const item = settings.media.find(entry => entry.slot === slot)
         return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
       }
-      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: '/api/dashboard/settings', labels,
+      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels,
         logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
     }
     case 'preferences/reviews': return { title: t('review_settings'), presentation: dashboardPresentation, fields: [], back_to: preferences, rows: [

@@ -246,7 +246,7 @@ const catalogScreenSchema = z.object({
   commit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
     /** The business settings operation `update_organization_settings` (MCP) shares: each field's key is a dotted path into its body, merged over `base`. */
-    z.object({ kind: z.literal('save_organization_settings'), path: z.literal('/api/dashboard/settings'), method: z.literal('PATCH'),
+    z.object({ kind: z.literal('save_organization_settings'), path: z.string().startsWith('/api/dashboard/settings?org='), method: z.literal('PATCH'),
       base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(),
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
@@ -269,7 +269,7 @@ const catalogScreenSchema = z.object({
   }).optional(),
   /** The logo and the logo for dark backgrounds: each is a picked image with a shape and a focus point, saved through the one settings operation. */
   logo_edit: z.object({
-    organization_id: z.string(), path: z.literal('/api/dashboard/settings'),
+    organization_id: z.string(), path: z.string().startsWith('/api/dashboard/settings?org='),
     logos: z.array(z.object({ slot: z.enum(['logo', 'logo_dark']), title: z.string(), hint: z.string(), picker_title: z.string(), asset_id: z.string().nullable(), preview_url: z.string().nullable(),
       presentation: z.object({ shape: z.enum(['original', 'square', 'circle']), focus: z.object({ x: z.number(), y: z.number() }) }) })),
     labels: z.record(z.string(), z.string()),

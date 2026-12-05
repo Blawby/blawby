@@ -35,8 +35,6 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
   return (/^\/api\/editor\/organizations\/[^/]+\/(?:locations\/[^/]+\/)?products\/[^/]+(?:\/availability)?$/.test(resource) && Boolean(dashboardProductId(panel)))
     || ((/^\/api\/organizations\/[^/]+\/members\/scheduling$/.test(resource) && query.view === 'assignment' || /^\/api\/messages\/listings\/[^/]+\/participants$/.test(resource)) && Boolean(dashboardProductId(panel)))
     || (resource === '/api/dashboard/locations' && (/^\/dashboard\/[^/]+\/locations(?:\/|$)/.test(path) && query.status !== 'all' || rendersProductCreation(panel, params)))
-    || (/^\/api\/organizations\/[^/]+\/domains$/.test(resource) && /\/website\/preferences\/domains\/?$/.test(path))
-    || (/^\/api\/editor\/organizations\/[^/]+\/locales$/.test(resource) && /\/website\/preferences\/localization\/?$/.test(path))
     || (/^\/api\/dashboard\/stay-homes\/[^/]+$/.test(resource) && rendersProductArrival(panel, params))
     || (/^\/api\/organizations\/[^/]+\/billing\/homes$/.test(resource) && /^\/dashboard\/[^/]+\/products\/[^/]+\/publication(?:\/|$)/.test(path))
     || resource === '/api/dashboard/agenda' || resource === '/api/dashboard/bookings/calendar'

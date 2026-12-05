@@ -407,7 +407,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(panel.getByRole('heading', { name: settings.display.booking_title, exact: true })).toBeVisible()
       await expect(panel.getByRole('button', { name: 'Save', exact: true })).toHaveCount(legal ? 1 : 0)
       await expect(panel.getByRole('radio')).toHaveCount(legal ? settings.consultation_choices.length : 0)
-      await expect(panel.getByTestId('booking-intake-questions-link')).toHaveAttribute('href', `/dashboard/${slug}/website/inquiry-form`)
+      await expect(panel.getByTestId('catalog-booking-intake-questions-link')).toHaveAttribute('href', `/dashboard/${slug}/website/inquiry-form`)
     }
   })
 
@@ -566,7 +566,7 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('restaurant')
     await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${tenant.slug}/website`)
-    await page.getByTestId('website-posts-featured-card').click()
+    await page.getByTestId('dashboard-menu-website-posts-featured-card').click()
     await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts`)
     const posts = page.locator('#dashboard-panel-organization-posts')
     await expect(posts.getByRole('heading', { name: 'No posts yet', exact: true })).toBeVisible()

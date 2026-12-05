@@ -2111,6 +2111,15 @@ async function planProductUpdate(db: DbClient, input: {
         SELECT 1 FROM products WHERE organization_id = ? AND id = ? AND updated_at = ?)`,
     params: [productId, organizationId, planned.kind, planned.name, planned.slug, input.actor.actorId, input.actor.actorId, organizationId, productId, current.updated_at],
   }]
+  if (patch.stock) {
+    // Stock counts ride the product's own batch: variants named by their option values get the ids this save plans for them.
+    const { inventoryLevelQueries } = await import('~/server/domain/goods')
+    writes.push(...inventoryLevelQueries({ organizationId, productId, actorId: input.actor.actorId, now, levels: patch.stock.levels.map((level, index) => {
+      const variant = planned.variants.find(entry => JSON.stringify(entry.option_values ?? []) === JSON.stringify(level.option_values))
+      if (!variant) invalid(`stock.levels[${index}] names a variant this product does not have`)
+      return { product_variant_id: variant.id, location_id: patch.stock!.location_id, available: level.available }
+    }) }))
+  }
   const slugRedirectQueries: BatchQuery[] = []
   if (nextSlug !== current.slug) {
     const locales = await queryAll<{ locale: string; is_source: number }>(db,
@@ -2266,6 +2275,11 @@ function mergeVariantPatch(supplied: ProductVariantPatchInput, current: ProductV
     const existing = price.id ? current.prices.find(candidate => candidate.id === price.id) : undefined
     const at = price.id ? prices.findIndex(candidate => candidate.id === price.id) : -1
     if (price.id && !existing) invalid(`${field}.prices[${index}].id ${price.id} does not belong to variant ${current.id}`)
+    // An empty amount is no price in that scope: it retires the one there and adds nothing.
+    if (price.unit_amount === null) {
+      if (existing) prices[at] = { ...priceInput(existing), active: false }
+      continue
+    }
     if (!existing && typeof price.unit_amount !== 'number') invalid(`${field}.prices[${index}].unit_amount is required for a new price`)
     const merged = existing ? { ...priceInput(existing), ...definedFields(price) } : price as PriceInput
     if (at < 0) prices.push(merged)

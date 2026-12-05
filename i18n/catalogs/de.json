@@ -3730,6 +3730,8 @@
   "cms.you_no_longer_have_access_to_this_conversation": "Sie haben keinen Zugriff mehr auf dieses Gespräch.",
   "cms.you_re_the_only_person_on_this_team": "Sie sind die einzige Person in diesem Team.",
   "cms.you_ve_added_these_to_your_listing_so_far": "Diese hast du bisher zu deinem Inserat hinzugefügt.",
+  "cms.choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds": "Wähle die Bettarten in diesem Raum. Lege die Gesamtzahl der Betten des Inserats fest, bevor du Betten hinzufügst.",
+  "cms.choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here": "Wähle die Bettarten in diesem Raum. {value_1} von {value_2} Betten des Inserats können hier zugewiesen werden.",
   "cms.you_work_on_more_than_one_pick_the_one_to_open": "Sie arbeiten in mehreren Unternehmen. Wählen Sie aus, welches Sie öffnen möchten.",
   "cms.your_account": "Dein Konto",
   "cms.your_account_could_not_be_refreshed": "Ihr Konto konnte nicht aktualisiert werden",

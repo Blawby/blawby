@@ -1,7 +1,11 @@
-<template><StayPhotoGrid :room-id="String(route.params.room_id)" /></template>
+<template>
+  <CatalogScreenPage index id="product-photo-room-index" :endpoint="screen.endpoint" />
+</template>
 
 <script setup lang="ts">
-import StayPhotoGrid from '~/components/dashboard/StayPhotoGrid.vue'
-definePageMeta({ layout: 'dashboard', dashboardFrame: true })
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+
+definePageMeta({ layout: 'dashboard' })
 const route = useRoute()
+const screen = useListingScreen(`photo/rooms/${String(route.params.room_id)}`)
 </script>

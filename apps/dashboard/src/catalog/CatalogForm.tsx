@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native'
+import { newRequestId } from '../requestId'
+import { ActivityIndicator, Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
+import { WebsitePreview } from '../WebsitePreview'
+import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 
 /** A dotted path into a request body: a numeric step is an array index. */
@@ -45,7 +48,70 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 }
 
 
+/** A tags field that names its choices is picked from them: a searchable checklist, grouped by each choice's group. */
+function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
+  const shown = (field.choices ?? []).filter(choice => !needle || choice.label.toLocaleLowerCase().includes(needle))
+  const groups = [...new Set(shown.map(choice => choice.group ?? ''))]
+  return <View style={{ gap: 12 }}>
+    <TextInput accessibilityLabel={field.placeholder ?? field.label} placeholder={field.placeholder} value={query} onChangeText={setQuery} style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+    {groups.map(group => <View key={group} style={{ gap: 4 }}>
+      {group ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{group}</Text> : null}
+      {shown.filter(choice => (choice.group ?? '') === group).map(choice => {
+        const on = values.includes(choice.value)
+        return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
+          onPress={() => setValues(on ? values.filter(value => value !== choice.value) : [...values, choice.value])}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}>
+          <Text style={{ color: ink.text }}>{on ? '☑' : '☐'}</Text>{choice.image ? <Image source={{ uri: choice.image }} accessibilityLabel={choice.label} style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}<Text style={{ color: ink.text, flex: 1 }}>{choice.label}</Text>
+        </Pressable>
+      })}
+    </View>)}
+  </View>
+}
+
+
+/** A photo or PDF chosen on the device: it is posted when chosen, and the field holds the asset id the upload answers with. */
+function UploadControl({ field, value, setValue, host, disabled, ink }: { field: CatalogField; value: string; setValue(next: string): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
+  const upload = field.upload!
+  const [shown, setShown] = useState<{ url: string | null; name: string | null } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const preview = shown ? shown.url : value === field.value ? field.display_url ?? null : null
+  const name = shown ? shown.name : value === field.value ? upload.file_name ?? null : null
+  async function choose() {
+    setBusy(true); setFailure('')
+    try {
+      if (!host.upload) throw new Error('This device cannot choose a file here.')
+      const response = await host.upload(upload.path, upload.field, upload.max_bytes, upload.accept)
+      if (response === undefined) return
+      if (!isRecord(response) || typeof response.asset_id !== 'string') throw new Error('The upload could not be verified.')
+      setValue(response.asset_id)
+      setShown({ url: typeof response.thumbnail_url === 'string' ? response.thumbnail_url : typeof response.url === 'string' ? response.url : null, name: typeof response.file_name === 'string' ? response.file_name : null })
+    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+  }
+  const button = (label: string, onPress: () => void) => <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={onPress}
+    style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, alignSelf: 'flex-start', opacity: disabled || busy ? 0.4 : 1 }}>
+    {busy ? <ActivityIndicator /> : <Text style={{ color: ink.text }}>{label}</Text>}</Pressable>
+  return <View style={{ gap: 8 }}>
+    {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: 96, height: 96, borderRadius: 8 }} /> : null}
+    {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {button(value ? upload.replace_label : upload.choose_label, () => { void choose() })}
+      {value && field.optional ? button(upload.remove_label, () => { setValue(''); setShown({ url: null, name: null }) }) : null}
+    </View>
+    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+  </View>
+}
+
 const HEX = /^#[0-9a-f]{6}$/i
+/** A typed major amount as whole minor units, or null when it is not a positive amount with at most `digits` decimals. */
+function minorAmount(text: string, digits: number): number | null {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text)
+  if (!match || (match[2]?.length ?? 0) > digits) return null
+  const minor = Number(match[1] + (match[2] ?? '').padEnd(digits, '0'))
+  return Number.isSafeInteger(minor) && minor > 0 ? minor : null
+}
 // The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
 const ROLE_PAIRS: Record<string, string[]> = {
   text: ['text on ground', 'text on surface'], muted: ['secondary text on ground', 'secondary text on surface'],
@@ -103,11 +169,16 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
+  // One request identity for the form, so a save repeated after a lost response is the same operation.
+  const [requestId] = useState(newRequestId)
+  // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
+  const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
+  useEffect(() => { retitle?.(chosen?.title) }, [retitle, chosen?.title])
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
@@ -124,7 +195,10 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     // A refresh of the record being edited keeps the reader's unsaved words.
     const sameRecord = next?.kind === 'save_catalog_fields' && old?.kind === 'save_catalog_fields' && Boolean(next.record_id) && next.record_id === old.record_id && next.path === old.path
     const sameSettings = next?.kind === 'save_organization_settings' && old?.kind === 'save_organization_settings' && next.path === old.path && next.return_to === old.return_to
-    if (before !== doc && (sameRecord || sameSettings)
+    // A refresh that reads the same values as the document being edited has nothing to say about the reader's words.
+    const unchanged = doc.fields.length === before.fields.length && doc.fields.every((field, index) => field.key === before.fields[index]!.key && field.value === before.fields[index]!.value
+      && JSON.stringify(field.values) === JSON.stringify(before.fields[index]!.values))
+    if (before !== doc && (sameRecord || sameSettings || unchanged)
       && doc.fields.map(field => field.key).join(':') === before.fields.map(field => field.key).join(':') && dirtyRef.current && !busy) return
     setBaseline(doc)
     setDraft(initial(doc))
@@ -133,7 +207,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
   if (!commit) return null
   const shown = (field: CatalogField) => field.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true
   const toggles = doc.fields.filter(field => field.kind === 'toggle' && shown(field))
-  const fields = doc.fields.filter(field => field.kind !== 'toggle' && shown(field))
+  const fields = doc.fields.filter(field => field.kind !== 'toggle' && shown(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
   const valid = doc.fields.filter(shown).every(field => {
     const text = draft[field.key] ?? ''
     if (field.kind === 'tags') {
@@ -141,7 +215,11 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       return field.disabled || (field.optional || values.length > 0) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
     }
     if (field.kind === 'palette') { try { const value = JSON.parse(text) as Record<string, Record<string, string>>; return field.palette!.modes.every(mode => field.palette!.roles.every(entry => HEX.test(value[mode]?.[entry.role] ?? ''))) } catch { return false } }
+    if (field.kind === 'options') return text !== 'invalid'
     if (field.kind === 'navigation') return navigationValid(text)
+    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (field.min === undefined || Number(text) >= field.min) && (field.max === undefined || Number(text) <= field.max)
+    if (field.kind === 'time') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || /^([01]\d|2[0-3]):[0-5]\d$/.test(text.trim())
+    if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })
   const reset = () => { setBaseline(doc); setDraft(initial(doc)); setLists(initialLists(doc)); setFailure('') }
@@ -165,7 +243,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   async function save() {
-    if (!commit || !dirty || !valid || busy) return
+    if (!commit || (!dirty && !failure) || !valid || busy) return
     setBusy(true)
     setFailure('')
     try {
@@ -176,22 +254,32 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         }
         const text = draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
-        if (field.kind === 'palette') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
+        if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
-        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
+        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value ? minorAmount(value, field.minor_digits ?? 2) : null) : !value && field.empty_as_null ? null : value }
       })
       if (commit.kind === 'submit_request') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         const optioned = new Set(baseline.fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
-        for (const field of sent) if (!optioned.has(field.key)) setPath(body, field.key, field.value)
+        for (const field of sent) {
+          // An options field is the product save itself: its parts sit at the body's top level.
+          if (baseline.fields.find(entry => entry.key === field.key)?.kind === 'options') Object.assign(body, field.value)
+          else if (!optioned.has(field.key)) setPath(body, field.key, field.value)
+        }
         // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
         for (const field of baseline.fields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
           const parent = field.key.split('.').slice(0, -1).join('.')
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
-        await host.request(commit.path, commit.method, body)
+        if (commit.idempotency_key) body[commit.idempotency_key] = requestId
+        const response = await host.request(commit.path, commit.method, body)
         await saved()
+        // A record this request created is named in the response; its screen's path says where with `{id}`.
+        const created = isRecord(response) ? isRecord(response.product) ? response.product.id : response.id : undefined
+        const to = commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
+        if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return
       }
       if (commit.kind === 'save_organization_settings') {
@@ -253,15 +341,25 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
+        : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>
           {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={draft[field.key] === choice.value}
             disabled={busy || field.disabled} onPress={() => setDraft(current => ({ ...current, [field.key]: choice.value }))}
             style={{ padding: 14, borderRadius: 12, borderWidth: 1, borderColor: draft[field.key] === choice.value ? ink.text : ink.border }}>
             <Text style={{ color: ink.text }}>{choice.label}</Text>{choice.description ? <Text style={{ color: ink.secondary }}>{choice.description}</Text> : null}</Pressable>)}
+          {field.map_preview ? <View style={{ gap: 8 }}>
+            {field.map_preview.previews[draft[field.key] ?? '']?.embed_url
+              ? <View accessibilityLabel={field.map_preview.previews[draft[field.key]!]!.title} style={{ height: 288, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
+                <WebsitePreview url={field.map_preview.previews[draft[field.key]!]!.embed_url!} embeddingOrigin={field.map_preview.previews[draft[field.key]!]!.embed_url!} label={field.map_preview.previews[draft[field.key]!]!.title} /></View>
+              : <Text style={{ color: ink.secondary }}>{field.map_preview.empty}</Text>}
+            {field.map_preview.previews[draft[field.key] ?? ''] ? <Text style={{ color: ink.secondary }}>{field.map_preview.previews[draft[field.key]!]!.caption}</Text> : null}
+          </View> : null}
         </View>
           : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' ? 'url' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
+            inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' || field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => setDraft(current => ({ ...current, [field.key]: next }))} style={input} />}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
@@ -272,9 +370,9 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     </View> : null}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!dirty || !valid || busy} disabled={!dirty || !valid || busy} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: dirty && valid ? 1 : 0.4 }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{doc.save_label}</Text>}</Pressable>
+      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!dirty && !failure) || !valid || busy} disabled={(!dirty && !failure) || !valid || busy} onPress={() => void save()}
+        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: (dirty || failure) && valid ? 1 : 0.4 }}>
+        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{chosen?.save_label ?? doc.save_label}</Text>}</Pressable>
     </View> : null}
   </View>
 }

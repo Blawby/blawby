@@ -1,5 +1,4 @@
 import type { ComputedRef } from 'vue'
-import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 import { websiteSettingsKey } from '~/composables/useTenantPageDraft'
 import { getErrorMessage } from '~/utils/errors'
 import type { FormQuestion } from '~/shared/form-questions'
@@ -10,7 +9,7 @@ import type { FormQuestionWrite } from '~/utils/form-question-editing'
  * set of files mounted beneath each of them (`build/form-question-routes.ts`),
  * and the route's `formQuestions` meta names which one a mount edits.
  */
-export type FormQuestionsOwnerKind = 'inquiry' | 'booking' | 'stay'
+export type FormQuestionsOwnerKind = 'inquiry' | 'stay'
 
 export interface FormQuestionsOwner {
   /** Which form this is among every form the organization has, as the copy sheet names its sources: `inquiry`, `booking:<product>`, `stay:<product>`. */
@@ -53,25 +52,29 @@ export async function useFormQuestionsOwner(): Promise<FormQuestionsOwner> {
       },
     }
   }
-  if (kind === 'booking' || kind === 'stay') {
-    const editor = inject(productEditorKey)
-    if (!editor) throw new Error('Product questions are mounted outside the product editor')
-    const legal = computed(() => editor.product.value?.kind === 'service')
-    const name = computed(() => editor.product.value?.name ?? '')
+  if (kind === 'stay') {
+    const dashboardApi = useDashboardApi()
+    const organizationId = useDashboardOrganizationId()
+    const productId = String(route.params.product_id)
+    const url = `/api/editor/organizations/${encodeURIComponent(organizationId)}/products/${encodeURIComponent(productId)}`
+    type Read = { product: { id: string; name: string; stay: { questions: FormQuestion[]; questions_revision: string } | null } }
+    const validate = (value: unknown): value is Read => isRecord(value) && isRecord(value.product) && typeof value.product.id === 'string' && typeof value.product.name === 'string'
+      && (value.product.stay === null || isRecord(value.product.stay) && Array.isArray(value.product.stay.questions) && typeof value.product.stay.questions_revision === 'string')
+    const { data, error, refresh } = await useAsyncData(`stay-questions:${productId}`, () => dashboardApi<Read>(url, { validate }))
     return {
-      get key() { return `${kind}:${editor.product.value?.id ?? ''}` },
+      key: `stay:${productId}`,
       title: 'Questions',
-      get lead() {
-        if (kind === 'stay') return 'Asked after name, email and phone when a guest books this home. Stays already booked keep the answers they gave.'
-        return legal.value
-          ? `Asked after name, email and phone when a client requests ${name.value}. Consultations already requested keep the answers they gave.`
-          : `Asked after name, email and phone when someone books ${name.value}. Bookings already made keep the answers they gave.`
+      lead: 'Asked after name, email and phone when a guest books this home. Stays already booked keep the answers they gave.',
+      requiredDescription: 'Guests can’t book without answering',
+      questions: computed(() => data.value?.product.stay?.questions ?? null),
+      error: computed(() => error.value ? getErrorMessage(error.value, 'The questions could not be loaded.') : null),
+      localization: computed(() => data.value ? { organizationId, resourceType: 'product', resourceId: productId, field: 'questions', label: data.value.product.name } : null),
+      write: async (questions) => {
+        const stay = data.value?.product.stay
+        if (!stay) throw new Error('Read the saved product before editing its questions.')
+        await dashboardApi(url, { method: 'PATCH', body: { stay: { questions, expected_questions_revision: stay.questions_revision } }, validate: (value: unknown): value is { success: true } => isRecord(value) && value.success === true })
+        await refresh()
       },
-      get requiredDescription() { return legal.value ? 'Clients can’t request a consultation without answering' : 'Guests can’t book without answering' },
-      questions: computed(() => (kind === 'booking' ? editor.product.value?.booking : editor.product.value?.stay)?.questions ?? null),
-      error: editor.loadError,
-      localization: computed(() => editor.product.value ? { organizationId: editor.organizationId, resourceType: 'product', resourceId: editor.product.value.id, field: 'questions', label: editor.product.value.name } : null),
-      write: questions => editor.saveQuestions(kind, questions),
     }
   }
   throw new Error(`Questions are mounted at ${route.path} without the record that owns them`)

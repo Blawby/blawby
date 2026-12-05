@@ -52,6 +52,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const principal = memberAccessPrincipal(organization, { env })
     const manages = await roleAllows({ ...principal, permissions: { products: ['update'] } })
     const wide = isOrganizationWideRole(organization.role)
+    const canPreview = await roleAllows({ ...principal, permissions: { content: ['read'] } })
     const currency = organization.default_currency
     if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
     const missing = (message: string): never => { throw new HTTPError({ statusCode: 404, message }) }
@@ -158,7 +159,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       }
     }
     if (stay) {
-      field_documents.publication = { title: 'Listing status', rows: [], fields: [], presentation: dashboardPresentation, link_cards }
       return { locations, collections, offering: null, field_documents, assigned_member_name: assigned, pricing: null, kind_options: [] }
     }
     field_documents.description = form(description, [
@@ -264,7 +264,15 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     }).join('\n') || 'No price set'
     const photo = leaf('photo', 'Media', product.gallery.length || product.image ? 'View media' : 'Add media', { readonly: !wide })
     photo.image = mediaStillUrl(product.image)
-    const offering: CatalogScreenDocument = { title, fields: [], presentation: dashboardPresentation, image_size: 48,
+    const localizable = productDetailFields(product.kind).filter(definition => definition.localizable).map(definition => {
+      const value = product.details[definition.key]
+      return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
+        ...(definition.value_type === 'list.single_line_text' ? { kind: 'string-list' as const } : {}), ...(definition.value_type === 'multi_line_text' ? { multiline: true } : {}) }
+    })
+    const offering: CatalogScreenDocument = { title, fields: [], presentation: dashboardPresentation, image_size: 48, add_detail_label: 'Add detail',
+      ...(canPreview ? { localization: { organization_id: organization.id, resource_type: 'product' as const, resource_id: productId, resource_label: product.name,
+        fields: [{ key: 'name', label: 'Name', source: product.name }, { key: 'description', label: 'Description', source: product.description, multiline: true, rows: 4 }, ...localizable],
+        settings_path: `/dashboard/${organization.slug}/website/preferences/localization` } } : {}),
       ...(product.kind === 'table' ? {} : { row_style: 'cards' }), rows: [
       ...(wide && !service ? [photo] : []),
       leaf('name', 'Name', product.name),
@@ -300,6 +308,10 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
         ? [leaf('team', platformText(locale, 'cms.listing_access'))] : []),
     ] }
+    // On a wide screen the editor opens its first leaf beside the list: a row that leads into a level of its own would push the list off the screen.
+    const opens = ['photo', 'name', 'description', 'price', 'kind', 'order-url', 'options', 'shipping', 'guests', 'team']
+    const first = offering.rows.find(row => !row.optional_detail && opens.includes(row.id) && row.to === `${web}/${row.id}${webQuery}`)
+    if (first?.to) offering.auto_open = first.to
     return { locations, collections, offering, field_documents, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value] })) : [] }
   } }
 }

@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="organization-currency" :endpoint="screen.endpoint" :org-slug="screen.slug" @saved="screen.saved()" />
+  <CatalogScreenPage id="organization-currency" :endpoint="screen.endpoint" :org-slug="screen.slug" />
 </template>
 
 <script setup lang="ts">

@@ -102,15 +102,15 @@ const host: DashboardHost = {
     })
     input.click()
   }),
-  upload: (path, field, maxBytes) => new Promise((resolve, reject) => {
+  upload: (path, field, maxBytes, accept = 'image') => new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = 'image/*'
+    input.accept = accept === 'pdf' ? 'application/pdf' : 'image/*'
     input.addEventListener('cancel', () => resolve(undefined))
     input.addEventListener('change', () => {
       const file = input.files?.[0]
       if (!file) { resolve(undefined); return }
-      if (file.size > maxBytes) { reject(new Error(`Images must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
+      if (file.size > maxBytes) { reject(new Error(`${accept === 'pdf' ? 'PDFs' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
       const body = new FormData()
       body.append(field, file)
       app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), { method: 'POST', body, validate: isRecord })).then(resolve, reject)
@@ -188,8 +188,8 @@ onMounted(() => {
     })
     const hydrate = Boolean(first && props.mountTarget?.hasChildNodes())
     if (!hydrate) element.replaceChildren()
-    const root = createDashboardRoot(element, hydrate ? { ...readProps(), colorScheme: 'light' } : undefined)
-    element.inert = false
+    const root = createDashboardRoot(element, hydrate ? { ...readProps(), colorScheme: 'light' } : undefined, () => { element.inert = false })
+    if (!hydrate) element.inert = false
     const stopRender = watchEffect(() => root.render(readProps()))
     cleanup(() => { stopRender(); root.unmount() })
   }, { immediate: true })

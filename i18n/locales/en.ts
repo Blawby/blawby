@@ -5720,6 +5720,8 @@ export default {
     "save_rate": "Save rate",
     "rent_past_its_due_day_stays_that_began_unpaid_and_deposits_or": "Rent past its due day, stays that began unpaid, and deposits or retainers not received. Airbnb and other channels collect their own.",
     "you_ve_added_these_to_your_listing_so_far": "You’ve added these to your listing so far.",
+    "choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds": "Choose the type of beds in this room. Set the listing’s total bed count before adding beds.",
+    "choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here": "Choose the type of beds in this room. {value_1} of the listing’s {value_2} beds are available to assign here.",
     "no_amenities_added_yet": "No amenities added yet",
     "add_amenity": "Add amenity",
     "set_the_listing_s_default_minimum_stay": "Set the listing’s default minimum stay.",

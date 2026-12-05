@@ -70,8 +70,10 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     linked_apple: z.boolean(), apple_help: z.object({ label: z.string(), to: z.string().url() }).optional() }),
   /** One request the business's own operation takes (publish a language, delete a redirect): confirmed if it names a confirmation, then the document is read again. */
   z.object({ kind: z.literal('request'), label: z.string(),
-    requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PATCH', 'DELETE']), body: z.record(z.string(), z.string()).optional() })).min(1),
-    confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional() }),
+    requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
+    confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional(),
+    /** Where to go once they succeed, for a request that removes the screen it was made from. */
+    return_to: z.string().startsWith('/dashboard/').optional() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
 ])
 export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
@@ -121,18 +123,34 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
       code_label: z.string(), code_length: z.number().int().positive() }) }),
 ])
 
-const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))
+const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order', 'palette', 'navigation']),
-  choices: z.array(z.object({ value: z.string(), label: z.string(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options']),
+  choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
   values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
-  optional: z.boolean().optional(), disabled: z.boolean().optional(), max_length: z.number().int().positive().optional(), trim: z.literal(true).optional(),
+  optional: z.boolean().optional(), disabled: z.boolean().optional(), min: z.number().optional(), max: z.number().optional(), minor_digits: z.number().int().min(0).max(4).optional(), max_length: z.number().int().positive().optional(), trim: z.literal(true).optional(),
   empty_as_null: z.literal(true).optional(), section: z.literal('details').optional(), placeholder: z.string().optional(), remaining_label: z.string().optional(), display_url: z.string().nullable().optional(),
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
+  /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */
+  map_preview: z.object({ previews: z.record(z.string(), z.object({ embed_url: z.string().url().nullable(), title: z.string(), caption: z.string() })), empty: z.string() }).optional(),
+  /** An options field's value is the body the product save takes: its options, the variants they multiply into and the stock counts changed, one request. */
+  goods_options: z.object({
+    currency: z.string(), minor_digits: z.number().int().min(0).max(4),
+    locations: z.array(z.object({ id: z.string(), title: z.string() })),
+    photos: z.array(z.object({ id: z.string(), label: z.string(), url: z.string().nullable() })),
+    options: z.array(z.object({ name: z.string(), values: z.array(z.string()), swatches: z.record(z.string(), z.array(z.string())).optional() })),
+    variants: z.array(z.object({ id: z.string(), option_values: z.array(z.string()), name: z.string(), price_id: z.string().nullable(), price: z.string(), sku: z.string(),
+      media_asset_id: z.string().nullable(), inventory_tracked: z.boolean(), inventory_policy: z.enum(['deny', 'continue']) })),
+    levels: z.array(z.object({ variant_id: z.string(), location_id: z.string(), available: z.number() })),
+    labels: z.record(z.string(), z.string()),
+  }).optional(),
+  /** An upload field's value is the asset id the upload answers with: a photo or a PDF chosen on the device and posted to `path` as `field`. */
+  upload: z.object({ path: z.string().startsWith('/api/'), field: z.enum(['image', 'file']), accept: z.enum(['image', 'pdf']), max_bytes: z.number().int().positive(),
+    choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.string().optional() }).optional(),
   /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
   palette: z.object({
     roles: z.array(z.object({ role: z.string(), label: z.string(), rule: z.string() })), modes: z.array(z.string()),
@@ -202,7 +220,7 @@ const catalogScreenSchema = z.object({
     default_start: z.string().optional(), default_end: z.string().optional(),
     weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
-  }).optional(), preview_url: z.string().nullable().optional(),
+  }).optional(), preview_url: z.string().nullable().optional(), preview_title: z.string().optional(), preview_error: z.string().optional(),
   destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),
@@ -223,8 +241,12 @@ const catalogScreenSchema = z.object({
     }).optional(),
   })).optional(),
   filters: z.array(z.object({ value: z.string(), label: z.string(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
+  /** Heading over the rows flagged `optional_detail`, the details not added yet. */
+  add_detail_label: z.string().optional(),
   filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
+  /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
+  airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),
   lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(), desktop_cancel: z.literal(true).optional(),
   selection: z.literal('single').optional(), selection_label: z.string().optional(), device_control: z.enum(['notifications', 'member_schedule']).optional(),
   location_hours: z.object({
@@ -265,8 +287,8 @@ const catalogScreenSchema = z.object({
       base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(),
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
-    /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. */
-    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT']), base: z.record(z.string(), z.unknown()).optional() }),
+    /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
+    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(), idempotency_key: z.string().optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
@@ -291,7 +313,7 @@ const catalogScreenSchema = z.object({
   }).optional(),
   localization: z.object({
     organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization']), resource_id: z.string(), resource_label: z.string(),
-    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.string().nullable(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
+    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.union([z.string(), z.array(z.string())]).nullable(), kind: z.enum(['text', 'string-list']).optional(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
     /** Opened by a row of the list this document shows rather than by a button of its own. */
     row_trigger: z.boolean().optional(),
   }).optional(),
@@ -355,6 +377,16 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
   return [...sections.map(pattern), ...(includesProductEditor ? products.map(path => ({
     ...pattern(path), excluded_values: { product_id: CATALOG_NON_PRODUCT_SEGMENTS }, excluded_query_values: { kind: ['stay'] },
   })) : [])]
+}
+
+/** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
+export function listingScreenEndpoint(slug: string, productId: string, screen: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen })
+}
+
+/** The form that creates a product, for the kind, location and collection the catalog named. */
+export function productCreateEndpoint(slug: string, query: Record<string, string | undefined>) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */

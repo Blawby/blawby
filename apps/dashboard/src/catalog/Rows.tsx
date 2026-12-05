@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Image, Pressable, Text, View } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { icons } from '../icons'
@@ -9,8 +9,8 @@ import { useLink } from './link'
 const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
 /** One document row: its label, value and badge, and a chevron when it opens something. */
-export function RowButton({ row, doc, ink, value, active, busy, editing, press }: {
-  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void
+export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu }: {
+  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean
 }) {
   const link = useLink()
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
@@ -20,7 +20,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press }
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
   const nav = to && !(row.action && !editing) ? link(to, pressed) : { role: 'button' as const, onPress: pressed }
   return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')} aria-disabled={busy} aria-selected={active}
-    disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} {...nav}
+    disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
       ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
         : { borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }) }}>
@@ -45,12 +45,20 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
 }) {
   const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined }]
   const here = (route ?? '').split('?')[0]!
+  // Details the owner has not added yet wait under one heading until they do.
+  const [adding, setAdding] = useState(false)
+  const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
+  const button = (row: CatalogRow, menu = false) => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={menu ? '' : valueFor(row)} busy={busy} editing={editing} press={row_ => { setAdding(false); press(row_) }}
+    active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} menu={menu} />
   return <>{groups.map(group => {
-    const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id))
+    const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     return rows.length ? <View key={group.id ?? 'screen'}>
       {group.label ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
-      {rows.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={valueFor(row)} busy={busy} editing={editing} press={press}
-        active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} />)}
+      {rows.map(row => button(row))}
     </View> : null
-  })}</>
+  })}{optional.length ? <View key="add-detail">
+    <Pressable accessibilityRole="button" aria-expanded={adding} onPress={() => setAdding(open => !open)} style={{ minHeight: 56, justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600' }}>{doc.add_detail_label}</Text></Pressable>
+    {adding ? <View accessibilityRole="menu">{optional.map(row => button(row, true))}</View> : null}
+  </View> : null}</>
 }

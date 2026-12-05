@@ -4,6 +4,7 @@ import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdi
 import type { DashboardHost } from '../host'
 import { BusinessCalendarControls, calendarMain, useDateSelection } from './BusinessCalendar'
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
+import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
 import { CatalogForm } from './CatalogForm'
 import { Cards, FooterLinks, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
 import { EditableList, TargetPicker, writeListEdit } from './Lists'
@@ -29,6 +30,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown }) {
   const [raw, setDoc] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
   const [failure, setFailure] = useState('')
+  const [retitled, setRetitled] = useState<string | undefined>()
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
@@ -59,14 +61,23 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     return () => { latest.current++; stop() }
   }, [host, reload])
   // Another document starts clean: nothing open on the last one can act on this one.
+  useEffect(() => { setRetitled(undefined) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, logo_edit: doc.logo_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.logo_edit, doc?.localization, doc?.header_action])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, logo_edit: doc.logo_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.logo_edit, doc?.localization, doc?.header_action])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
     setFailure('')
     try { await run() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+  }
+  // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
+  const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()
+  const announce = (response: unknown, next: () => void) => {
+    const entries = unsyncedOf(response)
+    if (!entries.length || !doc?.airbnb_notice) return false
+    setNotice({ entries, next })
+    return true
   }
   const go = (to: string, replace?: boolean) => void act(() => host.openRoute({ to, presentation: 'page', replace }))
   const refreshSeconds = doc?.filters?.find(filter => filter.value === doc.active_filter)?.document?.refresh_interval_seconds
@@ -113,8 +124,11 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         await host.openRoute({ to: action.return_to, presentation: 'page', replace: true })
       } else if (action.kind === 'request') {
         if (action.confirm && !await asking.confirm({ title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label })) return
-        for (const request of action.requests) await host.request(request.path, request.method, request.body)
-        await saved()
+        let response: unknown
+        for (const request of action.requests) response = await host.request(request.path, request.method, request.body)
+        const to = action.return_to
+        const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
+        if (!announce(response, () => void act(leave))) await leave()
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'channex_setup') {
@@ -152,7 +166,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
       <EmptyState doc={doc} ink={ink} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} />
+      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} />
+      {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
       {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} editing={editing} visible={visible} valueFor={row => row.device_value === 'appearance' ? row.device_value_labels?.[host.appearance?.read() ?? 'system'] : undefined} press={press} />}

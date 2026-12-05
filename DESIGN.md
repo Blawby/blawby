@@ -401,9 +401,8 @@ The theme in `app.config.ts` and the two shells carry sizes, radii and widths;
 pages state only the control.
 
 **Headers.** The panel navbar carries Back, the title and list actions (Edit,
-Add, Manage). `DashboardGridEditor` teleports its
-controls there via `dashboardPanelActionsKey`; a page never draws a second
-header. A tab root opens on a large title with actions on the same row. A
+Add, Manage). Controls reach it via `dashboardPanelActionsKey`; a page never
+draws a second header. A tab root opens on a large title with actions on the same row. A
 pushed level centres a 16px semibold title between the round Back button and
 its actions. A leaf sheet has ✕ and a small centred title. Pages supply
 `title`, `lead` and `#right` only. Secondary text under a title is one line.
@@ -647,7 +646,7 @@ Never introduce sequential API waterfalls or per-field endpoints:
 
 ## Editing states
 
-`DashboardGridEditor` handles media. `DashboardListItemDialog` is one leaf: a
+`DashboardListItemDialog` is one leaf: a
 sheet on mobile, a dialog above. Leaf size still applies to sheets and
 slideovers.
 

@@ -72,7 +72,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   }, [refreshSeconds, reload])
   const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
-  const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
+  const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
     const result = await host.request(action.path, 'DELETE')
@@ -112,6 +112,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         await saved()
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
+      else if (action.kind === 'connect_integration') await account().connectIntegration(action.provider, action.scopes, action.params, action.return_path)
       else if (action.kind === 'impersonate_user') await account().impersonate(action.user_id, action.organization_id)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
       else if (action.kind === 'request_password_reset') await account().navigate(action.to)

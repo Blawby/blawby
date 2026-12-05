@@ -35,6 +35,8 @@ export interface DashboardHost {
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>
     /** Better Auth's admin impersonation of `userId`, then that person's dashboard (the business named, or the default). */
+    /** Better Auth links the provider account, then returns to `returnPath` naming it. */
+    connectIntegration(provider: 'google' | 'facebook' | 'discord', scopes: readonly string[], params: Record<string, string>, returnPath: string): Promise<void>
     impersonate(userId: string, organizationId?: string): Promise<void>
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
     /** Better Auth's account photo, offered as a member's public photo. */

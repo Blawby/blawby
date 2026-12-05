@@ -45,6 +45,9 @@ const host: DashboardHost = {
       await navigateTo('/', { replace: true, external: true })
     }),
     linkProvider: async (provider, returnPath) => { await authClient.linkSocial({ provider, callbackURL: returnPath, errorCallbackURL: returnPath }, { throw: true }) },
+    connectIntegration: async (provider, scopes, params, returnPath) => {
+      await authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams: params }, { throw: true })
+    },
     // With a business named, Better Auth makes it the impersonated session's active organization, which it refuses unless the person belongs to it; refused, the impersonation is stopped rather than left open on some other business.
     impersonate: async (userId, organizationId) => {
       await authClient.admin.impersonateUser({ userId }, { throw: true })

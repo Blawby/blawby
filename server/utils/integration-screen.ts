@@ -1,0 +1,120 @@
+import { HTTPError, type H3Event } from 'nitro'
+import { serverFetch } from 'nitro/app'
+import { applicationLocale } from '~/server/utils/localization'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
+import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
+import { loadConnectionSummary } from '~/server/utils/organization-settings'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
+import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
+import { platformText } from '~/shared/platform-locales'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+
+const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
+interface Choice { id: string; title: string; subtitle?: string | null; image?: string | null; unavailable?: string | null; name?: string }
+
+/**
+ * What differs per provider on the one connection leaf: which Better Auth provider signs in, which existing
+ * endpoint lists the choices and takes the selection, and whether a connected choice can change.
+ */
+const PROVIDERS: Partial<Record<IntegrationKey, {
+  provider: 'google' | 'facebook' | 'discord'; params?: Record<string, string>; list: string; key: string; revisioned?: true; target?: (name: string) => string
+  choices(items: unknown[], managed: boolean): Choice[]
+  select(choice: Choice, managed: boolean): Record<string, string>
+  selectPath?: string; changeable(managed: boolean): boolean
+}>> = {
+  'facebook': { provider: 'facebook', list: 'pages', key: 'choices', revisioned: true, changeable: () => true,
+    choices: items => (items as Array<{ id: string; name: string; image: string | null }>).map(page => ({ id: page.id, title: page.name, image: page.image })),
+    select: choice => ({ page_id: choice.id }) },
+  'discord': { provider: 'discord', list: 'channels', key: 'choices', revisioned: true, changeable: () => true, selectPath: 'channels', target: name => `#${name}`,
+    choices: items => (items as Array<{ id: string; name: string; server: string; image: string | null }>).map(channel => ({ id: channel.id, title: `#${channel.name}`, subtitle: channel.server, image: channel.image })),
+    select: choice => ({ channel_id: choice.id }) },
+  'google-analytics': { provider: 'google', params: GOOGLE, list: 'properties', key: 'properties', changeable: () => false,
+    choices: items => (items as Array<{ account_name: string; property_id: string; property_name: string }>).map(property => ({ id: property.property_id, title: property.property_name, subtitle: property.account_name })),
+    select: choice => ({ property_id: choice.id, property_name: choice.title }) },
+  'google-search-console': { provider: 'google', params: GOOGLE, list: 'sites', key: 'properties', changeable: () => false,
+    choices: items => (items as Array<{ site_url: string }>).map(property => ({ id: property.site_url, title: property.site_url })),
+    select: choice => ({ site_url: choice.id }) },
+  'google-ads': { provider: 'google', params: GOOGLE, list: 'accounts', key: 'accounts', changeable: managed => managed,
+    choices: (items, managed) => (items as Array<{ customerId: string; formatted_customer_id: string; descriptiveName: string | null; currencyCode?: string; is_manager?: boolean; not_enabled?: true; error?: string }>).map(account => ({
+      id: account.customerId, title: account.descriptiveName || account.formatted_customer_id, subtitle: account.descriptiveName ? account.formatted_customer_id : null,
+      unavailable: account.error ? account.error : account.not_enabled ? 'Cancelled or not set up in Google Ads.'
+        : account.is_manager ? 'A manager account has no campaigns of its own. Choose one of the accounts it manages.'
+          : managed && account.currencyCode !== 'USD' ? `Billed in ${account.currencyCode ?? 'another currency'}. Managed ads needs an account billed in USD.` : null,
+    })),
+    select: (choice, managed) => ({ customer_id: choice.id, customer_name: choice.title, ...managed ? { service: 'managed-ads' } : {} }) },
+  'meta-ads': { provider: 'facebook', list: 'accounts', key: 'accounts', changeable: () => false,
+    choices: items => (items as Array<{ id: string; account_id: string; name: string; currency: string; not_enabled?: boolean; error?: string }>).map(account => ({
+      id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.error ?? (account.not_enabled ? 'Disabled or not active in Meta Ads.' : null) })),
+    select: choice => ({ ad_account_id: choice.id, ad_account_name: choice.title }) },
+  'youtube': { provider: 'google', params: GOOGLE, list: 'channels', key: 'choices', revisioned: true, changeable: () => true,
+    choices: items => (items as Array<{ id: string; name: string; handle: string | null; image: string | null }>).map(channel => ({ id: channel.id, title: channel.name, subtitle: channel.handle, image: channel.image })),
+    select: choice => ({ channel_id: choice.id }) },
+}
+
+export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS
+
+/** One connection leaf: connect, then choose the item, then disconnect, all through the endpoints the provider's connection already has. */
+export async function readIntegrationScreen(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogScreenDocument> {
+  const spec = PROVIDERS[key]
+  if (!spec) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
+  const locale = applicationLocale(event)
+  const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
+  const context = await getDashboardContext(event, { organizationSlug: slug })
+  const { db, env, organization } = context
+  const definition = integrationDefinition(key, locale)
+  const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
+  const locked = Boolean(definition.entitlement && getPlanEntitlements(effective_plan)[definition.entitlement] !== true)
+  const summary = await loadConnectionSummary(db, organization.id)
+  const connection = summary[key.replaceAll('-', '_') as 'facebook'] ?? null
+  const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/${key}`
+  const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], rows: [], intro: { title: definition.purpose, rows: [] },
+    // Managed ads chooses its Google Ads account here and returns to billing.
+    ...managed ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads` } : {} }
+  const row = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, group: 'main', icon: definition.logo, ...extra })
+  if (locked) return { ...base, rows: [row('locked', definition.name, { summary: t('not_connected'), icon: 'i-lucide-lock' })] }
+
+  const here = `/dashboard/${encodeURIComponent(slug)}/integrations/${key}`
+  const signedIn = accountId && !connection ? accountId : null
+  const changeable = Boolean(connection && spec.changeable(managed))
+  const reading = signedIn ?? (changeable ? connection?.account_id ?? null : null)
+  let choices: Choice[] = []
+  let failure: string | null = null
+  if (reading) {
+    const response = await serverFetch(`${api}/${spec.list}?${new URLSearchParams({ account_id: reading })}`, { headers: event.req.headers })
+    const body = await response.json() as Record<string, unknown>
+    if (!response.ok) failure = typeof body.error === 'string' ? body.error : t('could_not_load_value_1', { value_1: definition.name })
+    else {
+      failure = typeof body.error === 'string' ? body.error : null
+      choices = spec.choices(Array.isArray(body[spec.key]) ? body[spec.key] as unknown[] : [], managed)
+    }
+  }
+  const revision = connection && 'revision' in connection ? connection.revision : null
+  const request = (path: string, body: Record<string, string>) => ({ kind: 'request' as const, requests: [{ path, method: 'POST' as const, body }] })
+  const current = connection && 'target_id' in connection ? connection.target_id : null
+
+  const rows: CatalogRow[] = []
+  if (connection) {
+    const name = 'target_name' in connection ? connection.target_name : definition.name
+    rows.push(row('connected', spec.target?.(name) ?? name, { summary: t('active'), status: 'success' }))
+  } else if (!signedIn) {
+    rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-plug',
+      action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
+  }
+  if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
+  if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
+  for (const choice of choices.filter(choice => choice.id !== current)) {
+    rows.push({ id: `choice:${choice.id}`, label: choice.title, summary: choice.unavailable ?? choice.subtitle ?? undefined, image: choice.image, group: 'choices',
+      ...choice.unavailable ? {} : { action: { ...request(`${api}/${spec.selectPath ?? 'select'}`, {
+        account_id: reading!, ...spec.select(choice, managed), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},
+      }), label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }) } } })
+  }
+  if (connection) {
+    rows.push(row('disconnect', t('disconnect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-unplug', group: 'disconnect',
+      action: { ...request(`${api}/disconnect`, spec.revisioned && revision ? { revision } : {}), label: t('disconnect_value_1', { value_1: definition.provider_name }),
+        confirm: { title: t('disconnect_value_1', { value_1: definition.provider_name }), detail: definition.asks, confirm_label: t('disconnect_value_1', { value_1: definition.provider_name }), cancel_label: t('cancel') } } }))
+  }
+  return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: choices.length ? t('which_value_1_is_this_business', { value_1: definition.items?.noun ?? '' }) : '' }, { id: 'disconnect', label: '' }], rows,
+    intro: { title: definition.purpose, rows: definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+}

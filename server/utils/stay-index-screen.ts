@@ -1,5 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareStayHomeDocument } from '~/server/domain/stays'
@@ -28,7 +29,8 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const { product, locations, collections, preview_url, host_profile_published, assigned_member_name } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true, collectionMembership: true })
   const stay = product.stay
   if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing not found' })
-  const { organization } = await readDashboardMemberResources(event, { slug }, [])
+  const { env, organization } = await readDashboardMemberResources(event, { slug }, [])
+  const canPreview = await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { content: ['read'] } })
   const currency = organization.default_currency
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -45,12 +47,15 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: preview_url } : undefined
   const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', ...(preview && !arrival ? { primary_action: preview } : {}) }
 
+  // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
+  const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']
+  const firstLeaf = (list: CatalogRow[]) => list.find(item => opens.includes(item.id) && (item.to === `${base}/${item.id}${guide}` || item.id === 'price'))?.to
   if (arrival) {
     const plan = prepareStayHomeDocument(productId)
     const { rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
     const home = plan.read(rows)
     const add = t('add_details')
-    return { ...frame, rows: [
+    const items = [
       row('arrival-time', '', `${stayCheckInWindow(stay.check_in_time, stay.check_in_end_time)} · ${stay.check_out_time ?? t('checkout_time_not_set')}`),
       row('directions', t('directions'), home.directions || add, { placeholder: !home.directions }),
       row('check-in-method', t('check_in_method'), home.check_in_method ? stayCheckInMethods(locale)[home.check_in_method].label : add, { placeholder: !home.check_in_method }),
@@ -59,7 +64,8 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
       row('house-rules', t('house_rules'), houseRules.join('\n') || add, { placeholder: !houseRules.length }),
       row('checkout-instructions', t('checkout_instructions'), home.checkout_instructions.length ? count(home.checkout_instructions.length, t('instruction'), t('instructions_238fa2')) : add, { placeholder: !home.checkout_instructions.length }),
       row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),
-    ] }
+    ]
+    return { ...frame, rows: items, auto_open: firstLeaf(items) }
   }
 
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery])
@@ -114,9 +120,9 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   ].sort((left, right) => rank(left.id) - rank(right.id)) satisfies CatalogRow[]
   const details = attributes.filter(definition => !given(definition.key)).map(definition => ({ ...row(definition.key, definition.name, '', { optional_detail: true }),
     to: `${base}/attributes/${encodeURIComponent(definition.id)}`, document: field(`attributes/${definition.id}`) }))
-  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details],
-    localization: { organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
+  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
+    ...(canPreview ? { localization: { organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],
-      settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } }
+      settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } } : {}) }
 
 }

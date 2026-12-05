@@ -736,17 +736,17 @@ test.describe('dashboard pane hierarchy', () => {
       pageId = product.page!.id
       const bound = (await (await page.request.get(`${editor}/pages/${pageId}`)).json() as { page: { product_id: string | null } }).page
       expect(bound.product_id).toBe(productId)
-      const cards = page.getByTestId('legal-editor-cards')
+      const cards = page.locator('#dashboard-panel-product')
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'Legal Services editor', exact: true })).toBeVisible()
-      await expect(cards.getByTestId('editor-card-assignment')).toHaveCount(0)
-      await expect(cards.getByTestId('editor-card-booking')).toHaveCount(0)
-      await expect(cards.getByTestId('editor-card-price')).toHaveCount(0)
-      await expect(cards.getByTestId('editor-card-locations')).toHaveCount(0)
+      await expect(cards.getByTestId('catalog-assignment')).toHaveCount(0)
+      await expect(cards.getByTestId('catalog-booking')).toHaveCount(0)
+      await expect(cards.getByTestId('catalog-price')).toHaveCount(0)
+      await expect(cards.getByTestId('catalog-locations')).toHaveCount(0)
       const renamed = `${name} revised`
       const nameLeaf = page.locator('#dashboard-panel-product-name')
       await nameLeaf.getByRole('textbox', { name: 'Name', exact: true }).fill(renamed)
-      await expect(cards.getByTestId('editor-card-name')).toContainText(name)
-      await expect(cards.getByTestId('editor-card-name')).not.toContainText(renamed)
+      await expect(cards.getByTestId('catalog-name')).toContainText(name)
+      await expect(cards.getByTestId('catalog-name')).not.toContainText(renamed)
       const outgoingNameInput = await nameLeaf.getByRole('textbox', { name: 'Name', exact: true }).elementHandle()
       expect(outgoingNameInput).not.toBeNull()
       await nameLeaf.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -761,7 +761,7 @@ test.describe('dashboard pane hierarchy', () => {
       const renameSaved = await renamedResponse
       expect(renameSaved.status()).toBe(200)
       expect(renameSaved.request().postDataJSON()).toMatchObject({ name: renamed })
-      await expect(cards.getByTestId('editor-card-name')).toContainText(renamed)
+      await expect(cards.getByTestId('catalog-name')).toContainText(renamed)
       const renamedRead = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId } })
       expect(renamedRead.status(), await renamedRead.text()).toBe(200)
       expect(mcpData<{ product: Product }>(await renamedRead.json()).product).toMatchObject({ name: renamed, slug: product.slug, page: { id: pageId, path: product.page!.path, title: name } })
@@ -794,7 +794,7 @@ test.describe('dashboard pane hierarchy', () => {
       const officeReadback = await page.request.get(`${editor}/products/${productId}`)
       expect(officeReadback.status(), await officeReadback.text()).toBe(200)
       expect((await officeReadback.json() as { product: Product }).product.locations).toEqual([{ location_id: office!.id, active: true, published: true }])
-      await expect(cards.getByTestId('editor-card-locations')).toContainText(office!.title)
+      await expect(cards.getByTestId('catalog-locations')).toContainText(office!.title)
 
       // The Office hub counts actual assignments even when Legal has no Menu
       // presentation. Compare its complete read with the independent catalog.
@@ -867,7 +867,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page.locator('#dashboard-panel-product')).toContainText(renamed)
 
       // Its Page content row opens the page in Pages, the one page editor.
-      await page.locator('#dashboard-panel-product').getByTestId('editor-card-page').click()
+      await page.locator('#dashboard-panel-product').getByTestId('catalog-page').click()
       await expect(page).toHaveURL(new RegExp(`${services}/website/pages/${pageId}`))
       await expect(page.locator('#dashboard-panel-organization-page')).toContainText(name)
     } catch (error) { failures.push(error) }

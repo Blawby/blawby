@@ -233,7 +233,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   })
   await page.goto(`${publicationPath}/visibility`)
   const publicationOverview = page.locator('#dashboard-panel-product-publication')
-  const savedVisibility = publicationOverview.getByTestId('editor-card-visibility')
+  const savedVisibility = publicationOverview.getByTestId('catalog-visibility')
   const visibility = page.locator('#dashboard-panel-product-visibility')
   await expect(savedVisibility).toBeVisible()
   await expect(savedVisibility).toContainText('Publish listing')

@@ -74,7 +74,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   const locale = applicationLocale(event)
   const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
   const context = await getDashboardContext(event, { organizationSlug: slug })
-  const { db, env, organization } = context
+  const { db, organization } = context
   const definition = integrationDefinition(key, locale)
   const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
   const locked = Boolean(definition.entitlement && getPlanEntitlements(effective_plan)[definition.entitlement] !== true)

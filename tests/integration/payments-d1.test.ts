@@ -17,6 +17,7 @@ import publicMembershipRoute from '../../server/api/public/memberships/index.pos
 import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
+import { readInsightsPage } from '../../server/domain/insights.ts'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
 import { buyerActivities, buyerPaymentActivityPath, claimCheckoutReturn, tokenHash } from '../../server/domain/payments/buyer.ts'
 import { loadBuyerBookingDetails } from '../../server/utils/dashboard-booking-details.ts'
@@ -65,6 +66,8 @@ import { openPaymentReturnDocument, paymentReturnDocumentGuard, sealPaymentRetur
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { applySchema } from './support/schema.ts'
+const INSIGHTS_ORDERS_EXPECTED = { orders: '2', customers: '1', captured: '$200.00', refunded: '$100.00', net_collected: '$100.00' }
+const INSIGHTS_ORDERS_SOURCES_EXPECTED = [['Unattributed', '2', '$100.00']]
 const ORG = 'payments-org', NOW = '2026-10-01T00:00:00.000Z'
 async function boot(){
  const runtime=new Miniflare({workers:[{config:{name:'payments-proof',compatibilityDate:'2024-11-01',manifest:{mainModule:'index.mjs',modules:{'index.mjs':{type:'esm',contents:'export class Hub { fetch(){return new Response(null,{status:204})} } export default {fetch(){return new Response("ok")}}'}}},exports:{Hub:{type:'durable-object',storage:'sqlite'}},env:{DB:{type:'d1'},ORGANIZATION_CACHE:{type:'kv'},GUEST_INBOX_HUBS:{type:'durable-object',worker:'payments-proof',exportName:'Hub'}}}}]})
@@ -2264,6 +2267,14 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.equal(await db.prepare("SELECT count(*) n FROM guest_thread_deliveries WHERE email_json LIKE '%was cancelled%'").first('n'), 2)
   // Each cancellation is an entry in its order's conversation, and the buyer's email is recorded on that entry.
   assert.equal(await db.prepare("SELECT count(*) n FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id WHERE m.dedupe_key LIKE 'order:%:cancelled' AND m.event_name = 'order.cancelled' AND d.email_json LIKE '%was cancelled%'").first('n'), 2)
+
+  // Insights reads each paid order once, on the day it was paid: a refund stays on its order and lowers net collected without removing the order.
+  const orgRow = await db.prepare('SELECT slug, timezone, default_currency FROM organization WHERE id = ?').bind(ORG).first<{ slug: string; timezone: string; default_currency: string }>()
+  const paidDays = await db.prepare("SELECT date(MIN(paid_at), '-1 day') AS start, date(MAX(paid_at), '+1 day') AS end FROM orders WHERE paid_at IS NOT NULL").first<{ start: string; end: string }>()
+  const insights = await readInsightsPage(db, { locale: 'en', organizationId: ORG, slug: orgRow!.slug, timezone: orgRow!.timezone, defaultCurrency: orgRow!.default_currency, userId: '', analytics: true },
+    'rates/orders', { start_date: paidDays!.start, end_date: paidDays!.end }, env)
+  assert.deepEqual(Object.fromEntries(insights.metrics.map(metric => [metric.key, metric.display])), INSIGHTS_ORDERS_EXPECTED)
+  assert.deepEqual(insights.list?.kind === 'rows' ? insights.list.rows.map(row => [row.label, ...row.cells]) : [], INSIGHTS_ORDERS_SOURCES_EXPECTED)
 
   // Exercise the captured order through the merchant and buyer routes using their own sessions.
   const origin = 'https://proof.example'

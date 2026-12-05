@@ -294,9 +294,9 @@ function insightsFilters(pageId: string, query: InsightsQuery) {
   if (kind !== 'all' && !(INSIGHTS_KINDS as readonly string[]).includes(kind)) throw new HTTPError({ statusCode: 400, message: `kind must be all or one of ${INSIGHTS_KINDS.join(', ')}`, data: { code: 'INVALID_FILTER', field: 'kind' } })
   if (kind !== 'all' && (definition.filters === 'range' || !pageKinds(definition, kind).length)) throw new HTTPError({ statusCode: 400, message: `${pageTitle(definition.id, [kind], kind)} is not read by kind ${kind}`, data: { code: 'INVALID_FILTER', field: 'kind' } })
   const locationId = query.location_id || null
-  const currency = query.currency?.toLowerCase() || null
+  const currency = query.currency?.toUpperCase() || null
   if (currency && !('orders' in definition)) throw new HTTPError({ statusCode: 400, message: 'This page is not read by currency', data: { code: 'INVALID_FILTER', field: 'currency' } })
-  if (currency && !/^[a-z]{3}$/.test(currency)) throw new HTTPError({ statusCode: 400, message: 'currency must be a three-letter code', data: { code: 'INVALID_FILTER', field: 'currency' } })
+  if (currency && !/^[A-Z]{3}$/.test(currency)) throw new HTTPError({ statusCode: 400, message: 'currency must be a three-letter code', data: { code: 'INVALID_FILTER', field: 'currency' } })
   if (locationId && definition.filters !== 'kind_location') throw new HTTPError({ statusCode: 400, message: 'This page is not read by location', data: { code: 'INVALID_FILTER', field: 'location_id' } })
   return { definition, kind, locationId, currency }
 }
@@ -426,7 +426,7 @@ interface PageContext {
   definition: InsightsPageDefinition
   kind: InsightsKindFilter
   locationId: string | null
-  /** Lower-case ISO code the page was asked to read; null reads the business's own. */
+  /** Upper-case ISO code the page was asked to read; null reads the business's own. */
   currency: string | null
   dates: string[]
   range: ReturnType<typeof parseAnalyticsRange>
@@ -830,12 +830,12 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
   },
 
   'rates/orders': (context) => {
-    // Orders are read by the day they were paid, as the income pages read them; a refund stays on the order it refunds and its original source.
+    // Orders are read by the day they were paid, as the income pages read them; an order cancelled before Stripe captured anything is not a purchase; a refund stays on the order it refunds and its original source.
     const queries: BatchQuery[] = [{
       query: `SELECT o.id, o.buyer_user_id, o.location_id, o.paid_at, p.currency, p.captured_amount, p.refunded_amount,
           json_extract(p.price_snapshot_json, '$.checkout_origin') AS origin
         FROM orders o JOIN payments p ON p.organization_id = o.organization_id AND p.subject_type = 'order' AND p.subject_id = o.id
-        WHERE o.organization_id = ${context.organization.sql} AND o.paid_at >= ? AND o.paid_at < ? ${context.locationId ? 'AND o.location_id = ?' : ''}
+        WHERE o.organization_id = ${context.organization.sql} AND o.paid_at >= ? AND o.paid_at < ? AND p.captured_amount > 0 ${context.locationId ? 'AND o.location_id = ?' : ''}
         ORDER BY o.paid_at, o.id`,
       params: [...context.organization.params, context.window.from, context.window.until, ...(context.locationId ? [context.locationId] : [])],
     }]
@@ -847,7 +847,7 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
         for (const row of rows!) {
           const day = localDateAt(new Date(String(row.paid_at)), context.reader.timezone)
           if (!context.dates.includes(day)) continue
-          const id = String(row.id), currency = String(row.currency).toLowerCase(), existing = paid.get(id)
+          const id = String(row.id), currency = String(row.currency).toUpperCase(), existing = paid.get(id)
           if (existing && existing.currency !== currency) throw new Error(`Order ${id} was paid in more than one currency`)
           paid.set(id, {
             id, buyer: text(row.buyer_user_id), location: text(row.location_id), day, currency, origin: text(row.origin),
@@ -855,7 +855,7 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
           })
         }
         const currencies = [...new Set([...paid.values()].map(order => order.currency))].sort()
-        const currency = context.currency ?? (currencies.includes(context.reader.defaultCurrency.toLowerCase()) ? context.reader.defaultCurrency.toLowerCase() : currencies[0] ?? context.reader.defaultCurrency.toLowerCase())
+        const currency = context.currency ?? (currencies.includes(context.reader.defaultCurrency.toUpperCase()) ? context.reader.defaultCurrency.toUpperCase() : currencies[0] ?? context.reader.defaultCurrency.toUpperCase())
         const orders = [...paid.values()].filter(order => order.currency === currency)
         const day = days(context.dates)
         const customers = (group: typeof orders) => new Set(group.flatMap(order => order.buyer ? [order.buyer] : [])).size

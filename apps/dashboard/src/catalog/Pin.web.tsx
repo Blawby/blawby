@@ -3,10 +3,8 @@ import { Text, View } from 'react-native'
 import { message } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'
 
-let styled = false
 async function loadMapLibre() {
-  const [{ default: maplibregl }, { default: css }] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css?inline')])
-  if (!styled) { document.head.appendChild(Object.assign(document.createElement('style'), { textContent: css })); styled = true }
+  const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css')])
   return maplibregl
 }
 

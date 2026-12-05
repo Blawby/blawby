@@ -12,13 +12,13 @@ export interface DashboardScreen {
   id: string
   scope?: 'account'
   view?: string
-  /** A document served outside the catalog: its path, with the query `with` and `take` build (`@path` is this screen's own address). */
+  /** A document served outside the catalog: its path, with the query `with` and `take` build (`@path` is this screen's own path, `@fullpath` with its query). */
   endpoint?: string
   leaf?: string
   screen?: string
   take?: readonly string[]
   with?: Readonly<Record<string, string>>
-  component?: 'booking' | 'member-section' | 'member-leaf' | 'member-time-off'
+  component?: 'booking' | 'member-section' | 'member-leaf' | 'member-time-off' | 'layout' | 'agreement-sign'
   section?: 'hours' | 'profile'
   index?: true
   column?: 'reading' | 'record' | 'leaf'
@@ -150,8 +150,15 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('reviews', 'organization-reviews', 'reviews', { index: true, take: ['?location_id'] }),
   content('reviews/:review_id', 'organization-review-record', 'review', { take: ['review_id', '?location_id'] }),
 
+  account('activity', 'account-activity', { index: true, title: 'Past activity | Blawby', blank: true, meta: { tab: 'menu', back: 'menu' } }),
+  account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] } }),
+  account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),
   account('activity/cancelled', 'account-activity-cancelled', { index: true, title: 'Cancelled | Blawby', meta: { dashboardFrame: true } }),
   account('activity/upcoming', 'account-activity-upcoming', { index: true, title: 'Upcoming | Blawby', meta: { dashboardFrame: true } }),
+  account('calendar', 'account-calendar', { index: true, column: 'record', blank: true, endpoint: '/api/account/agenda', take: ['path=@fullpath'], meta: { tab: 'calendar' } }),
+  account('calendar/:day', 'account-calendar-day', { index: true, column: 'leaf', endpoint: '/api/account/agenda', take: ['path=@fullpath'] }),
+  account('profile', 'account-profile', { index: true, title: 'Account settings | Blawby Dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } }),
+  account('profile/organizations', 'account-organizations', { component: 'layout', endpoint: '/api/account/organization-list' }),
   account('profile/appearance', 'account-appearance'),
   account('profile/calendar', 'availability-organizations', { index: true }),
   account('profile/calendar/:organization_id', 'member-availability', { index: true, blank: true, under: 'profile' }),
@@ -174,7 +181,7 @@ const BLANK_PAGES: readonly { scope?: 'account'; path: string }[] = [
   { path: 'billing' }, { path: 'bookings/:booking_type/:record_id' }, { path: 'calendar' }, { path: 'calendar/settings' }, { path: 'calendar/settings/availability' },
   { path: 'products' }, { path: 'products/menu/:collection_id' },
   { path: 'team' }, { path: 'team/:member_id' }, { path: 'website' },
-  { scope: 'account', path: 'activity' }, { scope: 'account', path: 'calendar' }, { scope: 'account', path: 'profile' },
+  
 ]
 
 const routePath = (path: string) => path.replace(/:(\w+)/g, ':$1()')
@@ -194,6 +201,12 @@ export function mountDashboardScreens(pages: PageNode[], page: string, blank: st
   }
   for (const entry of DASHBOARD_SCREENS) {
     const node = nodes.get(key(entry))!
+    const owner = entry.under ? nodes.get(`${entry.scope ?? 'org'}:${entry.under}`) : undefined
+    if (owner) {
+      node.path = routePath(entry.path.slice(entry.under!.length + 1))
+      owner.children = [...owner.children ?? [], node]
+      continue
+    }
     const parents = entry.under ? [] : DASHBOARD_SCREENS.filter(other => (other.scope ?? 'org') === (entry.scope ?? 'org') && entry.path.startsWith(`${other.path}/`)).sort((a, b) => b.path.length - a.path.length)
     const parent = parents[0]
     if (parent) {

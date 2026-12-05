@@ -1,0 +1,180 @@
+import { HTTPError, type H3Event } from 'nitro'
+import { getQuery } from 'nitro/h3'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
+import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
+import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
+import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { applicationLocale } from '~/server/utils/localization'
+import { isOrganizationWideRole } from '~/server/utils/member-access'
+import { mcpPageWindow } from '~/server/utils/mcp-pagination'
+import { websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
+import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { platformText } from '~/shared/platform-locales'
+import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
+import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
+import { formatTimestamp } from '~/utils/timezone'
+
+/** What each block type starts as, and the order the Add rows list them in. */
+const NEW_BLOCKS: Record<string, EditorBlock> = {
+  markdown: { type: 'markdown', data: { markdown: '', editor_mode: 'rich' } },
+  heading: { type: 'heading', level: 2, data: { text: '' } },
+  image: { type: 'image', data: { caption: '' }, media: [] },
+  video: { type: 'video', data: { url: '', title: '', caption: '' } },
+  faq: { type: 'faq', data: { source: 'page_qa' } },
+  how_to: { type: 'how_to', data: { steps: [{ name: '', text: '' }] } },
+  cta: { type: 'cta', data: { title: '', description: null, label: null, url: null } },
+  subscribe: { type: 'subscribe', data: {} },
+  divider: { type: 'divider', data: {} },
+  transcript: { type: 'transcript', data: { label: null, markdown: '' } },
+}
+
+type Post = Awaited<ReturnType<ReturnType<typeof prepareBlogPost>['read']>> & Record<string, unknown>
+type ListedPost = { id: string; title: string; status: 'draft' | 'published'; visibility: 'listed' | 'unlisted'; collection?: string | null; published_at: string | null; updated_at: string
+  category?: { name: string } | null; author_name?: string | null; cover?: Parameters<typeof mediaStillUrl>[0] }
+
+/** The blog: a list of articles, and one article as its title, its blocks, its filing and where it is published. */
+export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' | 'article'): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const query = getQuery(event)
+  const platform = slug === 'platform'
+  const base = `/dashboard/${encodeURIComponent(slug)}/website/blog`
+  const one = (name: string) => typeof query[name] === 'string' && query[name] ? query[name] as string : null
+  const collectionParam = one('collection')
+  if (collectionParam !== null && !isArticleCollection(collectionParam)) throw new HTTPError({ statusCode: 400, message: 'Choose the blog or the docs' })
+
+  if (leaf === 'blog') {
+    const filter = one('filter')
+    const collection = isArticleCollection(filter) ? filter : null
+    const status = filter === 'draft' || filter === 'published' ? filter : null
+    const cursor = one('cursor')
+    const resource = { resource: `blog-posts:${slug}:${filter ?? ''}` }
+    const list = prepareBlogList(websiteEditorOrganization, status, mcpPageWindow({ ...collection ? { limit: 100 } : {}, ...cursor ? { cursor } : {} }, resource), collection)
+    const { organization, rows } = await readDashboardMemberResources(event, { slug }, list.queries)
+    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+    const page = list.read(rows, resource)
+    const date = (iso: string) => formatTimestamp(iso, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
+    const screen = (extra: Record<string, string>) => ({ kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'blog', extra) })
+    const filters = [['all', t('all')], ['draft', t('drafts')], ['published', t('live')], ...platform ? ARTICLE_COLLECTION_SLUGS.map(value => [value, ARTICLE_COLLECTIONS[value].label]) : []]
+      .map(([value, label]) => ({ value: value!, label: label!, to: `${base}${value === 'all' ? '' : `?${new URLSearchParams({ filter: value! })}`}`, document: screen(value === 'all' ? {} : { filter: value! }) }))
+    const article = (id: string) => ({ to: `${base}/${encodeURIComponent(id)}`, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: id }) } })
+    const addTail = collection ? `?${new URLSearchParams({ collection })}` : ''
+    return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, { id: 'tools', label: '' }],
+      filters, filter_label: t('post_status'), active_filter: filter ?? 'all',
+      empty_title: t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
+      header_action: { id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
+        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: 'new', ...collection ? { collection } : {} }) } },
+      rows: [
+        ...(page.posts as unknown as ListedPost[]).map((post): CatalogRow => {
+          const cover = mediaStillUrl(post.cover)
+          return { id: post.id, group: 'main', label: post.title.trim() || t('untitled_post'), ...cover ? { image: cover } : {},
+            summary: [post.status === 'draft' ? t('draft') : t('live'), post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '', post.category?.name ?? t('no_category'),
+              post.published_at ? t('published_value_1', { value_1: date(post.published_at) }) : t('updated_value_1', { value_1: date(post.updated_at) })].filter(Boolean).join(' · '),
+            lines: post.author_name ? [t('by_value_1', { value_1: post.author_name })] : [],
+            badge: post.status === 'draft' ? { label: t('draft'), tone: 'neutral' } : { label: post.visibility === 'unlisted' ? t('unlisted') : t('listed'), tone: post.visibility === 'unlisted' ? 'neutral' : 'success' },
+            ...article(post.id) }
+        }),
+        ...page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}?${new URLSearchParams({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor })}`,
+          document: screen({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor }) }] : [],
+        { id: 'categories', group: 'tools', label: t('categories'), icon: 'i-lucide-folder', to: `${base}/categories`,
+          document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', collection ? { collection } : {}) } },
+      ] }
+  }
+
+  const postId = one('post_id')
+  if (!postId) throw new HTTPError({ statusCode: 400, message: 'An article is required' })
+  const creating = postId === 'new'
+  const added = (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS)
+  const saved = creating ? null : prepareBlogPost(postId, websiteEditorOrganization)
+  const categories = saved ? blogPostCategoriesQuery(postId, websiteEditorOrganization) : articleCategoriesQuery(websiteEditorOrganization, collectionParam ?? 'blog')
+  const resource = { resource: `blog-order:${slug}` }
+  const siblings = saved && platform ? prepareBlogList(websiteEditorOrganization, null, mcpPageWindow({ limit: 100 }, resource), null) : null
+  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [...saved?.queries ?? [], categories, ...siblings?.queries ?? []])
+  if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+  const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
+  const offset = saved?.queries.length ?? 0
+  const tree = readArticleCategories(rows[offset]!.results)
+  const collection = (post?.collection as ArticleCollection | null | undefined) ?? collectionParam ?? 'blog'
+  const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
+
+  const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
+  const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type).has(slot))
+  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+    choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
+    move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
+  const saved_blocks = (post?.content_document?.blocks ?? (creating ? [NEW_BLOCKS.markdown!] : [])) as EditorBlock[]
+  const blocks = [...saved_blocks, ...added.map(type => structuredClone(NEW_BLOCKS[type]!))]
+  const registry = tenantPageBlockRegistry(locale)
+  const byId = new Map(tree.map(category => [category.id, category]))
+  const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
+  const here = `${base}/${encodeURIComponent(postId)}`
+  const link = (to: string, extra: Record<string, string>) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: postId, ...collectionParam ? { collection: collectionParam } : {}, ...extra }) } })
+  const tail = (extra: Record<string, string>) => `${here}?${new URLSearchParams({ ...collectionParam ? { collection: collectionParam } : {}, ...extra })}`
+
+  const fields: CatalogField[] = [
+    { key: 'title', label: t('title'), kind: 'text', value: post?.title ?? '', trim: true },
+    ...blocks.flatMap((block, index) => blockFields(locale, block, `content_blocks.${index}`, index + 1, upload, platform)),
+    { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
+      choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
+    { key: 'excerpt', label: t('excerpt'), kind: 'textarea', value: post?.excerpt ?? '', optional: true, trim: true },
+    { key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 },
+    ...post ? [{ key: 'slug', label: t('url_slug'), kind: 'text', value: String(post.slug ?? ''), trim: true } satisfies CatalogField] : [],
+    { key: 'visibility', label: t('visibility'), kind: 'select', value: String(post?.visibility ?? 'listed'),
+      choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }] },
+  ]
+
+  const requests = (body: Record<string, unknown>) => [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH' as const, body: { updated_at: post!.updated_at, ...body } }]
+  const blockRows = (index: number): CatalogRow[] => {
+    if (!post || index >= saved_blocks.length) return []
+    const move = (direction: -1 | 1): CatalogRow[] => {
+      const target = index + direction
+      if (target < 0 || target >= saved_blocks.length) return []
+      const next = [...saved_blocks]
+      ;[next[index], next[target]] = [next[target]!, next[index]!]
+      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type} ${index + 1}: ${t(direction < 0 ? 'move_up' : 'move_down')}`,
+        action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: requests({ content_blocks: next }) } }]
+    }
+    const remaining = saved_blocks.filter((_, at) => at !== index)
+    const name = registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type
+    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${name} ${index + 1}: ${t('remove')}`,
+      action: { kind: 'request', label: t('remove'), requests: requests({ content_blocks: remaining }) } }]
+  }
+  const addRows: CatalogRow[] = Object.keys(NEW_BLOCKS).map(type => ({ id: `add-${type}`, group: 'add', label: t('add_value_1', { value_1: registry[type as keyof typeof registry].label }),
+    icon: registry[type as keyof typeof registry].icon.replace(/^i-lucide-/, ''), ...link(tail({ add: [...added, type].join(',') }), { add: [...added, type].join(',') }) }))
+
+  const origin = organization.public_url
+  const absolute = (path: unknown) => typeof path === 'string' && path && origin ? new URL(path, origin).toString() : null
+  const publicUrl = post ? absolute(post.public_url) : null
+  const view = post ? publicUrl ?? absolute(post.preview_url) : null
+  const position = post ? order.indexOf(post.id) : -1
+  const reorder = (direction: -1 | 1): CatalogRow[] => {
+    const neighbor = order[position + direction]
+    if (position < 0 || !neighbor) return []
+    const next = [...order]
+    ;[next[position], next[position + direction]] = [next[position + direction]!, next[position]!]
+    return [{ id: direction < 0 ? 'earlier' : 'later', group: 'publish', label: t(direction < 0 ? 'move_up' : 'move_down'),
+      action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: [{ path: `${api}/order`, method: 'PUT', body: { collection, post_ids: next } }] } }]
+  }
+  const publishRows: CatalogRow[] = post ? [
+    ...post.status === 'published' ? [] : [{ id: 'publish', group: 'publish', label: t('publish'), summary: t('saving_here_publishes_the_article_now_nothing_is_published_later_on_its'),
+      action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${api}/${encodeURIComponent(postId)}/publish`, method: 'POST' as const, body: { updated_at: post.updated_at } }] } }],
+    ...view ? [{ id: 'view', group: 'publish', label: publicUrl ? t('view') : t('preview'), external_url: view }] : [],
+    ...reorder(-1), ...reorder(1),
+    { id: 'delete', group: 'publish', label: t('delete_article'), status: 'error' as const,
+      action: { kind: 'request' as const, label: t('delete_article'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'DELETE' as const }],
+        confirm: { title: t('delete_article'), detail: post.title, confirm_label: t('delete_article'), cancel_label: t('cancel') } } },
+  ] : []
+
+  return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
+    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: t('publish') }],
+    rows: [...blocks.flatMap((_, index) => blockRows(index)), ...addRows,
+      { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', external_url: new URL(`${base}/categories?${new URLSearchParams({ collection })}`, platformOrigin(env)).href },
+      ...publishRows],
+    save_label: post ? t('save') : t('save_draft'),
+    commit: post
+      ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
+      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: `${base}/{id}`, base: { collection, content_blocks: blocks.map(own) } } }
+}

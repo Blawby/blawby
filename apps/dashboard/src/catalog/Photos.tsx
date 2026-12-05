@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { LibraryButton } from './MediaLibrary'
 
 /** Photos chosen on the device and posted one at a time: the field holds their asset ids in order, the first being the cover. */
 export function PhotosControl({ field, values, setValues, host, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
@@ -39,6 +40,10 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     <Pressable accessibilityRole="button" disabled={disabled || busy || full} onPress={() => void add()}
       style={{ padding: 16, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: ink.border, alignItems: 'center', opacity: disabled || busy || full ? 0.4 : 1 }}>
       {busy ? <ActivityIndicator /> : <Text style={{ color: ink.text, fontWeight: '600' }}>{values.length ? upload.replace_label : upload.choose_label}</Text>}</Pressable>
+    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} disabled={disabled || busy || full} ink={ink} pick={choice => {
+      if (choice.url) setUrls(current => ({ ...current, [choice.asset_id]: choice.url! }))
+      if (!values.includes(choice.asset_id)) setValues([...values, choice.asset_id])
+    }} />
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

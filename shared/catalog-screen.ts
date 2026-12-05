@@ -117,6 +117,8 @@ export type CatalogItinerary = z.infer<typeof catalogItinerarySchema>
 
 const catalogRowSchema = z.object({
   id: z.string(), label: z.string(), summary: z.string().optional(),
+  /** Shows the row as a switch in this state; turning it runs the row's request action. */
+  checked: z.boolean().optional(),
   /** The label is a section heading of the screen (level 2), not a row that opens something. */
   heading: z.literal(true).optional(),
   search_text: z.string().optional(), lines: z.array(z.string()).optional(), value: z.string().optional(), value_detail: z.string().optional(),
@@ -152,7 +154,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options']),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records']),
   choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional(),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.record(z.string(), z.string()).optional() })).optional(),
@@ -188,6 +190,18 @@ const catalogFieldSchema = z.object({
     labels: z.object({ starters: z.string(), starters_hint: z.string(), colors: z.string(), role: z.string(), use_starter: z.string(), color: z.string(), below: z.string(), note: z.string() }),
     reset: z.object({ label: z.string(), path: z.string() }).optional(),
   }).optional(),
+  /**
+   * A repeating record's value is a JSON array of rows, each an object of the typed text of its columns (and the row's `id`, kept so a save names the record it edits).
+   * On save a `money` column is minor units, a `scaled` one is the text times `scale` rounded to a whole number, an `integer` one a number, a `time` one an HH:MM clock time and a `flag` one a switch sent as 1 or 0; an empty optional column is null and a row with every column empty is dropped.
+   */
+  records: z.object({
+    columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.string().optional(), kind: z.enum(['text', 'time', 'flag', 'money', 'scaled', 'integer']), minor_digits: z.number().int().min(0).max(4).optional(),
+      scale: z.number().int().positive().optional(), suffix: z.string().optional(), optional: z.boolean().optional() })).min(1),
+    /** Each row's legend and its remove control, with `{value_1}` the row's number. */
+    item_label: z.string(), remove_label: z.string(), add_label: z.string(),
+    /** Each row is sent as the array of its columns' values in order, not as an object. */
+    as_arrays: z.boolean().optional(),
+  }).optional(),
   /** A site's navigation: its stored JSON (empty while automatic), the pages a link can name and every word the editor shows. */
   navigation: z.object({
     pages: z.array(z.object({ id: z.string(), title: z.string(), path: z.string() })),
@@ -204,6 +218,9 @@ const catalogFieldSchema = z.object({
   clears: z.array(z.string()).optional(),
   /** A photos field's value is its asset ids in order, up to `max_items`, each posted through `upload`; `display_urls` shows the saved ones. */
   display_urls: z.record(z.string(), z.string()).optional(),
+  /** A photos field that sends each asset as an object: `key` holds the asset id, `first` merges beside the first photo and `rest` beside the others (a post's cover, then its gallery). */
+  /** Each chosen photo is sent as an object of `key` (its asset) and these members. With `into` they are appended to the array at that path of the request body instead of replacing the field's own key, so several photo fields can fill one list. */
+  entry: z.object({ key: z.string(), first: z.record(z.string(), z.string()), rest: z.record(z.string(), z.string()), into: z.string().optional() }).optional(),
   /** A pin's value is `{latitude, longitude}` JSON, sent under `target`. The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
   pin: z.object({ target: z.string(), interactive: z.boolean(), source: z.string().optional(), city_key: z.string().optional(), region_key: z.string().optional(), country_key: z.string().optional(),
     approximate_when: z.object({ field: z.string(), value: z.string() }).optional(), style_url: z.string().url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() }).optional(),
@@ -295,6 +312,8 @@ const catalogScreenSchema = z.object({
   itinerary: catalogItinerarySchema.optional(),
   card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string(), missing_image_hint: z.string() }).optional(),
   search: z.object({ label: z.string(), empty_label: z.string() }).optional(),
+  /** The search palette opened over the dashboard: the business's records read from `results_path`, then this document's rows, filtered by what is typed. */
+  palette: z.object({ title: z.string(), placeholder: z.string(), results_path: z.string().optional(), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() }).optional(),
   rows: z.array(catalogRowSchema), cards: z.array(catalogRowSchema).optional(), fields: z.array(catalogFieldSchema),
   header_action: catalogRowSchema.optional(), insights: insightsIndexSchema.nullable().optional(),
   permissions: z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() }).optional(),
@@ -305,6 +324,8 @@ const catalogScreenSchema = z.object({
   edit_label: z.string().optional(), done_label: z.string().optional(), primary_action: catalogRowSchema.optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
+    /** Said under the heading while the group has no rows; a group without it is left out. */
+    empty_label: z.string().optional(),
     list: z.object({ empty_title: z.string(), empty_illustration: z.string(), edit_label: z.string(), done_label: z.string(),
       add_id: z.string().optional(), order_id: z.string().optional(), remove_id: z.string().optional(), move_id: z.string().optional(),
     }).optional(),
@@ -388,27 +409,26 @@ const catalogScreenSchema = z.object({
       return_path_template: z.string().startsWith('/dashboard/').optional(), return_document_template: dashboardDocumentReferenceSchema.optional(),
     }),
   ]).optional(),
-  media_edit: z.object({
-    organization_id: z.string(), path: z.string().startsWith('/api/'),
-    /** A catalog or product image, set through its placement; absent for an image of the website settings. */
-    placement: z.object({ owner_type: z.enum(['collection', 'product']), owner_id: z.string(), slot: z.literal('image') }).optional(),
-    /** The website settings slot this image fills, saved through the one settings operation. */
-    settings_slot: z.enum(['favicon', 'social_share', 'announcement']).optional(),
-    asset_id: z.string().nullable(), preview_url: z.string().nullable(), preview_alt: z.string(), title: z.string(), upload_label: z.string().optional(), remove_label: z.string().optional(),
-  }).optional(),
   /** The logo and the logo for dark backgrounds: each is a picked image with a shape and a focus point, saved through the one settings operation. */
   logo_edit: z.object({
     organization_id: z.string(), path: z.string().startsWith('/api/dashboard/settings?org='),
+    upload: z.object({ path: z.string(), field: z.string(), max_bytes: z.number() }),
     logos: z.array(z.object({ slot: z.enum(['logo', 'logo_dark']), title: z.string(), hint: z.string(), picker_title: z.string(), asset_id: z.string().nullable(), preview_url: z.string().nullable(),
       presentation: z.object({ shape: z.enum(['original', 'square', 'circle']), focus: z.object({ x: z.number(), y: z.number() }) }) })),
     labels: z.record(z.string(), z.string()),
   }).optional(),
   localization: z.object({
-    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization']), resource_id: z.string(), resource_label: z.string(),
+    organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization', 'business_location', 'content_document', 'article_category']), resource_id: z.string(), resource_label: z.string(),
     fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.union([z.string(), z.array(z.string())]).nullable(), kind: z.enum(['text', 'string-list']).optional(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
     /** Opened by a row of the list this document shows rather than by a button of its own. */
     row_trigger: z.boolean().optional(),
+    /** The page's own title, summary and section text, translated as the page's variant for that language. */
+    page: z.boolean().optional(),
+    /** The editor's words, set once for every translatable record. */
+    labels: z.record(z.string(), z.string()).optional(), endpoint: z.string().optional(),
   }).optional(),
+  /** The words of choosing a photo already in the library, shared by every photo field of the screen. */
+  media_library: z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() }).optional(),
   allow_unchanged: z.boolean().optional(),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: catalogScreenActionSchema.optional(),
@@ -489,12 +509,6 @@ export function purchaseScreenEndpoint(slug: string, paymentId: string, leaf: st
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'purchase', booking: paymentId, leaf, ...query })
 }
 
-/** The form that records a stay the business took itself, for the home and dates the calendar named. */
-export function stayNewEndpoint(slug: string, query: Record<string, unknown>) {
-  const scope = Object.fromEntries(['product_id', 'check_in_date', 'check_out_date'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_new', ...scope })
-}
-
 /** The form that creates a product, for the kind, location and collection the catalog named. */
 export function productCreateEndpoint(slug: string, query: Record<string, string | undefined>) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
@@ -503,13 +517,6 @@ export function productCreateEndpoint(slug: string, query: Record<string, string
 /** The guided setup of a first home, one form in steps. */
 export function stayHomeSetupEndpoint(slug: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_setup' })
-}
-
-/** One step of a first-offering guide, for the location, step and way out the URL names. */
-export function offeringSetupEndpoint(slug: string, query: Record<string, unknown>, productId?: unknown) {
-  const text = (value: unknown) => typeof value === 'string' ? value : undefined
-  const scope = { location_id: text(query.location_id), step: text(query.step), return_to: text(query.return_to), product_id: text(productId) }
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'offering_setup', ...Object.fromEntries(Object.entries(scope).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */
@@ -532,19 +539,9 @@ export function platformReportsEndpoint(slug: string, status: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-reports', status })
 }
 
-/** One connection leaf (Facebook, Discord, Google Analytics, Search Console, Google Ads, Meta Ads, YouTube): `account` is the linked account just signed in, `managed` the managed-ads choice. */
-export function integrationScreenEndpoint(slug: string, provider: string, account?: string | null, managed?: boolean) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider, ...account ? { account_id: account } : {}, ...managed ? { managed: 'true' } : {} })
-}
-
 /** Google Maps: the list of locations, or one location's leaf (`search` offers a different place). */
 export function googleMapsScreenEndpoint(slug: string, location?: string | null, search?: boolean) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider: 'google-maps', ...location ? { location } : {}, ...search ? { search: 'true' } : {} })
-}
-
-/** The Hostaway migration screen. */
-export function hostawayMigrationEndpoint(slug: string) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'hostaway-migration' })
 }
 
 /** The Connections list, filtered to one plan (`all` shows every row). */
@@ -556,9 +553,29 @@ export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-met
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'payments', leaf })
 }
 
+export type TeamLeaf = 'index' | 'member' | 'role' | 'invitation'
+export function teamScreenEndpoint(slug: string, leaf: TeamLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'team', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
 export type EarningsLeaf = 'index' | 'performance' | 'booking-value' | 'payouts' | 'payout' | 'refunds' | 'refund-approval' | 'transactions'
 export function earningsScreenEndpoint(slug: string, leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'earnings', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+export type ShippingLeaf = 'index' | 'pickup' | 'zone'
+export function shippingScreenEndpoint(slug: string, leaf: ShippingLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'shipping', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+export type LocationLeaf = 'index' | 'new' | 'overview' | 'settings' | 'status' | 'name' | 'description' | 'contact' | 'address' | 'photos' | 'hours' | 'exceptions' | 'exception' | `hours/${string}`
+export function locationsScreenEndpoint(slug: string, leaf: LocationLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'locations', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+export type ContentLeaf = 'qa' | 'qa-record' | 'reviews' | 'review' | 'careers' | 'career' | 'categories' | 'category' | 'posts' | 'post' | 'blog' | 'article' | 'newsletter' | 'questions' | 'question' | 'questions-copy' | 'pages' | 'page' | 'section' | 'record'
+export function contentScreenEndpoint(slug: string, leaf: ContentLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'content', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'strategy' | 'managed-ads'

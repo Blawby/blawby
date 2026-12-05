@@ -55,8 +55,11 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const brand = `${website}/brand`
   const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
     const item = settings.media.find(entry => entry.slot === slot)
-    return { title, presentation: dashboardPresentation, rows: [], fields: [], back_to: back, media_edit: { organization_id: settings.id, path: settingsPath, settings_slot: slot,
-      asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, preview_alt: title, title, upload_label: upload, remove_label: t('remove_photo') } }
+    const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+      choose_label: upload, replace_label: upload, remove_label: t('remove_photo') }
+    return { title, presentation: dashboardPresentation, rows: [], back_to: back, save_label: t('save'),
+      fields: [{ key: 'media.0.asset_id', label: title, kind: 'upload', value: item?.asset_id ?? '', display_url: item?.kind === 'image' ? item.public_url : null, optional: true, empty_as_null: true, upload: photo }],
+      commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { media: [{ slot }] }, return_to: back } }
   }
   const preferences = `${website}/preferences`
   const announcementPath = `${brand}/announcement`
@@ -73,7 +76,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   if (screen === 'index') {
     const display = websiteSettingsDisplay(settings, locale)
     const published = settings.status === 'active'
-    const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; tasks: Array<{ id: string; headline: string; reason: string; to: string }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
+    const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
       content_editors: Array<{ id: string; label: string; summary: string; to: string }> }
     const content = (id: string) => site.content_editors.find(editor => editor.id === id)
     const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
@@ -81,7 +84,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
     const toggleTo = published ? 'inactive' : 'active'
     return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: content('pages')?.to,
       header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
-      groups: [{ id: 'status', label: '' }, ...site.tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: site.tasks.length, value_2: t(site.tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
+      groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
       cards: [
         ...card('website-pages-featured-card', content('pages'), { photos }),
         ...card('website-blog-featured-card', content('blog'), { photos: site.articles.map(article => article.cover?.thumbnail_url || article.cover?.public_url).filter((url): url is string => Boolean(url)).slice(0, 3) }),
@@ -93,7 +96,6 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
           summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
           ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
             confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
-        ...site.tasks.map(task => ({ id: `task-${task.id}`, label: task.headline, summary: task.reason, to: task.to, group: 'tasks' })),
         ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
           ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
         { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },
@@ -182,13 +184,13 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
     case 'brand/sharing-image': return image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image'))
     case 'brand/announcement/image': return image(t('image_optional'), announcementPath, 'announcement', t('select_announcement_image'))
     case 'brand/logo': {
-      const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel'].map(key => [key, t(key)])
+      const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel', 'remove_photo'].map(key => [key, t(key)])
         .concat([['shape_of', platformText(locale, 'cms.value_1_shape', { value_1: '{title}' })], ['set_focus', platformText(locale, 'cms.set_the_value_1_focus', { value_1: '{title}' })]]))
       const logo = (slot: 'logo' | 'logo_dark', title: string, hint: string, picker: string) => {
         const item = settings.media.find(entry => entry.slot === slot)
         return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
       }
-      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels,
+      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', max_bytes: 20 * 1024 * 1024 },
         logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
     }
     case 'preferences/reviews': return { title: t('review_settings'), presentation: dashboardPresentation, fields: [], back_to: preferences, rows: [

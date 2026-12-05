@@ -387,6 +387,9 @@ function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 
   if (unknown) badRequest(unknown + ' is not writable through article ' + operation)
   if ('visibility' in input && input.visibility !== undefined && !['listed', 'unlisted'].includes(String(input.visibility))) badRequest('visibility must be listed or unlisted')
   if (input.title !== undefined) assertStringLength(input.title, BLOG_TITLE_MAX, 'title')
+  // A form with the field emptied has none.
+  if (input.excerpt === '') input.excerpt = null
+  if (input.seo_keywords === '') input.seo_keywords = null
   if (input.excerpt !== undefined) assertStringLength(input.excerpt ?? null, BLOG_EXCERPT_MAX, 'excerpt')
   if (input.seo_keywords !== undefined) assertStringLength(input.seo_keywords ?? null, BLOG_SEO_KEYWORDS_MAX, 'seo_keywords')
 }

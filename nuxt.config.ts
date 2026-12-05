@@ -12,6 +12,7 @@ import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/ro
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
 import { mountBookingRoutes, nodeAt } from './build/booking-routes'
 import { mountProductScreens } from './build/product-routes'
+import { mountDashboardScreens } from './build/dashboard-routes'
 import { mountFormQuestionRoutes } from './build/form-question-routes'
 import { isDashboardPath } from './utils/dashboard-path'
 // One source for the entry -> public path map; patch.cjs rewrites the built
@@ -295,6 +296,7 @@ export default defineNuxtConfig({
         file: workspaceMessages.file,
         children: [{ name: 'dashboard-account-messages-conversation_id', path: conversation.path, file: conversation.file }],
       })
+      mountDashboardScreens(pages, resolve(import.meta.dirname, 'pages/dashboard/-screen.vue'), resolve(import.meta.dirname, 'pages/dashboard/-blank.vue'))
       mountBookingRoutes(pages)
       mountProductScreens(pages, resolve(import.meta.dirname, 'pages/dashboard/[org_slug]/products/[product_id]/-screen.vue'))
       mountFormQuestionRoutes(pages)

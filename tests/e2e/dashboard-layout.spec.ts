@@ -515,6 +515,34 @@ test.describe('dashboard pane hierarchy', () => {
     await loginAs(page.request, baseURL!)
   })
 
+  test('The team opens a member, changes their role, and restores it', async ({ page, baseURL }) => {
+    const tenant = seededTenant('restaurant')
+    const memberId = tenant.memberIds['user-e2e-demo-role-owner']!
+    const roleOf = async () => {
+      const roster = await page.request.get(`${baseURL}/api/auth/organization/list-members`, { params: { organizationId: tenant.organizationId, limit: 100 } })
+      expect(roster.status()).toBe(200)
+      return (await roster.json() as { members: Array<{ id: string; role: string }> }).members.find(member => member.id === memberId)!.role
+    }
+    expect(await roleOf()).toBe('owner')
+    await page.setViewportSize(WIDE)
+    const change = async (add: RegExp, remove: RegExp) => {
+      await open(page, `/dashboard/${tenant.slug}/team`)
+      await page.getByRole('link', { name: /E2E Demo Role Owner/ }).click()
+      await page.getByRole('link', { name: /^Role for E2E Demo Role Owner/ }).click()
+      await page.getByRole('checkbox', { name: add }).click()
+      await page.getByRole('checkbox', { name: remove }).click()
+      await page.getByTestId('catalog-save').click()
+      await expect(page).toHaveURL(new RegExp(`/team/${memberId}$`))
+    }
+    try {
+      await change(/^Admin/, /^Owner/)
+      expect(await roleOf()).toBe('admin')
+    } finally {
+      if (await roleOf() !== 'owner') await change(/^Owner/, /^Admin/)
+    }
+    expect(await roleOf()).toBe('owner')
+  })
+
   test('Account links open the same notification controls in the browser and the signed document', async ({ page }) => {
     await page.setViewportSize(PHONE)
     const read = async (endpoint: string) => {
@@ -666,6 +694,29 @@ test.describe('dashboard pane hierarchy', () => {
     } finally { await release() }
   })
 
+  test('the inquiry form adds a question from its screen and removes it from its own, read back through the settings', async ({ page }, testInfo) => {
+    const tenant = seededTenant('restaurant')
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const stored = async () => {
+      const response = await page.request.get(`/api/dashboard/settings?org=${tenant.slug}`)
+      expect(response.status(), await response.text()).toBe(200)
+      return (await response.json() as { settings: { inquiry_questions: Array<{ label: string }> } }).settings.inquiry_questions.map(question => question.label)
+    }
+    try {
+      const before = await stored()
+      await open(page, `/dashboard/${tenant.slug}/website/inquiry-form/new`)
+      const added = page.locator('#dashboard-panel-form-question-new')
+      await added.getByRole('textbox', { name: 'Question', exact: true }).fill('E2E allergies?')
+      await added.getByRole('button', { name: 'Add', exact: true }).click()
+      await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/inquiry-form`)
+      expect(await stored()).toEqual([...before, 'E2E allergies?'])
+      await page.getByRole('link', { name: /^E2E allergies\?/ }).click()
+      await page.locator('#dashboard-panel-form-question').getByRole('button', { name: 'Remove question', exact: true }).click()
+      await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/inquiry-form`)
+      expect(await stored()).toEqual(before)
+    } finally { await release() }
+  })
+
   test('a phone opens its sole location and moves between days across a month boundary', async ({ page }, testInfo) => {
     const tenant = seededTenant('legal')
     await page.setViewportSize(PHONE)
@@ -729,7 +780,7 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(posts.getByRole('heading', { name: 'No posts yet', exact: true })).toBeVisible()
     await expect(posts.getByRole('link', { name: 'Connect Facebook', exact: true })).toBeVisible()
     await expect(posts.getByRole('link', { name: 'Connect Instagram', exact: true })).toBeVisible()
-    await expect(posts.getByTestId('posts-empty').getByRole('button', { name: 'Write a post', exact: true })).toBeVisible()
+    await expect(posts.getByRole('link', { name: 'Write a post', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/website/posts/new`)
     await page.screenshot({ path: testInfo.outputPath('posts-phone.png'), fullPage: true })
   })
 
@@ -966,7 +1017,8 @@ test.describe('dashboard pane hierarchy', () => {
       await open(page, `${services}/locations`)
       const offices = page.locator('#dashboard-panel-locations')
       await expect(offices.getByRole('link', { name: 'Add office', exact: true })).toHaveAttribute('href', `${services}/locations/new`)
-      await offices.getByRole('link', { name: office!.title, exact: true }).click()
+      const officeAddress = office!.address?.addressLines?.filter(line => line.trim()).join(', ')
+      await offices.getByRole('link', { name: `${office!.title} ${officeAddress || 'Address not set'}`, exact: true }).click()
       const overviewResponse = await page.request.get(overviewPath, { params: { org: seededTenant('legal').slug, view: 'editor', location_slug: office!.slug } })
       expect(overviewResponse.status(), await overviewResponse.text()).toBe(200)
       expect((await overviewResponse.json() as { catalog: CatalogCounts }).catalog).toEqual(countCatalog(officeProducts))
@@ -974,6 +1026,19 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(officeIndex.getByRole('heading', { name: office!.title, exact: true })).toBeVisible()
       await expect(officeIndex.getByRole('link', { name: `Name ${office!.title}`, exact: true })).toBeVisible()
       await expect(officeIndex.getByText('Failed to load location overview', { exact: true })).toHaveCount(0)
+      // A closure saved from its screen is the location's stored exception, read back through the overview; its own screen removes it.
+      const storedExceptions = async () => ((await (await page.request.get(overviewPath, { params: { org: seededTenant('legal').slug, view: 'editor', location_slug: office!.slug } })).json()) as { location: { location: { special_hours: unknown[] | null } } }).location.location.special_hours ?? []
+      const exceptionsBefore = await storedExceptions()
+      await open(page, `${services}/locations/${office!.slug}/hours/exceptions/new-closure`)
+      const closureScreen = page.locator('#dashboard-panel-location-hours-exception')
+      await closureScreen.getByRole('textbox', { name: 'Closed from', exact: true }).fill('2031-01-15')
+      await closureScreen.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
+      expect(await storedExceptions()).toEqual([...exceptionsBefore, { kind: 'closure', starts_on: '2031-01-15', ends_on: null, note: null }])
+      await open(page, `${services}/locations/${office!.slug}/hours/exceptions/${exceptionsBefore.length}`)
+      await page.locator('#dashboard-panel-location-hours-exception').getByRole('button', { name: 'Remove exception', exact: true }).click()
+      await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
+      expect(await storedExceptions()).toEqual(exceptionsBefore)
       await open(page, `${services}/products/${productId}/locations/${office!.id}`)
       await expect(officeLeaf.getByRole('switch', { name: 'Show at this office', exact: true })).toBeChecked()
       await expect(officeLeaf.getByRole('switch', { name: 'Available at this office', exact: true })).toBeChecked()

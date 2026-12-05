@@ -4,7 +4,7 @@ import type { CatalogItinerary, CatalogScreenDocument } from '../../../shared/ca
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 
 /** What a Vue panel around a catalog screen needs from its document: its title, where it opens, and the photo and translation editors that stay Vue. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'media_edit' | 'logo_edit' | 'localization' | 'header_action'>
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'header_action' | 'palette'>
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
@@ -78,7 +78,7 @@ export interface PickedPdf { name: string; bytes: Uint8Array }
 /** `preview` is a URL the device can draw; `file` is the device's own handle, handed back to `post`. */
 export interface PickedPhoto { name: string; preview: string; file: unknown }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign'
+  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign' | 'search'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

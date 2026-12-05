@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validateContentBlockData, createTenantPageBlock } from '../../utils/tenant-page-blocks.ts'
-import { validateTenantPageBlock } from '../../utils/tenant-page-editor.ts'
+import { validateContentBlockData } from '../../utils/tenant-page-blocks.ts'
 
 test('an FAQ block requires title for each item', () => {
   const data = {
@@ -25,11 +24,4 @@ test('an FAQ block requires title for each item', () => {
     () => validateContentBlockData('faq', { source: 'invalid_source' }),
     /faq\.source must select page_qa or organization_qa/,
   )
-
-  const block = createTenantPageBlock('faq', {
-    source: 'page_qa',
-    items: [{ title: '', description: 'Some answer' }],
-  }, 0)
-  const errors = validateTenantPageBlock(block)
-  assert.ok(errors.some(err => err.includes('Question 1 needs a question')))
 })

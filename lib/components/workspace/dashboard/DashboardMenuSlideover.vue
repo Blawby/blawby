@@ -27,27 +27,32 @@
     </template>
 
     <template #body>
-      <DashboardMenuContent />
+      <ExpoScreenEntry :key="endpoint" screen="catalog" :document-path="endpoint" :org-slug="organization?.slug" />
     </template>
   </USlideover>
 </template>
 
 <script setup lang="ts">
-import DashboardMenuContent from './DashboardMenuContent.vue'
+import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
+import { ACCOUNT_MENU_PATH } from '~/shared/account-screen'
 import { dashboardSearchOpenKey } from './dashboardPanelContext'
 
 const open = defineModel<boolean>('open', { default: false })
 
 const { currentRoute } = useRouter()
 const openDashboardSearch = inject(dashboardSearchOpenKey)!
-const { personal } = useDashboardMenu()
+const { personal, organization } = useDashboardMenu()
+// The same signed Menu document the Menu page lists: the account's, or the organization's.
+const endpoint = computed(() => personal.value || !organization.value
+  ? '/api/account/screen?' + new URLSearchParams({ path: ACCOUNT_MENU_PATH })
+  : '/api/dashboard/menu?' + new URLSearchParams({ view: 'screen', org: organization.value.slug }))
 
 function openSearch() {
   open.value = false
   openDashboardSearch()
 }
 
-// DashboardMenuContent renders plain NuxtLinks, so a selection navigates the
+// The Menu rows are plain links, so a selection navigates the
 // page underneath the slideover rather than closing it. Close on the resulting
 // path change instead of wrapping every item in a click handler.
 watch(currentRoute, (route, previous) => {

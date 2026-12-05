@@ -1,5 +1,5 @@
 import { websiteScreenEndpoint } from '~/shared/catalog-screen'
-import { websiteSettingsKey } from '~/composables/useTenantPageDraft'
+import { websiteSettingsKey } from '~/utils/tenant-page-responses'
 
 /** One website settings screen of the workspace in the route, and the refresh of the settings its Vue neighbours still hold. */
 export function useWebsiteScreen(screen: string) {

@@ -55,8 +55,11 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
   }, [host, endpoint])
   const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
+  // The document the server rendered is the first read: only a screen opened without one reads on mount.
+  const rendered = useRef(initialDocument !== undefined)
   useEffect(() => {
-    void reload()
+    if (!rendered.current) void reload()
+    rendered.current = false
     const stop = host.subscribeRefresh(() => void reload())
     return () => { latest.current++; stop() }
   }, [host, reload])

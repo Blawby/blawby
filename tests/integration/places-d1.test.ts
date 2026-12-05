@@ -191,7 +191,7 @@ test('the places calendar reads each location, experience and consultation with 
     await assert.rejects(setPlacesDates(racing, owner, [
       { kind: 'location', id: 'williamsburg', body: { from: FROM, to: TO, closed: true, weekdays: [1] } },
       { kind: 'offering', id: 'class', body: { from: FROM, to: TO, closed: true } },
-    ]), (error: unknown) => (error as { statusCode?: number }).statusCode === 409)
+    ]), (error: unknown) => (error as { statusCode?: number }).statusCode === 409 && /PLACE_VERSION_CONFLICT/.test((error as Error).message))
     assert.equal(await hours(), before)
   } finally {
     await runtime.dispose()

@@ -1,6 +1,5 @@
 import { computed, inject, onBeforeUnmount, onMounted, provide, ref, shallowRef, toValue, watch, type InjectionKey, type MaybeRefOrGetter, type Ref } from 'vue'
 import { isDashboardInvalidation, type DashboardInvalidation } from '~/shared/dashboard-invalidations'
-import type { ConversationPage } from '~/shared/messages-contract'
 
 export type DashboardInvalidationStatus = 'closed' | 'connecting' | 'open' | 'failed'
 
@@ -12,8 +11,6 @@ export interface DashboardInvalidationConnection {
   /** Last successful reconnect in the current workspace or account scope; reads made before it re-read once. The first open does not count. */
   reconnectEpoch: Ref<number>
   accessEnded: Ref<number>
-  /** Heads being read before their conversation opens; an opening conversation takes its read from here. */
-  conversationReads: Map<string, Promise<ConversationPage | undefined>>
   held: HeldReads
 }
 
@@ -84,7 +81,6 @@ const HEARTBEAT_INTERVAL_MS = 20_000
 const HEARTBEAT_TIMEOUT_MS = 8_000
 
 function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationId: Readonly<Ref<string | null | undefined>>, reader: Readonly<Ref<string | undefined>>): DashboardInvalidationConnection {
-  const conversationReads = new Map<string, Promise<ConversationPage | undefined>>()
   const reads = new Map<string, HeldRead>()
   const status = ref<DashboardInvalidationStatus>('closed')
   const readyForReuse = computed(() => status.value === 'open' && Boolean(reader.value))
@@ -94,7 +90,7 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
   // `yarn dev:worker`, staging and production; here the dashboard stays on its
   // reads instead of retrying a connection that cannot open and reporting it.
   if (import.meta.dev) {
-    return { status, readyForReuse, event: shallowRef(null), reconnectEpoch: ref(0), accessEnded: ref(0), conversationReads, held }
+    return { status, readyForReuse, event: shallowRef(null), reconnectEpoch: ref(0), accessEnded: ref(0), held }
   }
 
   const event = shallowRef<DashboardInvalidation | null>(null)
@@ -293,7 +289,7 @@ function useInvalidationSocket(path: Readonly<Ref<string | null>>, organizationI
     status.value = 'closed'
   })
 
-  return { status, readyForReuse, event, reconnectEpoch, accessEnded, conversationReads, held }
+  return { status, readyForReuse, event, reconnectEpoch, accessEnded, held }
 }
 
 export function provideDashboardInvalidations(organizationSlug: Readonly<Ref<string | null>>, personal: Readonly<Ref<boolean>>, reader: Readonly<Ref<string | undefined>>, sessionPending: Readonly<Ref<boolean>>): DashboardInvalidationConnection {

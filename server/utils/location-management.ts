@@ -195,7 +195,7 @@ const LOCATION_COLUMNS = `id, slug, title, phone, email, website_url, maps_url, 
   timezone, seo_title, seo_description, canonical_url, created_at, updated_at`
 export { LOCATION_COLUMNS }
 
-async function loadLocation(
+export async function loadLocation(
   db: D1Database,
   organizationId: string,
   locationIdOrSlug: string,
@@ -406,24 +406,31 @@ export async function createLocation(
   };
 }
 
-export async function updateLocation(
-  db: D1Database,
-  organizationId: string,
-  locationIdOrSlug: string,
-  input: UpdateLocationInput,
-  /** The member making the change, or null for Blawby's own (recorded as a system event). */
-  userId: string | null,
-  env: CloudflareEnv,
-  /** Statements that run first in the same batch: a caller's guard, or the rest of an import this write is part of. */
-  writeGuard?: BatchQuery | BatchQuery[],
-  options: { allowHomeActivation?: boolean; current?: LocationRecord & { organization_id: string } } = {},
-) {
-  if (options.current && (options.current.organization_id !== organizationId || options.current.id !== locationIdOrSlug && options.current.slug !== locationIdOrSlug)) throw new HTTPError({ statusCode: 400, message: 'Location update snapshot does not match its target' })
-  const existing = options.current ?? await loadLocation(db, organizationId, locationIdOrSlug);
-  if (!existing) {
-    return { status: 404, data: { error: "Location not found.", code: 'LOCATION_NOT_FOUND', field: 'location_id' } };
+const LOCATION_STALE = {
+  status: 409,
+  data: { error: "The location changed since it was read. Reload it and try again.", code: 'LOCATION_VERSION_CONFLICT', field: 'updated_at' },
+};
+
+/** A location's homes read its hours, so each is told the location changed. */
+export async function publishLocationHomes(db: D1Database, env: CloudflareEnv, organizationId: string, locationId: string, updatedAt: unknown) {
+  const homes = await queryAll<{ product_id: string }>(db, 'SELECT product_id FROM product_stay_configs WHERE organization_id = ? AND location_id = ?', [organizationId, locationId]);
+  if (!homes.length) return;
+  if (typeof updatedAt !== 'string' || !updatedAt) throw new HTTPError({ statusCode: 500, message: 'The saved home location has no update timestamp', data: { code: 'LOCATION_NOT_READABLE', field: 'location.updated_at', committed: true, location_id: locationId } });
+  for (const home of homes) {
+    const input = { organization_id: organizationId, product_id: home.product_id, location_id: locationId, booking_id: null };
+    await publishStayInvalidation(env, { ...input, type: 'stay.changed' }, { updated_at: updatedAt });
+    await publishStayInvalidation(env, { ...input, type: 'nights.changed' }, { updated_at: updatedAt });
   }
-  const preceding = writeGuard === undefined ? [] : Array.isArray(writeGuard) ? writeGuard : [writeGuard];
+}
+
+/** Validates an update of one location and prepares its statements: a version guard, the cache invalidation, the update (the third result) and the event. */
+type LocationUpdateRefusal = { status: number; data: Record<string, unknown> };
+type LocationVersion = { query: string; params: Array<string | undefined> };
+export type LocationUpdatePlan = LocationUpdateRefusal
+  | { unchanged: true; existing: LocationRecord; version: LocationVersion; cardInputChanged: boolean }
+  | { prepared: true; existing: LocationRecord; version: LocationVersion; cardInputChanged: boolean; statements: BatchQuery[]; activation: string | undefined };
+
+export async function prepareLocationUpdate(db: D1Database, organizationId: string, existing: LocationRecord, input: UpdateLocationInput, userId: string | null): Promise<LocationUpdatePlan> {
   const locationId = existing.id;
   let nextSlug = existing.slug;
   if (input.slug !== undefined) {
@@ -438,16 +445,6 @@ export async function updateLocation(
       }
     }
   }
-  const publishHomes = async (updatedAt: unknown) => {
-    const homes = await queryAll<{ product_id: string }>(db, 'SELECT product_id FROM product_stay_configs WHERE organization_id = ? AND location_id = ?', [organizationId, locationId]);
-    if (!homes.length) return;
-    if (typeof updatedAt !== 'string' || !updatedAt) throw new HTTPError({ statusCode: 500, message: 'The saved home location has no update timestamp', data: { code: 'LOCATION_NOT_READABLE', field: 'location.updated_at', committed: true, location_id: locationId } });
-    for (const home of homes) {
-      const input = { organization_id: organizationId, product_id: home.product_id, location_id: locationId, booking_id: null };
-      await publishStayInvalidation(env, { ...input, type: 'stay.changed' }, { updated_at: updatedAt });
-      await publishStayInvalidation(env, { ...input, type: 'nights.changed' }, { updated_at: updatedAt });
-    }
-  };
   // What the location's card draws, and whether location privacy permits one.
   const cardInputChanged = input.title !== undefined || input.seo_title !== undefined
     || input.seo_description !== undefined || input.short_description !== undefined
@@ -583,11 +580,7 @@ export async function updateLocation(
     params.push(input.review_count ?? null);
   }
 
-  const stale = {
-    status: 409,
-    data: { error: "The location changed since it was read. Reload it and try again.", code: 'LOCATION_VERSION_CONFLICT', field: 'updated_at' },
-  };
-  if (input.updated_at !== undefined && input.updated_at !== existing.updated_at) return stale;
+  if (input.updated_at !== undefined && input.updated_at !== existing.updated_at) return LOCATION_STALE;
   const changedFields: string[] = [];
   for (let index = 1; index < sets.length; index++) {
     const field = sets[index]!.split(' = ')[0] as keyof LocationRecord;
@@ -601,99 +594,112 @@ export async function updateLocation(
   }
   const expectedUpdatedAt = input.updated_at ?? existing.updated_at;
   const version = { query: 'EXISTS (SELECT 1 FROM business_locations WHERE id = ? AND organization_id = ? AND updated_at = ?)', params: [locationId, organizationId, expectedUpdatedAt] };
-  if (!changedFields.length) {
+  if (!changedFields.length) return { unchanged: true, existing, version, cardInputChanged };
+  params.push(locationId, organizationId);
+  const statements: BatchQuery[] = [
+    { query: `SELECT CASE WHEN (${version.query}) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END`, params: version.params },
+    publicResourceCacheInvalidationQuery(organizationId, 'location_updated', version),
+  ];
+  statements.push({
+    query: `
+      UPDATE business_locations
+      SET ${sets.join(", ")}
+      WHERE id = ? AND organization_id = ? AND (${version.query}) RETURNING *
+    `,
+    params: [...params, ...version.params!],
+  });
+  statements.push(organizationEventQuery({
+    organizationId,
+    locationId,
+    actorId: userId,
+    eventType: "location.updated",
+    entityType: "business_location",
+    entityId: locationId,
+    beforeState: { updated_at: existing.updated_at },
+    afterState: { updated_at: now },
+    metadata: {
+      title: input.title?.trim() ?? existing.title ?? null,
+      changed_fields: changedFields,
+      evidence_basis: 'persisted_change',
+    },
+    onlyIfPreviousChangedOneRow: true,
+  }));
+  if (nextSlug !== existing.slug) {
+    const locales = await queryAll<{ locale: string; is_source: number }>(db,
+      "SELECT locale, is_source FROM organization_locales WHERE organization_id = ? AND status = 'published'",
+      [organizationId]);
+    if (!locales.some(row => row.is_source === 1)) await getSourceLocale(db, organizationId);
+    const oldOverviewPath = `/locations/${existing.slug}`;
+    const newOverviewPath = `/locations/${nextSlug}`;
+    // Move any authored location overview page (and its translations) so /locations/<new> keeps its content.
+    statements.push({
+      query: `UPDATE content_documents SET path = ?, updated_at = ?, updated_by = ?
+        WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation') AND path = ?`,
+      params: [newOverviewPath, now, userId, organizationId, oldOverviewPath],
+    });
+    const suffixes = ['', '/contact', '/reviews', '/photos', '/qa', '/menu', '/products', '/experiences'];
+    const pairs: SlugRenamePair[] = locales.flatMap(row => suffixes.map(suffix => ({
+      locale: row.locale,
+      oldPath: row.is_source ? `${oldOverviewPath}${suffix}` : `/${row.locale}${oldOverviewPath}${suffix}`,
+      newPath: row.is_source ? `${newOverviewPath}${suffix}` : `/${row.locale}${newOverviewPath}${suffix}`,
+    })));
+    statements.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }));
+  }
+  return { prepared: true, existing, version, cardInputChanged, statements, activation: input.status };
+}
+
+export async function updateLocation(
+  db: D1Database,
+  organizationId: string,
+  locationIdOrSlug: string,
+  input: UpdateLocationInput,
+  /** The member making the change, or null for Blawby's own (recorded as a system event). */
+  userId: string | null,
+  env: CloudflareEnv,
+  /** Statements that run first in the same batch: a caller's guard, or the rest of an import this write is part of. */
+  writeGuard?: BatchQuery | BatchQuery[],
+  options: { allowHomeActivation?: boolean; current?: LocationRecord & { organization_id: string } } = {},
+) {
+  if (options.current && (options.current.organization_id !== organizationId || options.current.id !== locationIdOrSlug && options.current.slug !== locationIdOrSlug)) throw new HTTPError({ statusCode: 400, message: 'Location update snapshot does not match its target' })
+  const existing = options.current ?? await loadLocation(db, organizationId, locationIdOrSlug);
+  if (!existing) {
+    return { status: 404, data: { error: "Location not found.", code: 'LOCATION_NOT_FOUND', field: 'location_id' } };
+  }
+  const preceding = writeGuard === undefined ? [] : Array.isArray(writeGuard) ? writeGuard : [writeGuard];
+  const locationId = existing.id;
+  const plan = await prepareLocationUpdate(db, organizationId, existing, input, userId);
+  if ('status' in plan) return plan;
+  const { version, cardInputChanged } = plan;
+  if ('unchanged' in plan) {
     if (!preceding.length) return { status: 200, data: { success: true, location: existing } };
     // The caller's statements land only on the row it read, as an update would.
     if (preceding.length) {
       const landed = await executeBatch(db, [{ query: `SELECT CASE WHEN (${version.query}) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END`, params: version.params }, ...preceding])
         .then(() => true, (error: unknown) => { if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return false; throw error });
-      if (!landed) return stale;
+      if (!landed) return LOCATION_STALE;
     }
     await reportBillingUsage(env, db, organizationId, { committed: true });
     if (cardInputChanged) await refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId });
     await purgePublicResourceCacheNow(env, organizationId);
-    await publishHomes(existing.updated_at);
+    await publishLocationHomes(db, env, organizationId, locationId, existing.updated_at);
     return { status: 200, data: { success: true, location: existing } };
   }
 
-  // A read-modify-write on a JSON column — hours, special hours — must land on
-  // the row it read. With the caller's updated_at in the WHERE, a row that
-  // moved since matches nothing and the write is refused rather than applied
-  // over someone else's.
-  const runUpdate = async (boundParams: Array<string | number | null>): Promise<LocationRecord | null> => {
-    const statements: BatchQuery[] = [
-      { query: `SELECT CASE WHEN (${version.query}) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END`, params: version.params },
-      publicResourceCacheInvalidationQuery(organizationId, 'location_updated', version),
-    ];
-    statements.push({
-      query: `
-        UPDATE business_locations
-        SET ${sets.join(", ")}
-        WHERE id = ? AND organization_id = ? AND (${version.query}) RETURNING *
-      `,
-      params: [...boundParams, ...version.params!],
-    });
-    statements.push(organizationEventQuery({
-      organizationId,
-      locationId,
-      actorId: userId,
-      eventType: "location.updated",
-      entityType: "business_location",
-      entityId: locationId,
-      beforeState: { updated_at: existing.updated_at },
-      afterState: { updated_at: now },
-      metadata: {
-        title: input.title?.trim() ?? existing.title ?? null,
-        changed_fields: changedFields,
-        evidence_basis: 'persisted_change',
-      },
-      onlyIfPreviousChangedOneRow: true,
-    }));
-    if (nextSlug !== existing.slug) {
-      const locales = await queryAll<{ locale: string; is_source: number }>(db,
-        "SELECT locale, is_source FROM organization_locales WHERE organization_id = ? AND status = 'published'",
-        [organizationId]);
-      if (!locales.some(row => row.is_source === 1)) await getSourceLocale(db, organizationId);
-      const oldOverviewPath = `/locations/${existing.slug}`;
-      const newOverviewPath = `/locations/${nextSlug}`;
-      // Move any authored location overview page (and its translations) so /locations/<new> keeps its content.
-      statements.push({
-        query: `UPDATE content_documents SET path = ?, updated_at = ?, updated_by = ?
-          WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation') AND path = ?`,
-        params: [newOverviewPath, now, userId, organizationId, oldOverviewPath],
-      });
-      const suffixes = ['', '/contact', '/reviews', '/photos', '/qa', '/menu', '/products', '/experiences'];
-      const pairs: SlugRenamePair[] = locales.flatMap(row => suffixes.map(suffix => ({
-        locale: row.locale,
-        oldPath: row.is_source ? `${oldOverviewPath}${suffix}` : `/${row.locale}${oldOverviewPath}${suffix}`,
-        newPath: row.is_source ? `${newOverviewPath}${suffix}` : `/${row.locale}${newOverviewPath}${suffix}`,
-      })));
-      statements.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }));
-    }
-    // An inactive location takes its homes off the live count. Making it
-    // active again is guarded by the same home-activation boundary.
-    const results = await (input.status === undefined
-      ? executeBatch(db, [...preceding, ...statements], { operation: 'Update location fields' })
-      : executeWithinCapacity(env, db, organizationId, [...preceding, ...statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation }))
+  let location: LocationRecord | null;
+  try {
+    const results = await (plan.activation === undefined
+      ? executeBatch(db, [...preceding, ...plan.statements], { operation: 'Update location fields' })
+      : executeWithinCapacity(env, db, organizationId, [...preceding, ...plan.statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation }))
       .catch((error: unknown) => {
         if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return null;
         throw error;
       });
-    if (!results) return null;
-    const changed = results[preceding.length + 2]?.results.length === 1;
+    const changed = results?.[preceding.length + 2]?.results.length === 1;
     // The saved privacy mode must be visible even if readback or card work fails.
     if (changed) await purgePublicResourceCacheNow(env, organizationId);
-    if (!changed) return null;
-    const location = results[preceding.length + 2]?.results[0] as LocationRecord | undefined;
+    if (!changed) return LOCATION_STALE;
+    location = results![preceding.length + 2]!.results[0] as LocationRecord | undefined ?? null;
     if (!location) throw new Error('Updated location was not returned');
-    return location;
-  };
-
-  params.push(locationId, organizationId);
-  let location: LocationRecord | null;
-  try {
-    location = await runUpdate(params);
-    if (!location) return stale;
   } catch (error) {
     const refusal = capacityRefusalOf(error);
     if (refusal) return refusal;
@@ -701,7 +707,7 @@ export async function updateLocation(
   }
   if (cardInputChanged) await refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId })
   await purgePublicResourceCacheNow(env, organizationId);
-  await publishHomes(location.updated_at);
+  await publishLocationHomes(db, env, organizationId, locationId, location.updated_at);
   return { status: 200, data: { success: true, location } };
 }
 

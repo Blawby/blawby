@@ -365,7 +365,18 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
     await loginAs(owner.request, baseURL!)
     const inbox = await owner.newPage()
     await openTenantPage(inbox, new URL(`/dashboard/platform/messages/${conversation_id}`, baseURL).href, {})
-    await expect(inbox.locator('[data-message]').first()).toContainText(message)
+    await expect(inbox.locator('#dashboard-panel-organization-messages-thread').getByText(message)).toBeVisible()
+    // The owner answers in the thread; the transcript read through the API holds the reply.
+    const reply = `We are looking into it ${Date.now()}`
+    await inbox.getByRole('textbox', { name: 'Write a message…' }).fill(reply)
+    await inbox.getByRole('button', { name: 'Send reply', exact: true }).click()
+    // The composer empties once the reply is sent; until then its text is the same words as the bubble's.
+    await expect(inbox.getByRole('textbox', { name: 'Write a message…' })).toHaveValue('')
+    await expect(inbox.locator('#dashboard-panel-organization-messages-thread').getByText(reply, { exact: true })).toBeVisible()
+    await expect.poll(async () => {
+      const transcript = await (await owner.request.get(`${baseURL}/api/messages/${encodeURIComponent(conversation_id)}`)).json() as { entries: Array<{ type: string; body?: string | null }> }
+      return transcript.entries.some(entry => entry.type === 'message' && entry.body === reply)
+    }).toBe(true)
   } finally {
     await owner.close()
   }

@@ -30,7 +30,6 @@ export function isScheduledMessagePage(value: unknown): value is ScheduledMessag
   return isRecord(value) && isPagination(value.pagination) && Array.isArray(value.messages) && value.messages.every(isScheduledMessage)
 }
 export function isScheduledMessageResponse(value: unknown): value is { message: ScheduledMessage } { return isRecord(value) && isScheduledMessage(value.message) }
-export function isSuggestedReplies(value: unknown): value is { generation_id: string; suggestions: string[] } { return isRecord(value) && typeof value.generation_id === 'string' && Boolean(value.generation_id) && Array.isArray(value.suggestions) && value.suggestions.length > 0 && value.suggestions.length <= 3 && value.suggestions.every(item => typeof item === 'string' && Boolean(item.trim())) }
 
 /** Suggested replies are each person's choice for one workspace in this browser; on until turned off. */
 export function useSuggestedReplies(organizationId: MaybeRefOrGetter<string | null>) {

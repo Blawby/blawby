@@ -1,10 +1,11 @@
 import { z } from 'zod'
-import { dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
+import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
 import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
 import { PRODUCT_KINDS } from './product-kinds'
+import type { ConversationPage } from './messages-contract'
 
 export const activationTermsSchema = z.object({
   plan: z.string(), currency: z.string(), amount_minor: z.number().int().nonnegative(), unit_amount_minor: z.number().int().nonnegative(),
@@ -237,9 +238,14 @@ const businessCalendarSchema = z.object({
   operation: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('inventory'), mode: z.enum(['homes', 'places']), endpoint: z.string(), location_id: z.string().optional(),
       product_id: z.string().optional(),
-      labels: z.object({ blocked: z.string(), available: z.string() }).optional() }),
-    z.object({ kind: z.literal('sessions'), endpoint: z.string(), product_id: z.string(), location_id: z.string().optional(),
-      schedule: z.string().optional(), weekday: z.string().optional() }),
+      labels: z.object({ blocked: z.string(), available: z.string() }).optional(),
+      /** The places grid: its words, the routes that move its window and the form that edits a selection of days. */
+      places: z.object({
+        labels: z.object({ previous: z.string(), next: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(), booked: z.string(), edit: z.string(), cancel: z.string(),
+          loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string() }),
+        step: z.object({ previous: z.string(), next: z.string(), today: z.string() }),
+        edit_to: z.string(), presentation: calendarPresentationSchema,
+      }).optional() }),
   ]).optional(),
   availability: z.object({ title: z.string(), detail: z.string(), status: z.enum(['available', 'blocked']),
     action: z.discriminatedUnion('kind', [
@@ -253,8 +259,21 @@ const businessCalendarSchema = z.object({
 })
 export type BusinessCalendarScreen = z.infer<typeof businessCalendarSchema>
 
+/**
+ * A conversation: its first page as the messages route answers it, the wording the thread shows, and where it reads again.
+ * The renderer owns the transcript, the composer and the sheet; a refresh reads `api_path` again.
+ */
+const threadSchema = z.object({
+  conversation_id: z.string(), api_path: z.string().startsWith('/api/messages/'), personal: z.boolean(), org_slug: z.string().nullable(), viewer_user_id: z.string(),
+  /** What the business calls the people it serves: invitations and reports name them. */
+  party: z.enum(['clients', 'guests']), party_label: z.string(), locale: z.string(),
+  labels: z.record(z.string(), z.string()),
+  page: z.custom<ConversationPage>(value => typeof value === 'object' && value !== null && 'conversation' in value && 'entries' in value),
+})
+export type ThreadScreen = z.infer<typeof threadSchema>
+
 const catalogScreenSchema = z.object({
-  date_grid: dateGridSchema.optional(), business_calendar: businessCalendarSchema.optional(),
+  date_grid: dateGridSchema.optional(), business_calendar: businessCalendarSchema.optional(), thread: threadSchema.optional(),
   title: z.string(), availability_context: z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
     scheduling: memberSchedulingSettingsSchema.nullable(),

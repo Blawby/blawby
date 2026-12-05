@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "위치 불러오는 중…",
   "cms.loading_locations": "위치 불러오는 중",
   "cms.loading_map": "지도 불러오는 중",
+  "cms.new_stay": "새 숙박",
+  "cms.create_stay": "숙박 만들기",
   "cms.move_photo_earlier": "사진을 앞으로 이동",
   "cms.this_device_cannot_choose_a_file_here": "이 기기에서는 여기서 파일을 선택할 수 없습니다.",
   "cms.the_upload_could_not_be_verified": "업로드를 확인할 수 없습니다.",

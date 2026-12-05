@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "Chargement de l'établissement…",
   "cms.loading_locations": "Chargement des lieux",
   "cms.loading_map": "Chargement de la carte",
+  "cms.new_stay": "Nouveau séjour",
+  "cms.create_stay": "Créer le séjour",
   "cms.move_photo_earlier": "Déplacer la photo vers l’avant",
   "cms.this_device_cannot_choose_a_file_here": "Cet appareil ne peut pas choisir de fichier ici.",
   "cms.the_upload_could_not_be_verified": "Le téléversement n’a pas pu être vérifié.",

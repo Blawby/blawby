@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "Cargando ubicación…",
   "cms.loading_locations": "Cargando ubicaciones",
   "cms.loading_map": "Cargando mapa",
+  "cms.new_stay": "Nueva estancia",
+  "cms.create_stay": "Crear estancia",
   "cms.move_photo_earlier": "Mover la foto hacia delante",
   "cms.this_device_cannot_choose_a_file_here": "Este dispositivo no puede elegir un archivo aquí.",
   "cms.the_upload_could_not_be_verified": "No se pudo verificar la carga.",

@@ -1,4 +1,5 @@
 import { readWebsiteScreen } from '~/server/utils/website-screen'
+import { readBookingLeafScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
 import { readListingScreen } from '~/server/utils/listing-screen'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
@@ -93,6 +94,11 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
     return { document: await readWebsiteScreen(event, slug, query.screen) }
   }
+  if (query.view === 'booking') {
+    if (typeof query.booking !== 'string' || typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
+    return { document: await readBookingLeafScreen(event, slug, query.booking, query.leaf) }
+  }
+  if (query.view === 'stay_new') return { document: await readStayNewScreen(event, slug, query) }
   if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
   if (query.view === 'offering_setup') return { document: await readOfferingSetupScreen(event, query) }
   if (query.view === 'product_create') return { document: await readProductCreateScreen(event, slug, query) }

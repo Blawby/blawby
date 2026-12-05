@@ -121,7 +121,9 @@ const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
   kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options']),
-  choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional() })).optional(),
+  choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional(),
+    /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
+    sets: z.record(z.string(), z.string()).optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
   values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
@@ -162,6 +164,8 @@ const catalogFieldSchema = z.object({
   }).optional(),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.literal(true).optional(),
+  /** A money field that may be negative: a refund recorded on a stay. */
+  signed: z.literal(true).optional(),
   /** An optional field left empty is left out of the request, where an empty value would be refused. */
   omit_empty: z.literal(true).optional(),
   /** Keys that change to empty when this field's text changes by the reader: an edited address no longer places its pin. */
@@ -299,6 +303,8 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(), idempotency_key: z.string().optional(),
       /** The response key naming the dashboard path to open next, for a guide whose server names its next step. */
       return_key: z.string().optional(),
+      /** The response path (dotted) naming the record the request made, for `{id}` in `return_to` when the response is not shaped `{id}` or `{product: {id}}`. */
+      id_key: z.string().optional(),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
       step_key: z.string().optional(), next_key: z.string().optional(), next_failed_label: z.string().optional(),
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
@@ -396,6 +402,18 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
 /** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
 export function listingScreenEndpoint(slug: string, productId: string, screen: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen })
+}
+
+/** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent. */
+export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
+  const payment: Record<string, string> = typeof query.payment === 'string' ? { payment: query.payment } : {}
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...payment })
+}
+
+/** The form that records a stay the business took itself, for the home and dates the calendar named. */
+export function stayNewEndpoint(slug: string, query: Record<string, unknown>) {
+  const scope = Object.fromEntries(['product_id', 'check_in_date', 'check_out_date'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_new', ...scope })
 }
 
 /** The form that creates a product, for the kind, location and collection the catalog named. */

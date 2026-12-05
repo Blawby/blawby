@@ -1860,6 +1860,8 @@
   "cms.loading_location_f251d6": "กำลังโหลดสถานที่…",
   "cms.loading_locations": "กำลังโหลดสาขา",
   "cms.loading_map": "กำลังโหลดแผนที่",
+  "cms.new_stay": "การเข้าพักใหม่",
+  "cms.create_stay": "สร้างการเข้าพัก",
   "cms.move_photo_earlier": "ย้ายรูปภาพไปข้างหน้า",
   "cms.this_device_cannot_choose_a_file_here": "อุปกรณ์นี้เลือกไฟล์ที่นี่ไม่ได้",
   "cms.the_upload_could_not_be_verified": "ตรวจสอบการอัปโหลดไม่ได้",

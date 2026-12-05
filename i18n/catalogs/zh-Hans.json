@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "正在加载地点…",
   "cms.loading_locations": "正在加载地点",
   "cms.loading_map": "正在加载地图",
+  "cms.new_stay": "新建住宿",
+  "cms.create_stay": "创建住宿",
   "cms.move_photo_earlier": "将照片前移",
   "cms.this_device_cannot_choose_a_file_here": "此设备无法在此处选择文件。",
   "cms.the_upload_could_not_be_verified": "无法验证上传。",

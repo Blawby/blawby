@@ -1,7 +1,7 @@
-<template><DashboardDocumentIndex id="account-organizations" /></template>
+<template><DashboardLayoutPage id="account-organizations" :reference="{ kind: 'layout', endpoint: '/api/account/organization-list' }" /></template>
 
 <script setup lang="ts">
-import DashboardDocumentIndex from '~/components/dashboard/DashboardDocumentIndex.vue'
+import DashboardLayoutPage from '~/components/dashboard/DashboardLayoutPage.vue'
 
 definePageMeta({ layout: 'dashboard' })
 </script>

@@ -7,6 +7,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { generateRandomString } from 'better-auth/crypto'
 import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
 import { loginMethodForPath } from '~/shared/auth/login-method'
+import { expo } from '@better-auth/expo'
 import { admin, anonymous, bearer, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
@@ -289,6 +290,7 @@ export function localDevelopmentOrigin(value: string | undefined): string | null
 export const NATIVE_CONNECTION_RETURN_ORIGIN = 'krabiclaw://connections'
 export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
+export const EXPO_APP_SCHEME = 'krabiclaw'
 const NATIVE_RETURN_SCHEMES = ['blawby:', 'krabiclaw:']
 
 function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Request) => string[]) {
@@ -305,6 +307,8 @@ function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Requ
     origins.add(`${scheme}//billing`)
     origins.add(`${scheme}//connections`)
   }
+  // The Expo app: its Better Auth client sends this origin and returns the session cookie to this scheme.
+  origins.add(`${EXPO_APP_SCHEME}://`)
   // Sign in with Apple returns to the website by posting a form from Apple.
   origins.add('https://appleid.apple.com')
   if (import.meta.dev || env.E2E_ALLOW_DEV_ROUTES === 'true') {
@@ -846,6 +850,7 @@ function buildAuth(env: CloudflareEnv) {
       },
     },
     plugins: [
+      expo(),
       bearer(),
       oneTimeToken({
         disableClientRequest: true, disableSetSessionCookie: false, storeToken: 'hashed', expiresIn: 1,

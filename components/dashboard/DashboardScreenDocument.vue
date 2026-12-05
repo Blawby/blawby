@@ -425,7 +425,6 @@ async function confirmAction() {
     if (action.kind === 'sign_out') await logOut()
     else if (action.kind === 'delete_workspace') {
       await authClient.organization.delete({ organizationId: action.organization_id }, { throw: true })
-      clearNuxtData(key => key.startsWith('account-document-index:'))
       await refreshNuxtData([ACCOUNT_SETTINGS_SCREEN_KEY, 'dashboard:account-workspaces'])
       await navigateTo(action.return_path, { replace: true })
     } else {

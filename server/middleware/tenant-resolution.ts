@@ -65,9 +65,7 @@ import { placesPresenceQuery } from '~/server/domain/places'
 import { prepareDashboardAgendaDocument } from '~/server/utils/dashboard-agenda-reader'
 import { isValidCalendarDate } from '~/utils/timezone'
 import { parseDate } from '@internationalized/date'
-import { prepareBookingValueReport } from '~/server/domain/payments/earnings'
 import { prepareDashboardMenu } from '~/server/utils/dashboard-menu'
-import { prepareDashboardEarningsDocument } from '~/server/utils/dashboard-earnings'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
 import { preparePublicProductAvailability, type PublicAvailabilityRead } from '~/server/utils/public-session-booking'
@@ -469,11 +467,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     })
     : null
   const menu = panel === '/menu' ? prepareDashboardMenu(false, applicationLocale(event)) : null
-  const bookingValueYear = Number(query.year ?? new Date().getUTCFullYear())
-  const bookingValue = panel === '/earnings/booking-value' ? prepareBookingValueReport({sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({payments: ['read']}))} THEN ${BATCH_VIEWER.organization} END`}, bookingValueYear) : null
-  const earningsMonths = new Set([new Date().toISOString().slice(0, 7)])
-  if (panel === '/earnings/performance' && typeof query.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(query.month)) earningsMonths.add(query.month)
-  const earnings = /^\/earnings(?:\/|$)/.test(panel) && !bookingValue ? prepareDashboardEarningsDocument(membership, earningsMonths, true, panel === '/earnings/performance') : null
   const queries = [
     host, membership,
     ...workspace.queries.map(query => withViewer(membership, query)),
@@ -487,9 +480,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(homeSetup?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(booking?.queries ?? []),
     ...(calendar ? [calendar, withViewer(membership, calendarAirbnbSetupQuery()), ...agenda?.queries ?? []] : []),
-    ...(earnings?.queries ?? []),
     ...(menu?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(bookingValue?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(website?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteList?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -547,7 +538,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         airbnb_setup: panelRows[1]!.results[0] as { started: 0 | 1 } | undefined }
       if (agenda) await agenda.apply(event, panelRows.slice(2), { env, organization })
     }
-    if (earnings) earnings.apply(event, panelRows, organization)
     if (menu) {
       const helpUrl = env.NUXT_PUBLIC_HELP_URL
       if (!helpUrl) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
@@ -555,7 +545,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         help_url: helpUrl, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy),
       }) }
     }
-    if (bookingValue) event.context.dashboardBookingValue = { slug, year: bookingValueYear, value: bookingValue.read(panelRows.slice(earnings?.queries.length ?? 0), organization.id, organization.vertical) }
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {
       const content = new Map<string, unknown>()

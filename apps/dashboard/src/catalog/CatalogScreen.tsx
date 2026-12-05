@@ -79,7 +79,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     setNotice({ entries, next })
     return true
   }
-  const go = (to: string, replace?: boolean) => void act(() => host.openRoute({ to, presentation: 'page', replace }))
+  const go = (to: string, replace?: boolean) => void act(() => host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace }))
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
   const refreshSeconds = doc?.filters?.find(filter => filter.value === doc.active_filter)?.document?.refresh_interval_seconds
@@ -97,6 +97,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     if (!isRecord(result) || result.success !== true || result.collection_id !== action.collection_id) throw new Error('The section could not be verified as deleted.')
     if (action.return_to) { host.changed?.(); await host.openRoute({ to: action.return_to, presentation: 'page', replace: true }) } else await saved()
   }
+  // A screen's own first step (a plan chosen on the pricing page) runs once, when it first opens.
+  const autoRan = useRef(false)
+  useEffect(() => { if (doc?.auto_action && !autoRan.current) { autoRan.current = true; void press({ id: 'auto', label: doc.auto_action.label, action: doc.auto_action }) } })
   const pinned = new Set(doc?.groups?.filter(group => group.pinned).map(group => group.id))
   const paged = doc?.rows.filter(row => !row.group || !pinned.has(row.group)) ?? []
   const showing = new Set(paged.slice(0, shown).map(row => row.id))
@@ -137,6 +140,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const to = action.return_to
         const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
         if (!announce(response, () => void act(leave))) await leave()
+      } else if (action.kind === 'start_checkout') await account().startCheckout(action.plan, action.service)
+      else if (action.kind === 'restore_subscription') { await account().restoreSubscription(); await reload() }
+      else if (action.kind === 'open_stripe_billing_portal') await account().openBillingPortal()
+      else if (action.kind === 'download') {
+        if (!host.download || action.text === undefined && !action.path) throw new Error('This device cannot save the file.')
+        await host.download(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'channex_setup') {

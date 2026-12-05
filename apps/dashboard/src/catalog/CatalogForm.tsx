@@ -173,7 +173,7 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void }) {
-  const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' ? doc.commit : undefined
+  const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => (field.kind === 'tags' || field.kind === 'photos') && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
@@ -252,12 +252,17 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
-  const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false
+  const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
   async function save(leaving = false) {
     if (!commit || (!sends && !dirty && !failure) || (!valid && !leaving) || busy) return
     setBusy(true)
     setFailure('')
     try {
+      if (commit.kind === 'start_checkout') {
+        if (!host.account) throw new Error('This host cannot change the account.')
+        await host.account.startCheckout(draft.plan ?? '', commit.service)
+        return
+      }
       const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') {
           const entries = lists[field.key] ?? []

@@ -7,7 +7,6 @@ import { memberAccessPrincipal, assertRoleAllows, assertOrganizationWideAccess }
 import { getDashboardMemberContext, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
 import { readDashboardAgenda } from '~/server/utils/dashboard-agenda-reader'
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
-import { readDashboardBookingValue, readDashboardEarnings, readDashboardEarningsOverview, readDashboardPayoutsDocument } from '~/server/utils/dashboard-earnings'
 import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { readBusinessCalendar } from '~/server/utils/business-calendar'
 import { readDashboardCalendarSettings } from '~/server/utils/dashboard-calendar-settings'
@@ -40,7 +39,6 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
     || resource === '/api/dashboard/agenda' || resource === '/api/dashboard/bookings/calendar'
     || (resource === '/api/dashboard/stay-homes' && query.view === 'calendar')
     || resource === '/api/dashboard/menu'
-    || (resource === '/api/dashboard/payments' && ['overview', 'performance', 'payouts', 'booking_value'].includes(String(query.view)))
     || (resource === '/api/dashboard/newsletter' && /\/website\/newsletter\/?$/.test(path))
     || (resource === '/api/dashboard/settings' && (query.connections === '1' || query.view === 'website'))
     || (/^\/api\/editor\/organizations\/[^/]+\/media$/.test(resource) && /^\/dashboard\/[^/]+\/locations\/[^/]+\/photos\/?$/.test(path))
@@ -112,12 +110,6 @@ export default defineHandler(event => {
             if (context?.slug !== organization.slug) throw new HTTPError({ statusCode: 500, message: 'Dashboard overview was not read for this document' })
             return query.view === 'screen' ? (context.value as { screen: CatalogScreenDocument }).screen : context.value
           }
-          case '/api/dashboard/payments':
-            if (query.view === 'booking_value') return readDashboardBookingValue(event, query, orgSlug)
-            if (query.view === 'overview') return readDashboardEarningsOverview(event, query, orgSlug)
-            if (query.view === 'payouts') return readDashboardPayoutsDocument(event, orgSlug, query)
-            if (query.view !== 'performance') throw new HTTPError({ statusCode: 400, message: 'Earnings performance is required' })
-            return readDashboardEarnings(event, query, orgSlug)
           case '/api/integrations/social-connections': {
             const { env, db, organization } = await getDashboardMemberContext(event, { organizationSlug: orgSlug })
             const scope = event.context.dashboardPostScope as { organization_id: string; location_id: string | null } | undefined

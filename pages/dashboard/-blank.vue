@@ -1,8 +1,8 @@
 <template>
-  <!-- Nothing open: the list above is the screen. -->
   <div />
 </template>
 
 <script setup lang="ts">
+// Nothing open: the screen above is the page.
 definePageMeta({ layout: 'dashboard' })
 </script>

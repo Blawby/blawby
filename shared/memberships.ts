@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { AmbiguousPriceError, selectPrice, type Price, type PriceRecurringInterval, type PriceSelection } from './prices.ts'
 import type { ProductKind } from './product-details.ts'
@@ -88,6 +88,6 @@ export interface Membership {
   payments: Array<{ id: string; amount: number; created_at: string; period_start: string | null; period_end: string | null; receipt_url: string | null; refunded_amount: number }>
 }
 
-export const membershipStateLabels = useMemoize((locale: string = 'en'): Record<MembershipState, string> => ({
+export const membershipStateLabels = memoize((locale: string = 'en'): Record<MembershipState, string> => ({
   active: platformText(locale, 'cms.active'), cancelling: platformText(locale, 'cms_metadata.registry.cancels_at_the_end_of_the_period_090024'), payment_failed: platformText(locale, 'cms_metadata.registry.payment_failed_17aadc'), ended: platformText(locale, 'cms.ended'), incomplete: platformText(locale, 'cms_metadata.registry.not_paid_1e6a78'),
 }), { getKey: (locale: string = 'en') => locale })

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { CURRENCY_OPTIONS } from '~/shared/currencies'
+import { currencyChoices } from '~/shared/currencies'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
@@ -118,7 +118,7 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
       choices: [...new Set([zone, ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) },
     { key: key('source_locale'), label: 'Website language', kind: 'radio', value: answers.sourceLocale ?? '', disabled: locked,
       choices: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label, icon: 'i-lucide-languages' })) },
-    { key: key('currency'), label: 'Pricing currency', kind: 'select', value: answers.currency ?? flow.proposedCurrency ?? '', choices: CURRENCY_OPTIONS },
+    { key: key('currency'), label: 'Pricing currency', kind: 'select', value: answers.currency ?? flow.proposedCurrency ?? '', choices: currencyChoices() },
     { key: key('confirmation_mode'), label: STEP_TEXT.booking.title, kind: 'radio', value: answers.confirmationMode ?? '',
       choices: lodgingBookingChoices(locale).map(({ value, label, description, icon }) => ({ value, label, description, icon })) },
   ]

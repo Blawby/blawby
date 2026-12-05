@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID_PLAN_PRICES, services, type NewSalePlanId } from './billing-model'
 import { formatMinorAmount } from './prices'
@@ -33,7 +33,7 @@ export interface Offer {
 
 const ILLUSTRATIONS = '/images/offers'
 
-export const offers = useMemoize((locale: string = 'en'): readonly Offer[] => ([
+export const offers = memoize((locale: string = 'en'): readonly Offer[] => ([
   {
     id: 'calendar_sync', unlock: { entitlement: 'calendar_sync', plan: BUSINESS_PLAN_ID },
     name: platformText(locale, 'cms.google_calendar_sync'), headline: platformText(locale, 'cms_metadata.registry.never_get_double_booked_da4f4b'),

@@ -9,6 +9,7 @@ import { websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organiz
 import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '~/shared/site-palette'
 import { organizationFontOptions } from '~/shared/organization-fonts'
 import { SETTINGS_CURRENCIES } from '~/shared/currencies'
+import { ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -38,6 +39,11 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   const announcementBase = { announcement: { headline: announcement.headline, description: announcement.description, cta_label: announcement.cta_label, cta_url: announcement.cta_url,
     dismissible: announcement.dismissible, enabled: announcement.enabled, format: announcement.format === 'banner' ? 'banner' : 'modal' } }
   const brand = `${website}/brand`
+  const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
+    const item = settings.media.find(entry => entry.slot === slot)
+    return { title, presentation: dashboardPresentation, rows: [], fields: [], back_to: back, media_edit: { organization_id: settings.id, path: '/api/dashboard/settings', settings_slot: slot,
+      asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, preview_alt: title, title, upload_label: upload, remove_label: t('remove_photo') } }
+  }
   const announcementPath = `${brand}/announcement`
 
   const link = (id: string, label: string, to: string, summary?: string | null, icon?: string, group?: string): CatalogRow =>
@@ -101,6 +107,19 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
       return form(t('navigation'), brand, [field('navigation', t('navigation'), settings.navigation ? JSON.stringify(settings.navigation) : '', 'navigation', { optional: true, empty_as_null: true,
         navigation: { pages: sitePages.map(page => ({ id: page.page_id, title: page.title, path: page.path })), limits: { header: 8, children: 12, columns: 4, links: 12 }, labels } })],
       { lead: t('the_links_in_your_website_s_header_and_footer_anything_left_automatic'), commit: { ...settingsCommit, base: { expected_navigation_revision: settings.navigation_revision }, return_to: brand } })
+    }
+    case 'brand/favicon': return image(t('favicon'), brand, 'favicon', t('select_favicon'))
+    case 'brand/sharing-image': return image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image'))
+    case 'brand/announcement/image': return image(t('image_optional'), announcementPath, 'announcement', t('select_announcement_image'))
+    case 'brand/logo': {
+      const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel'].map(key => [key, t(key)])
+        .concat([['shape_of', platformText(locale, 'cms.value_1_shape', { value_1: '{title}' })], ['set_focus', platformText(locale, 'cms.set_the_value_1_focus', { value_1: '{title}' })]]))
+      const logo = (slot: 'logo' | 'logo_dark', title: string, hint: string, picker: string) => {
+        const item = settings.media.find(entry => entry.slot === slot)
+        return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
+      }
+      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: '/api/dashboard/settings', labels,
+        logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
     }
     case 'brand/font': return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'radio',
       { choices: organizationFontOptions(locale).filter(option => settings.font_choices.some(choice => choice.value === option.value)).map(option => ({ value: option.value, label: option.label })) })])

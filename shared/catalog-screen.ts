@@ -254,9 +254,19 @@ const catalogScreenSchema = z.object({
     }),
   ]).optional(),
   media_edit: z.object({
-    organization_id: z.string(), path: z.string().startsWith('/api/editor/organizations/'),
-    placement: z.object({ owner_type: z.enum(['collection', 'product']), owner_id: z.string(), slot: z.literal('image') }),
+    organization_id: z.string(), path: z.string().startsWith('/api/'),
+    /** A catalog or product image, set through its placement; absent for an image of the website settings. */
+    placement: z.object({ owner_type: z.enum(['collection', 'product']), owner_id: z.string(), slot: z.literal('image') }).optional(),
+    /** The website settings slot this image fills, saved through the one settings operation. */
+    settings_slot: z.enum(['favicon', 'social_share', 'announcement']).optional(),
     asset_id: z.string().nullable(), preview_url: z.string().nullable(), preview_alt: z.string(), title: z.string(), upload_label: z.string().optional(), remove_label: z.string().optional(),
+  }).optional(),
+  /** The logo and the logo for dark backgrounds: each is a picked image with a shape and a focus point, saved through the one settings operation. */
+  logo_edit: z.object({
+    organization_id: z.string(), path: z.literal('/api/dashboard/settings'),
+    logos: z.array(z.object({ slot: z.enum(['logo', 'logo_dark']), title: z.string(), hint: z.string(), picker_title: z.string(), asset_id: z.string().nullable(), preview_url: z.string().nullable(),
+      presentation: z.object({ shape: z.enum(['original', 'square', 'circle']), focus: z.object({ x: z.number(), y: z.number() }) }) })),
+    labels: z.record(z.string(), z.string()),
   }).optional(),
   localization: z.object({
     organization_id: z.string(), resource_type: z.enum(['collection', 'product']), resource_id: z.string(), resource_label: z.string(),

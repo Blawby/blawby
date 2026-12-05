@@ -11,6 +11,7 @@
     <DashboardCoverPhotoField v-if="screen?.media_edit" :organization-id="screen.media_edit.organization_id" :model-value="screen.media_edit.asset_id" :preview-url="screen.media_edit.preview_url"
       :preview-alt="screen.media_edit.preview_alt" :title="screen.media_edit.title" :empty-label="screen.media_edit.upload_label" :change-label="screen.media_edit.upload_label"
       :remove-label="screen.media_edit.remove_label" @update:model-value="saveMedia" />
+    <WebsiteLogoEditor v-if="screen?.logo_edit" :edit="screen.logo_edit" @saved="changed" />
     <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type"
       :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path" />
   </DashboardLeafPanel>
@@ -18,6 +19,7 @@
 
 <script setup lang="ts">
 import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
+import WebsiteLogoEditor from '~/components/dashboard/WebsiteLogoEditor.vue'
 import type { CatalogHead } from '@blawby/dashboard/host'
 import { getErrorMessage } from '~/utils/errors'
 
@@ -49,9 +51,16 @@ async function saveMedia(assetId: string | null) {
   if (!action) return
   mediaFailure.value = ''
   try {
-    await applicationFetch(action.path, { method: 'PUT', body: { placement: action.placement, asset_id: assetId },
-      validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids)
-        && (assetId ? value.asset_ids.length === 1 && value.asset_ids[0] === assetId : value.asset_ids.length === 0) })
+    if (action.settings_slot) {
+      const slot = action.settings_slot
+      await applicationFetch(action.path, { method: 'PATCH', body: { media: [{ asset_id: assetId, slot }] },
+        validate: (value): value is { success: true } => isRecord(value) && value.success === true && isRecord(value.settings) && Array.isArray(value.settings.media)
+          && value.settings.media.some(item => isRecord(item) && item.slot === slot) === Boolean(assetId) })
+    } else {
+      await applicationFetch(action.path, { method: 'PUT', body: { placement: action.placement, asset_id: assetId },
+        validate: (value): value is { asset_ids: string[] } => isRecord(value) && Array.isArray(value.asset_ids)
+          && (assetId ? value.asset_ids.length === 1 && value.asset_ids[0] === assetId : value.asset_ids.length === 0) })
+    }
     changed()
   } catch (cause) {
     mediaFailure.value = getErrorMessage(cause, 'The photo could not be saved.')

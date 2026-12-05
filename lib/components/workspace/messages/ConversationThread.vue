@@ -22,11 +22,11 @@
             <p v-if="item.type === 'day'" class="mb-1 mt-3 text-center text-xs font-medium text-dimmed">{{ item.label }}</p>
 
             <p v-else-if="item.type === 'event'" class="my-2 text-center text-xs text-muted">
-              {{ item.text }}<template v-if="item.agreement"> · <button type="button" class="font-medium text-highlighted underline underline-offset-4" data-testid="conversation-open-agreement" @click="agreementOpen = true">{{ $t('cms.view') }}</button></template>
+              {{ item.text }}<template v-if="item.agreement"> · <NuxtLink v-if="agreementTo" :to="agreementTo" class="font-medium text-highlighted underline underline-offset-4" data-testid="conversation-open-agreement">{{ $t('cms.view') }}</NuxtLink></template>
             </p>
 
             <p v-else-if="item.type === 'reservation'" class="my-2 text-center text-xs text-muted">
-              {{ item.text ? `${item.text} ` : '' }}<NuxtLink :to="item.to" class="font-medium text-highlighted underline underline-offset-4" prefetch prefetch-on="interaction" data-testid="conversation-show-reservation" :title="reservationRead.error.value?.message" @pointerenter="prefetchReservation(item.to)" @focus="prefetchReservation(item.to)">{{ $t('cms.show_reservation') }}</NuxtLink>
+              {{ item.text ? `${item.text} ` : '' }}<NuxtLink :to="item.to" class="font-medium text-highlighted underline underline-offset-4" prefetch prefetch-on="interaction" data-testid="conversation-show-reservation">{{ $t('cms.show_reservation') }}</NuxtLink>
             </p>
 
             <!-- What Blawby says in a team conversation sits in the middle, as Airbnb's own lines and cards do: a job is a card with its Done, a reminder is a line. -->
@@ -142,24 +142,6 @@
         <MessageComposer v-model="draft" v-model:photos="chosen" v-model:send-at="sendAt" :sending="sending" :channel="thread.composer.channel" :send-later="!personalScope && thread.kind !== 'team'" :suggest-reply="suggestionsOn && !!latestGuestMessage && !personalScope" :generating-suggestions="generatingSuggestions" :placeholder="thread.kind === 'team' ? $t('cms.message_your_team') : undefined" :send-label="requestingChange && !changeRequestSent ? t('booking.request_change') : guestThread ? t('cms.send_reply') : t('cms.default_send_message')" @send="sendReply" @suggest-reply="generateSuggestions" />
         <MessagePhotoViewer v-model="viewer" />
         <ClientOnly v-if="repairing"><ExpoDashboardHost screen="form" :document-path="repairing.endpoint" @closed="repairing = null" /></ClientOnly>
-        <!-- The booking's agreement, opened from its record in the thread: how a guest invited to the conversation reads and signs it. -->
-        <DashboardListItemDialog v-if="agreementOpen" v-model:open="agreementOpen" :title="$t('cms.agreement')" :show-actions="false">
-          <BookingAgreement
-            :conversation-id="threadId"
-            @open-signing="(agr) => {
-              agreementOpen = false
-              signingAgreement = agr
-              signingOpen = true
-            }"
-          />
-        </DashboardListItemDialog>
-        <AgreementSignSheet
-          v-if="signingAgreement"
-          v-model:open="signingOpen"
-          :conversation-id="threadId"
-          :agreement="signingAgreement"
-          @signed="refresh()"
-        />
         <ReportDialog :open="reporting !== null" :title="$t('cms.report_this_message')" :description="reporting ? $t('cms.tell_blawby_what_is_wrong_with_value_1_s_message', { value_1: reporting.author }) : ''" confirm-label="Report" :saving="reportSaving" :error="reportError" @submit="report" @close="reporting = null" />
       </div>
     </template>
@@ -167,15 +149,13 @@
 </template>
 
 <script setup lang="ts">
-import { conversationDeliveryFailed } from '~/shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed } from '~/shared/messages-contract'
 import { isConversationEntriesPage, isConversationEntry, isConversationOperation } from './guest-thread-client'
 
 // A web link in a message opens: text is split around https:// addresses and rendered as text, never as HTML.
 function linkParts(text: string): Array<{ text: string; link: boolean }> {
   return text.split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: part, link: part.startsWith('https://') }))
 }
-import BookingAgreement from '~/components/booking/BookingAgreement.vue'
-import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import type { ConversationEntriesPage, ConversationEntry, ConversationPage } from '~/shared/messages-contract'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
 
@@ -190,22 +170,10 @@ import TurnoverChecklistCard from './TurnoverChecklistCard.vue'
 import ReportDialog from './ReportDialog.vue'
 import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.vue'
 import type { DashboardDocumentReference } from '~/shared/dashboard-presentation'
-import AgreementSignSheet from '~/components/booking/AgreementSignSheet.vue'
-import type { BookingAgreement as BookingAgreementRecord } from '~/shared/agreements'
 import { isScheduledMessageResponse, isSuggestedReplies, useSuggestedReplies } from './guest-messaging-client'
 import { dashboardGutterClass } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 
 const props = withDefaults(defineProps<{ threadId: string; personalScope?: boolean; history: ReturnType<typeof useConversation>; reservationTo?: string | null; closing?: boolean }>(), { personalScope: false, closing: false })
-const agreementOpen = ref(false)
-const signingAgreement = ref<BookingAgreementRecord | null>(null)
-const signingOpen = ref(false)
-const reservationRead = useDashboardReservationPrefetch()
-const router = useRouter()
-function prefetchReservation(to: string) {
-  if (props.personalScope) return
-  const id = router.resolve(to).params.record_id
-  if (typeof id === 'string') reservationRead.prefetch(id)
-}
 const emit = defineEmits<{ done: [messageId: string]; accept: [messageId: string]; decline: [messageId: string] }>()
 
 const dashboard = useDashboardOrganization()
@@ -222,6 +190,12 @@ const conversationOrganization = computed(() => thread.value?.organization_id ??
 const realtime = useDashboardInvalidations()
 const guestThread = computed(() => thread.value?.kind === 'team' ? null : thread.value)
 const entries = computed(() => data.value?.entries ?? [])
+// The booking's agreement is the reservation's own screen: signed by the account that was asked, read by the team that sent it.
+const agreementTo = computed(() => {
+  const bookingId = guestThread.value?.booking_id
+  if (!bookingId) return null
+  return props.personalScope ? `${accountReservationPath(props.threadId)}/agreement/sign` : `${bookingEditorPath(String(route.params.org_slug), bookingId)}/agreement`
+})
 const clockFormat = computed(() => new Intl.DateTimeFormat(locale.value, { hour: 'numeric', minute: '2-digit' }))
 const older = shallowRef<ConversationEntriesPage[]>([])
 const olderError = ref<string | null>(null)

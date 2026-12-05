@@ -13,6 +13,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean
 }) {
   const link = useLink()
+  if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
+    <Text accessibilityRole="header" aria-level={2} style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size + 4, fontWeight: '600' }}>{row.label}</Text>
+    {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
+  </View>
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
@@ -24,9 +28,11 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
       ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
         : { borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }) }}>
-    {doc.image_size ? row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'}
-      style={{ width: doc.image_size, height: doc.image_size, borderRadius: row.avatar ? doc.image_size / 2 : 12 }} />
-      : Icon ? <View style={{ width: doc.image_size, height: doc.image_size, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View> : null
+    {doc.image_size || row.avatar ? row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'}
+      style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: row.avatar ? (doc.image_size ?? 40) / 2 : 12 }} />
+      : Icon ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View>
+        : row.avatar ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: (doc.image_size ?? 40) / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.border }}>
+          <Text style={{ color: ink.text, fontWeight: '600' }}>{row.label.slice(0, 1).toUpperCase()}</Text></View> : null
       : Icon ? <Icon size={22} color={ink.text} /> : null}
     <View style={{ flex: 1, gap: 2 }}>
       <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
@@ -53,7 +59,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     return rows.length ? <View key={group.id ?? 'screen'}>
-      {group.label ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
+      {group.label ? <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
       {rows.map(row => button(row))}
     </View> : null
   })}{optional.length ? <View key="add-detail">

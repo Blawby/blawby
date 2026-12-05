@@ -4,6 +4,7 @@ import { accountScreenView, type AccountScreenView } from '~/shared/account-scre
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { readAccountScreen, readLoginMethods } from '~/server/utils/account-screen'
+import { readAccountAgreementSign } from '~/server/utils/account-booking-screen'
 import { getAuthSession } from '~/server/utils/auth'
 import { isValidTimezone } from '~/utils/timezone'
 
@@ -28,6 +29,7 @@ export default defineHandler(async event => {
   }
   const session = await getAuthSession(event, env, { authoritative: true })
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } })
+  if (typeof view === 'string' && view.startsWith('booking-sign:')) return jsonResponse(await readAccountAgreementSign(event, session.user, view.slice('booking-sign:'.length)), { headers: privateHeaders })
   if (view !== 'account-devices' && view !== 'account-login') {
     throw new HTTPError({ statusCode: 404, message: 'Account screen not found', data: { code: 'ACCOUNT_SCREEN_NOT_FOUND' } })
   }

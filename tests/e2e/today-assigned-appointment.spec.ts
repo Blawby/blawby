@@ -208,7 +208,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(detail.getByText('Awaiting review', { exact: true })).toBeVisible()
     await expect(detail.getByRole('heading', { name: product.name, level: 2, exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: '1 client', exact: true })).toBeVisible()
-    await expect(detail.locator('[data-slot="fallback"]').filter({ hasText: /^M$/u })).toBeVisible()
+    await expect(detail.getByText('M', { exact: true })).toBeVisible()
     await expect(detail.getByRole('heading', { name: 'Who’s coming', exact: true })).toBeVisible()
     await expect(detail.getByRole('heading', { name: 'Hosted by Assigned attorney', exact: true })).toBeVisible()
     await expect(detail.getByRole('link', { name: 'Hosted by Assigned attorney', exact: true })).toHaveCount(0)

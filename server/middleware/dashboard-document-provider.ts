@@ -14,7 +14,7 @@ import { dashboardProductId, rendersProductArrival, rendersProductCreation, rend
 import { defineHandler, HTTPError } from 'nitro'
 import { setHeader } from 'nitro/h3'
 import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
-import { dashboardBookingCalendar, readCalendarPlacePresence, readDashboardBookingDocument } from '~/server/utils/dashboard-bookings'
+import { dashboardBookingCalendar, readCalendarPlacePresence } from '~/server/utils/dashboard-bookings'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
@@ -191,9 +191,5 @@ export default defineHandler(event => {
       return finalizeRequestMetrics(event, 'dashboard-catalog-ssr', await readDashboardCatalogDocument(event, orgSlug, query))
     }),
     today: (orgSlug: string) => readDashboardTodayDocument(event, orgSlug),
-    booking: (orgSlug: string, bookingId: string) => oncePerRequest(event, `dashboard-reservation:${orgSlug}:${bookingId}`, async () => {
-      setHeader(event, 'cache-control', 'private, no-store')
-      return finalizeRequestMetrics(event, 'dashboard-reservation-ssr', await readDashboardBookingDocument(event, { orgSlug, bookingId }))
-    }),
   }
 })

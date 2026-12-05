@@ -1860,6 +1860,8 @@
   "cms.loading_location_f251d6": "กำลังโหลดสถานที่…",
   "cms.loading_locations": "กำลังโหลดสาขา",
   "cms.loading_map": "กำลังโหลดแผนที่",
+  "cms.new_stay": "การเข้าพักใหม่",
+  "cms.create_stay": "สร้างการเข้าพัก",
   "cms.free_price": "ฟรี",
   "cms.business_plan_name": "ธุรกิจ",
   "cms.service_requirements": "ข้อกำหนด",

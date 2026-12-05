@@ -5239,6 +5239,8 @@ export default {
     "removed_signer": "Removed signer",
     "open_times_could_not_be_loaded": "Open times could not be loaded",
     "payment_not_found_on_this_booking": "Payment not found on this booking",
+    "new_stay": "New stay",
+    "create_stay": "Create stay",
     "choose_one_value_1": "Choose one {value_1}.",
     "choose_a_valid_value_1": "Choose a valid {value_1}.",
     "homes_could_not_be_loaded_81784c": "Homes could not be loaded.",

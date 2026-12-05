@@ -36,9 +36,26 @@ export async function api(path: string, method = 'GET', body?: Record<string, un
 
 const devices = new Set<() => void>()
 
+interface Registration { token: string; session_id: string }
+
+async function sessionId() {
+  const { data, error } = await authClient.getSession()
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error('Sign in to manage notifications')
+  return data.session.id
+}
+
+/** This device's server registration, only while it belongs to the session that made it. */
+async function registration(): Promise<Registration | null> {
+  const stored = await SecureStore.getItemAsync(registeredKey)
+  if (!stored) return null
+  const value = JSON.parse(stored) as Registration
+  return value.session_id === await sessionId() ? value : null
+}
+
 async function snapshot(): Promise<DeviceSnapshot> {
   const [permission, dismissed, registered] = await Promise.all([
-    Notifications.getPermissionsAsync(), SecureStore.getItemAsync(dismissedKey), SecureStore.getItemAsync(registeredKey),
+    Notifications.getPermissionsAsync(), SecureStore.getItemAsync(dismissedKey), registration(),
   ])
   const status = permission.granted ? (registered ? 'on' : 'off') : permission.canAskAgain ? 'off' : 'permission_denied'
   return { status, dismissed: dismissed === 'true', registered: registered !== null }
@@ -50,13 +67,13 @@ async function register() {
   const token = await Notifications.getDevicePushTokenAsync()
   if (token.type !== 'ios') throw new Error(`${Platform.OS} notifications register through Firebase in the Android push step of #2296`)
   await api('/api/dashboard/devices', 'POST', { token: token.data, environment: __DEV__ ? 'sandbox' : 'production' })
-  await SecureStore.setItemAsync(registeredKey, token.data)
+  await SecureStore.setItemAsync(registeredKey, JSON.stringify({ token: token.data, session_id: await sessionId() } satisfies Registration))
 }
 
 async function unregister() {
-  const token = await SecureStore.getItemAsync(registeredKey)
-  if (!token) return
-  await api('/api/dashboard/devices', 'DELETE', { token })
+  const registered = await registration()
+  if (!registered) return
+  await api('/api/dashboard/devices', 'DELETE', { token: registered.token })
   await SecureStore.deleteItemAsync(registeredKey)
 }
 
@@ -99,6 +116,11 @@ export function createHost(router: Router): DashboardHost {
       const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
       return () => subscription.remove()
     },
-    subscribeDevice(fn) { devices.add(fn); return () => { devices.delete(fn) } },
+    subscribeDevice(fn) {
+      devices.add(fn)
+      // Permission can change in Settings while the app is in the background.
+      const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
+      return () => { devices.delete(fn); subscription.remove() }
+    },
   }
 }

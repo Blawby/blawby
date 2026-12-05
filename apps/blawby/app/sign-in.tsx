@@ -19,9 +19,11 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  useEffect(() => {
+  function load() {
+    setError('')
     api('/api/public/sign-in').then(value => setScreen(value as SignInScreen), (reason: Error) => setError(reason.message))
-  }, [])
+  }
+  useEffect(load, [])
 
   async function run(operation: () => Promise<{ error?: { message?: string } | null } | undefined>) {
     setBusy(true)
@@ -41,7 +43,7 @@ export default function SignIn() {
     return authClient.signIn.social({ provider: 'apple', idToken: { token: credential.identityToken } })
   }
 
-  if (!screen) return <SafeAreaView style={styles.page}>{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ActivityIndicator />}</SafeAreaView>
+  if (!screen) return <SafeAreaView style={styles.page}>{error ? <Pressable accessibilityRole="button" onPress={load}><Text accessibilityRole="alert" style={styles.error}>{error}</Text></Pressable> : <ActivityIndicator />}</SafeAreaView>
   const theme = screen.presentation[dark ? 'dark' : 'light']
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
   const accent = { backgroundColor: theme.accent, borderRadius: screen.presentation.corner_radius }

@@ -36,7 +36,7 @@ import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
 import { dashboardOrganizationFrom, getDashboardSession, dashboardLocationQuery, prepareOrganizationLocations, readDashboardMembership } from '~/server/utils/dashboard-context'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
-import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole, roleAllows } from '~/server/utils/member-access'
+import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
@@ -69,7 +69,6 @@ import { isValidCalendarDate } from '~/utils/timezone'
 import { parseDate } from '@internationalized/date'
 import { prepareBookingValueReport } from '~/server/domain/payments/earnings'
 import { prepareDashboardMenu } from '~/server/utils/dashboard-menu'
-import { prepareInsightsOverview, prepareStoredInsightsPage, insightsReader } from '~/server/domain/insights'
 import { prepareDashboardEarningsDocument } from '~/server/utils/dashboard-earnings'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
@@ -474,13 +473,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     })
     : null
   const menu = panel === '/menu' ? prepareDashboardMenu(false, applicationLocale(event)) : null
-  const insightsOverview = panel === '/insights' ? prepareInsightsOverview(db, '7') : null
-  const insightsPage = /^\/insights\/([^/]+)\/([^/]+)$/.exec(panel)
-  const insightsResource = insightsPage ? `/api/dashboard/insights/${insightsPage[1]}/${insightsPage[2]}` : null
-  const insightsDetail = insightsPage && insightsPage[1] !== 'marketing' ? prepareStoredInsightsPage(db, `${insightsPage[1]}/${insightsPage[2]}`, {
-    kind: typeof query.kind === 'string' ? query.kind : undefined, location_id: typeof query.location_id === 'string' ? query.location_id : undefined,
-    start_date: typeof query.start_date === 'string' ? query.start_date : undefined, end_date: typeof query.end_date === 'string' ? query.end_date : undefined,
-  }) : null
   const bookingValueYear = Number(query.year ?? new Date().getUTCFullYear())
   const bookingValue = panel === '/earnings/booking-value' ? prepareBookingValueReport({sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({payments: ['read']}))} THEN ${BATCH_VIEWER.organization} END`}, bookingValueYear) : null
   const earningsMonths = new Set([new Date().toISOString().slice(0, 7)])
@@ -501,8 +493,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(calendar ? [calendar, withViewer(membership, calendarAirbnbSetupQuery()), ...agenda?.queries ?? []] : []),
     ...(earnings?.queries ?? []),
     ...(menu?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(insightsOverview?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(insightsDetail?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(bookingValue?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(website?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -573,8 +563,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         help_url: helpUrl, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy),
       }) }
     }
-    if (insightsOverview) event.context.dashboardInsightsOverview = { slug, days: '7', value: insightsOverview.read(await insightsReader(organization, userId, applicationLocale(event)), await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), panelRows) }
-    if (insightsDetail) event.context.dashboardInsightsDetail = { slug, resource: insightsResource, value: insightsDetail.read(await insightsReader(organization, userId, applicationLocale(event)), panelRows) }
     if (bookingValue) event.context.dashboardBookingValue = { slug, year: bookingValueYear, value: bookingValue.read(panelRows.slice(earnings?.queries.length ?? 0), organization.id, organization.vertical) }
     const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
     if (websiteDocument) {

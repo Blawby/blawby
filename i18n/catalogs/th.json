@@ -6059,5 +6059,14 @@
   "cms.setup_website": "{name}: ยังตั้งค่าเว็บไซต์ไม่เสร็จ",
   "cms.setup_no_menu": "{name}: ไม่มีเมนูที่เผยแพร่",
   "cms.setup_unpriced_dishes": "{name}: เมนูที่เผยแพร่ {count} รายการไม่มีราคา | {name}: เมนูที่เผยแพร่ {count} รายการไม่มีราคา",
-  "cms.setup_no_payments": "{name}: ยังไม่ได้เปิดใช้การชำระเงิน"
+  "cms.setup_no_payments": "{name}: ยังไม่ได้เปิดใช้การชำระเงิน",
+  "cms.insights_orders": "คำสั่งซื้อ",
+  "cms.insights_customers": "ลูกค้า",
+  "cms.insights_captured": "รับชำระแล้ว",
+  "cms.insights_net_collected": "ยอดรับสุทธิ",
+  "cms.insights_source_and_campaign": "แหล่งที่มาและแคมเปญ",
+  "cms.insights_unattributed": "ไม่ระบุแหล่งที่มา",
+  "cms.insights_currency": "สกุลเงิน",
+  "cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout": "คำสั่งซื้อตามวันที่ชำระเงิน ยอดรับสุทธิคือยอดรับชำระหักการคืนเงิน ไม่ใช่กำไรหรือยอดโอนออก",
+  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "คำสั่งซื้อคือการซื้อ ไม่ใช่การจอง การคลิกเพื่อสั่งซื้อไม่ใช่การซื้อที่ชำระเงินแล้ว"
 }

@@ -123,8 +123,11 @@ export function Layout(props: Props) {
     // On web a link is a real anchor, so open-in-new-tab and middle-click work; a plain click still navigates through the host.
     const target = link ? new URL(action.to, props.origin) : undefined
     const anchor = Platform.OS === 'web' && target ? { href: target.origin === props.origin ? target.pathname + target.search : target.href } : undefined
-    return <Pressable {...aria} {...anchor} role={node.role ?? (link ? 'link' : 'button')} disabled={busy}
-      style={layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
+    // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both.
+    const nested = link && node.role === 'listitem'
+    const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+      style={nested ? { flexDirection: layout[1].flexDirection } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
+    return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
   return <View {...aria} style={layout}>{children}</View>

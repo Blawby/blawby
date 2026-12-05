@@ -29,7 +29,7 @@ const youtubeVideo = {
 export const ANALYTICS_TOOLS: McpToolDefinition[] = [
   organizationTool({
     name: 'get_organization_analytics',
-    description: `Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: ${INSIGHTS_PAGES.filter(page => (INSIGHTS_STORED_PAGE_IDS as readonly string[]).includes(page.id)).map(page => `${page.id} (${page.kinds ? page.kinds.join(', ') : 'every business'})`).join('; ')}. Booking conversion includes website clicks to book, call or order.`,
+    description: `Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: ${INSIGHTS_PAGES.filter(page => (INSIGHTS_STORED_PAGE_IDS as readonly string[]).includes(page.id)).map(page => `${page.id} (${'orders' in page ? 'orders, once the business has taken one' : page.kinds ? page.kinds.join(', ') : 'every business'})`).join('; ')}. Booking conversion includes website clicks to book, call or order. The orders page counts paid orders by the day they were paid, with captured, refunded and net collected (captured minus refunds) per currency and by source and campaign; a click to order is not a paid purchase.`,
     domain: 'analytics',
     minimumRole: 'admin',
     required: ['page'],
@@ -37,6 +37,7 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
       page: { type: 'string', enum: INSIGHTS_STORED_PAGE_IDS, description: 'The page, as section/page.' },
       kind: { type: 'string', enum: ['all', ...INSIGHTS_KINDS], description: 'What is booked: stay, experience, service (consultations) or table, one the page reads and the business books. Default all. Not read by page views, top pages and sources.' },
       location_id: { type: 'string', description: 'One location. Read by rating, Bookings & rates, lead time and returning pages only.' },
+      currency: { type: 'string', description: 'Three-letter currency code. Read by the orders page only, which never combines currencies; defaults to the business currency, or the one currency the range holds when the business has none in it.' },
       start_date: { type: 'string', description: 'Inclusive local start date in YYYY-MM-DD format. Defaults to 29 days before end_date.' },
       end_date: { type: 'string', description: 'Inclusive local end date in YYYY-MM-DD format. Defaults to today.' },
     },
@@ -357,6 +358,7 @@ export async function handleAnalyticsTools(ctx: McpExecutorContext): Promise<unk
   }, String(ctx.args.page ?? ''), {
     kind: optionalString(ctx.args, 'kind') ?? undefined,
     location_id: optionalString(ctx.args, 'location_id') ?? undefined,
+    currency: optionalString(ctx.args, 'currency') ?? undefined,
     start_date: optionalString(ctx.args, 'start_date') ?? undefined,
     end_date: optionalString(ctx.args, 'end_date') ?? undefined,
   }, ctx.organization.env)

@@ -10,6 +10,7 @@ import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
 import ReservationItinerary, { type ReservationItineraryDetails } from '~/components/dashboard/ReservationItinerary.vue'
 import { authClient } from '~/lib/auth-client'
+import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { MEMBER_BUSY_SCOPES } from '~/shared/member-scheduling'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { useSuggestedReplies } from '~/lib/components/workspace/messages/guest-messaging-client'
@@ -30,6 +31,7 @@ const session = authClient.useSession()
 const push = usePushSubscription(() => session.value.data?.session)
 const invalidations = useDashboardInvalidations()
 const appearance = usePlatformTheme()
+const { trackOrganizationCreated } = useAnalytics()
 const { value: colorMode } = appearance
 const { logOut, reauthenticate, scopeModel } = useDashboardMenu()
 const pwa = usePwaInstall()
@@ -45,6 +47,7 @@ const host: DashboardHost = {
   get selectCalendarMode() { return props.selectCalendarMode },
   loaded: document => emit('loaded', document),
   closed: () => emit('closed'),
+  organizationCreated: trackOrganizationCreated,
   printItinerary: details => {
     itinerary.value = { title: details.title, organizationName: details.organization_name, address: details.address, photoUrl: details.photo_url, hostName: details.host_name, partySize: details.party_size,
       confirmationCode: details.confirmation_code, paid: details.paid, houseManual: details.house_manual, houseRules: details.house_rules,
@@ -104,6 +107,11 @@ const host: DashboardHost = {
       if (!peer) throw new Error('Could not find this workspace.')
       if (peer.onSelect) await peer.onSelect()
       else await navigateTo(to)
+    }),
+    enterOrganization: (organizationId, target) => app.runWithContext(async () => {
+      await authClient.organization.setActive({ organizationId }, { throw: true })
+      await session.value.refetch()
+      await navigateTo(buildPostLoginUrl(target), { external: true })
     }),
     refreshSession: async () => {
       await session.value.refetch()
@@ -206,10 +214,15 @@ const host: DashboardHost = {
     const stop = watch(invalidations.event, event => { if (event && event.type !== 'access.changed' && businessChanged(event)) fn() })
     const stopReconnect = watch(invalidations.reconnectEpoch, epoch => { if (epoch > 0) fn() })
     const stopSignal = watch(() => props.refreshKey, fn)
-    const resume = () => { if (document.visibilityState === 'visible') fn() }
+    // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
+    let away = document.visibilityState === 'hidden'
+    const leave = () => { away = true }
+    const resume = () => { if (away && document.visibilityState === 'visible') { away = false; fn() } }
+    const visibility = () => { if (document.visibilityState === 'hidden') leave(); else resume() }
+    window.addEventListener('blur', leave)
     window.addEventListener('focus', resume)
-    document.addEventListener('visibilitychange', resume)
-    return () => { stop(); stopReconnect(); stopSignal(); window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume) }
+    document.addEventListener('visibilitychange', visibility)
+    return () => { stop(); stopReconnect(); stopSignal(); window.removeEventListener('blur', leave); window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', visibility) }
   },
 }
 onMounted(() => {

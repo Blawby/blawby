@@ -46,7 +46,11 @@ export interface DashboardHost {
     /** Better Auth Stripe's subscription calls for this business: change plan (Stripe checkout), keep a cancelled plan, open Stripe's billing portal. */
     startCheckout(plan: string, service?: 'managed-ads' | 'strategy'): Promise<void>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void>
     /** Make another workspace the one the reader works in, then open `to`. */
-    switchWorkspace(organizationId: string | null, to: string): Promise<void> }
+    switchWorkspace(organizationId: string | null, to: string): Promise<void>
+    /** Better Auth makes `organizationId` the active organization, then the post-login route opens it. */
+    enterOrganization(organizationId: string, target: { plan?: string; redirect?: string }): Promise<void> }
+  /** An organization a form created, reported to the host's analytics. */
+  organizationCreated?(organizationId: string): void
   /** The device clipboard, for copying a link. */
   clipboard?: { write(text: string): Promise<void> }
   /** Installing the web app, offered only while the browser can. */

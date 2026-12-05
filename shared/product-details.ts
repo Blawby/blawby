@@ -1,11 +1,10 @@
 import { useMemoize } from '@vueuse/core'
-import { platformText } from '~/shared/platform-locales'
+import { platformText } from './platform-locales.ts'
+import { PRODUCT_KINDS } from './product-kinds.ts'
 import { PRODUCT_LIMITS } from './product-limits.ts'
 import { staySafetyDetailFields, staySafetyFields, STAY_SAFETY_DETAIL_KEYS } from './stay-safety.ts'
 import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 
-/** Named product facts shared by validation, CMS, MCP, localization and templates. */
-export const PRODUCT_KINDS = ['dish', 'experience', 'service', 'stay', 'table', 'item'] as const
 
 export function editableProductKinds(kind?: ProductKind) {
   return PRODUCT_KINDS.filter(value => kind === undefined || (value === 'stay') === (kind === 'stay'))

@@ -1,4 +1,5 @@
-import { PRODUCT_KINDS, type ProductKind } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import type { ProductKind } from '~/shared/product-details'
 import type { FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import type { Collection, Product, PublicMenuProduct } from '~/server/types/products'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'

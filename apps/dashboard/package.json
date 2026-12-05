@@ -18,11 +18,13 @@
   "dependencies": {
     "@expo-google-fonts/jost": "^0.4.0",
     "@expo-google-fonts/poppins": "^0.4.0",
+    "@internationalized/date": "^3.12.4",
     "@react-native-picker/picker": "2.11.4",
     "expo": "58.0.22",
     "expo-brownfield": "58.0.18",
     "expo-font": "~58.0.11",
     "expo-modules-core": "~58.0.29",
+    "libphonenumber-js": "^1.13.15",
     "lucide-react": "^0.577.0",
     "lucide-react-native": "^0.577.0",
     "react": "19.3.0",

@@ -80,8 +80,6 @@ const ACCOUNT_SCREEN_ROUTES: Readonly<Record<string, AccountScreenView>> = {
   ...Object.fromEntries(NOTIFICATION_CATEGORIES.map(category => [`${ACCOUNT_NOTIFICATIONS_PATH}/${category}`, `notification:${category}` as const])),
 }
 export const ACCOUNT_SCREEN_PATHS = Object.keys(ACCOUNT_SCREEN_ROUTES)
-export const ACCOUNT_SETTINGS_SCREEN_KEY = 'account-settings-screen'
-export const ACCOUNT_NOTIFICATIONS_SCREEN_KEY = 'account-notifications-screen'
 export function accountScreenView(path: string): AccountScreenView | undefined {
   if (Object.hasOwn(ACCOUNT_SCREEN_ROUTES, path)) return ACCOUNT_SCREEN_ROUTES[path]
   const availability = ACCOUNT_AVAILABILITY_WORKSPACE_PATH.exec(path)

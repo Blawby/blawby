@@ -1274,6 +1274,7 @@ __metadata:
   dependencies:
     "@expo-google-fonts/jost": "npm:^0.4.0"
     "@expo-google-fonts/poppins": "npm:^0.4.0"
+    "@internationalized/date": "npm:^3.12.4"
     "@react-native-picker/picker": "npm:2.11.4"
     "@types/react": "npm:^19.2.0"
     "@types/react-dom": "npm:^19.2.0"
@@ -1281,6 +1282,7 @@ __metadata:
     expo-brownfield: "npm:58.0.18"
     expo-font: "npm:~58.0.11"
     expo-modules-core: "npm:~58.0.29"
+    libphonenumber-js: "npm:^1.13.15"
     lucide-react: "npm:^0.577.0"
     lucide-react-native: "npm:^0.577.0"
     react: "npm:19.3.0"

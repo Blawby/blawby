@@ -1,3 +1,4 @@
+import { oauthErrorMessage } from '~/shared/oauth-error'
 import { authClient } from '~/lib/auth-client'
 
 /** Connect through provider OAuth; the callback names only the account it linked. */

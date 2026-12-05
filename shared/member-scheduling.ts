@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { isRecord } from '~/utils/api-clients'
 
 export interface WorkingHours { weekday: number; start: string; end: string }
 export interface SchedulingInterval { start: string; end: string }
@@ -21,9 +20,10 @@ export const memberSchedulingResponseSchema = z.object({
 })
 export type MemberSchedulingResponse = z.infer<typeof memberSchedulingResponseSchema>
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 export interface PublicProvider { name: string; photo_url: string | null; bio: string | null }
 export function isPublicProvider(value: unknown): value is PublicProvider {
-  return isRecord(value) && typeof value.name === 'string' && Boolean(value.name.trim())
+  return isObject(value) && typeof value.name === 'string' && Boolean(value.name.trim())
     && (value.photo_url === null || typeof value.photo_url === 'string') && (value.bio === null || typeof value.bio === 'string')
 }
 export const MEMBER_BUSY_SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.freebusy'] as const

@@ -376,8 +376,8 @@ test.describe('dashboard pane hierarchy', () => {
     expect(category.fields.map(field => field.key)).toEqual(['email', 'whatsapp', 'push'])
 
     await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
-    await page.locator(`a[href="${notifications.to}"]`).click()
-    await page.locator(`a[href="${security.to}"]`).click()
+    await page.getByTestId(`catalog-${notifications.id}`).click()
+    await page.getByTestId(`catalog-${security.id}`).click()
     const leaf = page.locator('[id="dashboard-panel-account-notification-category"]')
     await expect(leaf.getByRole('heading', { name: category.title })).toBeVisible()
     for (const field of category.fields) {

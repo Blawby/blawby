@@ -18,6 +18,7 @@
 </template>
 
 <script setup lang="ts">
+import { oauthErrorMessage } from '~/shared/oauth-error'
 const { t } = useI18n()
 
 definePageMeta({ layout: 'access', auth: false })

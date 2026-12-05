@@ -1,5 +1,5 @@
 import { useMemoize } from '@vueuse/core'
-import { platformText } from '~/shared/platform-locales'
+import { platformText } from './platform-locales.ts'
 import { STAY_ALARM_AMENITIES, stayAlarmDetails, STAY_ALARM_DETAIL_KEYS, stayAmenities, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 
 /** Public disclosures authored by a host. Unanswered choices are not a No. */

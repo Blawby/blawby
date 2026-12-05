@@ -1,6 +1,6 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { chatgptFileInput, paginationInputSchema, pageInfoObject, organizationTool, type McpToolDefinition } from './shared'
-import { PRODUCT_KINDS } from '~/shared/product-details'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { HTTPError } from 'nitro'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import { assertResourceAccess, assertProductAccess, assertAssignedBookingAccess, assertRoleAllows, assignedMemberSql, roleAllows, memberAccessPrincipal } from '~/server/utils/member-access'

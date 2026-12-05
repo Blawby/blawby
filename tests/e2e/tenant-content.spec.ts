@@ -412,6 +412,9 @@ for (const collection of ['blog', 'docs'] as const) {
       await keywords.fill('')
       await page.getByRole('button', { name: 'Save', exact: true }).click()
       await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBeNull()
+      expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
+      await waitForNuxtHydration(page)
+      await expect(keywords).toHaveValue('')
     } finally {
       if (id) {
         const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${id}`)

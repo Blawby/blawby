@@ -1,5 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
 import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
@@ -168,8 +169,10 @@ export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' 
   ] : []
 
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
-    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'publish', label: t('publish') }],
-    rows: [...blocks.flatMap((_, index) => blockRows(index)), ...addRows, ...publishRows],
+    groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: t('publish') }],
+    rows: [...blocks.flatMap((_, index) => blockRows(index)), ...addRows,
+      { id: 'categories', group: 'tools', label: t('categories'), icon: 'i-lucide-folder', external_url: new URL(`${base}/categories?${new URLSearchParams({ collection })}`, platformOrigin(env)).href },
+      ...publishRows],
     save_label: post ? t('save') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }

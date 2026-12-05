@@ -26,7 +26,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const opens = Boolean(to && !row.action || !editing && row.external_url)
   const shown = editing ? row.remove?.label : value ?? row.value ?? row.summary
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
-  const nav = to && !(row.action && !editing) ? link(to, pressed) : { role: 'button' as const, onPress: pressed }
+  const href = to ?? (!editing ? row.external_url : undefined)
+  const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
   return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy} aria-selected={active}
     disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}

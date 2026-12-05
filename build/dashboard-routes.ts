@@ -18,8 +18,7 @@ export interface DashboardScreen {
   screen?: string
   take?: readonly string[]
   with?: Readonly<Record<string, string>>
-  component?: 'booking' | 'member-section' | 'member-leaf' | 'member-time-off' | 'layout' | 'agreement-sign' | 'members' | 'member' | 'invite'
-  section?: 'hours' | 'profile'
+  component?: 'booking' | 'layout' | 'agreement-sign' | 'invite'
   index?: true
   /** Stripe sends the owner back with the outcome in the address: it is read once, tracked, and the address cleaned. */
   checkoutReturn?: true
@@ -45,7 +44,7 @@ const content = (path: string, id: string, leaf: string, extra: Partial<Dashboar
 const location = (path: string, id: string, leaf: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path: `locations/${path}`, id, view: 'locations', leaf, take: ['location_slug'], ...extra })
 const account = (path: string, id: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path, id, scope: 'account', ...extra })
 const booking = (path: string, id: string, leaf: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path: `bookings/:booking_type/:record_id/${path}`, id, component: 'booking', leaf, ...extra })
-const member = (path: string, extra: Partial<DashboardScreen>): DashboardScreen => ({ path: `team/:member_id/${path}`, id: `team-member-${path.replace(/\W+/g, '-')}`, ...extra })
+const member = (path: string, section: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path: `team/:member_id/${path}`, id: `team-member-${path.replace(/\W+/g, '-')}`, view: 'team', leaf: 'member', with: { section }, take: ['member_id', ...path.includes(':concern') ? ['concern'] : []], ...extra })
 
 export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'billing', id: 'organization-billing', view: 'billing', leaf: 'index', take: ['?success', '?plan', '?canceled', '?checkout'], index: true, name: 'cms.plan_and_billing', title: 'cms.plan_and_billing_blawby', checkoutReturn: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
@@ -116,14 +115,16 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'shipping/pickup', id: 'shipping-pickup', view: 'shipping', leaf: 'pickup', title: 'cms.local_pickup_blawby' },
   { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'], title: 'cms.shipping_zone_blawby' },
 
-  { path: 'team', id: 'organization-members', component: 'members', title: 'cms.team_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, title: 'cms.team_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'team/invite', id: 'team-invite', component: 'invite', endpoint: '/api/dashboard/members/invitations', take: ['org=org_slug'] },
-  { path: 'team/:member_id', id: 'team-member', component: 'member', blank: true },
-  member('hours', { component: 'member-section', section: 'hours', blank: true }),
-  member('hours/:concern', { component: 'member-leaf' }),
-  member('profile', { component: 'member-section', section: 'profile', blank: true }),
-  member('profile/:concern', { component: 'member-leaf' }),
-  member('time-off', { component: 'member-time-off' }),
+  { path: 'team/invitations/:invitation_id', id: 'team-invitation', view: 'team', leaf: 'invitation', take: ['invitation_id'] },
+  { path: 'team/:member_id', id: 'team-member', view: 'team', leaf: 'member', take: ['member_id'], index: true, blank: true },
+  { path: 'team/:member_id/role', id: 'team-member-role', view: 'team', leaf: 'role', take: ['member_id'] },
+  member('hours', 'hours', { index: true, blank: true }),
+  member('hours/:concern', 'hours'),
+  member('profile', 'profile', { index: true, blank: true }),
+  member('profile/:concern', 'profile'),
+  member('time-off', 'time-off'),
 
   website('booking', 'organization-website-booking'),
   website('brand', 'organization-brand', { index: true, blank: true }),

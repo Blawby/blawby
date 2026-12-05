@@ -39,16 +39,17 @@ import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 
-function accountAvailabilityScreen(
+export function accountAvailabilityScreen(
   path: string, context: NonNullable<CatalogScreenDocument['availability_context']>,
   organization: { slug: string; name: string; canManageBilling: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
+  reference: (path: string, calendarReturn?: string) => CatalogRow['document'] = accountScreenReference,
 ): CatalogScreenDocument {
   type ScheduleControl = NonNullable<CatalogScreenDocument['schedule_control']>
   const schedule = context.scheduling
   const document: CatalogScreenDocument = { title: platformText(locale, 'cms_metadata.account.profile_availability'), presentation: dashboardPresentation, availability_context: context, fields: [], rows: [] }
   const destination = (suffix: string) => path + suffix + (calendarReturn ? '?' + new URLSearchParams({ calendar_return: calendarReturn }) : '')
   const row = (id: string, label: string, to: string, summary?: string, icon?: string, symbol?: string, group?: string): CatalogRow => ({
-    id, label, summary, icon, symbol, group, to: destination(to), document: accountScreenReference(path + to, calendarReturn),
+    id, label, summary, icon, symbol, group, to: destination(to), document: reference(path + to, calendarReturn),
   })
   const profileLabels = { name: 'Name', photo: 'Photo', bio: 'About you', published: 'Publish profile' } as const
   const week = [1, 2, 3, 4, 5, 6, 0].map(weekday => {

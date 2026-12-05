@@ -1,30 +1,24 @@
 <template>
   <BookingScreen v-if="screen.component === 'booking'" :id="screen.id" :leaf="leaf" :index="screen.index" />
-  <MemberAvailabilitySection v-else-if="screen.component === 'member-section'" :section="screen.section!" />
-  <MemberAvailabilityLeaf v-else-if="screen.component === 'member-leaf'" :concern="String(route.params.concern)" />
-  <MemberTimeOffLeaf v-else-if="screen.component === 'member-time-off'" />
-  <DashboardIndexPanel v-else-if="screen.component === 'members'" :id="screen.id" :title="t('cms.team')"><OrganizationMembersList /></DashboardIndexPanel>
-  <MemberAvailabilityIndex v-else-if="screen.component === 'member'" :key="`${organizationId}:${route.params.member_id}`" :organization-id="organizationId" :member-id="String(route.params.member_id)" admin />
   <ClientOnly v-else-if="screen.component === 'invite'"><ExpoDashboardHost screen="form" :document-path="endpoint!" /></ClientOnly>
   <DashboardLayoutPage v-else-if="screen.component === 'layout'" :id="screen.id" :reference="{ kind: 'layout', endpoint: screen.endpoint! }" />
-  <AgreementPanel v-else-if="screen.component === 'agreement-sign'" :id="screen.id" screen="agreement_sign" :document-path="signing" :back="route.path.replace(/\/agreement\/sign$/, '')" />
+  <DashboardIndexPanel v-else-if="screen.component === 'agreement-sign'" :id="screen.id" :title="t('cms.agreement')" fill>
+    <template #leading><DashboardNavbarLeading :to="route.path.replace(/\/agreement\/sign$/, '')" /></template>
+    <ClientOnly>
+      <ExpoDashboardHost screen="agreement_sign" :document-path="signing" class="min-h-0 flex-1" />
+      <template #fallback><DashboardContentLoading :label="t('cms.agreement')" /></template>
+    </ClientOnly>
+  </DashboardIndexPanel>
   <CatalogScreenPage v-else :id="named(screen.id)" :index="screen.index" :column="screen.column" :name="name" :endpoint="endpoint" :org-slug="orgSlug" />
 </template>
 
 <script setup lang="ts">
 import { matchedRouteKey } from 'vue-router'
-import OrganizationMembersList from '~/components/dashboard/OrganizationMembersList.vue'
-import { organizationMembersKey } from '~/utils/organization-members'
 import type { DashboardScreen } from '~/build/dashboard-routes'
-import AgreementPanel from '~/components/dashboard/AgreementPanel.vue'
 import BookingScreen from '~/components/dashboard/BookingScreen.vue'
 import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 import DashboardLayoutPage from '~/components/dashboard/DashboardLayoutPage.vue'
 import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.vue'
-import MemberAvailabilityIndex from '~/components/dashboard/MemberAvailabilityIndex.vue'
-import MemberAvailabilityLeaf from '~/components/dashboard/MemberAvailabilityLeaf.vue'
-import MemberAvailabilitySection from '~/components/dashboard/MemberAvailabilitySection.vue'
-import MemberTimeOffLeaf from '~/components/dashboard/MemberTimeOffLeaf.vue'
 
 // One page for every dashboard screen that is only a document: the route record names its panel and its document.
 const route = useRoute()
@@ -46,8 +40,6 @@ const textQueries = () => Object.fromEntries(Object.entries(route.query).filter(
 const arrival = textQueries()
 // A checkout return is read as it arrived: cleaning the address must not read the document again without the outcome.
 const queries = computed(() => screen.checkoutReturn ? arrival : textQueries())
-const organizationId = screen.component === 'member' ? useDashboardOrganizationId() : ''
-const app = useNuxtApp()
 const router = useRouter()
 if (screen.checkoutReturn) {
   const analytics = useAnalytics()
@@ -58,8 +50,9 @@ if (screen.checkoutReturn) {
     if (outcome.some(key => key in arrival)) await router.replace({ query: Object.fromEntries(Object.entries(route.query).filter(([key]) => !outcome.includes(key))) })
   })
 }
-// The roster beside the invitation was read before it; read it again once the form closes.
-if (screen.component === 'invite') onBeforeUnmount(() => { void app.runWithContext(() => refreshNuxtData(organizationMembersKey(String(route.params.org_slug)))) })
+// The team beside the invitation was read before it; every catalog screen reads again once the form closes.
+const revision = useState('catalog-screen-revision', () => 0)
+if (screen.component === 'invite') onBeforeUnmount(() => { revision.value++ })
 const endpoint = computed(() => {
   const taken = Object.fromEntries((screen.take ?? []).flatMap((key): Array<[string, string]> => {
     if (key === '?*') return Object.entries(queries.value)

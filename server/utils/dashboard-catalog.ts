@@ -2,6 +2,7 @@ import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, readBillingScreen } from '~/server/utils/billing-screen'
 import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-screen'
+import { readOrganizationTeamScreen, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { readShippingScreen, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { readLocationsScreen } from '~/server/utils/locations-screen'
 import { readContentScreen } from '~/server/utils/content-screens'
@@ -164,6 +165,11 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     const offset = Number(query.offset ?? 0)
     if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })
     return { document: await readPlatformAccountsScreen(event, slug, offset, typeof query.user === 'string' ? query.user : null) }
+  }
+  if (query.view === 'team') {
+    const leaf = TEAM_LEAVES.find(entry => entry === query.leaf)
+    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    return { document: await readOrganizationTeamScreen(event, slug, leaf) }
   }
   if (query.view === 'team-conversation') return { document: await readTeamConversationScreen(event, slug) }
   if (query.view === 'platform-reports') return { document: await readPlatformReportsScreen(event, slug, typeof query.status === 'string' ? query.status : 'open') }

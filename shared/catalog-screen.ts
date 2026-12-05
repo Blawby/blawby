@@ -533,6 +533,11 @@ export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-met
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'payments', leaf })
 }
 
+export type TeamLeaf = 'index' | 'member' | 'role' | 'invitation'
+export function teamScreenEndpoint(slug: string, leaf: TeamLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'team', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
 export type EarningsLeaf = 'index' | 'performance' | 'booking-value' | 'payouts' | 'payout' | 'refunds' | 'refund-approval' | 'transactions'
 export function earningsScreenEndpoint(slug: string, leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'earnings', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })

@@ -2,7 +2,7 @@
   <!-- A catalog screen whose document could not be read says so under the name its page gives it, and reads again on request. -->
   <DashboardEmptyState v-if="error && screen === 'catalog'" :failure="error" :title="$t('cms.value_1_could_not_be_loaded', { value_1: name ?? '' })" :description="getErrorMessage(error, $t('cms.could_not_load_connections'))"
     :actions="[{ label: $t('cms.try_again'), color: 'neutral', variant: 'soft', onClick: () => refresh() }]" />
-  <div v-else ref="surface" v-initial-markup="markup" inert class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />
+  <div v-else ref="surface" v-initial-markup="markup" data-expo-surface inert class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />
   <ClientOnly v-if="!error">
     <ExpoDashboardHost v-if="surface" :screen="screen" :document-path="documentPath" :initial-document="firstRead"
       :mount-target="surface" :refresh-key="refreshKey" @loaded="emit('loaded', $event)" @titled="emit('titled', $event)"

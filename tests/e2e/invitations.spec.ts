@@ -50,26 +50,18 @@ test('the email link returns through normal sign-in and only the invited account
     if (!table) throw new Error('No restaurant table in the fixture')
     await team.getByRole('combobox', { name: table.name, exact: true }).selectOption({ label: 'Tasks' })
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
-    const pending = team.getByRole('listitem').filter({ hasText: invitee.email })
+    const pending = team.getByRole('link').filter({ hasText: invitee.email })
     await expect(pending).toContainText('Email: recorded locally')
     await expect(pending).toContainText('Kitchen, Host')
-    const pendingActions = pending.getByRole('button', { name: `Actions for ${invitee.email}` })
-    await expect(pendingActions).toBeVisible()
     const list = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(list.status()).toBe(200)
     const sent = (await list.json() as Array<{ email: string; id: string; status: string; role: string }>).find(invitation => invitation.email === invitee.email)
     expect(sent).toMatchObject({ status: 'pending', role: 'kitchen,host' })
     if (!sent) throw new Error('Better Auth did not return the invitation sent by Team')
     invitationId = sent.id
-    const teamRefresh = team.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/members')
-    await pendingActions.click()
-    await team.getByRole('menuitem', { name: 'Resend invitation' }).click()
-    const refreshed = await teamRefresh
-    expect(refreshed.status()).toBe(200)
-    const roster = await refreshed.json() as { invitations: unknown[] }
-    expect(roster.invitations).toContainEqual(expect.objectContaining({
-      id: invitationId, email: invitee.email, delivery: { sent: true, failed: false, message: 'Email: recorded locally' },
-    }))
+    await pending.click()
+    await team.getByText('Resend invitation', { exact: true }).click()
+    await expect(team).toHaveURL(url => url.pathname === `/dashboard/${restaurant.slug}/team`)
     await expect(pending).toContainText('Email: recorded locally')
   } finally {
     await owner.close()

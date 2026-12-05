@@ -100,7 +100,7 @@ export async function waitForNuxtHydration(page: Page | Frame) {
     const root = document.querySelector('#__nuxt') as (Element & {
       __vue_app__?: { $nuxt?: { isHydrating: boolean } }
     }) | null
-    return root?.__vue_app__?.$nuxt?.isHydrating === false
+    return root?.__vue_app__?.$nuxt?.isHydrating === false && !document.querySelector('[data-expo-surface][inert]')
   })
 }
 

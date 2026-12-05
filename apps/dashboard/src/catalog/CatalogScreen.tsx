@@ -14,6 +14,7 @@ import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { message, type CatalogInk } from './ink'
+import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { Schedule } from './Schedule'
 import { Settings } from './Settings'
@@ -52,6 +53,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const stop = host.subscribeRefresh(() => void reload())
     return () => { latest.current++; stop() }
   }, [host, reload])
+  // Another document starts clean: nothing open on the last one can act on this one.
+  useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   useEffect(() => { if (doc) host.titled?.({ title: doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.localization, doc?.header_action])
   async function act(run: () => Promise<void>) {
@@ -152,8 +155,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
-  return <View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
       : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
-  </View>
+  </View></LinkOrigin.Provider>
 }

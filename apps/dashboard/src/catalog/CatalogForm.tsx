@@ -10,13 +10,13 @@ const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'ht
 function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [text, setText] = useState('')
   function commit(raw: string) {
-    const added = raw.split(',').map(part => part.trim()).filter(part => part && !values.includes(part))
+    const added = [...new Set(raw.split(',').map(part => part.trim()).filter(part => part && !values.includes(part)))]
     if (added.length) setValues([...values, ...added].slice(0, field.max_items))
     setText('')
   }
   return <View style={{ gap: 8 }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {values.map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={`× ${value}`} disabled={disabled} onPress={() => setValues(values.filter(entry => entry !== value))}
+      {values.map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value} disabled={disabled} onPress={() => setValues(values.filter(entry => entry !== value))}
         style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 16, backgroundColor: ink.card }}><Text style={{ color: ink.text }}>{value} ×</Text></Pressable>)}
     </View>
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled && (!field.max_items || values.length < field.max_items)} value={text}

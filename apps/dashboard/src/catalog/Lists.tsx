@@ -4,6 +4,7 @@ import type { CatalogListEdit, CatalogScreenDocument, DeleteCatalogSection } fro
 import type { DashboardHost } from '../host'
 import { ArrowDown, ArrowUp, ChevronRight } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
+import { useLink } from './link'
 
 type Group = NonNullable<CatalogScreenDocument['groups']>[number]
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -36,6 +37,7 @@ export async function writeListEdit(host: DashboardHost, action: CatalogListEdit
 export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
   doc: CatalogScreenDocument; group: Group; host: DashboardHost; ink: CatalogInk; go(to: string): void; saved(): Promise<void>; confirm(action: DeleteCatalogSection): Promise<boolean>
 }) {
+  const anchor = useLink()
   const list = group.list!
   const rows = doc.rows.filter(row => row.group === group.id)
   const find = (id?: string) => rows.find(row => row.id === id)
@@ -118,7 +120,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
       <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{group.label}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        {extraLinks.map(row => <Pressable key={row.id} accessibilityRole="link" onPress={() => go(row.to!)}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.label}</Text></Pressable>)}
+        {extraLinks.map(row => <Pressable key={row.id} {...anchor(row.to, () => go(row.to!))}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.label}</Text></Pressable>)}
         {editing && selected.length ? <>
           {move && button(move.label, () => open(move), { testID: 'product-move-open' })}
           {remove && button(remove.label, () => void submit(remove), { testID: 'product-remove-from-section' })}
@@ -138,7 +140,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
         {!readOnly && editing && !selectable && row.remove_action ? <Pressable accessibilityRole="button" accessibilityLabel={`${row.remove_action.label} ${row.label}`} disabled={busy}
           onPress={() => void deleteSection(row.remove_action!, row.id)} style={{ padding: 4 }}>
           {removing === row.id ? <ActivityIndicator /> : <Text style={{ color: ink.accent, fontSize: 20 }}>−</Text>}</Pressable> : null}
-        <Pressable testID={`${row.native === 'section' ? 'collection-' : 'product-'}${row.id}`} accessibilityRole={link ? 'link' : undefined} disabled={!link} onPress={() => go(row.to!)}
+        <Pressable testID={`${row.native === 'section' ? 'collection-' : 'product-'}${row.id}`} disabled={!link} {...(link ? anchor(row.to, () => go(row.to!)) : {})}
           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap }}>
           {row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} style={{ width: doc.image_size, height: doc.image_size, borderRadius: 8 }} /> : null}
           <View style={{ flex: 1 }}>

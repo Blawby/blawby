@@ -5,6 +5,7 @@ import type { DashboardHost } from '../host'
 import { icons } from '../icons'
 import { ChevronRight } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
+import { useLink } from './link'
 
 type Go = (to: string, replace?: boolean) => void
 const iconFor = (name?: string) => name ? icons[name as keyof typeof icons] : undefined
@@ -12,6 +13,7 @@ const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.s
 
 /** Guided first-run choices above a catalog. */
 export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+  const link = useLink()
   const intro = doc.intro
   if (!intro) return null
   return <View testID="first-home-setup" style={{ gap: doc.presentation.gap }}>
@@ -19,8 +21,8 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
         const Icon = iconFor(choice.icon)
-        return <Pressable key={choice.id} testID={`catalog-${choice.id}`} accessibilityRole="link" accessibilityLabel={choice.label} disabled={!choice.to}
-          onPress={() => choice.to && go(choice.to)}
+        return <Pressable key={choice.id} testID={`catalog-${choice.id}`} accessibilityLabel={choice.label} disabled={!choice.to}
+          {...link(choice.to, () => choice.to && go(choice.to))}
           style={{ flexGrow: 1, flexBasis: 240, padding: 16, gap: 6, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
           {Icon ? <Icon size={28} color={ink.text} /> : null}
           <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{choice.label}</Text>
@@ -40,6 +42,7 @@ export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDoc
 
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
 export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; active?: string; go: Go }) {
+  const link = useLink()
   const layout = doc.card_layout
   if (!layout) return null
   const needle = query.trim().toLocaleLowerCase()
@@ -48,8 +51,8 @@ export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocum
   return <View testID="catalog-grid" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
-      return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityRole="link" accessibilityLabel={card.label}
-        accessibilityState={{ selected: card.id === active }} onPress={() => go(card.to!)} style={{ flexGrow: 1, flexBasis: 220, gap: 8 }}>
+      return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={card.label}
+        accessibilityState={{ selected: card.id === active }} {...link(card.to, () => go(card.to!))} style={{ flexGrow: 1, flexBasis: 220, gap: 8 }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.card }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.card, alignItems: 'center', justifyContent: 'center', padding: 12, gap: 4 }}>
@@ -75,6 +78,7 @@ function Chart({ chart }: { chart: NonNullable<CatalogRow['chart']> }) {
 
 /** A card, a banner or an offer: Blawby's summary cards, each linking on or opening its steps. */
 export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+  const link = useLink()
   const [opened, setOpened] = useState<string>()
   if (doc.card_layout || !doc.cards?.length) return null
   const dialog = doc.cards.find(card => card.id === opened)?.dialog
@@ -83,9 +87,10 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
     {doc.cards.map(card => {
       const Icon = iconFor(card.icon)
       const offer = card.card_style === 'banner' || card.card_style === 'offer'
-      const onPress = () => card.dialog ? setOpened(opened === card.id ? undefined : card.id) : card.to && go(card.to)
-      if (offer) return <Pressable key={card.id} testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityRole={card.dialog ? 'button' : 'link'}
-        accessibilityLabel={card.label} onPress={onPress}
+      const press = () => card.dialog ? setOpened(opened === card.id ? undefined : card.id) : card.to && go(card.to)
+      const nav = card.dialog ? { role: 'button' as const, onPress: press } : link(card.to, press)
+      if (offer) return <Pressable key={card.id} testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`}
+        accessibilityLabel={card.label} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
         <View style={{ flex: 1 }}>
@@ -94,7 +99,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         </View>
         <ChevronRight size={20} color={ink.secondary} />
       </Pressable>
-      return <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityRole="link" accessibilityLabel={card.label} disabled={!card.to} onPress={onPress}
+      return <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={!card.to} {...nav}
         style={{ flexGrow: 1, flexBasis: doc.presentation.minimum_card_width, minHeight: doc.presentation.card_height, padding: 16, gap: doc.presentation.gap,
           borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
@@ -115,7 +120,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
       </Pressable>
     })}
     <Modal visible={Boolean(dialog)} transparent animationType="fade" onRequestClose={() => setOpened(undefined)}>
-      {dialog && shown ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+      {dialog && shown ? <Pressable accessibilityLabel={dialog.title} onPress={() => setOpened(undefined)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
         <View role="dialog" accessibilityLabel={dialog.title} accessibilityViewIsModal style={{ gap: 16, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{dialog.title}</Text>
           {dialog.steps.map(step => {
@@ -128,14 +133,12 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
               </View>
             </View>
           })}
-          <Pressable accessibilityRole="link" onPress={() => { setOpened(undefined); go(dialog.action.to) }}
+          <Pressable {...link(dialog.action.to, () => { setOpened(undefined); go(dialog.action.to) })}
             style={{ padding: 14, borderRadius: 8, backgroundColor: ink.text, alignItems: 'center' }}>
             <Text style={{ color: ink.background, fontWeight: '600' }}>{dialog.action.label}</Text></Pressable>
           <Text style={{ color: ink.secondary, textAlign: 'center' }}>{dialog.price_line}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setOpened(undefined)} style={{ alignItems: 'center', padding: 8 }}>
-            <Text style={{ color: ink.secondary }}>×</Text></Pressable>
         </View>
-      </View> : <View />}
+      </Pressable> : <View />}
     </Modal>
   </View>
 }
@@ -165,6 +168,7 @@ export function InstallPrompt({ doc, host, ink }: { doc: CatalogScreenDocument; 
 
 /** A shareable link: open it, or copy it. */
 export function LinkCards({ doc, host, ink }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk }) {
+  const anchor = useLink()
   const [copied, setCopied] = useState<string>()
   const [failed, setFailed] = useState<string>()
   if (!doc.link_cards?.length) return null
@@ -172,7 +176,7 @@ export function LinkCards({ doc, host, ink }: { doc: CatalogScreenDocument; host
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{link.title}</Text>
     <Text selectable style={{ color: ink.text, padding: 12, borderRadius: 8, backgroundColor: ink.card }}>{link.url}</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      <Pressable accessibilityRole="link" onPress={() => void host.openRoute({ to: link.url, presentation: 'external' })} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
+      <Pressable {...anchor(link.url, () => void host.openRoute({ to: link.url, presentation: 'external' }))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{link.open_label}</Text></Pressable>
       <Pressable accessibilityRole="button" onPress={() => {
         setFailed(undefined)
@@ -194,18 +198,20 @@ export function Issues({ doc, ink }: { doc: CatalogScreenDocument; ink: CatalogI
 }
 
 export function FooterLinks({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+  const link = useLink()
   if (!doc.footer_links?.length) return null
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: doc.presentation.gap }}>
-    {doc.footer_links.map(link => <Pressable key={link.to} accessibilityRole="link" onPress={() => go(link.to)}>
-      <Text style={{ color: ink.text, textDecorationLine: 'underline', fontSize: doc.presentation.body_size }}>{link.label}</Text></Pressable>)}
+    {doc.footer_links.map(footer => <Pressable key={footer.to} {...link(footer.to, () => go(footer.to))}>
+      <Text style={{ color: ink.text, textDecorationLine: 'underline', fontSize: doc.presentation.body_size }}>{footer.label}</Text></Pressable>)}
   </View>
 }
 
 export function PrimaryAction({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+  const link = useLink()
   const action = doc.primary_action
   if (!action) return null
   const Icon = iconFor(action.icon)
-  return <Pressable testID={`catalog-${action.id}`} accessibilityRole="link" accessibilityLabel={action.label} disabled={!action.to} onPress={() => action.to && go(action.to)}
+  return <Pressable testID={`catalog-${action.id}`} accessibilityLabel={action.label} disabled={!action.to} {...link(action.to, () => action.to && go(action.to))}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
     {Icon ? <Icon size={20} color={ink.text} /> : null}<Text style={{ color: ink.text }}>{action.label}</Text></Pressable>
 }

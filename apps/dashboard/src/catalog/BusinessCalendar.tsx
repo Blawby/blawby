@@ -4,6 +4,7 @@ import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-d
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { useLink } from './link'
 
 type Control = BusinessCalendarScreen
 type Filter = NonNullable<Control['location_filter']>
@@ -73,7 +74,10 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   selection: DateSelection; route?: string
 }) {
   const control = doc.business_calendar
+  const link = useLink()
   const [text, setText] = useState(control?.search?.value ?? '')
+  const [month, setMonth] = useState(control?.date_picker?.value.slice(0, 7) ?? '')
+  useEffect(() => { setMonth(control?.date_picker?.value.slice(0, 7) ?? '') }, [control?.date_picker?.value])
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
   const [appending, setAppending] = useState(false)
@@ -151,7 +155,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       {filters.map(filter => <Choice key={filter.label} filter={filter} ink={ink} go={go} />)}
       {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
       {control.search ? <TextInput accessibilityLabel={control.search.label} placeholder={control.search.label} inputMode="search" value={text} onChangeText={type} style={{ ...input, minWidth: 200 }} /> : null}
-      {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" defaultValue={control.date_picker.value.slice(0, 7)} onChangeText={jump} style={{ ...input, minWidth: 120 }} /> : null}
+      {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ ...input, minWidth: 120 }} /> : null}
       {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
     </View>
     {control.day && control.location_filter?.choices.length === 2 ? <Text style={{ color: ink.secondary }}>{control.location_filter.choices[1]?.label}</Text> : null}
@@ -159,7 +163,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     {control.availability ? <View style={{ padding: 16, gap: 8, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
       <Text style={{ color: ink.secondary }}>{control.availability.title}</Text>
       <Text style={{ color: ink.text, fontSize: 18, fontWeight: '500' }}>{control.availability.detail}</Text>
-      {control.availability.action?.kind === 'route' ? <Pressable accessibilityRole="link" onPress={() => go(control.availability!.action!.kind === 'route' ? (control.availability!.action as { to: string }).to : '')}
+      {control.availability.action?.kind === 'route' ? <Pressable {...link((control.availability.action as { to: string }).to, () => go((control.availability!.action as { to: string }).to))}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.background }}><Text style={{ color: ink.text }}>{control.availability.action.label}</Text></Pressable>
         : control.availability.action?.kind === 'submit' ? <Pressable accessibilityRole="button" disabled={saving} onPress={() => save(control.availability!.action as Parameters<typeof save>[0])}
           style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.background }}>
@@ -176,7 +180,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     </View> : null}
     {control.search?.value ? <View testID="calendar-booking-search" style={{ gap: 8 }}>
       {!searchRows.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{control.search.empty_label}</Text>
-        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} accessibilityRole="link" accessibilityLabel={row.label} onPress={() => void openFound(row)}
+        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} accessibilityLabel={row.label} {...link(row.to, () => void openFound(row))}
           style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
           <Text style={{ color: ink.text, fontWeight: '500' }} numberOfLines={1}>{row.label}</Text>
           {row.summary ? <Text style={{ color: ink.secondary, fontSize: 12 }} numberOfLines={1}>{row.summary}</Text> : null}

@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'reac
 import { activationReviewSchema, type ActivationReview, type CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { useLink } from './link'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 interface Ask { title: string; description: string; confirmLabel: string; cancelLabel: string }
@@ -32,6 +33,7 @@ type Activation = Extract<CatalogScreenAction, { kind: 'review_home_activation' 
 
 /** Turning on homes: the server's quote of what will be billed, then the confirmed write. */
 export function ActivationPanel({ action, review, host, ink, cancel, done }: { action: Activation; review: ActivationReview; host: DashboardHost; ink: CatalogInk; cancel(): void; done(sync: boolean): Promise<void> }) {
+  const link = useLink()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   async function submit() {
@@ -53,7 +55,7 @@ export function ActivationPanel({ action, review, host, ink, cancel, done }: { a
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
       <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{review.cancel_label}</Text></Pressable>
-      {review.billing_label ? <Pressable accessibilityRole="link" onPress={() => void host.openRoute({ to: action.billing_to, presentation: 'page' })} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
+      {review.billing_label ? <Pressable {...link(action.billing_to, () => void host.openRoute({ to: action.billing_to, presentation: 'page' }))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
         <Text style={{ color: ink.background }}>{review.billing_label}</Text></Pressable> : null}
       {review.submit_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
         {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{review.submit_label}</Text>}</Pressable> : null}

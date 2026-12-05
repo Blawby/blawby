@@ -56,7 +56,7 @@ const host: DashboardHost = {
     switchWorkspace: (organizationId, to) => app.runWithContext(async () => {
       const peer = scopeModel.value?.peers.find(peer => (peer.id ?? null) === organizationId)
       if (!peer) throw new Error('Could not find this workspace.')
-      if (peer.onSelect) peer.onSelect()
+      if (peer.onSelect) await peer.onSelect()
       else await navigateTo(to)
     }),
     refreshSession: async () => {

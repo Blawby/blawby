@@ -2,18 +2,20 @@ import React from 'react'
 import { Image, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { icons } from '../icons'
+import { useLink } from './link'
 import type { CatalogInk } from './ink'
 
 type Go = (to: string, replace?: boolean) => void
 
 /** The round previous, today and next steps above a calendar, and the linked tabs that choose its view. */
 export function Toolbar({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+  const link = useLink()
   if (!doc.toolbar?.length) return null
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: doc.presentation.gap }}>
     {doc.toolbar.map(item => {
       const Icon = item.replace && item.icon ? icons[item.icon as keyof typeof icons] : undefined
-      return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityRole={item.to ? 'link' : 'button'} accessibilityLabel={item.label} disabled={!item.to}
-        onPress={() => item.to && go(item.to, item.replace)}
+      return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to}
+        {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
         style={{ minHeight: 40, minWidth: 40, paddingHorizontal: Icon ? 0 : 16, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
         {Icon ? <Icon size={20} color={ink.text} /> : <Text style={{ color: ink.text }}>{item.label}</Text>}</Pressable>
     })}

@@ -36,6 +36,8 @@ const documentPath = computed(() => props.endpoint ?? '/api/account/screen?' + n
   path: props.path ?? route.path,
   ...(props.path === undefined && typeof route.query.calendar_return === 'string' && route.path.startsWith('/dashboard/account/profile/calendar/') ? { calendar_return: route.query.calendar_return } : {}),
 }))
+// A new document starts without the last document's editors.
+watch(documentPath, () => { screen.value = undefined })
 function changed() {
   revision.value++
   emit('saved')

@@ -4,6 +4,7 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import { icons } from '../icons'
 import { ChevronRight } from '../Glyphs'
 import type { CatalogInk } from './ink'
+import { useLink } from './link'
 
 const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
@@ -11,12 +12,15 @@ const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.s
 export function RowButton({ row, doc, ink, value, active, busy, editing, press }: {
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void
 }) {
+  const link = useLink()
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
   const shown = editing ? row.remove?.label : value ?? row.value ?? row.summary
-  return <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" accessibilityLabel={row.label} accessibilityState={{ disabled: busy, selected: active }}
-    disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} onPress={() => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)}
+  const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
+  const nav = to && !(row.action && !editing) ? link(to, pressed) : { role: 'button' as const, onPress: pressed }
+  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.label} accessibilityState={{ disabled: busy, selected: active }}
+    disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} {...nav}
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
       ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
         : { borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }) }}>

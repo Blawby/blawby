@@ -12,5 +12,5 @@
     "types": ["node", "@cloudflare/workers-types"],
     "skipLibCheck": true
   },
-  "exclude": ["apps/dashboard", "widgets", "workers", "tests"]
+  "exclude": ["apps/dashboard", "apps/blawby", "widgets", "workers", "tests"]
 }

@@ -339,7 +339,7 @@ not a route for adding generic service models to the `service` vertical.
 
 ## Dashboard CMS
 
-CMS work starts from `DESIGN.md`: its workspace map, its ownership table and
+CMS work starts from `DESIGN.md`: where screens are built, its workspace map, its ownership table and
 its rule for admitting a new concern. Read the generated route tree and the
 existing editor and domain operation before adding a file, and remove what the
 change replaces in the same change.
@@ -394,6 +394,10 @@ The marketing skill uses the official HyperFrames skills. Install them with
 `npx skills add heygen-com/hyperframes --all`; they are not committed.
 
 ## Shared dashboard screens
+
+Where and how dashboard screens are built is decided once, in `DESIGN.md`
+("Where screens are built", #2296). Read it before adding or changing a
+screen.
 
 The server's Today document owns the workspace and personal agenda, including
 card ordering, empty states, the website preview on an eligible empty workspace

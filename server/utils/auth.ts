@@ -12,6 +12,7 @@ import { admin, anonymous, bearer, genericOAuth, getOrgAdapter, hasPermission, j
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
+import { expo } from '@better-auth/expo'
 import { fetchCimdMetadataResource } from '~/server/utils/cimd-metadata-fetch'
 import type { GenericEndpointContext } from '@better-auth/core'
 import { defineRequestState, getCurrentAuthEndpointContext, hasRequestState, runWithAdapter } from '@better-auth/core/context'
@@ -292,6 +293,7 @@ export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
 export const EXPO_APP_SCHEME = 'krabiclaw'
 const NATIVE_RETURN_SCHEMES = ['blawby:', 'krabiclaw:']
+const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize'])
 
 function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Request) => string[]) {
   const origins = new Set<string>()
@@ -301,6 +303,7 @@ function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Requ
   for (const origin of [authOrigin, platformOrigin, freeOrganizationOrigin, wildcardOrigin(freeOrganizationOrigin)]) {
     if (origin) origins.add(origin)
   }
+<<<<<<< HEAD
   // Better Auth matches custom schemes by scheme and authority. Bind the
   // trust to billing and integration returns for both generations of app.
   for (const scheme of NATIVE_RETURN_SCHEMES) {
@@ -309,6 +312,13 @@ function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Requ
   }
   // The Expo app: its Better Auth client sends this origin and returns the session cookie to this scheme.
   origins.add(`${EXPO_APP_SCHEME}://`)
+=======
+  // The Expo app signs in from its own scheme (expo-origin) and receives
+  // every return there. The Swift app keeps its billing and integration returns.
+  origins.add('blawby://')
+  origins.add('krabiclaw://billing')
+  origins.add('krabiclaw://connections')
+>>>>>>> origin/staging
   // Sign in with Apple returns to the website by posting a form from Apple.
   origins.add('https://appleid.apple.com')
   if (import.meta.dev || env.E2E_ALLOW_DEV_ROUTES === 'true') {
@@ -612,6 +622,14 @@ function buildAuth(env: CloudflareEnv) {
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
+        // The app only signs in through Google's and Apple's authorization endpoints.
+        if (ctx.path === '/expo-authorization-proxy') {
+          const target = URL.parse(String(ctx.query?.authorizationURL ?? ''))
+          if (!target || !EXPO_AUTHORIZATION_ENDPOINTS.has(target.origin + target.pathname)) {
+            throw new APIError('BAD_REQUEST', { message: 'Sign in through Google or Apple.' })
+          }
+        }
         if (ctx.path === '/phone-number/verify' && ctx.body?.updatePhoneNumber !== true) {
           throw new APIError('BAD_REQUEST', { message: 'A phone number is verified from your account profile, not used to sign in.' })
         }

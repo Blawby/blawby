@@ -1271,35 +1271,20 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@blawby/dashboard@workspace:apps/dashboard"
   dependencies:
-    "@better-auth/expo": "npm:1.7.15"
     "@expo-google-fonts/jost": "npm:^0.4.0"
     "@expo-google-fonts/poppins": "npm:^0.4.0"
     "@react-native-picker/picker": "npm:2.11.4"
     "@types/react": "npm:^19.2.0"
     "@types/react-dom": "npm:^19.2.0"
-    better-auth: "patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch"
     expo: "npm:58.0.22"
-    expo-apple-authentication: "npm:~58.0.2"
     expo-brownfield: "npm:58.0.18"
-    expo-constants: "npm:~58.0.15"
-    expo-dev-client: "npm:~58.0.18"
-    expo-device: "npm:~58.0.5"
     expo-font: "npm:~58.0.11"
-    expo-linking: "npm:~58.0.16"
     expo-modules-core: "npm:~58.0.29"
-    expo-network: "npm:~58.0.4"
-    expo-notifications: "npm:~58.1.8"
-    expo-router: "npm:~58.0.30"
-    expo-secure-store: "npm:~58.0.2"
-    expo-status-bar: "npm:~58.0.4"
-    expo-web-browser: "npm:~58.0.7"
     lucide-react: "npm:^0.577.0"
     lucide-react-native: "npm:^0.577.0"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
     react-native: "npm:0.88.1"
-    react-native-safe-area-context: "npm:~5.11.1"
-    react-native-screens: "npm:~4.30.1"
     react-native-svg: "npm:15.16.0"
     react-native-web: "npm:~0.21.4"
     react-native-webview: "npm:14.0.1"
@@ -12128,67 +12113,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"expo-dev-client@npm:~58.0.18":
-  version: 58.0.18
-  resolution: "expo-dev-client@npm:58.0.18"
-  dependencies:
-    expo-dev-launcher: "npm:~58.0.18"
-    expo-dev-menu: "npm:~58.0.12"
-    expo-dev-menu-interface: "npm:~58.0.1"
-    expo-manifests: "npm:~58.0.1"
-    expo-updates-interface: "npm:~58.0.1"
-  peerDependencies:
-    expo: "*"
-  checksum: 10c0/e35f82e4e3a5e230b7178dd36610602ef8ea3752ffe2b728ed9b0da7c969eeba9cab6178f9262f52fde067470d41c758ddadf32bb0bb5bc82c970d09147f2ed0
-  languageName: node
-  linkType: hard
-
-"expo-dev-launcher@npm:~58.0.18":
-  version: 58.0.18
-  resolution: "expo-dev-launcher@npm:58.0.18"
-  dependencies:
-    "@expo/schema-utils": "npm:^58.0.3"
-    expo-dev-menu: "npm:~58.0.12"
-    expo-manifests: "npm:~58.0.1"
-  peerDependencies:
-    expo: "*"
-    react-native: "*"
-  checksum: 10c0/92424cbda0c65447090aa0505faeec03018feff0e213a7c16873357e43602dfa24bb0885b223a53878fe9ab9a7cb8cd3f6690703d0accad88a99ba94dd7fe4e4
-  languageName: node
-  linkType: hard
-
-"expo-dev-menu-interface@npm:~58.0.1":
-  version: 58.0.1
-  resolution: "expo-dev-menu-interface@npm:58.0.1"
-  peerDependencies:
-    expo: "*"
-  checksum: 10c0/16c913be734765d0045d075dc653ce8fb59b89d0fc850f9c5ac476d84b03a738d68b15c782203f485fab66f021b5c449f8367a7a842de33f407fd996c6bb88f7
-  languageName: node
-  linkType: hard
-
-"expo-dev-menu@npm:~58.0.12":
-  version: 58.0.12
-  resolution: "expo-dev-menu@npm:58.0.12"
-  dependencies:
-    expo-dev-menu-interface: "npm:~58.0.1"
-  peerDependencies:
-    expo: "*"
-    react-native: "*"
-  checksum: 10c0/10ea711903e6dffd21310761c03f1bc9f62a02e08d2bb2b26ece0665634e1eeb6c7770c4f946cf65373f700d4cc52474f1d18b795f1d2821914f66587a0ec597
-  languageName: node
-  linkType: hard
-
-"expo-device@npm:~58.0.5":
-  version: 58.0.5
-  resolution: "expo-device@npm:58.0.5"
-  dependencies:
-    ua-parser-js: "npm:^0.7.33"
-  peerDependencies:
-    expo: "*"
-  checksum: 10c0/387e9ea5624202e86f57232452f691509ff357069452a4ba59f9d54e153ec1510455f1118221b77c41b99165b45e2b669f0c75e9322702c12a1599341f2cf3a6
-  languageName: node
-  linkType: hard
-
 "expo-file-system@npm:~58.0.13":
   version: 58.0.13
   resolution: "expo-file-system@npm:58.0.13"
@@ -12466,15 +12390,6 @@ __metadata:
     react: "*"
     react-native: "*"
   checksum: 10c0/a2122869b12e0d301455f16780df6a81558d6cb75a78bd684a8e8352f383b32c1f7357da9172b86fdd98f9ba29b67d3a1ec8d5d425d9c50480a3fe4d2aaae834
-  languageName: node
-  linkType: hard
-
-"expo-updates-interface@npm:~58.0.1":
-  version: 58.0.1
-  resolution: "expo-updates-interface@npm:58.0.1"
-  peerDependencies:
-    expo: "*"
-  checksum: 10c0/22ba7c8ade140021225966107ff543eddfabc5cc3d506f193e4da313009c72754ab2b0da7ca6ba2acc0485774bbec95f00f4f97b46c642870a735aafbc78f9bb
   languageName: node
   linkType: hard
 
@@ -19681,15 +19596,6 @@ __metadata:
     tsc: bin/tsc
     tsserver: bin/tsserver
   checksum: 10c0/2f25c74e65663c248fa1ade2b8459d9ce5372ff9dad07067310f132966ebec1d93f6c42f0baf77a6b6a7a91460463f708e6887013aaade22111037457c6b25df
-  languageName: node
-  linkType: hard
-
-"ua-parser-js@npm:^0.7.33":
-  version: 0.7.41
-  resolution: "ua-parser-js@npm:0.7.41"
-  bin:
-    ua-parser-js: script/cli.js
-  checksum: 10c0/b134bc0d8da10c76e07740a0ade61c193fd4c4d120ba2cb2530e26931f6b550dd60b6e801d8891f6d9c23dfebadf5590294739069edff94396f173cc8cc5767e
   languageName: node
   linkType: hard
 

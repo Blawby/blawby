@@ -7,7 +7,6 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { generateRandomString } from 'better-auth/crypto'
 import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
 import { loginMethodForPath } from '~/shared/auth/login-method'
-import { expo } from '@better-auth/expo'
 import { admin, anonymous, bearer, genericOAuth, getOrgAdapter, hasPermission, jwt, lastLoginMethod, oneTimeToken, organization, phoneNumber, type UserWithAnonymous } from 'better-auth/plugins'
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
@@ -291,7 +290,6 @@ export function localDevelopmentOrigin(value: string | undefined): string | null
 export const NATIVE_CONNECTION_RETURN_ORIGIN = 'krabiclaw://connections'
 export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
-export const EXPO_APP_SCHEME = 'krabiclaw'
 const NATIVE_RETURN_SCHEMES = ['blawby:', 'krabiclaw:']
 const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize'])
 
@@ -303,22 +301,11 @@ function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Requ
   for (const origin of [authOrigin, platformOrigin, freeOrganizationOrigin, wildcardOrigin(freeOrganizationOrigin)]) {
     if (origin) origins.add(origin)
   }
-<<<<<<< HEAD
-  // Better Auth matches custom schemes by scheme and authority. Bind the
-  // trust to billing and integration returns for both generations of app.
-  for (const scheme of NATIVE_RETURN_SCHEMES) {
-    origins.add(`${scheme}//billing`)
-    origins.add(`${scheme}//connections`)
-  }
-  // The Expo app: its Better Auth client sends this origin and returns the session cookie to this scheme.
-  origins.add(`${EXPO_APP_SCHEME}://`)
-=======
   // The Expo app signs in from its own scheme (expo-origin) and receives
   // every return there. The Swift app keeps its billing and integration returns.
   origins.add('blawby://')
   origins.add('krabiclaw://billing')
   origins.add('krabiclaw://connections')
->>>>>>> origin/staging
   // Sign in with Apple returns to the website by posting a form from Apple.
   origins.add('https://appleid.apple.com')
   if (import.meta.dev || env.E2E_ALLOW_DEV_ROUTES === 'true') {

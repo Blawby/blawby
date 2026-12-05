@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "Chargement de l'établissement…",
   "cms.loading_locations": "Chargement des lieux",
   "cms.loading_map": "Chargement de la carte",
+  "cms.add_a_block": "Ajouter un bloc",
+  "cms.delete_article": "Supprimer l’article",
   "cms.removed_from_the_channel": "Supprimée du canal",
   "cms.the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "La publication a changé ici après son envoi ; la publication externe n’a pas été modifiée.",
   "cms.inquiry_form": "Formulaire de demande",

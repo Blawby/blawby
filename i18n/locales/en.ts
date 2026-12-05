@@ -4769,6 +4769,8 @@ export default {
     "add_new": "Add new",
     "no_matching_rooms_or_spaces": "No matching rooms or spaces.",
     "loading_map": "Loading map",
+    "add_a_block": "Add a block",
+    "delete_article": "Delete article",
     "removed_from_the_channel": "Removed from the channel",
     "the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "The post changed here after it was sent; the external post was not edited.",
     "inquiry_form": "Inquiry form",

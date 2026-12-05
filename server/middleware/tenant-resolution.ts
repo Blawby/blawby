@@ -47,13 +47,11 @@ import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
-import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
-import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
-import { isArticleCollection } from '~/utils/article-collections'
+import { prepareBlogList } from '~/server/utils/content/publishing'
 import { preparePostList } from '~/server/utils/post-management'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
-import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogMenu, needsWebsiteSettings, rendersWebsiteDocument, websiteBlogPost, websitePageVariant, websiteQuestion } from '~/utils/dashboard-document'
+import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogMenu, needsWebsiteSettings, rendersWebsiteDocument, websitePageVariant, websiteQuestion } from '~/utils/dashboard-document'
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
@@ -415,15 +413,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const websiteList = prepareWebsitePanel(websitePanel === 'posts' ? { sql: BATCH_VIEWER.organization } : managedOrg, websitePanel, query, websiteQuestion(panel))
   const variantId = websitePageVariant(panel)
   const websiteEditor = variantId && variantId !== 'new' ? prepareTenantPageEditor(variantId) : null
-  const articleId = websiteBlogPost(panel)
-  const article = articleId && articleId !== 'new' ? prepareBlogPost(articleId, websiteEditorOrganization) : null
-  const categoryId = /^\/website\/blog\/categories\/([^/]+)/.exec(panel)?.[1]
-  const categoryIndex = /^\/website\/blog\/categories(?:\/|$)/.test(panel)
-  const categories = categoryIndex ? articleCategoriesQuery(websiteEditorOrganization, categoryId
-    ? { sql: `(SELECT collection FROM article_categories WHERE organization_id = ${websiteEditorOrganization.sql} AND id = ?)`, params: [decodeURIComponent(categoryId)] }
-    : isArticleCollection(query.collection) ? query.collection : 'blog') : articleId === 'new'
-    ? articleCategoriesQuery(websiteEditorOrganization, isArticleCollection(query.collection) ? query.collection : 'blog')
-    : articleId && /\/category\/?$/.test(panel) ? blogPostCategoriesQuery(articleId, websiteEditorOrganization) : null
   const catalogRead = { products: ['read'] } as const
   const catalogRoles = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
   const catalog = panel === '/products' || menuDocument
@@ -475,8 +464,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteList?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(article?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(categories ? [withViewer(membership, categories)] : []),
   ]
   return { queries, present }
 
@@ -547,11 +534,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       if (websiteEditor) {
         content.set(`pages/${encodeURIComponent(variantId!)}`, await websiteEditor.read(panelRows.slice(offset), organization, env))
       }
-      if (article) {
-        content.set(`blog/${encodeURIComponent(articleId!)}`, { post: await article.read(panelRows.slice(offset, offset + article.queries.length), env) })
-        offset += article.queries.length
-      }
-      if (categories) content.set('blog/categories', { categories: readArticleCategories(panelRows[offset]!.results) })
       event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), organization.slug, newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
     }
     setResponseHeader(event, 'cache-control', 'private, no-store')

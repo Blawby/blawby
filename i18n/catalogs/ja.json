@@ -1860,6 +1860,8 @@
   "cms.loading_location_f251d6": "拠点を読み込み中…",
   "cms.loading_locations": "拠点を読み込み中",
   "cms.loading_map": "地図を読み込み中",
+  "cms.add_a_block": "ブロックを追加",
+  "cms.delete_article": "記事を削除",
   "cms.removed_from_the_channel": "チャンネルから削除されました",
   "cms.the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "投稿は送信後にここで変更されました。外部の投稿は編集されていません。",
   "cms.inquiry_form": "お問い合わせフォーム",

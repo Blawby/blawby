@@ -10,7 +10,7 @@ import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-conne
 import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { readBusinessCalendar } from '~/server/utils/business-calendar'
 import { readDashboardCalendarSettings } from '~/server/utils/dashboard-calendar-settings'
-import { dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, websiteBlogPost } from '~/utils/dashboard-document'
+import { dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup } from '~/utils/dashboard-document'
 import { defineHandler, HTTPError } from 'nitro'
 import { setHeader } from 'nitro/h3'
 import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
@@ -41,8 +41,7 @@ function readsDocument(page: URL, resource: string, query: Record<string, unknow
     || (resource === '/api/dashboard/newsletter' && /\/website\/newsletter\/?$/.test(path))
     || (resource === '/api/dashboard/settings' && (query.connections === '1' || query.view === 'website'))
     || (/^\/api\/editor\/organizations\/[^/]+\/media$/.test(resource) && /^\/dashboard\/[^/]+\/locations\/[^/]+\/photos\/?$/.test(path))
-    || (/^\/api\/editor\/organizations\/[^/]+\/(?:reviews|blog\/[^/]+|posts|qa|locations\/[^/]+\/qa|pages\/[^/]+)$/.test(resource)
-      && (!resource.endsWith('/blog/categories') || /\/website\/blog\/categories(?:\/|$)/.test(path) || Boolean(websiteBlogPost(panel))))
+    || (/^\/api\/editor\/organizations\/[^/]+\/(?:reviews|posts|qa|locations\/[^/]+\/qa|pages\/[^/]+)$/.test(resource))
 
 }
 

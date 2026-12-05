@@ -7,6 +7,7 @@ import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { preparePostList } from '~/server/utils/post-management'
 import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
 import { getCareerJob, listCareerJobs } from '~/server/domain/career-jobs'
+import { readBlogScreen } from '~/server/utils/blog-screens'
 import { readPostEditorScreen } from '~/server/utils/post-editor-screen'
 import { readFormQuestionsScreen } from '~/server/utils/form-questions-screen'
 import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
@@ -35,6 +36,7 @@ export async function readContentScreen(event: H3Event, slug: string, leaf: stri
   if (leaf === 'categories' || leaf === 'category') return readCategoriesScreen(event, slug, leaf)
   if (leaf === 'posts') return readPostsScreen(event, slug)
   if (leaf === 'post') return readPostEditorScreen(event, slug)
+  if (leaf === 'blog' || leaf === 'article') return readBlogScreen(event, slug, leaf)
   if (leaf === 'newsletter') return readNewsletterScreen(event, slug)
   if (leaf === 'questions' || leaf === 'question' || leaf === 'questions-copy') return readFormQuestionsScreen(event, slug, leaf)
   throw new HTTPError({ statusCode: 404, message: 'Page not found' })

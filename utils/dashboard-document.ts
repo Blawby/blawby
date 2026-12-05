@@ -10,18 +10,13 @@ export function websitePageVariant(panel: string) {
   return segment ? decodeURIComponent(segment) : null
 }
 
-export function websiteBlogPost(panel: string) {
-  const segment = /^\/website\/blog\/([^/]+)(?:\/|$)/.exec(panel)?.[1]
-  return segment && segment !== 'categories' ? decodeURIComponent(segment) : null
-}
-
 export function websiteQuestion(panel: string) {
   const segment = /^\/website\/qa\/([^/]+)(?:\/|$)/.exec(panel)?.[1]
   return segment ? decodeURIComponent(segment) : null
 }
 
 export function rendersWebsiteDocument(panel: string, _query: Record<string, unknown>) {
-  return Boolean(websitePageVariant(panel) || websiteBlogPost(panel) || websiteQuestion(panel)
+  return Boolean(websitePageVariant(panel) || websiteQuestion(panel)
     || /^\/website\/(?:blog\/categories|reviews\/[^/]+)(?:\/|$)/.test(panel)
     || /^\/website\/brand(?:\/|$)/.test(panel)
     || /^\/website\/preferences\/(?:status|currency|booking|reviews|domains|localization)(?:\/|$)/.test(panel)) || /^\/website(?:\/(?:pages|reviews|brand|preferences|blog|posts|qa|newsletter))?\/?$/.test(panel)

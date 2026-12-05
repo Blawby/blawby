@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "Standort wird geladen…",
   "cms.loading_locations": "Standorte werden geladen",
   "cms.loading_map": "Karte wird geladen",
+  "cms.add_a_block": "Block hinzufügen",
+  "cms.delete_article": "Artikel löschen",
   "cms.removed_from_the_channel": "Aus dem Kanal entfernt",
   "cms.the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "Der Beitrag wurde hier nach dem Senden geändert; der externe Beitrag wurde nicht bearbeitet.",
   "cms.inquiry_form": "Anfrageformular",

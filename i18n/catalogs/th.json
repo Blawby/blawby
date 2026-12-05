@@ -6052,5 +6052,12 @@
   "vertical.service.word": "การปรึกษา",
   "vertical.thank_you": "ขอบคุณ {name}!",
   "vertical.time": "เวลา",
-  "vertical.what_guests_say": "สิ่งที่แขกพูดถึง"
+  "vertical.what_guests_say": "สิ่งที่แขกพูดถึง",
+  "cms.setup_could_not_be_loaded": "โหลดการตั้งค่าไม่ได้",
+  "cms.setup_progress": "ความคืบหน้าการตั้งค่า",
+  "cms.setup_needed": "ต้องตั้งค่า",
+  "cms.setup_website": "{name}: ยังตั้งค่าเว็บไซต์ไม่เสร็จ",
+  "cms.setup_no_menu": "{name}: ไม่มีเมนูที่เผยแพร่",
+  "cms.setup_unpriced_dishes": "{name}: เมนูที่เผยแพร่ {count} รายการไม่มีราคา | {name}: เมนูที่เผยแพร่ {count} รายการไม่มีราคา",
+  "cms.setup_no_payments": "{name}: ยังไม่ได้เปิดใช้การชำระเงิน"
 }

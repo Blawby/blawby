@@ -6030,5 +6030,12 @@
   "vertical.service.word": "Beratung",
   "vertical.thank_you": "Vielen Dank, {name}!",
   "vertical.time": "Uhrzeit",
-  "vertical.what_guests_say": "Was unsere Gäste sagen."
+  "vertical.what_guests_say": "Was unsere Gäste sagen.",
+  "cms.setup_could_not_be_loaded": "Die Einrichtung konnte nicht geladen werden.",
+  "cms.setup_progress": "Einrichtungsfortschritt",
+  "cms.setup_needed": "Einrichtung erforderlich",
+  "cms.setup_website": "{name}: Die Website-Einrichtung ist nicht abgeschlossen",
+  "cms.setup_no_menu": "{name}: keine veröffentlichte Speisekarte",
+  "cms.setup_unpriced_dishes": "{name}: {count} veröffentlichtes Gericht hat keinen Preis | {name}: {count} veröffentlichte Gerichte haben keinen Preis",
+  "cms.setup_no_payments": "{name}: Zahlungen sind nicht aktiviert"
 }

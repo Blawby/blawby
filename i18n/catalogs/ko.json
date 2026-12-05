@@ -6030,5 +6030,12 @@
   "vertical.service.word": "상담",
   "vertical.thank_you": "{name}님, 감사합니다!",
   "vertical.time": "시간",
-  "vertical.what_guests_say": "고객 후기."
+  "vertical.what_guests_say": "고객 후기.",
+  "cms.setup_could_not_be_loaded": "설정을 불러오지 못했습니다.",
+  "cms.setup_progress": "설정 진행 상황",
+  "cms.setup_needed": "설정 필요",
+  "cms.setup_website": "{name}: 웹사이트 설정이 완료되지 않았습니다",
+  "cms.setup_no_menu": "{name}: 게시된 메뉴 없음",
+  "cms.setup_unpriced_dishes": "{name}: 게시된 요리 {count}개에 가격이 없습니다 | {name}: 게시된 요리 {count}개에 가격이 없습니다",
+  "cms.setup_no_payments": "{name}: 결제가 활성화되지 않았습니다"
 }

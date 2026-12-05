@@ -6030,5 +6030,12 @@
   "vertical.service.word": "諮詢",
   "vertical.thank_you": "謝謝您，{name}！",
   "vertical.time": "時間",
-  "vertical.what_guests_say": "顧客怎麼說。"
+  "vertical.what_guests_say": "顧客怎麼說。",
+  "cms.setup_could_not_be_loaded": "無法載入設定流程。",
+  "cms.setup_progress": "設定進度",
+  "cms.setup_needed": "需要設定",
+  "cms.setup_website": "{name}：網站設定尚未完成",
+  "cms.setup_no_menu": "{name}：沒有已發布的菜單",
+  "cms.setup_unpriced_dishes": "{name}：{count} 道已發布的菜品沒有價格 | {name}：{count} 道已發布的菜品沒有價格",
+  "cms.setup_no_payments": "{name}：未啟用付款"
 }

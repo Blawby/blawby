@@ -1,12 +1,14 @@
-import { presentStaffInvite } from '~/shared/staff-invite'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import type { DashboardForm, DashboardFormField } from '~/shared/dashboard-form'
+import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
-import { HTTPError } from 'nitro'
+import { HTTPError, type H3Event } from 'nitro'
 import { staffAccessWritesEnabled, staffListings } from '~/server/domain/listing-access'
-import { organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
+import { createAuth, organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
 import { listAllOrganizationMembers, organizationAdapter, roleAllows } from '~/server/utils/member-access'
 import { createDb, queryAll, type DbClient } from '~/server/db'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
-import { organizationRoleDefinitions, organizationRoleLabel, rolesForVertical } from '~/utils/organization-access'
+import { listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesForVertical, type OrganizationRole } from '~/utils/organization-access'
 import type { GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
 
 type InvitationDelivery = Pick<GuestThreadDeliveryRow, 'status' | 'provider' | 'provider_message_id' | 'error'>
@@ -90,19 +92,53 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
   return { members, invitations, inviteRoles, canViewInvitations }
 }
 
-export async function getStaffInviteScreen(env: CloudflareEnv, db: DbClient, organization: { id: string; role: string; vertical: string | null }) {
+export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, db: DbClient, organization: { id: string; slug: string; role: string; vertical: string | null }): Promise<DashboardForm> {
+  const locale = applicationLocale(event)
+  const text = (key: string) => platformText(locale, key)
   const canInvite = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { invitation: ['create'] } })
   if (!canInvite) throw new HTTPError({ statusCode: 403, message: 'You cannot invite staff to this workspace', data: { code: 'FORBIDDEN' } })
   const enabled = staffAccessWritesEnabled(env)
+  const definitions = organizationRoleDefinitions(locale)
   const roles = rolesForVertical(organization.vertical)
-    .filter(role => enabled || !organizationRoleDefinitions()[role].vertical)
+    .filter(role => enabled || !definitions[role].vertical)
     .filter(role => role !== 'owner' || organization.role.split(',').some(value => value.trim() === 'owner'))
-    .map(value => {
-      const { access } = organizationRoleDefinitions()[value]
-      return { value, access: (enabled ? access : []).map(value => ({ value })) }
-    })
-  return presentStaffInvite({
-    organization_id: organization.id, roles,
-    listings: enabled ? await staffListings(db, organization) : [],
+  const listings = enabled ? await staffListings(db, organization) : []
+  const access = listingAccessDefinitions(locale)
+  const withAccess = roles.filter(role => definitions[role].access.length)
+  const levels = [...new Set(withAccess.flatMap(role => definitions[role].access))]
+  const field = (key: string, label: string, kind: DashboardFormField['kind'], extra: Partial<DashboardFormField> = {}): DashboardFormField => ({ key, label, value: '', kind, optional: false, ...extra })
+  return {
+    title: text('cms.invite_a_team_member'), presentation: dashboardPresentation, rows: [],
+    save_label: text('cms_metadata.registry.send_invite_76a13f'), cancel_label: text('cms.cancel'),
+    fields: [
+      field('email', text('cms.email_address'), 'email', { trim: true, max_length: 320, submit: { key: 'email', format: 'text' } }),
+      field('role', text('cms.role'), 'checkboxes', {
+        choices: roles.map(value => ({ value, label: definitions[value].label, description: definitions[value].description })),
+        submit: { key: 'role', format: 'list' },
+      }),
+      ...(withAccess.length ? listings.map(listing => field('access:' + listing.listing_id, listing.label, 'select', {
+        optional: true,
+        choices: [{ value: '', label: text('cms.no_additional_access') }, ...levels.map(level => ({ value: level, label: access[level] }))],
+        visible_when: [{ field: 'role', values: withAccess }],
+        submit: { key: 'listing_access', format: 'entry', entry: listing.listing_id },
+      })) : []),
+    ],
+    form: {
+      path: '/api/dashboard/members/invitations?org=' + encodeURIComponent(organization.slug), method: 'POST',
+      return_to: '/dashboard/' + encodeURIComponent(organization.slug) + '/team', body: {},
+      error: text('cms.failed_to_send_invite'),
+    },
+  }
+}
+
+/** Better Auth owns the invitation; the dashboard waits for the email receipt before reporting it sent. */
+export async function inviteStaffMember(event: H3Event, env: CloudflareEnv, db: DbClient, organization: { id: string }, body: { email: string; role: string[]; listing_access?: Record<string, string> }) {
+  const grants = Object.entries(body.listing_access ?? {}).map(([listing_id, access]) => ({ listing_id, access }))
+  const invitation = await createAuth(env).api.createInvitation({
+    headers: event.req.headers,
+    body: { organizationId: organization.id, email: body.email, role: body.role as OrganizationRole[], ...(grants.length ? { listing_access: JSON.stringify(grants) } : {}) },
   })
+  const delivery = (await getInvitationDeliveries(db, organization.id, [invitation])).get(invitation.id)
+  if (!delivery || !isDeliverySent(delivery)) throw new HTTPError({ statusCode: 502, message: delivery?.error ?? platformText(applicationLocale(event), 'cms.invitation_saved_email_delivery_is_unconfirmed'), data: { invitation_id: invitation.id } })
+  return { invitation_id: invitation.id }
 }

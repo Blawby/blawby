@@ -1,4 +1,4 @@
-import type { GuestMessageSchedule } from '~/server/domain/guest-message-schedule'
+import { SCHEDULE_LIMITS, type GuestMessageSchedule } from '~/server/domain/guest-message-schedule'
 import { resolveAggregateBookingPresentation } from '~/utils/booking-presentation'
 
 /**
@@ -21,4 +21,24 @@ export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: s
   const count = (amount: number, unit: string) => `${Math.abs(amount)} ${unit}${Math.abs(amount) === 1 ? '' : 's'} ${amount < 0 ? 'before' : 'after'} ${event}`
   if ('offset_hours' in schedule) return schedule.offset_hours ? count(schedule.offset_hours, 'hour') : `When ${event}`
   return `${schedule.offset_days ? count(schedule.offset_days, 'day') : schedule.trigger === 'check_in' ? words.checkInDay : words.checkOutDay} at ${schedule.local_time} · ${words.zone}`
+}
+
+/** The moments a message can follow and how far from each, in the vertical's words. */
+export function scheduleChoices(vertical: string | null) {
+  const words = scheduleVocabulary(vertical)
+  const offsets = (unit: 'day' | 'hour', maximum: number, zero: string) => Array.from({ length: 2 * maximum + 1 }, (_, index) => {
+    const value = index - maximum
+    const amount = Math.abs(value)
+    return { value, label: value === 0 ? zero : `${amount} ${unit}${amount === 1 ? '' : 's'} ${value < 0 ? 'before' : 'after'}` }
+  })
+  return {
+    scope: words.scope,
+    triggers: [
+      { id: 'booking_received', label: `5 minutes after ${words.received}` },
+      { id: 'check_in', label: words.start_label },
+      { id: 'check_out', label: words.end_label },
+    ] as const,
+    days: offsets('day', SCHEDULE_LIMITS.days, 'On the day'),
+    hours: offsets('hour', SCHEDULE_LIMITS.hours, 'At the event'),
+  }
 }

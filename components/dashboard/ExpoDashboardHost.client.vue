@@ -9,7 +9,7 @@ import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { useSuggestedReplies } from '~/lib/components/workspace/messages/guest-messaging-client'
 
 const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement; selectCalendarMode?: DashboardHost['selectCalendarMode']; refreshKey?: number }>()
-const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>> }>()
+const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>>; closed: [] }>()
 const suggestedReplies = useSuggestedReplies(useDashboardOrganization().organizationId)
 const surface = useTemplateRef('surface')
 const app = useNuxtApp()
@@ -30,6 +30,7 @@ const host: DashboardHost = {
   embeddingOrigin: window.location.origin,
   get selectCalendarMode() { return props.selectCalendarMode },
   loaded: document => emit('loaded', document),
+  closed: () => emit('closed'),
   suggestedReplies: { read: () => suggestedReplies.value, write: value => { suggestedReplies.value = value } },
   request(path, method = 'GET', body, signal) {
     return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), {

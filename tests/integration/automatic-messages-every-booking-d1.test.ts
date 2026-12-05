@@ -5,7 +5,7 @@ import { Miniflare } from 'miniflare'
 import { H3, H3Event } from 'h3'
 import { hashPassword } from 'better-auth/crypto'
 import listTemplatesRoute from '../../server/api/dashboard/message-templates/index.get.ts'
-import listOfferingsRoute from '../../server/api/dashboard/message-templates/offerings.get.ts'
+import templateRoute from '../../server/api/dashboard/message-templates/[template_id].get.ts'
 import { guestThreadMessagingContext, listMessageOfferings, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -116,7 +116,7 @@ test('consultations, classes and table bookings are sent their automatic message
     assert.ok(token)
     const app = new H3()
     app.get('/api/dashboard/message-templates', listTemplatesRoute)
-    app.get('/api/dashboard/message-templates/offerings', listOfferingsRoute)
+    app.get('/api/dashboard/message-templates/:template_id', templateRoute)
     const read = async (path: string) => {
       const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/message-templates${path}`, {
         headers: { authorization: `Bearer ${token}` },
@@ -124,12 +124,11 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.equal(response.status, 200, await response.clone().text())
       return response.json()
     }
-    const options = await read(`/offerings?org=${law.organizationId}`)
-    assert.deepEqual(options.offerings, [{ id: consultation, kind: 'service', name: 'Initial consultation', timezone: null }])
-    assert.deepEqual(options.triggers.map((trigger: { label: string }) => trigger.label), [
-      '5 minutes after a new consultation', 'Consultation start', 'Consultation end',
-    ])
-    assert.deepEqual(options.offset_hours.find((offset: { value: number }) => offset.value === -2), { value: -2, label: '2 hours before' })
+    const form = await read(`/new?org=${law.organizationId}&view=form`) as { fields: Array<{ key: string; choices: Array<{ value: string; label: string }> }> }
+    const choices = (key: string) => form.fields.find(field => field.key === key)!.choices
+    assert.deepEqual(choices('product_ids').map(({ value, label }) => ({ value, label })), [{ value: consultation, label: 'Initial consultation' }])
+    assert.deepEqual(choices('trigger').map(trigger => trigger.label), ['5 minutes after a new consultation', 'Consultation start', 'Consultation end'])
+    assert.deepEqual(choices('timing').find(offset => offset.value === 'h:-2'), { value: 'h:-2', label: '2 hours before', body: { 'schedule.offset_hours': -2 } })
     for (const [org, productId, template, label] of [
       [law, consultation, prepare, '2 hours before the consultation starts'],
       [studio, wheel, reminder, '1 day before the booking starts at 09:00 · booking’s time zone'],

@@ -21,6 +21,8 @@ export interface DashboardHost {
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>
   /** Each document the screen shows, for a host that titles its panel, opens the first row or badges unread. */
+  /** A form screen closed, saved or not, for a host that opened it over its own page. */
+  closed?(): void
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
@@ -28,7 +30,7 @@ export interface DashboardHost {
   subscribeDevice(listener: () => void): () => void
 }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'insights'
+  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

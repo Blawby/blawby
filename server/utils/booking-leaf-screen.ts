@@ -32,7 +32,9 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
   const read = await dashboardBookingDetails(event, { orgSlug: slug, bookingId })
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
-  const back = bookingEditorPath(slug, bookingId)
+  // A form opened from the conversation's reservation panel returns to that panel; the page that rendered it names it.
+  const requestedBack = getQuery(event).back
+  const back = typeof requestedBack === 'string' && requestedBack.startsWith(`/dashboard/${org}/`) && !requestedBack.includes('..') ? requestedBack : bookingEditorPath(slug, bookingId)
   const form = (title: string, fields: CatalogField[], commit: Extract<NonNullable<CatalogScreenDocument['commit']>, { kind: 'submit_request' }>, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument =>
     ({ title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), back_to: back, commit, ...extra })
   const text = (key: string, label: string, value: string, more: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value, trim: true, ...more })

@@ -1,8 +1,6 @@
 <template>
-  <div v-if="!mountTarget" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-    <div ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />
-    <ReservationItinerary v-if="itinerary" v-model:open="itineraryOpen" :itinerary="itinerary" :confirmation-code="itinerary.confirmationCode" />
-  </div>
+  <div v-if="!mountTarget" ref="surface" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />
+  <ReservationItinerary v-if="itinerary" v-model:open="itineraryOpen" :itinerary="itinerary" :confirmation-code="itinerary.confirmationCode" />
 </template>
 
 <script setup lang="ts">

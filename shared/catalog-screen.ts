@@ -452,7 +452,7 @@ export function listingScreenEndpoint(slug: string, productId: string, screen: s
 
 /** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent. */
 export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
-  const scope: Record<string, string> = typeof query.payment === 'string' ? { payment: query.payment } : {}
+  const scope: Record<string, string> = Object.fromEntries(['payment', 'back'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
 }
 

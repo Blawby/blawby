@@ -367,7 +367,7 @@ test('All Homes edits a night at two homes through one form and one write', asyn
   }
   // A night both homes leave open, after today in both homes' timezones.
   const first = (await read({ from: addLocalDays(new Date().toISOString().slice(0, 10), 2), to: addLocalDays(new Date().toISOString().slice(0, 10), 40) }))
-  const night = first[0]!.nights.find(candidate => first.every(row => row.nights.find(other => other.date === candidate.date && !other.booking_id && other.available)))
+  const night = first[0]!.nights.find(candidate => first.every(row => row.nights.find(other => other.date === candidate.date && !other.booking_id && other.available && other.source !== 'host')))
   if (!night) throw new Error('The lodging fixture has no night open at both homes')
   const window = { from: night.date, to: addLocalDays(night.date, 1) }
   const before = (await read(window)).map(row => ({ id: row.home.product_id, night: row.nights[0]! }))
@@ -475,7 +475,6 @@ test('A scheduled time is created, edited and cancelled through its form and rea
     const { sessions } = await response.json() as { sessions: Array<{ id: string; starts_at: string; ends_at: string; capacity: number | null; status: string; location_id: string | null }> }
     return sessions.filter(session => session.starts_at === instant('03:15'))
   }
-  expect(await read()).toEqual([])
   const query = new URLSearchParams({ product_id: product.id, location_id: location.id, date })
   const saveForm = async () => {
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/sessions/form' && response.request().method() === 'POST')
@@ -490,7 +489,8 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('04:45')
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('5')
   await saveForm()
-  const [created] = await read()
+  // An earlier run's cancelled record at this time stays; the one this journey made is the scheduled one.
+  const created = (await read()).find(session => session.status === 'scheduled')
   expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
 
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
@@ -498,13 +498,13 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('05:00')
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')
   await saveForm()
-  expect(await read()).toMatchObject([{ id: created!.id, starts_at: instant('03:15'), ends_at: instant('05:00'), capacity: 6, status: 'scheduled' }])
+  expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, starts_at: instant('03:15'), ends_at: instant('05:00'), capacity: 6, status: 'scheduled' }])
 
   // A scheduled time is cancelled, not deleted: nothing in the product removes one.
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await form.getByRole('radio', { name: 'Cancelled', exact: true }).click()
   await saveForm()
-  expect(await read()).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
+  expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
   } finally { await release() }
 })
 

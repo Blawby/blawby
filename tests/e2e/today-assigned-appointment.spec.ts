@@ -324,6 +324,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await page.goto(new URL(conversationPath, baseURL!).toString())
     await waitForNuxtHydration(page)
     await expect(page.getByTestId('conversation-header')).toBeVisible()
+    // Before the guest writes, no message exists to act on.
+    await expect(page.getByRole('button', { name: /^Actions for .* message$/ })).toHaveCount(0)
     const report = await body<{ conversation_id: string }>(await clientContext.request.post('/api/public/contact', {
       headers: seededSiteHeaders('legal'),
       data: { name: guestName, email: `today-repair-${Date.now()}@playwright.example`, subject: 'general', message: 'The lobby door at your office sticks and is hard to open.', location_id: office.id, consent: true },

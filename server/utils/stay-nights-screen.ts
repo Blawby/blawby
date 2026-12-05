@@ -101,6 +101,11 @@ export async function writeStayNights(event: H3Event) {
   access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
   const { product_ids: _ids, from: _from, to: _to, weekdays: _weekdays, booked, ...patch } = body
   const bookedAtOpen = typeof booked === 'object' && booked !== null && !Array.isArray(booked) ? booked as Record<string, unknown> : {}
-  const results = await setStayNightsAtHomes(db, env, access, ids.map(product_id => ({ ...patch, product_id, from, to, ...(weekdays ? { weekdays } : {}), ...(Array.isArray(bookedAtOpen[product_id]) ? { exclude_dates: bookedAtOpen[product_id] } : {}) })), { requireUnbooked: true, requireCurrentOrFuture: true })
+  // A home whose every selected night was booked when the form opened has nothing to write; the rest still save.
+  const selected: string[] = []
+  for (let day = from; day < to; day = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) if (!weekdays || weekdays.includes(weekdayOf(day))) selected.push(day)
+  const editable = ids.filter(product_id => { const excluded = Array.isArray(bookedAtOpen[product_id]) ? bookedAtOpen[product_id] as string[] : []; return selected.some(day => !excluded.includes(day)) })
+  if (!editable.length) throw new HTTPError({ statusCode: 422, message: 'Every selected night is booked', data: { code: 'NO_EDITABLE_NIGHTS' } })
+  const results = await setStayNightsAtHomes(db, env, access, editable.map(product_id => ({ ...patch, product_id, from, to, ...(weekdays ? { weekdays } : {}), ...(Array.isArray(bookedAtOpen[product_id]) ? { exclude_dates: bookedAtOpen[product_id] } : {}) })), { requireUnbooked: true, requireCurrentOrFuture: true })
   return jsonResponse({ homes: results.map(result => ({ product_id: result.home.product_id, channel_push: result.channel_push })) })
 }

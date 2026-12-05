@@ -14,7 +14,7 @@ export default defineHandler(async (event) => {
     return query[name] as string
   }
   const pageId = `${getRouterParam(event, 'section')}/${getRouterParam(event, 'page')}`
-  const filters = { kind: value('kind'), location_id: value('location_id'), start_date: value('start_date'), end_date: value('end_date') }
+  const filters = { kind: value('kind'), location_id: value('location_id'), currency: value('currency'), start_date: value('start_date'), end_date: value('end_date') }
   const env = cloudflareEnv(event)
   if (insightsPage(pageId)?.section !== 'marketing') {
     const slug = dashboardOrgQueryParam(event)

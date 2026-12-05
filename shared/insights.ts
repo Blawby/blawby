@@ -44,6 +44,8 @@ interface PageDefinition {
   /** The kinds the page describes. `null`: it is about the business and its website, whatever it books. */
   kinds: readonly InsightsKind[] | null
   filters: PageFilters
+  /** Read from the business's orders, not its bookings: shown once it has taken one. */
+  orders?: true
 }
 
 export const INSIGHTS_PAGES = [
@@ -56,6 +58,7 @@ export const INSIGHTS_PAGES = [
   { id: 'rates/nightly-rate', section: 'rates', kinds: ['stay'], filters: 'kind_location' },
   { id: 'rates/average-value', section: 'rates', kinds: ['experience', 'service', 'table'], filters: 'kind_location' },
   { id: 'rates/income-by-channel', section: 'rates', kinds: INSIGHTS_KINDS, filters: 'kind_location' },
+  { id: 'rates/orders', section: 'rates', kinds: [], filters: 'kind_location', orders: true },
   { id: 'conversion/booking-conversion', section: 'conversion', kinds: INSIGHTS_KINDS, filters: 'kind' },
   { id: 'conversion/lead-time', section: 'conversion', kinds: INSIGHTS_KINDS, filters: 'kind_location' },
   { id: 'conversion/returning', section: 'conversion', kinds: INSIGHTS_KINDS, filters: 'kind_location' },
@@ -89,7 +92,8 @@ export function pageKinds(page: InsightsPageDefinition, kind: InsightsKindFilter
  * reads that kind alone. A business that books nothing has only its reviews,
  * its website and its marketing.
  */
-export function pageShown(page: InsightsPageDefinition, booked: readonly InsightsKind[]): boolean {
+export function pageShown(page: InsightsPageDefinition, booked: readonly InsightsKind[], takesOrders: boolean): boolean {
+  if ('orders' in page) return takesOrders
   if (page.kinds === null) return true
   const kinds: readonly InsightsKind[] = page.kinds
   return booked.some(candidate => kinds.includes(candidate))
@@ -138,6 +142,7 @@ export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], k
     case 'rates/nightly-rate': return platformText(locale, 'cms.insights_nightly_rate')
     case 'rates/average-value': return platformText(locale, 'cms.insights_average_value')
     case 'rates/income-by-channel': return platformText(locale, 'cms.insights_income_by_channel')
+    case 'rates/orders': return platformText(locale, 'cms.insights_orders')
     case 'conversion/booking-conversion': return only(kinds, 'service') ? platformText(locale, 'cms.insights_consultation_conversion') : only(kinds, 'table') ? platformText(locale, 'cms.insights_reservation_conversion') : platformText(locale, 'cms.insights_booking_conversion')
     case 'conversion/lead-time': return only(kinds, 'service') ? platformText(locale, 'cms.insights_consultation_lead_time') : only(kinds, 'table') ? platformText(locale, 'cms.insights_reservation_lead_time') : platformText(locale, 'cms.insights_booking_lead_time')
     case 'conversion/returning': return insightsWording(booked, kind, locale).returning
@@ -177,6 +182,12 @@ export const insightsOverviewSchema = z.object({
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
 
 const option = z.object({ value: z.string(), label: text })
+const rowsList = z.object({
+  heading: text,
+  columns: z.array(z.object({ label: text })),
+  rows: z.array(z.object({ key: z.string(), label: text, cells: z.array(text) })),
+  empty: text,
+})
 
 /**
  * GET /api/dashboard/insights/<section>/<page>: one page as every screen
@@ -197,7 +208,7 @@ export const insightsPageSchema = z.object({
     /** One chip naming what is shown; it opens each choice the page offers ("kind", "location_id" in the query, "all" for none). */
     offering: z.object({
       label: text,
-      choices: z.array(z.object({ param: z.enum(['kind', 'location_id']), legend: text, options: z.array(option), selected: z.string() })),
+      choices: z.array(z.object({ param: z.enum(['kind', 'location_id', 'currency']), legend: text, options: z.array(option), selected: z.string() })),
     }).nullable(),
     range: z.object({ start_date: date, end_date: date, start_label: text, end_label: text }),
   }),
@@ -212,12 +223,10 @@ export const insightsPageSchema = z.object({
     })),
   }),
   list: z.discriminatedUnion('kind', [
-    z.object({
+    rowsList.extend({
       kind: z.literal('rows'),
-      heading: text,
-      columns: z.array(z.object({ label: text })),
-      rows: z.array(z.object({ key: z.string(), label: text, cells: z.array(text) })),
-      empty: text,
+      /** Further tables of the same page, such as orders by location under orders by source. */
+      also: z.array(rowsList).default([]),
     }),
     z.object({
       kind: z.literal('reviews'),

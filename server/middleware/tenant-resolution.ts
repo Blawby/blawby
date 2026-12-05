@@ -478,7 +478,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const insightsPage = /^\/insights\/([^/]+)\/([^/]+)$/.exec(panel)
   const insightsResource = insightsPage ? `/api/dashboard/insights/${insightsPage[1]}/${insightsPage[2]}` : null
   const insightsDetail = insightsPage && insightsPage[1] !== 'marketing' ? prepareStoredInsightsPage(db, `${insightsPage[1]}/${insightsPage[2]}`, {
-    kind: typeof query.kind === 'string' ? query.kind : undefined, location_id: typeof query.location_id === 'string' ? query.location_id : undefined,
+    kind: typeof query.kind === 'string' ? query.kind : undefined, location_id: typeof query.location_id === 'string' ? query.location_id : undefined, currency: typeof query.currency === 'string' ? query.currency : undefined,
     start_date: typeof query.start_date === 'string' ? query.start_date : undefined, end_date: typeof query.end_date === 'string' ? query.end_date : undefined,
   }) : null
   const bookingValueYear = Number(query.year ?? new Date().getUTCFullYear())

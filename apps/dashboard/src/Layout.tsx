@@ -117,8 +117,15 @@ export function Layout(props: Props) {
     : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{node.icon && !node.children?.length ? glyph() : children}</ActionDisclosure>
-  if (node.action) return <Pressable {...aria} role={node.role ?? (node.action.kind === 'route' && node.action.presentation !== 'dialog' ? 'link' : 'button')} disabled={busy}
-    style={layout} onPress={() => props.action(node.action!)}>{children}</Pressable>
+  if (node.action) {
+    const action = node.action
+    const link = action.kind === 'route' && action.presentation !== 'dialog'
+    // On web a link is a real anchor, so open-in-new-tab and middle-click work; a plain click still navigates through the host.
+    const target = link ? new URL(action.to, props.origin) : undefined
+    const anchor = Platform.OS === 'web' && target ? { href: target.origin === props.origin ? target.pathname + target.search : target.href } : undefined
+    return <Pressable {...aria} {...anchor} role={node.role ?? (link ? 'link' : 'button')} disabled={busy}
+      style={layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
+  }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
   return <View {...aria} style={layout}>{children}</View>
 }

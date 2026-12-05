@@ -1,14 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { DETAIL_FIELD_TITLES, IMPORT_STAGES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
+import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '../../../../shared/currencies'
 import { formatMinorAmount, majorAmountToMinor } from '../../../../shared/prices'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-const isStage = (value: unknown): value is ImportStage => typeof value === 'string' && (IMPORT_STAGES as readonly string[]).includes(value)
 
 interface Account { channel_id: string | null; status: 'not_connected' | 'authorizing' | 'connected' | 'disconnecting'; connected_at: string | null; listing_count: number; channel_active: boolean; disconnect_error: string | null }
 type Import = { status: 'not_imported' } | { status: 'imported'; product_id: string; stage: ImportStage; syncing: boolean; own_rate_plan: boolean; price_adjustment_type: 'percent' | 'amount' | null; price_adjustment: number | null }
@@ -207,7 +206,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     const subtitle = [listing.city, listing.country_code].filter(Boolean).join(', ')
     const home = syncedHomes.find(candidate => candidate.product_id === assigned[listing.id])
     const own = ownHome.includes(listing.id)
-    let note: string | null = null
+    let note: string | null
     if (job && (job.status === 'queued' || job.status === 'running')) note = job.action === 'stop' ? text('stopping') : job.stage ? importStageTitle(job.stage) : text('preparing')
     else if (fullSync?.id === listing.id) note = fullSync.note
     else if (job?.status === 'failed') note = job.error?.message ?? null

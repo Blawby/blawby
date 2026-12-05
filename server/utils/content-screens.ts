@@ -304,7 +304,7 @@ async function readPostsScreen(event: H3Event, slug: string): Promise<CatalogScr
   const unconnected = empty ? presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
     connections.read(rows.slice(list.queries.length), organization.id)).channels.filter(channel => (channel.channel === 'facebook' || channel.channel === 'instagram') && !channel.connected) : []
   return { title: t('posts'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, ...unconnected.length ? [{ id: 'connect', label: t('connect_your_social_accounts_to_publish_posts_from_here') }] : []],
-    filters, filter_label: t('post_status'), active_filter: status ?? 'all',
+    filters, filter_label: t('post_status'), active_filter: status ?? 'all', empty_group: 'main',
     empty_title: status === 'draft' ? t('no_drafts') : status === 'published' ? t('no_live_posts') : t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
     header_action: { id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${tail()}` },
     rows: [

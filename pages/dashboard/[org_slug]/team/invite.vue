@@ -9,5 +9,6 @@ import { organizationMembersKey } from '~/utils/organization-members'
 definePageMeta({ layout: 'dashboard' })
 const route = useRoute()
 // The roster beside this page was read before the invitation; read it again once the form closes.
-onBeforeUnmount(() => { void refreshNuxtData(organizationMembersKey(String(route.params.org_slug))) })
+const app = useNuxtApp()
+onBeforeUnmount(() => { void app.runWithContext(() => refreshNuxtData(organizationMembersKey(String(route.params.org_slug)))) })
 </script>

@@ -562,8 +562,7 @@ test.describe('dashboard pane hierarchy', () => {
   test('automatic messages use the vertical’s words and show an exact hour offset', async ({ page }) => {
     const restaurant = seededTenant('restaurant')
     await page.setViewportSize(PHONE)
-    await open(page, `/dashboard/${restaurant.slug}/messages/automatic`)
-    await page.getByRole('link', { name: 'New automatic message', exact: true }).click()
+    await open(page, `/dashboard/${restaurant.slug}/messages/automatic/new`)
     const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
     await expect(form.getByText('Tables and experiences', { exact: true })).toBeVisible()
     await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toHaveValue('check_in')

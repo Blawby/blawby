@@ -141,8 +141,7 @@
         <UAlert v-if="requestingChange" class="mb-3" color="info" variant="soft" :description="t(changeRequestSent ? 'booking.change_request_sent' : 'booking.change_request_help')" />
         <MessageComposer v-model="draft" v-model:photos="chosen" v-model:send-at="sendAt" :sending="sending" :channel="thread.composer.channel" :send-later="!personalScope && thread.kind !== 'team'" :suggest-reply="suggestionsOn && !!latestGuestMessage && !personalScope" :generating-suggestions="generatingSuggestions" :placeholder="thread.kind === 'team' ? $t('cms.message_your_team') : undefined" :send-label="requestingChange && !changeRequestSent ? t('booking.request_change') : guestThread ? t('cms.send_reply') : t('cms.default_send_message')" @send="sendReply" @suggest-reply="generateSuggestions" />
         <MessagePhotoViewer v-model="viewer" />
-        <DashboardCreateForm v-if="repairing" :document="repairing" form-id="task-create-form" data-testid="task-create"
-          @dismiss="dismissRepair" @saved="taskCreated" />
+        <ClientOnly v-if="repairing"><ExpoDashboardHost screen="form" :document-path="repairing.endpoint" @closed="repairing = null" /></ClientOnly>
         <!-- The booking's agreement, opened from its record in the thread: how a guest invited to the conversation reads and signs it. -->
         <DashboardListItemDialog v-if="agreementOpen" v-model:open="agreementOpen" :title="$t('cms.agreement')" :show-actions="false">
           <BookingAgreement
@@ -189,7 +188,7 @@ import MessagePhotoViewer, { type MessagePhotoViewerState } from './MessagePhoto
 import InboxAvatar from './InboxAvatar.vue'
 import TurnoverChecklistCard from './TurnoverChecklistCard.vue'
 import ReportDialog from './ReportDialog.vue'
-import DashboardCreateForm from '~/components/dashboard/DashboardCreateForm.vue'
+import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.vue'
 import type { DashboardDocumentReference } from '~/shared/dashboard-presentation'
 import AgreementSignSheet from '~/components/booking/AgreementSignSheet.vue'
 import type { BookingAgreement as BookingAgreementRecord } from '~/shared/agreements'
@@ -590,13 +589,6 @@ const chosen = useMessagePhotoDraft()
 const reporting = ref<MessageItem | null>(null)
 /** The guest's message a maintenance job is being made from. */
 const repairing = ref<DashboardDocumentReference | null>(null)
-function dismissRepair(destination?: string) {
-  repairing.value = null
-  if (destination && router.resolve(destination).path !== route.path) void router.replace(destination)
-}
-function taskCreated(message?: string) {
-  if (message) toast.add({ title: message, color: 'success' })
-}
 watch(() => props.threadId, () => { repairing.value = null })
 const reportSaving = ref(false)
 const reportError = ref<string | null>(null)

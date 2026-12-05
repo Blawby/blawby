@@ -181,11 +181,6 @@ const catalogScreenSchema = z.object({
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   }).optional(), preview_url: z.string().nullable().optional(),
   destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
-  form: z.object({
-    method: z.literal('POST'), path: z.string().startsWith('/api/'), return_to: z.string().startsWith('/dashboard/'),
-    body: formBodySchema, error: z.string(), success: z.string().optional(),
-    record_key: z.string(), readback_path_template: z.string().startsWith('/api/').refine(path => path.includes('{record_id}')),
-  }).optional(),
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),
   card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string(), missing_image_hint: z.string() }).optional(),

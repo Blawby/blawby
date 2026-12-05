@@ -771,8 +771,11 @@ test.describe('dashboard pane hierarchy', () => {
       await page.getByRole('menuitem', { name: 'Set up consultations', exact: true }).click()
       await expect(page).toHaveURL(`${services}/products/${productId}/booking`)
       const consultationSetup = page.locator('#dashboard-panel-product-booking')
-      await expect(consultationSetup.getByText('Consultation calendar', { exact: true }).first()).toBeVisible()
-      await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+      // Setting up consultations is one form: nobody is chosen to take them yet, and there is nothing to save until someone is.
+      await expect(consultationSetup.getByRole('heading', { name: 'Consultation calendar', exact: true })).toBeVisible()
+      await expect(consultationSetup.getByRole('radio').first()).toBeVisible()
+      await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
+      await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)

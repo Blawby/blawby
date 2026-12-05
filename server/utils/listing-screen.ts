@@ -15,6 +15,7 @@ import { readPhotoScreen } from '~/server/utils/photo-screen'
 import { readOptionsScreen } from '~/server/utils/options-screen'
 import { readTeamScreen } from '~/server/utils/team-screen'
 import { readTurnoverScreen } from '~/server/utils/turnover-screen'
+import { readStayIndexScreen } from '~/server/utils/stay-index-screen'
 import { readStayPublicationScreen } from '~/server/utils/stay-publication-screen'
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
@@ -41,7 +42,7 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
 }
 
 async function composeListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readOptionsScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readStayPublicationScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
+  const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readOptionsScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readStayIndexScreen(event, slug, productId, screen) ?? await readStayPublicationScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
   if (document) return document
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)

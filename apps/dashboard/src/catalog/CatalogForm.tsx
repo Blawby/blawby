@@ -268,7 +268,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce }: { doc: Cata
         }
         const response = await host.request(commit.path, commit.method, body)
         await saved()
-        const to = commit.return_to
+        // A record this request created is named in the response; its screen's path says where with `{id}`.
+        const created = isRecord(response) ? isRecord(response.product) ? response.product.id : response.id : undefined
+        const to = commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return
       }

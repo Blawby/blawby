@@ -1,14 +1,12 @@
 // A form's questions are edited by one set of screens, written once under
-// Website › Inquiry form. The booking of a product (a class, a consultation, a
-// table) and a home hold questions of the same shape, so the same files are mounted
-// beneath each of those records as `questions`. The `formQuestions` meta names
+// Website › Inquiry form. A home holds questions of the same shape, so the same files are mounted
+// beneath it as `questions`. The `formQuestions` meta names
 // the record a mount edits; useFormQuestionsOwner reads it.
 import { nodeAt, renamed, type PageNode } from './booking-routes'
 
 const SOURCE_PATH = '/dashboard/:org_slug()/website/inquiry-form'
 const SOURCE_NAME = 'dashboard-org_slug-website-inquiry-form'
 const MOUNTS = [
-  { owner: 'booking', parent: '/dashboard/:org_slug()/products/:product_id()/booking', name: 'dashboard-org_slug-products-product_id-booking-questions' },
   { owner: 'stay', parent: '/dashboard/:org_slug()/products/:product_id()', name: 'dashboard-org_slug-products-product_id-questions' },
 ] as const
 

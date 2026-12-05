@@ -1,5 +1,6 @@
 import { readWebsiteScreen } from '~/server/utils/website-screen'
 import { readListingScreen } from '~/server/utils/listing-screen'
+import { readProductCreateScreen } from '~/server/utils/product-create-screen'
 import { prepareDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import type { BatchQuery } from '~/server/db'
@@ -76,8 +77,9 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
     throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   }
   const product = await loadDashboardProduct(event, { slug: slug! }, location[0] ?? null, record!, { editor: true, collectionMembership: field === 'collections' })
-  if (field && product.product.kind === 'stay') return await readListingScreen(event, slug!, record!, field)
   const document = field ? product.field_documents?.[field] : product.offering
+  // A stay's other screens are its listing screens.
+  if (!document && product.product.kind === 'stay') return await readListingScreen(event, slug!, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'))
   if (!document || field && !Object.hasOwn(product.field_documents ?? {}, field)) throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   return document
 }
@@ -89,6 +91,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
     return { document: await readWebsiteScreen(event, slug, query.screen) }
   }
+  if (query.view === 'product_create') return { document: await readProductCreateScreen(event, slug, query) }
   if (query.view === 'listing') {
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
     return { document: await readListingScreen(event, slug, query.product_id, query.screen) }

@@ -235,6 +235,8 @@ const catalogScreenSchema = z.object({
     }).optional(),
   })).optional(),
   filters: z.array(z.object({ value: z.string(), label: z.string(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
+  /** Heading over the rows flagged `optional_detail`, the details not added yet. */
+  add_detail_label: z.string().optional(),
   filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
@@ -270,7 +272,7 @@ const catalogScreenSchema = z.object({
       base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(),
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
-    /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. */
+    /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
     z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
@@ -296,7 +298,7 @@ const catalogScreenSchema = z.object({
   }).optional(),
   localization: z.object({
     organization_id: z.string(), resource_type: z.enum(['collection', 'product', 'organization']), resource_id: z.string(), resource_label: z.string(),
-    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.string().nullable(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
+    fields: z.array(z.object({ key: z.string(), label: z.string(), source: z.union([z.string(), z.array(z.string())]).nullable(), kind: z.enum(['text', 'string-list']).optional(), multiline: z.boolean().optional(), rows: z.number().optional() })), settings_path: z.string(),
     /** Opened by a row of the list this document shows rather than by a button of its own. */
     row_trigger: z.boolean().optional(),
   }).optional(),
@@ -365,6 +367,11 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
 /** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
 export function listingScreenEndpoint(slug: string, productId: string, screen: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen })
+}
+
+/** The form that creates a product, for the kind, location and collection the catalog named. */
+export function productCreateEndpoint(slug: string, query: Record<string, string | undefined>) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */

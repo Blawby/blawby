@@ -263,7 +263,15 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     }).join('\n') || 'No price set'
     const photo = leaf('photo', 'Media', product.gallery.length || product.image ? 'View media' : 'Add media', { readonly: !wide })
     photo.image = mediaStillUrl(product.image)
-    const offering: CatalogScreenDocument = { title, fields: [], presentation: dashboardPresentation, image_size: 48,
+    const localizable = productDetailFields(product.kind).filter(definition => definition.localizable).map(definition => {
+      const value = product.details[definition.key]
+      return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
+        ...(definition.value_type === 'list.single_line_text' ? { kind: 'string-list' as const } : {}), ...(definition.value_type === 'multi_line_text' ? { multiline: true } : {}) }
+    })
+    const offering: CatalogScreenDocument = { title, fields: [], presentation: dashboardPresentation, image_size: 48, add_detail_label: 'Add detail',
+      ...(wide ? { localization: { organization_id: organization.id, resource_type: 'product' as const, resource_id: productId, resource_label: product.name,
+        fields: [{ key: 'name', label: 'Name', source: product.name }, { key: 'description', label: 'Description', source: product.description, multiline: true, rows: 4 }, ...localizable],
+        settings_path: `/dashboard/${organization.slug}/website/preferences/localization` } } : {}),
       ...(product.kind === 'table' ? {} : { row_style: 'cards' }), rows: [
       ...(wide && !service ? [photo] : []),
       leaf('name', 'Name', product.name),

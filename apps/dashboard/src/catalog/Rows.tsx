@@ -45,12 +45,18 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
 }) {
   const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined }]
   const here = (route ?? '').split('?')[0]!
+  // Details the owner has not added yet wait under one heading until they do.
+  const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
+  const button = (row: CatalogRow) => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={valueFor(row)} busy={busy} editing={editing} press={press}
+    active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} />
   return <>{groups.map(group => {
-    const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id))
+    const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     return rows.length ? <View key={group.id ?? 'screen'}>
       {group.label ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
-      {rows.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={valueFor(row)} busy={busy} editing={editing} press={press}
-        active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} />)}
+      {rows.map(button)}
     </View> : null
-  })}</>
+  })}{optional.length ? <View key="add-detail">
+    <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{doc.add_detail_label}</Text>
+    {optional.map(button)}
+  </View> : null}</>
 }

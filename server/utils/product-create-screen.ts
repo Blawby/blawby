@@ -1,0 +1,59 @@
+import type { H3Event } from 'nitro'
+import { prepareOrganizationLocations, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { applicationLocale } from '~/server/utils/localization'
+import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
+import { PRODUCT_KIND_ICONS, productKindLabels } from '~/shared/product-details'
+import { NEW_HOME_CANCELLATION_POLICIES } from '~/shared/stay-listing'
+import { MAX_STAY_NIGHTS } from '~/shared/bookings'
+import { PRODUCT_LIMITS } from '~/shared/product-limits'
+import { presentationForProduct } from '~/utils/product-presentation'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { platformText } from '~/shared/platform-locales'
+import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+
+/** The form that creates a product: its kind (unless the caller named one), the facts that kind cannot be created without, and an optional first photo. */
+export async function readProductCreateScreen(event: H3Event, slug: string, query: Record<string, unknown>): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const fixed = PRODUCT_KINDS.find(kind => kind === query.kind) ?? null
+  const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
+  const locationPlan = prepareOrganizationLocations(BATCH_VIEWER)
+  const { organization, rows } = await readDashboardMemberResources(event, { slug }, [...members.queries, ...locationPlan.queries])
+  const people = members.read(rows.slice(0, members.queries.length)).members
+  const placeId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null
+  const collectionId = typeof query.collection_id === 'string' ? query.collection_id : null
+  const org = encodeURIComponent(organization.id)
+  const when = (kinds: readonly string[]) => fixed ? {} : { visible_when: [{ field: 'kind', values: [...kinds] }] }
+  const shown = (kind: string) => fixed === null || fixed === kind
+  const noun = fixed === 'service' ? 'practice area' : fixed ? presentationForProduct({ kind: fixed }, organization.theme_id).itemLabel.toLowerCase() : t('product').toLowerCase()
+  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
+  const places = shown('stay') ? locationPlan.read(rows.slice(members.queries.length), organization.id).locations.filter(place => place.status === 'active') : []
+  const text = (key: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: '', trim: true, ...extra })
+  const fields: CatalogField[] = [
+    ...(fixed ? [] : [{ key: 'kind', label: t('type'), kind: 'radio', value: '', choices: PRODUCT_KINDS.map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value],
+      body: value === 'service' ? { active: false } : {} })) } satisfies CatalogField]),
+    ...(shown('stay') ? [
+      { key: 'stay.location_id', label: t('location'), kind: 'select', value: places.length === 1 ? places[0]!.id : placeId ?? '', placeholder: t('choose_a_location'), choices: places.map(place => ({ value: place.id, label: place.title })), ...when(['stay']) } satisfies CatalogField,
+      text('stay.internal_name', t('internal_name'), { hint: t('a_short_name_for_your_team'), max_length: PRODUCT_LIMITS.name, ...when(['stay']) }),
+    ] : []),
+    { key: 'placement.image_asset_id', label: t('add_a_photo'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload },
+    text('name', fixed === 'stay' ? t('listing_title') : t('name'), { max_length: PRODUCT_LIMITS.name }),
+    { key: 'description', label: fixed === 'experience' ? t('what_you_ll_do') : fixed === 'service' ? t('short_description') : t('description'), kind: 'textarea', value: '', optional: true, trim: true, max_length: PRODUCT_LIMITS.description, hint: t('optional') },
+    ...(shown('stay') ? [
+      { key: 'stay.assigned_member_id', label: t('looked_after_by'), kind: 'select', value: '', placeholder: t('choose_a_team_member'), choices: people.map(member => ({ value: member.id, label: member.name })), ...when(['stay']) } satisfies CatalogField,
+      { key: 'stay.check_in_time', label: t('check_in_from'), kind: 'time', value: '15:00', optional: true, empty_as_null: true, ...when(['stay']) } satisfies CatalogField,
+      { key: 'stay.check_in_end_time', label: t('check_in_until'), kind: 'time', value: '', optional: true, empty_as_null: true, ...when(['stay']) } satisfies CatalogField,
+      { key: 'stay.check_out_time', label: t('checkout_by'), kind: 'time', value: '11:00', optional: true, empty_as_null: true, ...when(['stay']) } satisfies CatalogField,
+      { key: 'stay.max_guests', label: t('sleeps'), kind: 'number', value: '', min: 1, max: 99, ...when(['stay']) } satisfies CatalogField,
+      { key: 'stay.min_nights', label: t('default_minimum_nights'), kind: 'number', value: '', min: 1, max: MAX_STAY_NIGHTS, ...when(['stay']) } satisfies CatalogField,
+    ] : []),
+  ]
+  const base = `/dashboard/${encodeURIComponent(slug)}/products`
+  return { title: `New ${noun}`, presentation: dashboardPresentation, rows: [], fields, save_label: `${t('create')} ${noun}`, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
+    commit: { kind: 'submit_request', path: `/api/editor/organizations/${org}/products`, method: 'POST', return_to: `${base}/{id}${placeId ? `?location_id=${encodeURIComponent(placeId)}` : ''}`,
+      base: { ...(fixed ? { kind: fixed, ...(fixed === 'service' ? { active: false } : {}) } : {}),
+        placement: { location_id: placeId, ...(collectionId ? { collection_id: collectionId } : {}) },
+        ...(fixed === 'stay' ? { stay: { amenities: [], ...NEW_HOME_CANCELLATION_POLICIES } } : {}) } } }
+}

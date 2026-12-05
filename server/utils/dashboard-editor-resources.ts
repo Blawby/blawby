@@ -1,4 +1,5 @@
 import { applicationLocale } from '~/server/utils/localization'
+import { platformText } from '~/shared/platform-locales'
 import { agreementTemplatePresentation } from '~/shared/agreement-templates'
 import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
 import { listMediaAssetsQuery, groupMediaPlacements, mediaPlacementsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
@@ -305,14 +306,21 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
       const hostProfilePublished = product.stay ? rows[navigationEnd]!.results.length > 0 : null
       const previewToken = editor && canPreview && isOrganizationWideRole(organization.role) && ['dish', 'experience', 'service', 'item'].includes(product.kind)
         ? await editorPreviewToken(env.PREVIEW_SECRET, organizationId) : null
+      // The saved page as the public site renders it, behind the editor's preview token.
       let previewUrl: string | null = null
-      if (product.kind === 'stay' && organization.subdomain && canPreview) {
+      if (organization.subdomain && canPreview && (product.kind === 'stay' || previewToken)) {
         const origin = tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '',
           freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain: organization.subdomain })
         if (!origin) throw new Error('Listing preview has no configured site address')
-        const url = new URL(presentationForProduct(product).productPath('', product.slug), origin)
-        url.searchParams.set(PREVIEW_TOKEN_QUERY, await editorPreviewToken(env.PREVIEW_SECRET, organizationId))
-        previewUrl = url.toString()
+        const presentation = presentationForProduct(product, organization.theme_id)
+        const place = product.kind === 'dish' ? details?.locations.find(entry => entry.id === locationId && entry.status === 'active' && product.locations.some(binding => binding.location_id === entry.id)) : null
+        const path = product.kind === 'service' ? product.page?.path : product.kind === 'dish' ? place && presentation.productPath(place.slug, product.slug) : presentation.productPath('', product.slug)
+        if (path) {
+          const url = new URL(path, origin)
+          url.searchParams.set(PREVIEW_TOKEN_QUERY, previewToken ?? await editorPreviewToken(env.PREVIEW_SECRET, organizationId))
+          if (product.kind === 'experience' && locationId && locationId !== 'online') url.searchParams.set('location_id', locationId)
+          previewUrl = url.toString()
+        }
       }
       return { success: true as const, product: hydrated!,
         ...(template ? { agreement_template_text: await template.read(env, rows.at(-1)!),
@@ -323,7 +331,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         ...(schedule ? { schedule: { location_id: concerns.scheduleLocation!, rules: rows[navigationEnd + 1 + (members?.queries.length ?? 0)]!.results as ProductAvailabilityRule[] } } : {}),
         ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options, field_documents: details!.field_documents } : {}),
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
-        offering: details?.offering ?? null }
+        offering: details?.offering ? { ...details.offering, ...(previewUrl ? { primary_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: previewUrl } } : {}) } : null }
     },
   }
 }

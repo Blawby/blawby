@@ -3770,6 +3770,8 @@
   "cms.you_no_longer_have_access_to_this_conversation": "Bạn không còn quyền truy cập hội thoại này.",
   "cms.you_re_the_only_person_on_this_team": "Bạn là người duy nhất trong đội này.",
   "cms.you_ve_added_these_to_your_listing_so_far": "Những mục bạn đã thêm vào chỗ ở đến nay.",
+  "cms.choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds": "Chọn loại giường trong phòng này. Hãy đặt tổng số giường của chỗ ở trước khi thêm giường.",
+  "cms.choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here": "Chọn loại giường trong phòng này. Có thể gán {value_1} trong tổng số {value_2} giường của chỗ ở vào đây.",
   "cms.you_work_on_more_than_one_pick_the_one_to_open": "Bạn làm việc với nhiều tổ chức. Chọn tổ chức cần mở.",
   "cms.your_account": "Tài khoản của bạn",
   "cms.your_account_could_not_be_refreshed": "Không thể làm mới tài khoản",

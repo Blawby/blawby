@@ -3770,6 +3770,8 @@
   "cms.you_no_longer_have_access_to_this_conversation": "คุณไม่มีสิทธิ์เข้าถึงการสนทนานี้แล้ว",
   "cms.you_re_the_only_person_on_this_team": "คุณเป็นคนเดียวในทีมนี้",
   "cms.you_ve_added_these_to_your_listing_so_far": "สิ่งที่คุณเพิ่มลงในที่พักจนถึงตอนนี้",
+  "cms.choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds": "เลือกประเภทเตียงในห้องนี้ ตั้งจำนวนเตียงทั้งหมดของที่พักก่อนเพิ่มเตียง",
+  "cms.choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here": "เลือกประเภทเตียงในห้องนี้ จากเตียงทั้งหมด {value_2} เตียงของที่พัก สามารถกำหนดให้ห้องนี้ได้ {value_1} เตียง",
   "cms.you_work_on_more_than_one_pick_the_one_to_open": "คุณทำงานกับหลายองค์กร เลือกองค์กรที่ต้องการเปิด",
   "cms.your_account": "บัญชีของคุณ",
   "cms.your_account_could_not_be_refreshed": "ไม่สามารถรีเฟรชบัญชีของคุณได้",

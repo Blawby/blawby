@@ -3730,6 +3730,8 @@
   "cms.you_no_longer_have_access_to_this_conversation": "Ya no tienes acceso a esta conversación.",
   "cms.you_re_the_only_person_on_this_team": "Eres la única persona de este equipo.",
   "cms.you_ve_added_these_to_your_listing_so_far": "Has añadido estos elementos a tu anuncio hasta ahora.",
+  "cms.choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds": "Elige el tipo de camas de esta habitación. Define el total de camas del anuncio antes de añadir camas.",
+  "cms.choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here": "Elige el tipo de camas de esta habitación. Puedes asignar aquí {value_1} de las {value_2} camas del anuncio.",
   "cms.you_work_on_more_than_one_pick_the_one_to_open": "Trabajas en más de una. Elige cuál abrir.",
   "cms.your_account": "Tu cuenta",
   "cms.your_account_could_not_be_refreshed": "No se pudo actualizar tu cuenta",

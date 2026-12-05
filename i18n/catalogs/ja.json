@@ -3770,6 +3770,8 @@
   "cms.you_no_longer_have_access_to_this_conversation": "この会話にアクセスできなくなりました。",
   "cms.you_re_the_only_person_on_this_team": "このチームにはあなたしかいません。",
   "cms.you_ve_added_these_to_your_listing_so_far": "これまでにリスティングに追加した項目です。",
+  "cms.choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds": "この部屋のベッドの種類を選んでください。ベッドを追加する前に、物件のベッドの総数を設定してください。",
+  "cms.choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here": "この部屋のベッドの種類を選んでください。物件の{value_2}台のうち{value_1}台をここに割り当てられます。",
   "cms.you_work_on_more_than_one_pick_the_one_to_open": "複数の組織に所属しています。開く組織を選択してください。",
   "cms.your_account": "あなたのアカウント",
   "cms.your_account_could_not_be_refreshed": "アカウントを更新できませんでした",

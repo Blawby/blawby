@@ -1,28 +1,14 @@
 <template>
-  <DashboardLeafPanel
-    id="location-name"
-    :title="$t('cms.name')"
-    :saving="editor.saving.value"
-    :disabled="editor.saveDisabled.value"
-    :save-label="editor.saveLabel.value"
-    :error="editor.editorError.value ?? ''"
-    @cancel="editor.revert"
-    @save="editor.save"
-  >
-    <UFormField :label="$t('cms.name')" required>
-      <UInput v-model="editor.detailsForm.title" autofocus class="w-full" @blur="touched = true" />
-    </UFormField>
-    <UAlert v-if="touched && editor.validationMessage.value" class="mt-6" color="error" variant="soft" :description="editor.validationMessage.value" />
-  </DashboardLeafPanel>
+  <CatalogScreenPage id="location-name" :endpoint="locationsScreenEndpoint(slug, 'name', { location_slug })" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import { useLocationEditor } from '~/lib/components/workspace/settings/LocationSettingsPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { locationsScreenEndpoint } from '~/shared/catalog-screen'
 
 definePageMeta({ layout: 'dashboard' })
-
-const touched = ref(false)
-const dashboardLocation = useDashboardLocation()
-const organizationId = useDashboardOrganizationId()
-const editor = await useLocationEditor(organizationId, dashboardLocation.currentLocationId, 'name')
+useSeoMeta({ robots: 'noindex, nofollow' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
+const location_slug = String(route.params.location_slug)
 </script>

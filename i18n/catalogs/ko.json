@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "위치 불러오는 중…",
   "cms.loading_locations": "위치 불러오는 중",
   "cms.loading_map": "지도 불러오는 중",
+  "cms.delivery_days_at_least": "배송 일수(최소)",
+  "cms.delivery_days_at_most": "배송 일수(최대)",
   "cms.new_stay": "새 숙박",
   "cms.create_stay": "숙박 만들기",
   "cms.free_price": "무료",

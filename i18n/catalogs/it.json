@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "Caricamento della sede…",
   "cms.loading_locations": "Caricamento delle sedi",
   "cms.loading_map": "Caricamento della mappa",
+  "cms.delivery_days_at_least": "Giorni di consegna, almeno",
+  "cms.delivery_days_at_most": "Giorni di consegna, al massimo",
   "cms.new_stay": "Nuovo soggiorno",
   "cms.create_stay": "Crea soggiorno",
   "cms.free_price": "Gratis",

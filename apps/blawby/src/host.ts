@@ -1,11 +1,10 @@
 import { AppState, Linking, Platform } from 'react-native'
+import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import { getLocales } from 'expo-localization'
 import * as Notifications from 'expo-notifications'
 import * as SecureStore from 'expo-secure-store'
 import * as WebBrowser from 'expo-web-browser'
-import type { useRouter } from 'expo-router'
-
-type Router = ReturnType<typeof useRouter>
+import { router, type Href } from 'expo-router'
 import { apiPath, type DashboardHost, type DeviceSnapshot } from '@blawby/dashboard/host'
 import { apiBaseUrl, authClient } from './auth'
 
@@ -69,7 +68,10 @@ async function register() {
   if (!permission.granted) return
   const token = await Notifications.getDevicePushTokenAsync()
   if (token.type !== 'ios') throw new Error(`${Platform.OS} notifications register through Firebase in the Android push step of #2296`)
-  await api('/api/dashboard/devices', 'POST', { token: token.data, environment: __DEV__ ? 'sandbox' : 'production' })
+  // The provisioning profile's aps-environment decides which APNs gateway accepts this token;
+  // the simulator has no profile and registers with the sandbox.
+  const environment = await getIosPushNotificationServiceEnvironmentAsync() === 'production' ? 'production' : 'sandbox'
+  await api('/api/dashboard/devices', 'POST', { token: token.data, environment })
   await SecureStore.setItemAsync(registeredKey, JSON.stringify({ token: token.data, session_id: await sessionId() } satisfies Registration))
 }
 
@@ -90,40 +92,39 @@ export function appPath(to: string) {
   return path + url.search
 }
 
-export function createHost(router: Router): DashboardHost {
-  return {
-    apiBaseUrl,
-    request: api,
-    async openRoute(action) {
-      if (action.presentation === 'external') {
-        const url = new URL(action.to, apiBaseUrl)
-        if (url.protocol !== 'https:') throw new Error('Invalid destination')
-        await WebBrowser.openBrowserAsync(url.href)
-        return
-      }
-      if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
-      const path = appPath(action.to) as Parameters<Router['push']>[0]
-      if (action.replace) router.replace(path)
-      else router.push(path)
-    },
-    async device(command) {
-      if (command === 'enableNotifications') await register()
-      else if (command === 'disableNotifications') await unregister()
-      else if (command === 'dismissNotifications') await SecureStore.setItemAsync(dismissedKey, 'true')
-      else if (command === 'openSettings') await Linking.openSettings()
-      const value = await snapshot()
-      if (command !== 'notificationState') devices.forEach(fn => fn())
-      return value
-    },
-    subscribeRefresh(fn) {
-      const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
-      return () => subscription.remove()
-    },
-    subscribeDevice(fn) {
-      devices.add(fn)
-      // Permission can change in Settings while the app is in the background.
-      const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
-      return () => { devices.delete(fn); subscription.remove() }
-    },
-  }
+/** The one host every dashboard screen in the app shares. */
+export const host: DashboardHost = {
+  apiBaseUrl,
+  request: api,
+  async openRoute(action) {
+    if (action.presentation === 'external') {
+      const url = new URL(action.to, apiBaseUrl)
+      if (url.protocol !== 'https:') throw new Error('Invalid destination')
+      await WebBrowser.openBrowserAsync(url.href)
+      return
+    }
+    if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
+    const path = appPath(action.to) as Href
+    if (action.replace) router.replace(path)
+    else router.push(path)
+  },
+  async device(command) {
+    if (command === 'enableNotifications') await register()
+    else if (command === 'disableNotifications') await unregister()
+    else if (command === 'dismissNotifications') await SecureStore.setItemAsync(dismissedKey, 'true')
+    else if (command === 'openSettings') await Linking.openSettings()
+    const value = await snapshot()
+    if (command !== 'notificationState') devices.forEach(fn => fn())
+    return value
+  },
+  subscribeRefresh(fn) {
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
+    return () => subscription.remove()
+  },
+  subscribeDevice(fn) {
+    devices.add(fn)
+    // Permission can change in Settings while the app is in the background.
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
+    return () => { devices.delete(fn); subscription.remove() }
+  },
 }

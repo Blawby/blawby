@@ -64,12 +64,12 @@ export default function SignIn() {
     <View style={styles.field}>
       <Text style={ink}>{screen.email}</Text>
       <TextInput style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
-        autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" editable={!busy} />
+        autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" keyboardType="email-address" editable={!busy} />
     </View>
     <View style={styles.field}>
       <Text style={ink}>{screen.password}</Text>
       <TextInput style={[styles.input, ink]} value={password} onChangeText={setPassword} placeholder="••••••••"
-        secureTextEntry autoComplete="current-password" textContentType="password" editable={!busy} />
+        secureTextEntry autoComplete="current-password" editable={!busy} />
     </View>
     <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
       onPress={() => void run(() => authClient.signIn.email({ email: email.trim(), password }))}>

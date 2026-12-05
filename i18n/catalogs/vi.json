@@ -6059,5 +6059,14 @@
   "cms.setup_website": "{name}: chưa thiết lập xong trang web",
   "cms.setup_no_menu": "{name}: chưa có thực đơn được xuất bản",
   "cms.setup_unpriced_dishes": "{name}: {count} món đã xuất bản chưa có giá | {name}: {count} món đã xuất bản chưa có giá",
-  "cms.setup_no_payments": "{name}: chưa bật thanh toán"
+  "cms.setup_no_payments": "{name}: chưa bật thanh toán",
+  "cms.insights_orders": "Đơn hàng",
+  "cms.insights_customers": "Khách hàng",
+  "cms.insights_captured": "Đã thu",
+  "cms.insights_net_collected": "Thu ròng",
+  "cms.insights_source_and_campaign": "Nguồn và chiến dịch",
+  "cms.insights_unattributed": "Chưa gán nguồn",
+  "cms.insights_currency": "Tiền tệ",
+  "cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout": "Đơn hàng theo ngày thanh toán. Thu ròng là số đã thu trừ hoàn tiền, không phải lợi nhuận hay khoản chi trả.",
+  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "Đơn hàng là giao dịch mua, không phải đặt chỗ. Nhấp để đặt hàng không phải là giao dịch mua đã thanh toán."
 }

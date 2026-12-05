@@ -6059,5 +6059,14 @@
   "cms.setup_website": "{name}: ウェブサイトの設定が完了していません",
   "cms.setup_no_menu": "{name}: 公開されているメニューがありません",
   "cms.setup_unpriced_dishes": "{name}: 公開中の料理 {count} 品に価格がありません | {name}: 公開中の料理 {count} 品に価格がありません",
-  "cms.setup_no_payments": "{name}: 支払いが有効になっていません"
+  "cms.setup_no_payments": "{name}: 支払いが有効になっていません",
+  "cms.insights_orders": "注文",
+  "cms.insights_customers": "顧客",
+  "cms.insights_captured": "回収額",
+  "cms.insights_net_collected": "純回収額",
+  "cms.insights_source_and_campaign": "流入元とキャンペーン",
+  "cms.insights_unattributed": "未帰属",
+  "cms.insights_currency": "通貨",
+  "cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout": "支払日ごとの注文です。純回収額は回収額から返金を引いた額で、利益や入金額ではありません。",
+  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "注文は購入であり、予約ではありません。注文ボタンのクリックは支払い済みの購入ではありません。"
 }

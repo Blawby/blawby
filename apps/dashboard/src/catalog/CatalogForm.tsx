@@ -142,6 +142,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     }
     if (field.kind === 'palette') { try { const value = JSON.parse(text) as Record<string, Record<string, string>>; return field.palette!.modes.every(mode => field.palette!.roles.every(entry => HEX.test(value[mode]?.[entry.role] ?? ''))) } catch { return false } }
     if (field.kind === 'navigation') return navigationValid(text)
+    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (field.min === undefined || Number(text) >= field.min) && (field.max === undefined || Number(text) <= field.max)
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })
   const reset = () => { setBaseline(doc); setDraft(initial(doc)); setLists(initialLists(doc)); setFailure('') }
@@ -179,7 +180,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         if (field.kind === 'palette') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
-        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
+        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : !value && field.empty_as_null ? null : value }
       })
       if (commit.kind === 'submit_request') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
@@ -262,7 +263,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
             <Text style={{ color: ink.text }}>{choice.label}</Text>{choice.description ? <Text style={{ color: ink.secondary }}>{choice.description}</Text> : null}</Pressable>)}
         </View>
           : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' ? 'url' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
+            inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => setDraft(current => ({ ...current, [field.key]: next }))} style={input} />}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

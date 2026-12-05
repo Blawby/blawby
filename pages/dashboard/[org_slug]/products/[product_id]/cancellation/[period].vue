@@ -1,89 +1,10 @@
 <template>
-  <DashboardLeafPanel
-    id="product-cancellation-policy"
-    :title="shortTerm ? $t('cms.short_term_stays') : $t('cms.long_term_stays')"
-    :lead="shortTerm ? $t('cms.for_less_than_28_nights') : $t('cms.for_28_nights_or_more')"
-    :saving="p.saving.value"
-    :disabled="p.saveDisabled.value"
-    :save-label="p.saveLabel.value"
-    :error="p.loadError.value || p.saveError.value || ''"
-    desktop-cancel
-    @cancel="p.revert"
-    @save="p.save(level.to.value ?? undefined)"
-  >
-    <URadioGroup
-      v-if="p.product.value && !p.loadError.value"
-      :model-value="policy"
-      :items="items"
-      :aria-label="shortTerm ? $t('cms.short_term_cancellation_policy') : $t('cms.long_term_cancellation_policy')"
-      :disabled="p.saving.value"
-      variant="card"
-      indicator="hidden"
-      color="neutral"
-      :ui="{ wrapper: 'block text-start' }"
-      class="w-full"
-      @update:model-value="selectPolicy"
-    >
-      <template #label="{ item }">
-        <span class="flex items-center justify-between gap-3">
-          <span>{{ item.label }}</span>
-          <UPopover v-if="item.detail" :content="{ align: 'end', side: 'bottom' }">
-            <UButton
-              icon="i-lucide-info"
-              :aria-label="$t('cms.more_about_value_1', { value_1: item.label })"
-              color="neutral"
-              variant="ghost"
-              square
-              :disabled="p.saving.value"
-              @click.stop
-            />
-            <template #content>
-              <p class="max-w-72 p-4 text-sm text-highlighted">{{ item.detail }}</p>
-            </template>
-          </UPopover>
-        </span>
-      </template>
-      <template #description="{ item }">
-        <span role="list" class="mt-2 block space-y-2">
-          <span v-for="term in item.terms" :key="term" role="listitem" class="flex gap-2">
-            <span aria-hidden="true">•</span>
-            <span>{{ term }}</span>
-          </span>
-        </span>
-      </template>
-    </URadioGroup>
-  </DashboardLeafPanel>
+  <CatalogScreenPage id="product-cancellation-policy" :endpoint="screen.endpoint" @saved="screen.saved()" />
 </template>
 
 <script setup lang="ts">
-import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { stayCancellationPolicies, stayLongTermCancellationPolicies, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from '~/shared/stay-listing'
-const { locale: registryLocale } = useI18n()
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 
-
-definePageMeta({
-  layout: 'dashboard',
-  validate: route => route.params.period === 'standard' || route.params.period === 'long-term',
-})
-
-const p = inject(productEditorKey)!
-const route = useRoute()
-const level = useRouteLevel()
-const shortTerm = computed(() => route.params.period === 'standard')
-const items = computed(() => shortTerm.value
-  ? Object.entries(stayCancellationPolicies(registryLocale.value)).map(([value, info]) => ({ value, label: info.label, terms: info.terms, detail: info.detail }))
-  : Object.entries(stayLongTermCancellationPolicies(registryLocale.value)).map(([value, info]) => ({ value, label: info.label, terms: info.terms, detail: null })))
-const policy = computed(() => (shortTerm.value ? p.form.stay_cancellation_policy : p.form.stay_long_term_cancellation_policy) ?? undefined)
-
-function selectPolicy(value: unknown) {
-  if (p.saving.value) return
-  if (shortTerm.value) {
-    p.form.stay_cancellation_policy = value as StayCancellationPolicy
-  } else {
-    p.form.stay_long_term_cancellation_policy = value as StayLongTermCancellationPolicy
-  }
-}
-
-onBeforeRouteLeave(() => { p.revert() })
-onBeforeRouteUpdate((to, from) => { if ('period' in to.params && 'period' in from.params && to.params.period !== from.params.period) p.revert() })
+definePageMeta({ layout: 'dashboard', validate: route => route.params.period === 'standard' || route.params.period === 'long-term' })
+const screen = useListingScreen(`cancellation/${useRoute().params.period}`)
 </script>

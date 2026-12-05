@@ -3,14 +3,20 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
+import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { stayCheckInMethods } from '~/shared/stay-listing'
+import { stayCancellationPolicies, stayCheckInMethods, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
+import { MAX_STAY_NIGHTS } from '~/shared/bookings'
+import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS } from '~/shared/product-details'
+import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
 export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
+  const document = await readProductScreen(event, slug, productId, screen)
+  if (document) return document
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
@@ -48,4 +54,65 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
     }
   }
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+}
+
+const PRODUCT_SCREENS = new Set(['internal-name', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
+
+/** The leaves that save the stay's own fields or details through the one product operation. */
+async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
+  const section = screen.startsWith('description/') ? screen.slice('description/'.length) : null
+  if (!PRODUCT_SCREENS.has(screen) && !section) return null
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  const stay = product.stay
+  if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+  const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+  const form = (title: string, to: string, fields: CatalogField[], write: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
+    title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
+    commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
+      base: { updated_at: product.updated_at, ...write }, return_to: to },
+  })
+  const number = (key: string, label: string, value: number | null, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField =>
+    ({ key, label, kind: 'number', value: value === null ? '' : String(value), min, max, ...extra })
+  const policyChoices = (policies: Record<string, { label: string; terms: readonly string[] }>) => Object.entries(policies).map(([value, policy]) => ({ value, label: policy.label, description: policy.terms.join('\n') }))
+  const policyLabel = (policies: Record<string, { label: string }>, value: string | null) => value ? policies[value]?.label ?? '' : t('not_set')
+  switch (screen) {
+    case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240 }], {}, { lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
+    case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
+    case 'availability':
+      return form(t('availability'), base, [number('stay.min_nights', t('default_minimum_nights'), stay.min_nights, 1, MAX_STAY_NIGHTS, { hint: t('date_specific_minimums_take_precedence_over_this_default') })], {},
+        { lead: t('set_the_listing_s_default_minimum_stay'), rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), icon: 'i-lucide-calendar-days', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] })
+    case 'rooms':
+      return form(t('rooms_and_beds'), base, [number('stay.bedrooms', t('bedrooms'), stay.bedrooms, 0, 50, { optional: true }), number('stay.beds', t('beds'), stay.beds, 0, 1000, { optional: true }),
+        number('stay.bathrooms', t('bathrooms'), stay.bathrooms, 0, 50, { optional: true })], {}, { lead: t('set_the_number_of_bedrooms_beds_and_bathrooms_available_to_guests') })
+    case 'additional-rules':
+      return form(t('additional_rules'), base, [{ key: 'details.house_rules', label: t('additional_rules'), kind: 'textarea', value: typeof product.details.house_rules === 'string' ? product.details.house_rules : '',
+        optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
+    case 'cancellation/standard': case 'cancellation/long-term': {
+      const short = screen === 'cancellation/standard'
+      const policies = short ? stayCancellationPolicies(locale) : stayLongTermCancellationPolicies(locale)
+      return form(short ? t('short_term_stays') : t('long_term_stays'), `${base}/cancellation`, [{ key: short ? 'stay.cancellation_policy' : 'stay.long_term_cancellation_policy', label: short ? t('short_term_cancellation_policy') : t('long_term_cancellation_policy'),
+        kind: 'radio', value: (short ? stay.cancellation_policy : stay.long_term_cancellation_policy) ?? '', choices: policyChoices(policies) }], {}, { lead: short ? t('for_less_than_28_nights') : t('for_28_nights_or_more') })
+    }
+    case 'cancellation': {
+      const row = (id: string, label: string, detail: string, selected: string, to: string): CatalogRow =>
+        ({ id, label, summary: detail, value: selected, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
+      return { title: t('cancellation_policy'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [
+        row('standard', t('short_term_stays'), t('for_less_than_28_nights'), policyLabel(stayCancellationPolicies(locale), stay.cancellation_policy), `${base}/cancellation/standard`),
+        row('long-term', t('long_term_stays'), t('for_28_nights_or_more'), policyLabel(stayLongTermCancellationPolicies(locale), stay.long_term_cancellation_policy), `${base}/cancellation/long-term`),
+      ] }
+    }
+  }
+  const fields = productDetailFields('stay', locale).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key))
+  if (section === 'listing-description') {
+    const tagline = productDetailFields('stay', locale).find(field => field.key === 'tagline')
+    return form(t('listing_description'), base, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, remaining_label: t('available') },
+      ...tagline ? [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text' as const, value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true as const, hint: t('optional') }] : []],
+      { details_mode: 'merge' })
+  }
+  const field = fields.find(entry => entry.key === section)
+  if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+  const value = product.details[field.key]
+  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
 }

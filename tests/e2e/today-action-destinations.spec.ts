@@ -17,7 +17,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
 })
 
-test('a new article publishes its composed body directly and retries publication without creating another article', async ({ page, browser, baseURL }) => {
+test('a new article saves its composed body as a draft, then publishes and retries publication without creating another article', async ({ page, browser, baseURL }) => {
   test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
   await page.setViewportSize({ width: 1440, height: 900 })
   const title = `E2E Direct article ${Date.now()}`
@@ -35,30 +35,21 @@ test('a new article publishes its composed body directly and retries publication
     expect(kitchen, 'The demo has its existing Kitchen category').toHaveLength(1)
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     await waitForNuxtHydration(page)
-    const canvas = page.locator('#dashboard-panel-organization-blog-post')
-    const publish = canvas.getByRole('button', { name: 'Publish', exact: true })
-    await expect(publish).toBeDisabled()
-    await canvas.getByRole('textbox', { name: 'Post title', exact: true }).fill(title)
-    await canvas.getByRole('combobox', { name: 'Category', exact: true }).click()
-    await page.getByRole('option', { name: 'Kitchen', exact: true }).click()
-    await canvas.getByRole('button', { name: 'Add a cover photo', exact: true }).click()
-    const pendingImage = canvas.locator('[data-block-index="0"]')
-    await expect(pendingImage.getByText('Click to browse', { exact: true })).toBeVisible()
-    await expect(publish).toBeDisabled()
-    await pendingImage.focus()
-    await pendingImage.press('Delete')
-    await canvas.locator('.blog-article [contenteditable="true"]').fill(body)
-    const categoriesPopup = page.waitForEvent('popup')
-    await canvas.getByRole('link', { name: 'Manage categories (opens in a new tab)', exact: true }).click()
-    const categoriesPage = await categoriesPopup
-    await expect(categoriesPage).toHaveURL(`/dashboard/${orgSlug}/website/blog/categories?collection=blog`)
-    await waitForNuxtHydration(categoriesPage)
-    await categoriesPage.close()
-    await page.bringToFront()
-    await expect(canvas.getByRole('textbox', { name: 'Post title', exact: true })).toHaveValue(title)
-    await expect(canvas.locator('.blog-article [contenteditable="true"]')).toHaveText(body)
-    await expect(canvas.getByRole('combobox', { name: 'Category', exact: true })).toContainText('Kitchen')
+    await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0)
+    await page.getByLabel('Title', { exact: true }).fill(title)
+    await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'Kitchen' })
+    await page.getByLabel('Text 1', { exact: true }).fill(body)
     expect(creates).toEqual([])
+    const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/posts` && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click()
+    const createResponse = await created
+    expect(createResponse.status(), await createResponse.text()).toBe(200)
+    articleId = (await createResponse.json() as { id: string }).id
+    await expect(page).toHaveURL(`/dashboard/${orgSlug}/website/blog/${articleId}`)
+    const draftRead = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
+    expect(draftRead.status()).toBe(200)
+    expect(mcpData<{ post: { title: string; status: string; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await draftRead.json()).post)
+      .toMatchObject({ title, status: 'draft', content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
     let refused = false
     await page.route(interceptPublish, async route => {
       if (!refused && route.request().method() === 'POST') {
@@ -66,22 +57,16 @@ test('a new article publishes its composed body directly and retries publication
         await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Article publication failed for retry verification' }) })
       } else await route.continue()
     })
-    const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/posts` && response.request().method() === 'POST')
+    const publish = page.getByRole('button', { name: 'Publish', exact: true })
     await publish.click()
-    const createResponse = await created
-    expect(createResponse.status(), await createResponse.text()).toBe(200)
-    articleId = (await createResponse.json() as { id: string }).id
-    await expect(canvas.getByRole('alert')).toHaveText('Article publication failed for retry verification')
-    await expect(page).toHaveURL(`/dashboard/${orgSlug}/website/blog/new`)
-    const draftRead = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
-    expect(draftRead.status()).toBe(200)
-    expect(mcpData<{ post: { title: string; status: string; content_blocks: Array<{ type: string; data: { markdown: string } }> } }>(await draftRead.json()).post)
-      .toMatchObject({ title, status: 'draft', content_blocks: [{ type: 'markdown', data: { markdown: body } }] })
+    await expect(page.getByText('Article publication failed for retry verification')).toBeVisible()
+    const stillDraft = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
+    expect(mcpData<{ post: { status: string } }>(await stillDraft.json()).post.status).toBe('draft')
     const published = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/${articleId}/publish` && response.request().method() === 'POST')
     await publish.click()
     const publishResponse = await published
     expect(publishResponse.status(), await publishResponse.text()).toBe(200)
-    await expect(page).toHaveURL(`/dashboard/${orgSlug}/website/blog/${articleId}`)
+    await expect(publish).toHaveCount(0)
     expect(creates).toEqual([`${editor}/blog/posts`])
     const read = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
     expect(read.status()).toBe(200)

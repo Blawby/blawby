@@ -1,10 +1,14 @@
 <template>
-  <BlogPostEditorPage />
+  <CatalogScreenPage id="blog-article" :endpoint="contentScreenEndpoint(slug, 'article', { post_id: String(route.params.post_id), collection: one(route.query.collection), add: one(route.query.add) })" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import BlogPostEditorPage from '~/components/dashboard/BlogPostEditorPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { contentScreenEndpoint } from '~/shared/catalog-screen'
 
-// A new post becomes its own id when it is made; that is a different post, so a fresh page.
-definePageMeta({ layout: 'dashboard', dashboardFrame: true, key: route => JSON.stringify([route.params.org_slug, route.params.post_id, route.params.post_id === 'new' ? route.query.collection ?? null : null]) })
+definePageMeta({ layout: 'dashboard' })
+useSeoMeta({ robots: 'noindex, nofollow' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
+const one = (value: unknown) => typeof value === 'string' ? value : undefined
 </script>

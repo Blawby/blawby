@@ -1,0 +1,179 @@
+import { HTTPError, type H3Event } from 'nitro'
+import { getQuery } from 'nitro/h3'
+import type { MediaAsset } from '~/server/utils/media-asset-manager'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { prepareOrganizationLocations, readDashboardMemberResources, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
+import { prepareDashboardLocationOverview } from '~/server/utils/dashboard-editor-resources'
+import { locationHoursScreens } from '~/server/utils/location-hours-screen'
+import { applicationLocale } from '~/server/utils/localization'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
+import { platformText } from '~/shared/platform-locales'
+import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { parseSpecialHours } from '~/shared/reservation-hours'
+import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
+import { listPhoneCountries } from '~/utils/phone'
+import { isLegalPractice } from '~/utils/site-routing'
+import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+
+/** The locations a business has and the one-record screens of each, read in one batch per screen. */
+export async function readLocationsScreen(event: H3Event, slug: string, leaf: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const query = getQuery(event)
+  const org = `?${new URLSearchParams({ org: slug })}`
+  const root = `/dashboard/${encodeURIComponent(slug)}/locations`
+  const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
+
+  if (leaf === 'index' || leaf === 'new') {
+    const plan = prepareOrganizationLocations(BATCH_VIEWER, true)
+    const { rows, organization } = await readDashboardMemberResources(event, { slug }, plan.queries)
+    const index = await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations)
+    const noun = isLegalPractice(organization.vertical) ? t('office_5cc3f8') : t('location_e6eaea')
+    if (leaf === 'new') {
+      if (!index.can_create) throw new HTTPError({ statusCode: 403, message: 'Only the owner can add a location' })
+      return { title: t('add_value_1', { value_1: noun }), presentation: dashboardPresentation, back_to: root, rows: [],
+        fields: [
+          { key: 'title', label: t('name'), kind: 'text', value: '', trim: true },
+          { key: 'timezone', label: t('timezone'), kind: 'select', value: '', placeholder: t('choose_the_time_zone'),
+            choices: TIMEZONE_OPTIONS.map(value => ({ value, label: timezoneLabel(value) })) },
+        ],
+        save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: root } }
+    }
+    const lowered = index.title.toLowerCase()
+    return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+      empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
+      ...(index.can_create ? { header_action: { id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` } } : {}),
+      rows: index.locations.map((location): CatalogRow => {
+        const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
+        const place = `${root}/${encodeURIComponent(location.slug)}`
+        return { id: location.id, label: location.title, group: 'main', summary: lines.length ? lines.join(', ') : t('address_not_set'), image: location.picture_url ?? undefined,
+          ...(location.status === 'active' ? {} : { badge: { label: t('draft'), tone: 'neutral' as const } }),
+          ...link(place, locationsScreenEndpoint(slug, 'overview', { location_slug: location.slug })) }
+      }) }
+  }
+
+  const locationSlug = query.location_slug
+  if (typeof locationSlug !== 'string' || !locationSlug) throw new HTTPError({ statusCode: 400, message: 'Choose a location' })
+  const plan = prepareDashboardLocationOverview({ slug: locationSlug }, leaf === 'photos')
+  const { rows, organization } = await readDashboardMemberResources(event, { slug }, plan.queries)
+  const overview = plan.read(rows, organization)
+  const loc = overview.location.location
+  const place = `${root}/${encodeURIComponent(loc.slug)}`
+  const endpoint = (target: LocationLeaf, params: Record<string, string> = {}) => locationsScreenEndpoint(slug, target, { location_slug: loc.slug, ...params })
+  const to = (suffix: string, target: LocationLeaf, params: Record<string, string> = {}) => link(`${place}${suffix}`, endpoint(target, params))
+  const patch = `/api/dashboard/locations/${encodeURIComponent(loc.id)}${org}`
+  const screen = (title: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({ title, presentation: dashboardPresentation, fields: [], rows: [], back_to: place, ...extra })
+  const form = (title: string, fields: CatalogField[], base: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}) => screen(title, { fields, save_label: t('save'),
+    commit: { kind: 'submit_request', path: patch, method: 'PATCH', ...(Object.keys(base).length ? { base } : {}), return_to: place }, ...extra })
+  const text = (key: string, label: string, value: string | null, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: value ?? '', trim: true, ...extra })
+  const optional = { optional: true, empty_as_null: true } as const
+
+  switch (leaf) {
+    case 'overview': {
+      const gear = { id: 'settings', label: overview.settings.label, icon: 'i-lucide-settings', ...to('/settings', 'settings') }
+      const items = overview.rows.flatMap((row): CatalogRow[] => {
+        if (!row.to) return []
+        const leafId = row.id as LocationLeaf
+        const owned = row.to === `${place}/${row.id}` && (['photos', 'name', 'description', 'hours', 'address', 'contact'] as string[]).includes(row.id)
+        return [{ ...row, group: 'main', ...(owned ? to(`/${row.id}`, leafId) : {}) }]
+      })
+      return screen(loc.title, { rows: items, groups: [{ id: 'main', label: '' }], auto_open: items[0]?.to, back_to: root, header_action: gear })
+    }
+    case 'settings': {
+      return screen(t('settings'), { groups: [{ id: 'main', label: '' }],
+        rows: [{ id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') }],
+        localization: { organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
+          settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
+          fields: [
+            { key: 'title', label: t('name'), source: loc.title },
+            { key: 'short_description', label: t('short_description'), source: loc.short_description ?? null },
+            { key: 'description', label: t('description'), source: loc.description ?? null, multiline: true, rows: 6 },
+            { key: 'address.addressLines', label: t('street_address'), source: loc.address?.addressLines ?? null, kind: 'string-list', rows: 3 },
+            { key: 'address.sublocality', label: t('neighbourhood'), source: loc.address?.sublocality ?? null },
+            { key: 'address.locality', label: t('city_or_town'), source: loc.address?.locality ?? null },
+            { key: 'address.administrativeArea', label: t('state_or_territory'), source: loc.address?.administrativeArea ?? null },
+          ] } })
+    }
+    case 'status':
+      return form(t('status'), [{ key: 'status', label: t('status'), kind: 'radio', value: loc.status, choices: [
+        { value: 'active', label: t('published'), description: t('visible_to_guests_on_your_website') },
+        { value: 'inactive', label: t('draft'), description: t('hidden_from_your_website_only_team_members_can_see_it') }] }], {}, { back_to: `${place}/settings` })
+    case 'name':
+      return form(t('name'), [text('title', t('name'), loc.title)])
+    case 'description':
+      return form(t('description'), [
+        { key: 'short_description', label: t('short_description'), kind: 'textarea', value: loc.short_description ?? '', trim: true, ...optional },
+        { key: 'description', label: t('description'), kind: 'textarea', value: loc.description ?? '', trim: true, ...optional },
+        text('price_level', t('price_level'), loc.price_level ?? null, optional)])
+    case 'contact':
+      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, placeholder: '+66812345678' }), { ...text('email', t('email'), loc.email, optional), kind: 'text' }])
+    case 'address': {
+      const a = loc.address
+      return form(t('address'), [
+        text('address.addressLines.0', t('street_address'), a?.addressLines[0] ?? ''),
+        text('address.addressLines.1', t('apt_suite_unit'), a?.addressLines[1] ?? '', { optional: true }),
+        text('address.sublocality', t('neighbourhood'), a?.sublocality ?? '', { optional: true }),
+        text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
+        text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
+        text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
+        { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) }],
+      { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
+        action: { kind: 'request', label: t('clear_address'), return_to: place, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
+    }
+    case 'photos': {
+      const media = (overview.gallery?.media ?? []) as MediaAsset[]
+      const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+        choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
+        move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
+      return screen(t('media'), { fields: [{ key: 'to', label: t('media'), kind: 'photos', value: '', optional: true, values: media.map(asset => asset.id), upload,
+        display_urls: Object.fromEntries(media.flatMap(asset => { const url = mediaStillUrl(asset); return url ? [[asset.id, url]] : [] })) }],
+      save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations/${encodeURIComponent(loc.id)}/photos${org}`, method: 'PUT', base: { from: media.map(asset => asset.id) }, return_to: place } })
+    }
+    case 'hours':
+    case 'exceptions':
+    case 'exception': {
+      const hours = locationHoursScreens({ locale, slug, loc, link: suffix => to(`/hours${suffix}`, `hours${suffix}`), back_to: `${place}/hours`, index_back_to: place })
+      const entries = parseSpecialHours(loc.special_hours) ?? []
+      const rowsOf = (entry: SpecialHoursEntry, index: number): CatalogRow => ({ id: String(index), group: 'dates', label: exceptionLabel(entry), summary: exceptionSummary(entry),
+        ...to(`/hours/exceptions/${index}`, 'exception', { exception: String(index) }) })
+      if (leaf === 'hours') {
+        const groups = [...hours.index.groups!, { id: 'exceptions', label: '' }]
+        return { ...hours.index, groups, rows: [...hours.index.rows,
+          { id: 'exceptions', group: 'exceptions', label: t('closures_and_date_exceptions'), icon: 'i-lucide-calendar-off', summary: entries.length ? String(entries.length) : undefined, ...to('/hours/exceptions', 'exceptions') }] }
+      }
+      if (leaf === 'exceptions') {
+        return screen(t('closures_and_date_exceptions'), { back_to: `${place}/hours`, groups: [{ id: 'dates', label: '' }, { id: 'add', label: '' }],
+          rows: [...entries.map(rowsOf),
+            { id: 'new-closure', group: 'add', label: t('add_closure'), icon: 'i-lucide-calendar-off', ...to('/hours/exceptions/new-closure', 'exception', { exception: 'new-closure' }) },
+            { id: 'new-hours', group: 'add', label: t('add_date_hours'), icon: 'i-lucide-calendar-plus', ...to('/hours/exceptions/new-hours', 'exception', { exception: 'new-hours' }) }] })
+      }
+      const param = typeof query.exception === 'string' ? query.exception : ''
+      const creating = param === 'new-closure' || param === 'new-hours'
+      const entry = creating ? null : entries[Number(param)]
+      if (!creating && !entry) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+      const kind = creating ? param === 'new-closure' ? 'closure' : 'hours' : entry!.kind
+      const exceptionsBase = `${place}/hours/exceptions`
+      const note = text('note', t('guest_message'), entry?.note ?? '', { kind: 'textarea', ...optional })
+      const fields: CatalogField[] = kind === 'closure'
+        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.starts_on : '' },
+          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', ...optional }, note]
+        : [{ key: 'date', label: t('date'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'hours' ? entry.date : '', hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
+          { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : []), optional: true,
+            records: { item_label: t('add_period'), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
+              { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]
+      const target = `/api/dashboard/locations/${encodeURIComponent(loc.id)}/exceptions/${creating ? 'new' : param}${org}`
+      return screen(entry ? exceptionLabel(entry) : kind === 'closure' ? t('add_closure') : t('add_date_hours'), { back_to: exceptionsBase, fields, save_label: t('save'),
+        commit: { kind: 'submit_request', path: target, method: 'PUT', base: { kind, updated_at: loc.updated_at }, return_to: exceptionsBase },
+        rows: entry ? [{ id: 'remove', label: t('remove_exception'), action: { kind: 'request', label: t('remove_exception'), return_to: exceptionsBase, requests: [{ path: target, method: 'DELETE' }] } }] : [] })
+    }
+    default: {
+      if (leaf.startsWith('hours/')) {
+        const hours = locationHoursScreens({ locale, slug, loc, link: suffix => to(`/hours${suffix}`, `hours${suffix}`), back_to: `${place}/hours`, index_back_to: place })
+        const found = hours.leaves[`/${leaf.slice('hours/'.length)}`]
+        if (found) return found
+      }
+      throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    }
+  }
+}

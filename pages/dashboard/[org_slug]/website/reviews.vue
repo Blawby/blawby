@@ -1,15 +1,13 @@
 <template>
-  <DashboardIndexPanel id="organization-reviews" :title="$t('cms.reviews')">
-    <TestimonialList />
-  </DashboardIndexPanel>
+  <CatalogScreenPage id="organization-reviews" index :endpoint="contentScreenEndpoint(slug, 'reviews', { location_id: typeof route.query.location_id === 'string' ? route.query.location_id : undefined })" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import TestimonialList from '~/components/dashboard/TestimonialList.vue'
-const { t } = useI18n()
-
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { contentScreenEndpoint } from '~/shared/catalog-screen'
 
 definePageMeta({ layout: 'dashboard' })
-
-useSeoMeta({ title: () => t('cms.reviews_blawby'), robots: 'noindex, nofollow' })
+useSeoMeta({ robots: 'noindex, nofollow' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
 </script>

@@ -1,16 +1,14 @@
 <template>
-  <LocationAddressEditor :organization-id="organizationId" :location-id="locationId" />
+  <CatalogScreenPage id="location-address" :endpoint="locationsScreenEndpoint(slug, 'address', { location_slug })" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import LocationAddressEditor from '~/lib/components/workspace/location/LocationAddressEditor.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { locationsScreenEndpoint } from '~/shared/catalog-screen'
 
 definePageMeta({ layout: 'dashboard' })
-
-const dashboardLocation = useDashboardLocation()
-const organizationId = useDashboardOrganizationId()
-// Nuxt mounts this page for one resolved slug. Keep its canonical ID while a
-// successful save refreshes the context and moves a renamed slug's route.
-const locationId = dashboardLocation.currentLocationId.value
-if (!locationId) throw showNotFound('Location not found')
+useSeoMeta({ robots: 'noindex, nofollow' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
+const location_slug = String(route.params.location_slug)
 </script>

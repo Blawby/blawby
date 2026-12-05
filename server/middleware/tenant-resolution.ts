@@ -32,7 +32,7 @@ import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
-import { dashboardOrganizationFrom, getDashboardSession, dashboardLocationQuery, prepareOrganizationLocations, readDashboardMembership } from '~/server/utils/dashboard-context'
+import { dashboardOrganizationFrom, getDashboardSession, prepareOrganizationLocations, readDashboardMembership } from '~/server/utils/dashboard-context'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareToday } from '~/server/domain/today'
@@ -47,15 +47,11 @@ import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
-import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
-import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
-import { isArticleCollection } from '~/utils/article-collections'
-import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
-import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
-import { preparePost, preparePostList } from '~/server/utils/post-management'
+import { prepareBlogList } from '~/server/utils/content/publishing'
+import { preparePostList } from '~/server/utils/post-management'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
-import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogMenu, needsWebsiteSettings, rendersWebsiteDocument, websiteBlogPost, websitePageVariant, websiteQuestion, websiteSocialPost } from '~/utils/dashboard-document'
+import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogMenu, needsWebsiteSettings, rendersWebsiteDocument, websitePageVariant, websiteQuestion } from '~/utils/dashboard-document'
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
@@ -417,23 +413,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const websiteList = prepareWebsitePanel(websitePanel === 'posts' ? { sql: BATCH_VIEWER.organization } : managedOrg, websitePanel, query, websiteQuestion(panel))
   const variantId = websitePageVariant(panel)
   const websiteEditor = variantId && variantId !== 'new' ? prepareTenantPageEditor(variantId) : null
-  const postId = websiteDocument && websiteSocialPost(panel)
-  const post = postId && postId !== 'new' ? preparePost({ sql: BATCH_VIEWER.organization }, postId, BATCH_VIEWER) : null
-  const postLocations = postId ? prepareOrganizationLocations(BATCH_VIEWER) : null
-  const postLocationId = typeof query.location_id === 'string' && query.location_id ? query.location_id : typeof query.locationId === 'string' && query.locationId ? query.locationId : null
-  const postLocation = postId && !post && postLocationId
-    ? dashboardLocationQuery({ id: postLocationId }, { sql: BATCH_VIEWER.organization }, BATCH_VIEWER) : null
-  const postScope = post ? post.queries[0] : postLocation ? { query: `SELECT organization_id, id AS location_id FROM (${postLocation.query})`, params: postLocation.params } : undefined
-  const postConnections = postId ? prepareSocialConnections(websiteEditorOrganization, postScope) : null
-  const articleId = websiteBlogPost(panel) || (postId === 'new' && typeof query.article_id === 'string' ? query.article_id : null)
-  const article = articleId && articleId !== 'new' ? prepareBlogPost(articleId, websiteEditorOrganization) : null
-  const categoryId = /^\/website\/blog\/categories\/([^/]+)/.exec(panel)?.[1]
-  const categoryIndex = /^\/website\/blog\/categories(?:\/|$)/.test(panel)
-  const categories = categoryIndex ? articleCategoriesQuery(websiteEditorOrganization, categoryId
-    ? { sql: `(SELECT collection FROM article_categories WHERE organization_id = ${websiteEditorOrganization.sql} AND id = ?)`, params: [decodeURIComponent(categoryId)] }
-    : isArticleCollection(query.collection) ? query.collection : 'blog') : articleId === 'new'
-    ? articleCategoriesQuery(websiteEditorOrganization, isArticleCollection(query.collection) ? query.collection : 'blog')
-    : articleId && /\/category\/?$/.test(panel) ? blogPostCategoriesQuery(articleId, websiteEditorOrganization) : null
   const catalogRead = { products: ['read'] } as const
   const catalogRoles = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
   const catalog = panel === '/products' || menuDocument
@@ -485,9 +464,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteList?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(article?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(categories ? [withViewer(membership, categories)] : []),
-    ...[...(post?.queries ?? []), ...(postLocations?.queries ?? []), ...(postConnections?.queries ?? [])].map(query => withViewer(membership, query)),
   ]
   return { queries, present }
 
@@ -557,25 +533,6 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       }
       if (websiteEditor) {
         content.set(`pages/${encodeURIComponent(variantId!)}`, await websiteEditor.read(panelRows.slice(offset), organization, env))
-      }
-      if (article) {
-        content.set(`blog/${encodeURIComponent(articleId!)}`, { post: await article.read(panelRows.slice(offset, offset + article.queries.length), env) })
-        offset += article.queries.length
-      }
-      if (categories) content.set('blog/categories', { categories: readArticleCategories(panelRows[offset++]!.results) })
-      if (post) {
-        const saved = await post.read(panelRows.slice(offset, offset + post.queries.length), env)
-        if (saved) content.set(`posts/${encodeURIComponent(postId!)}`, { success: true, post: saved })
-        offset += post.queries.length
-      }
-      if (postLocations) {
-        content.set('post-locations', postLocations.read(panelRows.slice(offset, offset + postLocations.queries.length), organization.id).locations)
-        offset += postLocations.queries.length
-      }
-      if (postConnections) {
-        const saved = postConnections.read(panelRows.slice(offset, offset + postConnections.queries.length), organization.id)
-        event.context.dashboardPostScope = { organization_id: organization.id, location_id: saved.location_id }
-        content.set('post-connections', presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) }, saved))
       }
       event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), organization.slug, newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
     }

@@ -1,9 +1,8 @@
 <template>
-  <article ref="rootEl" class="blog-article min-w-0" :data-surface="site">
+  <article class="blog-article min-w-0" :data-surface="site">
     <header v-if="showHeader" class="blog-article-header mb-10">
       <!-- The category is the site's navigation, so the article does not repeat it. -->
-      <textarea v-if="editable" :value="title" rows="1" class="field-sizing-content w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-4xl font-bold leading-tight text-inherit outline-none sm:text-5xl" :aria-label="t('cms.authoring_post_title')" :placeholder="t('cms.authoring_post_title')" @input="$emit('update:title', ($event.target as HTMLTextAreaElement).value)" @keydown.enter.prevent />
-      <h1 v-else class="text-4xl font-bold leading-tight sm:text-5xl">{{ title }}</h1>
+      <h1 class="text-4xl font-bold leading-tight sm:text-5xl">{{ title }}</h1>
       <ContentVideoEmbed v-if="leadVideo" :url="leadVideo.data.url" :title="String(leadVideo.data.title || '')" class="mt-6 rounded-2xl" />
       <p v-if="excerpt" class="mt-5 text-xl leading-relaxed opacity-75">{{ excerpt }}</p>
       <!--
@@ -34,78 +33,16 @@
     <!--
       The cover is the article's leading image block — rendered below in the
       hero position — so an article that opens with text has no cover, and there
-      is no second place a picture could be duplicated from. While editing, the
-      slot offers to add one.
+      is no second place a picture could be duplicated from.
     -->
-    <slot v-if="editable && !hasCover" name="cover-empty" />
 
     <slot name="before-content" />
 
     <div class="space-y-4">
       <template v-for="{ block, index } in shownBlocks" :key="block.id || index">
-        <section :data-block-index="index" :tabindex="editable && !hasTextCaret(block) ? 0 : undefined" class="group relative outline-none" @focusin="focusedIndex = index" @focusout="releaseFocus(index, $event)" @keydown="handleStructuralKey(index, block, $event)">
-          <!--
-            One control, on the block the caret is in, and only while that block
-            is empty. Every block used to carry four buttons — up, down, delete,
-            insert — so a nine-block post rendered thirty-seven of them at once
-            and the page read as a control panel with prose in it. Moving and
-            deleting are keys now; this is the only thing left on the canvas.
-          -->
-          <div v-if="editable && showInserter(index, block)" class="mb-2 sm:absolute sm:right-full sm:top-0 sm:mb-0 sm:mr-2">
-            <button
-              class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/60 transition hover:border-current/60 hover:text-current"
-              :aria-label="inserterIndex === index ? t('cms.authoring_close_the_insert_menu') : t('cms.authoring_insert_an_image_video_question_list_how_to_call_to_action_newsletter_signup_divider_or_transcript')"
-              :aria-expanded="inserterIndex === index"
-              @click="toggleInserter(index)"
-            >
-              <UIcon name="i-lucide-plus" class="size-4 transition-transform" :class="inserterIndex === index && 'rotate-45'" />
-            </button>
-          </div>
-          <div v-if="editable && focusedIndex === index && !hasTextCaret(block)" class="mb-2 sm:absolute sm:right-full sm:top-10 sm:mb-0 sm:mr-2">
-            <button
-              class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/60 transition hover:border-current/60 hover:text-current"
-              :aria-label="t('cms.authoring_remove_block')"
-              @click="$emit('merge-block', index, index === 0 ? 'forward' : 'back')"
-            >
-              <UIcon name="i-lucide-trash-2" class="size-4" />
-            </button>
-          </div>
-          <div v-if="editable && inserterIndex === index" class="mb-2 flex flex-wrap items-center gap-2">
-            <button
-              v-for="item in inserterItems"
-              :key="item.type"
-              class="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/30 text-current/70 transition hover:border-current/60 hover:text-current"
-              :aria-label="item.label"
-              :title="item.label"
-              @click="insertHere(index, item.type)"
-            >
-              <UIcon :name="item.icon" class="size-4" />
-            </button>
-          </div>
-        <!--
-          Lazy: this is the only path from a public article to the rich-text
-          editor, and `editable` is false there. As a static import it still
-          shipped the whole TipTap graph — ~684 KB, roughly doubling the JS on
-          /blog, /docs and /article — to render nothing.
-        -->
-        <LazyRichTextEditor
-          v-if="editable && block.type === 'markdown'"
-          :model-value="textValue(block)"
-          :mode="block.data.editor_mode === 'source' ? 'source' : 'rich'"
-          class="text-base leading-7"
-          @update:model-value="value => updateMarkdown(index, block, value)"
-          @split-insert="payload => $emit('split-insert', index, payload)"
-        />
-        <textarea
-          v-else-if="editable && block.type === 'heading'"
-          :value="textValue(block)"
-          :aria-label="t('cms_metadata.registry.heading_b34f17')"
-          class="field-sizing-content min-h-12 w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-lg leading-8 text-inherit outline-none"
-          :class="'text-2xl font-semibold sm:text-3xl'"
-          @input="updateText(index, block, $event)"
-        />
+        <section :data-block-index="index" class="group relative outline-none">
         <!-- eslint-disable vue/no-v-html -->
-        <div v-else-if="block.type === 'markdown'" class="prose prose-lg max-w-none" v-html="renderMarkdown(String(block.data.markdown || ''), index)" />
+        <div v-if="block.type === 'markdown'" class="prose prose-lg max-w-none" v-html="renderMarkdown(String(block.data.markdown || ''), index)" />
         <!-- eslint-enable vue/no-v-html -->
         <component :is="`h${Math.max(2, Math.min(6, block.level || 2))}`" v-else-if="block.type === 'heading'" :id="`${headingAnchor(String(block.data.text || ''))}-${index}`" class="scroll-mt-28 text-2xl font-semibold">
           {{ block.data.text }}
@@ -118,40 +55,17 @@
           <img v-else-if="blockMedia(block)[0]?.public_url" :src="String(blockMedia(block)[0]?.public_url)" :alt="String(blockMedia(block)[0]?.alt_text ?? '')" :class="index === 0 ? 'aspect-video w-full rounded-2xl object-cover' : 'mx-auto max-h-[70vh] max-w-full object-contain'">
           <div v-else class="flex min-h-48 items-center justify-center bg-black/5 text-sm opacity-70">{{ index === 0 ? t('cms.authoring_choose_a_cover_photo') : t('cms.authoring_choose_an_image') }}</div>
           <figcaption v-if="block.data.caption" class="text-center text-sm opacity-70">{{ block.data.caption }}</figcaption>
-          <slot v-if="editable" name="image-editor" :block="block" :index="index" />
         </figure>
         <figure v-else-if="block.type === 'video'" class="space-y-3">
-          <ContentVideoEmbed v-if="!editable || youTubeVideoId(block.data.url)" :url="block.data.url" :title="String(block.data.title || '')" class="rounded-2xl" />
-          <div v-else class="flex aspect-video items-center justify-center rounded-2xl bg-black/5 text-sm opacity-70">{{ t('cms.authoring_paste_a_youtube_link') }}</div>
-          <figcaption v-if="block.data.caption && !editable" class="text-center text-sm opacity-70">{{ block.data.caption }}</figcaption>
-          <div v-if="editable" class="grid gap-2 sm:grid-cols-2">
-            <UInput :model-value="String(block.data.url || '')" :placeholder="t('cms.authoring_youtube_link')" class="w-full sm:col-span-2" @update:model-value="value => updateBlockData(index, 'url', String(value))" />
-            <UInput :model-value="String(block.data.title || '')" :placeholder="t('cms_metadata.registry.video_title_ff9a99')" class="w-full" @update:model-value="value => updateBlockData(index, 'title', String(value))" />
-            <UInput :model-value="String(block.data.upload_date || '')" :placeholder="t('cms_metadata.registry.upload_date_yyyy_mm_dd_bf7a98')" :aria-label="t('cms.authoring_upload_date')" :aria-describedby="videoUploadDate(block.data.upload_date) ? undefined : `upload-date-notice-${index}`" class="w-full" @update:model-value="value => updateBlockData(index, 'upload_date', String(value))" />
-            <p v-if="!videoUploadDate(block.data.upload_date)" :id="`upload-date-notice-${index}`" class="text-sm opacity-70 sm:col-span-2">{{ t('cms.authoring_add_the_upload_date_so_search_engines_can_show_this_video') }}</p>
-            <UInput :model-value="String(block.data.duration || '')" :placeholder="t('cms_metadata.registry.duration_e_g_12_30_or_pt12m30s_63b5d7')" :aria-label="t('cms.duration')" class="w-full" @update:model-value="value => updateBlockData(index, 'duration', String(value))" />
-            <UInput :model-value="String(block.data.caption || '')" :placeholder="t('cms.caption')" class="w-full" @update:model-value="value => updateBlockData(index, 'caption', String(value))" />
-          </div>
-          <slot v-if="editable" name="video-editor" :block="block" :index="index" />
+          <ContentVideoEmbed :url="block.data.url" :title="String(block.data.title || '')" class="rounded-2xl" />
+          <figcaption v-if="block.data.caption" class="text-center text-sm opacity-70">{{ block.data.caption }}</figcaption>
         </figure>
-        <UAlert v-else-if="block.type === 'faq' && editable" color="neutral" variant="soft" :title="t('cms.authoring_questions_come_from_q_amp_a')" :description="t('cms.authoring_this_block_lists_the_published_q_amp_a_records_for_this_article_add_or_edit_questions_in_the_site_s_q_amp_a_manager')" />
         <dl v-else-if="block.type === 'faq' && isRenderable(block) && faqItems(block).length" class="space-y-5">
           <div v-for="(item, itemIndex) in faqItems(block)" :key="itemIndex">
             <dt class="font-semibold">{{ t('cms.authoring_question', { question: item.title ?? '' }) }}</dt>
             <dd class="mt-1 opacity-80">{{ t('cms.authoring_answer', { answer: item.description ?? '' }) }}</dd>
           </div>
         </dl>
-        <div v-else-if="block.type === 'how_to' && editable" class="space-y-2">
-          <div v-for="(step, stepIndex) in howToSteps(block)" :key="stepIndex" class="flex items-center gap-2">
-            <span class="w-5 shrink-0 text-right text-sm opacity-60">{{ stepIndex + 1 }}.</span>
-            <div class="flex-1 space-y-2">
-              <UInput :model-value="step.name" :placeholder="t('cms.step_name')" :aria-label="t('cms.step_name')" class="w-full" @update:model-value="value => updateHowToStep(index, stepIndex, 'name', String(value))" />
-              <UTextarea :model-value="step.text ?? undefined" :placeholder="t('cms.authoring_instructions_optional')" :aria-label="t('cms.authoring_step_instructions')" class="w-full" :rows="2" autoresize @update:model-value="value => updateHowToStep(index, stepIndex, 'text', String(value))" />
-            </div>
-            <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" :aria-label="t('cms.authoring_remove_step')" @click="removeHowToStep(index, stepIndex)" />
-          </div>
-          <UButton icon="i-lucide-plus" color="neutral" variant="soft" size="sm" @click="addHowToStep(index)">{{ t('cms.authoring_add_step') }}</UButton>
-        </div>
         <ol v-else-if="block.type === 'how_to' && isRenderable(block)" class="list-decimal space-y-2 pl-6 text-lg leading-8">
           <li v-for="(step, stepIndex) in (block.data.steps as TenantPageHowToStep[])" :key="stepIndex">
             <p class="font-semibold">{{ step.name }}</p>
@@ -164,12 +78,6 @@
             <figcaption v-if="item.caption" class="text-sm opacity-70">{{ item.caption }}</figcaption>
           </figure>
         </div>
-        <div v-else-if="block.type === 'subscribe' && editable" class="grid gap-3 rounded-xl border border-dashed border-current/25 p-4">
-          <label v-for="[key, field] in subscribeFields" :key="key" class="grid gap-1 text-sm">
-            {{ field.label }}
-            <textarea :value="String(block.data[key] ?? '')" :required="field.required" class="w-full rounded border border-default bg-transparent p-2" @input="updateBlockData(index, key, ($event.target as HTMLTextAreaElement).value)" />
-          </label>
-        </div>
         <TenantSubscribeBlock v-else-if="block.type === 'subscribe'" :block="subscribeBlock(block)" />
         <ContentAiAssistanceSection v-else-if="block.type === 'ai_assistance' && aiAssistanceProps(block)" v-bind="aiAssistanceProps(block)!" />
         <aside v-else-if="block.type === 'callout'" class="rounded-xl border border-current/15 bg-current/5 p-5">
@@ -181,14 +89,6 @@
           -->
           <div v-if="block.data.body" class="prose max-w-none whitespace-pre-wrap">{{ block.data.body }}</div>
         </aside>
-        <div v-else-if="block.type === 'cta' && editable" class="space-y-2 rounded-xl border border-dashed border-current/25 p-4">
-          <UInput :model-value="String(block.data.title || '')" :placeholder="t('cms.authoring_what_do_you_want_the_reader_to_do')" class="w-full" @update:model-value="value => updateBlockData(index, 'title', String(value))" />
-          <UTextarea :model-value="String(block.data.description || '')" :rows="2" :placeholder="t('cms.authoring_supporting_line_optional')" class="w-full" @update:model-value="value => updateBlockData(index, 'description', String(value))" />
-          <div class="grid gap-2 sm:grid-cols-2">
-            <UInput :model-value="String(block.data.label || '')" :placeholder="t('cms.button_text')" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
-            <UInput :model-value="String(block.data.url || '')" placeholder="https://" class="w-full" @update:model-value="value => updateBlockData(index, 'url', String(value))" />
-          </div>
-        </div>
         <div v-else-if="block.type === 'cta'" class="rounded-xl border border-current/15 p-6 text-center">
           <a v-if="blockMedia(block)[0]?.public_url && safeUrl(block.data.url)" :href="safeUrl(block.data.url)!" class="mb-4 block">
             <img :src="blockMedia(block)[0]!.public_url || ''" :alt="String(blockMedia(block)[0]!.alt_text ?? '')" class="mx-auto max-h-[28rem] w-full object-contain">
@@ -196,10 +96,6 @@
           <h3 v-if="block.data.title" class="text-xl font-semibold">{{ block.data.title }}</h3>
           <p v-if="block.data.description" class="mt-2 opacity-75">{{ block.data.description }}</p>
           <a v-if="safeUrl(block.data.url)" :href="safeUrl(block.data.url)!" class="mt-4 inline-flex rounded-lg bg-current px-4 py-2 font-semibold text-white no-underline"><span class="mix-blend-difference">{{ block.data.label || t('site.posts.cta_default') }}</span></a>
-        </div>
-        <div v-else-if="block.type === 'transcript' && editable" class="space-y-2 rounded-xl border border-dashed border-current/25 p-4">
-          <UInput :model-value="String(block.data.label || '')" :placeholder="transcriptDefaultLabel(registryLocale)" :aria-label="t('cms.authoring_transcript_label')" class="w-full" @update:model-value="value => updateBlockData(index, 'label', String(value))" />
-          <UTextarea :model-value="String(block.data.markdown || '')" :rows="6" autoresize :placeholder="t('cms.authoring_paste_the_video_s_transcript')" :aria-label="t('cms_metadata.registry.transcript_721164')" class="w-full" @update:model-value="value => updateBlockData(index, 'markdown', String(value))" />
         </div>
         <!-- Closed until opened, and in the server's HTML either way: crawlers and screen readers get every word. -->
         <details v-else-if="block.type === 'transcript' && isRenderable(block)" class="group/transcript rounded-xl border border-current/15">
@@ -211,9 +107,6 @@
           <div class="prose max-w-none border-t border-current/15 px-5 pb-5 pt-4" v-html="renderMarkdown(String(block.data.markdown || ''), index)" />
         </details>
         <hr v-else-if="block.type === 'divider'" class="border-current opacity-20">
-        <div v-else-if="editable" class="rounded-lg border border-dashed border-current/20 p-4 text-sm opacity-70">
-          {{ tenantPageBlockLabel(block.type, registryLocale) }}
-        </div>
         </section>
       </template>
     </div>
@@ -228,13 +121,11 @@ import TenantSubscribeBlock from '~/components/tenant/TenantSubscribeBlock.vue'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
-import { videoUploadDate, youTubeVideoId } from '~/shared/youtube-video'
 import { headingAnchor, renderMarkdownToHtml, sanitizeHtmlForSsr } from '~/utils/markdown'
 import { sanitizeUrl } from '~/utils/sanitize'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { formatTimestamp } from '~/utils/timezone'
-import { transcriptDefaultLabel, transcriptLabel, tenantPageBlockRegistry, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
-import { tenantPageBlockLabel } from '~/utils/tenant-page-block-sections'
+import { transcriptLabel, tenantPageBlockRegistry, normalizeTenantPageBlocks, type TenantPageHowToStep } from '~/utils/tenant-page-blocks'
 const { t, locale: registryLocale, localePath } = useI18n()
 const blockRegistry = computed(() => tenantPageBlockRegistry(registryLocale.value))
 
@@ -242,7 +133,6 @@ function subscribeBlock(block: BlogEditorBlock) {
   if (!block.id) throw new Error('A public newsletter signup requires its persisted block ID')
   return normalizeTenantPageBlocks([block])[0]!
 }
-const subscribeFields = computed(() => (Object.entries(tenantPageBlockRegistry(registryLocale.value).subscribe.fields)))
 
 const props = withDefaults(defineProps<{
   title: string
@@ -253,15 +143,13 @@ const props = withDefaults(defineProps<{
   authorName?: string | null
   authorImage?: string | null
   organizationName?: string | null
-  editable?: boolean
   site?: 'tenant' | 'platform'
   showHeader?: boolean
   showMeta?: boolean
 }>(), {
   excerpt: null, publishedAt: null, updatedAt: null, authorName: null, authorImage: null, organizationName: null,
-  editable: false, site: 'tenant', showHeader: true, showMeta: true,
+  site: 'tenant', showHeader: true, showMeta: true,
 })
-const emit = defineEmits<{ 'update:title': [value: string]; 'update:block': [index: number, block: BlogEditorBlock]; 'insert-block': [index: number, cursorPosition: number]; 'insert-block-type': [index: number, type: string]; 'move-block': [index: number, delta: -1 | 1]; 'merge-block': [index: number, direction: 'back' | 'forward']; 'split-insert': [index: number, payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe'; editorMode: 'rich' | 'source' }] }>()
 const authorInitials = computed(() => String(props.authorName || props.organizationName || 'A').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())
 provideMediaPreviews(ref(false))
 const reducedMotion = usePreferredReducedMotion()
@@ -270,9 +158,9 @@ const hasCover = computed(() => props.blocks[0]?.type === 'image')
  * A published article with a video leads with it, under the title: Google
  * indexes a video only on a watch page, one where the video is the main thing
  * in the first screen. It takes the cover's place; the cover stays the share
- * card. While editing, blocks stay in the order they are written.
+ * card.
  */
-const leadIndex = computed(() => props.editable || !props.showHeader ? -1 : props.blocks.findIndex(block => block.type === 'video'))
+const leadIndex = computed(() => !props.showHeader ? -1 : props.blocks.findIndex(block => block.type === 'video'))
 const leadVideo = computed(() => props.blocks[leadIndex.value] ?? null)
 const shownBlocks = computed(() => props.blocks.map((block, index) => ({ block, index }))
   .filter(({ index }) => leadIndex.value < 0 || (index !== leadIndex.value && !(index === 0 && hasCover.value))))
@@ -293,158 +181,10 @@ const revisedAt = computed(() => {
   if (Number.isNaN(updated) || Number.isNaN(published)) return null
   return Math.abs(updated - published) > 60_000 ? props.updatedAt : null
 })
-const focusedIndex = ref<number | null>(null)
-const inserterIndex = ref<number | null>(null)
-const inserterItems = computed(() => [
-  { type: 'image', label: blockRegistry.value.image.label, icon: 'i-lucide-image' },
-  { type: 'video', label: blockRegistry.value.video.label, icon: 'i-lucide-video' },
-  { type: 'faq', label: blockRegistry.value.faq.label, icon: 'i-lucide-circle-help' },
-  { type: 'how_to', label: blockRegistry.value.how_to.label, icon: 'i-lucide-list-ordered' },
-  { type: 'cta', label: blockRegistry.value.cta.label, icon: 'i-lucide-megaphone' },
-  { type: 'subscribe', label: blockRegistry.value.subscribe.label, icon: 'i-lucide-mail-plus' },
-  { type: 'divider', label: blockRegistry.value.divider.label, icon: 'i-lucide-minus' },
-  { type: 'transcript', label: blockRegistry.value.transcript.label, icon: 'i-lucide-captions' },
-] as const)
-
-/** An empty block the caret is in, or one whose menu is already open. */
-function showInserter(index: number, block: BlogEditorBlock) {
-  if (inserterIndex.value === index) return true
-  return focusedIndex.value === index && isBlockEmpty(block)
-}
-
-function toggleInserter(index: number) {
-  inserterIndex.value = inserterIndex.value === index ? null : index
-}
-
-function insertHere(index: number, type: string) {
-  inserterIndex.value = null
-  emit('insert-block-type', index, type)
-}
-
-/** Focus moving between the block and its own control is not leaving the block. */
-function releaseFocus(index: number, event: FocusEvent) {
-  const next = event.relatedTarget
-  const section = event.currentTarget as HTMLElement | null
-  if (next instanceof Node && section?.contains(next)) return
-  if (focusedIndex.value === index) focusedIndex.value = null
-  if (inserterIndex.value === index) inserterIndex.value = null
-}
-
-const rootEl = useTemplateRef<HTMLElement>('rootEl')
-
-async function moveBlock(index: number, delta: -1 | 1) {
-  const target = index + delta
-  if (target < 0 || target > props.blocks.length - 1) return
-  emit('move-block', index, delta)
-  // The caret belongs to the block, not to the slot it was sitting in. Without
-  // this a second press does nothing, because focus stayed behind on whatever
-  // block moved into the old position.
-  await nextTick()
-  focusedIndex.value = target
-  // Addressed by index rather than through a v-for ref array, whose order Vue
-  // does not promise matches the blocks: it handed back the neighbour and the
-  // caret landed one block off.
-  const section = rootEl.value?.querySelector<HTMLElement>(`[data-block-index="${target}"]`)
-  const editor = section?.querySelector<HTMLElement>('[contenteditable="true"], textarea')
-  ;(editor ?? section)?.focus()
-}
-
-function isBlockEmpty(block: BlogEditorBlock) {
-  if (block.type === 'markdown' || block.type === 'heading') {
-    const text = String(block.data[block.type === 'heading' ? 'text' : 'markdown'] || '')
-    return !text.trim()
-  }
-  return false
-}
 const DOMPurify = import.meta.client ? await loadDomPurify() : { sanitize: sanitizeHtmlForSsr }
 function renderMarkdown(value: string, index: number) { return DOMPurify.sanitize(renderMarkdownToHtml(value, index, localePath)) }
-function textValue(block: BlogEditorBlock) { return String(block.data[block.type === 'heading' ? 'text' : 'markdown'] || '') }
-function updateText(index: number, block: BlogEditorBlock, event: Event) {
-  const key = block.type === 'heading' ? 'text' : 'markdown'
-  emit('update:block', index, { ...block, data: { ...block.data, [key]: (event.target as HTMLTextAreaElement).value } })
-}
-function updateMarkdown(index: number, block: BlogEditorBlock, value: string) {
-  emit('update:block', index, { ...block, data: { ...block.data, markdown: value } })
-}
-/** A block the writer types into, where the keyboard is the structural control. */
-function hasTextCaret(block: BlogEditorBlock) {
-  return block.type === 'markdown' || block.type === 'heading'
-}
-
-/**
- * The block's own editor, as opposed to a field inside a block that happens to
- * be built from inputs. Backspace in an empty FAQ answer must not delete the FAQ.
- */
-function isPrimaryEditor(target: EventTarget | null, block: BlogEditorBlock) {
-  if (!(target instanceof HTMLElement)) return false
-  return target instanceof HTMLTextAreaElement || (block.type === 'markdown' && target.isContentEditable)
-}
-
-/**
- * Splitting, merging and reordering, from the keyboard. These were four buttons
- * on every block; the block a writer is typing in is the one they mean, so the
- * caret already says which block without anything being drawn to say it.
- */
-function handleStructuralKey(index: number, block: BlogEditorBlock, event: KeyboardEvent) {
-  if (!props.editable) return
-  // An image or divider has no caret, so the block itself takes focus and the
-  // keys act on it. A field inside a block is not the block: backspace in an
-  // empty FAQ answer must not take the FAQ with it.
-  const owns = hasTextCaret(block)
-    ? isPrimaryEditor(event.target, block)
-    : event.target === event.currentTarget
-  if (!owns) return
-
-  if ((event.metaKey || event.ctrlKey) && event.shiftKey) {
-    const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : null
-    if (delta === null) return
-    moveBlock(index, delta)
-    event.preventDefault()
-    return
-  }
-  if (event.metaKey || event.ctrlKey || event.altKey) return
-
-  // Enter splits, but only from a heading: the markdown editor owns its own
-  // Enter, and takes a split through `split-insert` when the writer asks for one.
-  if (event.key === 'Enter' && block.type === 'heading' && !event.shiftKey) {
-    emit('insert-block', index, 0)
-    event.preventDefault()
-    return
-  }
-  // A text block is removed once it is empty, the way backspacing off the front
-  // of a paragraph works anywhere. A block with no text is removed as a whole.
-  if (hasTextCaret(block) && !isBlockEmpty(block)) return
-  const direction = event.key === 'Backspace' ? 'back' : event.key === 'Delete' ? 'forward' : null
-  if (direction === null) return
-  emit('merge-block', index, direction)
-  event.preventDefault()
-}
 // Q&A records are attached to the block by the server for the article's path; the editor never holds them.
 function faqItems(block: BlogEditorBlock) { return Array.isArray(block.data.items) ? block.data.items as Array<{ title?: string; description?: string }> : [] }
-function howToSteps(block: BlogEditorBlock) { return block.data.steps as TenantPageHowToStep[] }
-/** One key of a block's data payload, for blocks edited field-by-field. */
-function updateBlockData(index: number, key: string, value: string) {
-  const block = props.blocks[index]
-  if (!block) return
-  emit('update:block', index, { ...block, data: { ...block.data, [key]: value || null } })
-}
-function updateHowToStep(index: number, stepIndex: number, field: 'name' | 'text', value: string) {
-  const block = props.blocks[index]
-  if (!block) return
-  const steps = howToSteps(block).map((step, i) => i === stepIndex ? { ...step, [field]: value } : step)
-  emit('update:block', index, { ...block, data: { ...block.data, steps } })
-}
-function addHowToStep(index: number) {
-  const block = props.blocks[index]
-  if (!block) return
-  emit('update:block', index, { ...block, data: { ...block.data, steps: [...howToSteps(block), { name: '', text: '' }] } })
-}
-function removeHowToStep(index: number, stepIndex: number) {
-  const block = props.blocks[index]
-  if (!block) return
-  const steps = howToSteps(block).filter((_, i) => i !== stepIndex)
-  emit('update:block', index, { ...block, data: { ...block.data, steps } })
-}
 function isRenderable(block: BlogEditorBlock) { return block.data.status !== 'inactive' && block.data.render_enabled !== false }
 function blockMedia(block: BlogEditorBlock) { return Array.isArray(block.media) ? block.media.filter(item => item.slot === 'media') : [] }
 function galleryItems(block: BlogEditorBlock) { return Array.isArray(block.media) ? block.media.filter(item => item.slot === 'gallery') : [] }

@@ -95,6 +95,8 @@ export function parseCallToActionUrl(value: unknown): string {
 
 export function parseCallToAction(value: unknown): PostCallToAction | null {
   if (value === null) return null
+  // A form with both call-to-action fields left empty has no call to action.
+  if (value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(entry => entry === '')) return null
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('call_to_action must be an object with label and url, or null')
   const record = value as Record<string, unknown>
   const unknown = Object.keys(record).find(key => key !== 'label' && key !== 'url')
@@ -127,6 +129,7 @@ export function parsePostInput(input: unknown, operation: 'create' | 'update'): 
   }
   if (record.slug !== undefined) result.slug = nullableText(record.slug, 'slug', 200)?.trim() || null
   if (record.location_id !== undefined) {
+    if (record.location_id === '') record.location_id = null
     if (record.location_id !== null && (typeof record.location_id !== 'string' || !record.location_id.trim())) fail('location_id must be a location id or null')
     result.location_id = record.location_id as string | null
   }

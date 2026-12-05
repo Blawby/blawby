@@ -1,14 +1,14 @@
 <template>
-  <LocationHoursIndex id="location-hours" :editor="editor" exceptions />
+  <CatalogScreenPage id="location-hours" index :endpoint="locationsScreenEndpoint(slug, 'hours', { location_slug })" :org-slug="slug" />
 </template>
 
 <script setup lang="ts">
-import LocationHoursIndex from '~/lib/components/workspace/location/LocationHoursIndex.vue'
-import { useLocationEditor } from '~/lib/components/workspace/settings/LocationSettingsPage.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { locationsScreenEndpoint } from '~/shared/catalog-screen'
 
 definePageMeta({ layout: 'dashboard' })
-
-const dashboardLocation = useDashboardLocation()
-const organizationId = useDashboardOrganizationId()
-const editor = await useLocationEditor(organizationId, dashboardLocation.currentLocationId, null)
+useSeoMeta({ robots: 'noindex, nofollow' })
+const route = useRoute()
+const slug = String(route.params.org_slug)
+const location_slug = String(route.params.location_slug)
 </script>

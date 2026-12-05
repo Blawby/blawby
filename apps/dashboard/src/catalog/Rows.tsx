@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image, Pressable, Switch, Text, View } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { icons } from '../icons'
 import { ChevronRight } from '../Glyphs'
@@ -16,6 +16,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <Text accessibilityRole="header" aria-level={2} style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size + 4, fontWeight: '600' }}>{row.label}</Text>
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
+  </View>
+  if (row.checked !== undefined) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+    <Text style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
+    <Switch accessibilityLabel={row.label} disabled={busy} value={row.checked} onValueChange={() => press(row)} />
   </View>
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
   const to = editing ? row.remove?.to : row.to

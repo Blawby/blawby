@@ -25,6 +25,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     pageId = new URL(page.url()).pathname.split('/').at(-1)!
 
     await page.getByRole('link', { name: /^Questions & answers/ }).click()
+    await expect(page.getByRole('heading', { name: 'Questions & answers', level: 1 })).toBeVisible()
     await page.getByLabel('Title', { exact: true }).fill('E2E questions')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(page).toHaveURL(/\/sections\/[0-9a-f-]{36}$/)
@@ -33,6 +34,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     expect(section[0]).toMatchObject({ type: 'faq', data: { title: 'E2E questions' } })
 
     await page.getByRole('link', { name: /^Add an item/ }).click()
+    await expect(page.getByLabel('Question', { exact: true })).toBeVisible()
     await page.getByLabel('Question', { exact: true }).fill('Do you offer evening consultations?')
     await page.getByLabel('Answer', { exact: true }).fill('Yes, by appointment.')
     await page.getByRole('button', { name: 'Add', exact: true }).click()

@@ -98,3 +98,6 @@ airbnb_insights/
 /apps/dashboard/android/
 /apps/dashboard/ios/
 /apps/dashboard/artifacts/
+
+# wrangler check startup writes its profile here
+worker-startup.cpuprofile

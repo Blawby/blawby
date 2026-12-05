@@ -112,6 +112,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         await saved()
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
+      else if (action.kind === 'impersonate_user') await account().impersonate(action.user_id, action.organization_id)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
       else if (action.kind === 'request_password_reset') await account().navigate(action.to)
       else if (action.kind === 'reauthenticate') await account().reauthenticate(action.return_path)

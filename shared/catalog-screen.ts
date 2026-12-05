@@ -57,6 +57,8 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     confirmation_value: z.literal('DELETE'), cancel_label: z.string(), organization_id: z.string(), return_path: z.string() }),
   z.object({ kind: z.literal('link_login_provider'), label: z.string(), provider: z.enum(['apple', 'google']), return_path: z.string() }),
   z.object({ kind: z.literal('revoke_login_session'), label: z.string(), token: z.string() }),
+  /** Better Auth's admin impersonation: the host holding the session acts as this person, opening their business when one is named. */
+  z.object({ kind: z.literal('impersonate_user'), label: z.string(), user_id: z.string(), organization_id: z.string().optional() }),
   z.object({ kind: z.literal('request_password_reset'), label: z.string(), to: z.literal('/forgot-password'), email: z.string(), notice: z.string() }),
   z.object({ kind: z.literal('reauthenticate'), label: z.string(), return_path: z.string() }),
   z.object({ kind: z.literal('delete_account'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
@@ -345,4 +347,9 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */
 export function websiteScreenEndpoint(slug: string, screen: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'website', screen })
+}
+
+/** The platform accounts screen: every account, a page at a time, optionally with the one an onboarding link names. */
+export function platformAccountsEndpoint(slug: string, offset = 0, user?: string | null, organization?: string | null) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-accounts', offset: String(offset), ...user ? { user } : {}, ...organization ? { organization } : {} })
 }

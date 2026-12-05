@@ -1,3 +1,4 @@
+import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { readWebsiteScreen } from '~/server/utils/website-screen'
 import { prepareDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
@@ -86,6 +87,11 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   if (query.view === 'website') {
     if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
     return { document: await readWebsiteScreen(event, slug, query.screen) }
+  }
+  if (query.view === 'platform-accounts') {
+    const offset = Number(query.offset ?? 0)
+    if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })
+    return { document: await readPlatformAccountsScreen(event, slug, offset, typeof query.user === 'string' ? query.user : null) }
   }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query)

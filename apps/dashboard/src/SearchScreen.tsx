@@ -28,11 +28,11 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   useEffect(() => {
     const query = term.trim()
     const request = ++latest.current
-    if (!palette || !query) { setResults([]); setLoading(false); setFailure(''); return }
+    if (!palette?.results_path || !query) { setResults([]); setLoading(false); setFailure(''); return }
     setLoading(true)
     setFailure('')
     const timer = setTimeout(() => {
-      host.request(`${palette.results_path}&q=${encodeURIComponent(query)}`).then(value => {
+      host.request(`${palette.results_path!}&q=${encodeURIComponent(query)}`).then(value => {
         if (!isResults(value)) throw new Error(palette.failure_label)
         if (request === latest.current) { setResults(value.results); setLoading(false) }
       }, cause => { if (request === latest.current) { setResults([]); setFailure(message(cause)); setLoading(false) } })

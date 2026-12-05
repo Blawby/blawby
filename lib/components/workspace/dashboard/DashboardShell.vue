@@ -60,8 +60,8 @@
     <UDashboardGroup
       :ui="{ base: ['z-40', showNavChrome ? 'top-(--kc-dashboard-banner) md:top-(--kc-dashboard-chrome-top)' : 'top-(--kc-dashboard-chrome-top)', showBottomNav ? 'max-md:bottom-(--kc-dashboard-bottom-nav)' : ''].join(' ') }"
     >
-      <ClientOnly v-if="dashboardSearchOpen && scopeOrganization">
-        <ExpoDashboardHost screen="search" :document-path="`/api/dashboard/menu?org=${encodeURIComponent(scopeOrganization.slug)}&view=screen`" class="absolute size-0 overflow-hidden" @closed="dashboardSearchOpen = false" />
+      <ClientOnly v-if="dashboardSearchOpen">
+        <ExpoDashboardHost screen="search" :document-path="searchDocument" class="absolute size-0 overflow-hidden" @closed="dashboardSearchOpen = false" />
       </ClientOnly>
 
       <slot />
@@ -124,6 +124,7 @@ import { dashboardPersonalWorkspaceKey, dashboardScopeHeaderModelKey, dashboardW
 import { isDashboardWorkspaceLink, type DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
 import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
+import { ACCOUNT_MENU_PATH } from '~/shared/account-screen'
 import { authClient } from '~/lib/auth-client'
 import { reconcileAnalyticsConsent } from '~/composables/useAnalyticsConsentReconciliation'
 import { useAnalytics } from '~/composables/useAnalytics'
@@ -163,6 +164,10 @@ const { trackDashboardVisited, setUserId } = useAnalytics()
 const impersonationError = ref<string | null>(null)
 const stoppingImpersonation = ref(false)
 const dashboardSearchOpen = ref(false)
+// The Menu document the palette searches: the organization's, or the account's.
+const searchDocument = computed(() => personal.value || !scopeOrganization.value
+  ? '/api/account/screen?' + new URLSearchParams({ path: ACCOUNT_MENU_PATH })
+  : '/api/dashboard/menu?' + new URLSearchParams({ org: scopeOrganization.value.slug, view: 'screen' }))
 function openDashboardSearch() {
   dashboardSearchOpen.value = true
 }

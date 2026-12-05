@@ -1,11 +1,33 @@
 {
   "expo": {
-    "name": "Blawby Dashboard",
+    "name": "Blawby",
     "slug": "blawby-dashboard",
-    "version": "1.0.0",
-    "ios": { "bundleIdentifier": "com.blawby.dashboard" },
-    "android": { "package": "com.blawby.dashboard" },
+    "version": "2.0.0",
+    "scheme": "krabiclaw",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.krabiclaw.app",
+      "usesAppleSignIn": true,
+      "associatedDomains": ["applinks:blawby.com", "webcredentials:blawby.com"],
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "com.blawby.app",
+      "intentFilters": [{
+        "action": "VIEW",
+        "autoVerify": true,
+        "data": [{ "scheme": "https", "host": "blawby.com", "pathPrefix": "/dashboard" }],
+        "category": ["BROWSABLE", "DEFAULT"]
+      }]
+    },
     "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-apple-authentication",
+      "expo-notifications",
+      "expo-dev-client",
       ["expo-brownfield", {
         "ios": { "targetName": "BlawbyDashboardBrownfield" },
         "android": {

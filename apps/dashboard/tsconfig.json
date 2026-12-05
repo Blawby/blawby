@@ -1,5 +1,5 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": { "strict": true, "allowImportingTsExtensions": true },
-  "include": ["src", "index.js"]
+  "include": ["src", "app", "index.js", "app.config.ts", ".expo/types/**/*.ts", "expo-env.d.ts"]
 }

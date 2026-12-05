@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { getQuery } from 'nitro/h3'
 import type { H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
@@ -50,6 +51,12 @@ export function timedItinerary(record: DashboardBookingDetails, code: string): C
  * One reservation as the business reads it: a timed booking, a stay it manages or a turnover read of one. The same read the app decodes,
  * composed into a catalog document; every action is a row that sends the request its own endpoint takes.
  */
+/** The page that rendered a screen, when it is one of this business's dashboard pages (the conversation's reservation panel, say); else the booking's own page. */
+export function bookingScreenBase(event: H3Event, slug: string, bookingId: string) {
+  const requested = getQuery(event).back
+  return typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
+}
+
 export async function readBookingDetailScreen(event: H3Event, slug: string, bookingId: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
@@ -57,7 +64,7 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
   const read = await dashboardBookingDetails(event, { orgSlug: slug, bookingId }) as DashboardBooking
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
-  const base = bookingEditorPath(slug, bookingId)
+  const base = bookingScreenBase(event, slug, bookingId)
   const link = (leaf: string, query: Record<string, unknown> = {}): Pick<CatalogRow, 'to' | 'document'> =>
     ({ to: `${base}/${leaf.replace(/^(deposit|agreement)-/, '$1/')}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })

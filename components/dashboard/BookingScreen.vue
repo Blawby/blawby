@@ -16,5 +16,5 @@ const returning = ['dates', 'guest', 'private-note', 'payment', 'refund', 'chang
 // A payment's page is a purchase; every other record is a reservation.
 const endpoint = route.params.booking_type === 'payment'
   ? purchaseScreenEndpoint(orgSlug, bookingId, props.leaf, typeof route.query.payment === 'string' ? { payment: route.query.payment } : {})
-  : bookingScreenEndpoint(orgSlug, bookingId, props.leaf, !returning.includes(props.leaf) ? route.query : { ...route.query, back: route.path.replace(/\/[^/]+$/, '') })
+  : bookingScreenEndpoint(orgSlug, bookingId, props.leaf, props.leaf === 'detail' ? { ...route.query, back: route.path } : !returning.includes(props.leaf) ? route.query : { ...route.query, back: route.path.replace(/\/[^/]+$/, '') })
 </script>

@@ -45,7 +45,7 @@ import OrderPanel from '~/components/dashboard/OrderPanel.vue'
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import TurnoverChecklistSheet from '~/lib/components/workspace/messages/TurnoverChecklistSheet.vue'
 import { isTaskChecklist, type TaskChecklist } from '~/shared/turnover-checklist'
-import { manageReservationGuestsKey, removeInboxConversationKey } from '~/lib/components/workspace/messages/guest-thread-client'
+import { removeInboxConversationKey } from '~/lib/components/workspace/messages/guest-thread-client'
 import { accountReservationPath, guestConversationPath } from '~/shared/messages-contract'
 import { getErrorMessage } from '~/utils/errors'
 const { t } = useI18n()
@@ -83,14 +83,14 @@ const sheetOpen = ref(false)
 const manageGuests = ref(false)
 const bookingParty = ref<'clients' | 'guests'>()
 const canManageGuests = computed(() => Boolean(data.value?.capabilities.can_invite_guest || conversation.value?.participants.some(person => person.can_remove)))
-provide(manageReservationGuestsKey, {
-  available: canManageGuests,
-  open: party => {
-    bookingParty.value = party
-    manageGuests.value = true
-    sheetOpen.value = true
-  },
-})
+// The reservation's Manage guests row opens this thread on the sheet that does it.
+watch(() => [route.query.manage, canManageGuests.value] as const, ([party, can]) => {
+  if ((party !== 'clients' && party !== 'guests') || !can) return
+  bookingParty.value = party
+  manageGuests.value = true
+  sheetOpen.value = true
+  void navigateTo({ query: { ...route.query, manage: undefined }, replace: true })
+}, { immediate: true })
 const level = useRouteLevel()
 // The reservation's panel is this conversation's child, so the thread stays beside it.
 const reservationTo = computed(() => {

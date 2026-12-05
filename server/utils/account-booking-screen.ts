@@ -1,0 +1,224 @@
+import type { H3Event } from 'nitro'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { applicationLocale } from '~/server/utils/localization'
+import { linkGuestIdentitiesByVerifiedEmail } from '~/server/utils/guest-accounts'
+import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
+import { readGuestStay } from '~/server/domain/stays'
+import { loadBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
+import { platformText } from '~/shared/platform-locales'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { ACCOUNT_ACTIVITY_PATH } from '~/shared/account-activity'
+import { agreementLabel, agreementStatusLine, type BookingAgreement } from '~/shared/agreements'
+import { depositLabel, depositStatusLine } from '~/shared/deposits'
+import { stayCheckInMethods } from '~/shared/stay-listing'
+import { bookedPolicyTerms } from '~/shared/stay-cancellation'
+import { isCurrencyCode } from '~/shared/currencies'
+import { formatMinorAmount } from '~/shared/prices'
+import { formatFormAnswer } from '~/shared/form-questions'
+import { paymentDisplayLines, paymentReceiptLabel, paymentStateLabel } from '~/shared/payment-display'
+import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
+import { formatPostalAddress } from '~/utils/postal-address'
+import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { formatCalendarDate, formatTime, formatTimestamp } from '~/utils/timezone'
+import { getVerticalCopy } from '~/utils/vertical-copy'
+import { stayItinerary, timedItinerary } from '~/server/utils/booking-detail-screen'
+import { agreementSignScreen } from '~/server/utils/booking-agreement-screen'
+import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+
+type Text = (key: string, values?: Record<string, string | number>) => string
+type SessionUser = Parameters<typeof linkGuestIdentitiesByVerifiedEmail>[1]
+
+/** The account's own reservation by its activity ID: a stay as the guest reads it, or a timed booking as its buyer reads it. */
+async function readOwned(event: H3Event, user: SessionUser, activityId: string) {
+  const env = cloudflareEnv(event)
+  // A tenant's browser can create an anonymous request after the guest signed in here.
+  await linkGuestIdentitiesByVerifiedEmail(env.DB, user)
+  const owned = await ownedBuyerRequest(env.DB, user.id, activityId, 'conversation')
+  const viewer = { userId: user.id, verifiedEmail: user.emailVerified ? user.email : null }
+  return owned.unit === 'nights'
+    ? { owned, guestStay: await readGuestStay(env, viewer, owned.conversation_id), record: null }
+    : { owned, guestStay: null, record: await loadBuyerBookingDetails(env.DB, env, viewer, 'booking', owned.booking_id, 'booking', applicationLocale(event)) }
+}
+
+/** The signing screen for the agreement the account was asked to sign. */
+export async function readAccountAgreementSign(event: H3Event, user: SessionUser, activityId: string) {
+  const { owned, guestStay, record } = await readOwned(event, user, activityId)
+  const agreement = guestStay ? guestStay.stay.agreement : record && 'agreement' in record ? record.agreement : null
+  return agreementSignScreen(applicationLocale(event), { agreement, conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`,
+    label: agreement?.label ?? agreementLabel(guestStay ? 'stay' : record?.product_kind ?? 'stay', false, applicationLocale(event)) })
+}
+
+/**
+ * One reservation as the account that booked it reads it: a stay or a timed booking, with its own cancel, its own payment and no team controls.
+ * The same read the app decodes, composed into a catalog document; every action is a row that sends the request its own endpoint takes.
+ */
+export async function readAccountBookingScreen(event: H3Event, user: SessionUser, activityId: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+  const tx: Text = (key, values) => platformText(locale, key, values)
+  const { owned, guestStay, record } = await readOwned(event, user, activityId)
+  const base = `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`
+  const messages = owned.conversation_id ? `/dashboard/account/messages/${encodeURIComponent(owned.conversation_id)}` : null
+  const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
+  const rows: CatalogRow[] = []
+  const add = (row: CatalogRow) => { rows.push(row) }
+  const request = (path: string, body: Record<string, unknown>, label: string, confirm?: { title: string; detail: string; confirm_label: string; cancel_label: string }, extra: { open_response_url?: string } = {}): NonNullable<CatalogRow['action']> =>
+    ({ kind: 'request', label, requests: [{ path, method: 'POST', body }], ...(confirm ? { confirm } : {}), ...extra })
+  const agreementRows = (agreement: BookingAgreement | null | undefined, kind: Parameters<typeof agreementLabel>[0]) => {
+    if (!agreement) return
+    add({ id: 'agreement', group: 'agreement', label: agreement.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text', value: agreementStatusLine(agreement, locale), external_url: agreement.signed_url ?? agreement.url })
+    if (agreement.can_sign) add({ id: 'sign', group: 'agreement', label: t('sign'), icon: 'i-lucide-pen-line', to: `${base}/agreement/sign` })
+  }
+  const labels: Record<string, string> = { changes: '', when: '', actions: '', details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t('get_support_anytime') }
+  const finish = (gallery: string[], itinerary: CatalogItinerary | null): CatalogScreenDocument => {
+    if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
+    add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
+    const hostName = rows.find(row => row.id === 'host')?.label
+    labels.host = hostName ? t('hosted_by_value_1', { value_1: hostName }) : ''
+    return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows, ...(itinerary ? { itinerary } : {}), ...(gallery.length ? { gallery: { label: t('photos'), urls: gallery } } : {}),
+      groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
+      back_to: ACCOUNT_ACTIVITY_PATH }
+  }
+
+  if (owned.unit === 'nights') {
+    const { stay, home, cancellation, payment_processing: processing } = guestStay!
+    if (!isCurrencyCode(stay.currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(stay.currency) }))
+    const currency = stay.currency
+    const money = (minor: number) => `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency, locale)}`
+    const actions = stay.available_actions
+    const guide = home.arrival_guide
+    const status = processing ? tx('payment.processing') : stay.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : stay.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval')
+      : stay.status === 'cancelled' ? t('cancelled') : stay.status === 'pending' ? t('awaiting_review') : null
+    add({ id: 'summary', group: 'summary', heading: true, label: home.name, ...(status ? { badge: { label: status, tone: stay.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
+    if (home.host) add({ id: 'host', group: 'host', label: home.host.name, avatar: true, image: home.host.photo_url })
+    if (stay.guest_name) add({ id: 'guest', group: 'party', label: stay.guest_name, image: stay.guest_image_url, avatar: true })
+    if (actions.includes('pay') || actions.includes('view_payment')) {
+      const label = tx(actions.includes('view_payment') ? 'payment.view_payment' : 'payment.continue_to_pay')
+      add({ id: 'pay', group: 'summary', label, icon: 'i-lucide-credit-card', action: request(`/api/account/bookings/${encodeURIComponent(stay.id)}/pay`, {}, label, undefined, { open_response_url: 'pay_url' }) })
+    }
+    add({ id: 'check_in', group: 'when', label: t('check_in'), value: day(stay.check_in_date), ...(home.check_in_time ? { value_detail: formatTime(home.check_in_time, locale) } : {}) })
+    add({ id: 'check_out', group: 'when', label: t('checkout'), value: day(stay.check_out_date), ...(home.check_out_time ? { value_detail: formatTime(home.check_out_time, locale) } : {}) })
+    if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_reservation'), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
+    const policy = stay.cancellation_policy ? bookedPolicyTerms(stay.cancellation_policy, locale) : null
+    if (actions.includes('contact_host_cancel') && messages) add({ id: 'cancel', group: 'actions', label: t('cancel_reservation'), icon: 'i-lucide-ban', to: messages })
+    else if (actions.some(action => action === 'withdraw' || action === 'cancel')) {
+      const pending = actions.includes('withdraw')
+      let detail = ''
+      if (!pending && cancellation) {
+        if (cancellation.refund_minor === cancellation.paid_minor) detail = t('cancel_refund_full', { amount: money(cancellation.paid_minor) })
+        else {
+          if (!policy) throw new Error('A refund quote has no cancellation policy')
+          detail = cancellation.refund_minor > 0 ? t('cancel_refund_partial', { policy: policy.label, refund: money(cancellation.refund_minor), paid: money(cancellation.paid_minor) })
+            : t('cancel_refund_none', { policy: policy.label, paid: money(cancellation.paid_minor) })
+        }
+      }
+      const label = pending ? tx('stay.withdraw_request') : t('cancel_reservation')
+      add({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-ban',
+        action: request(`/api/account/bookings/${encodeURIComponent(stay.id)}/cancel`, { version: stay.version }, label,
+          { title: pending ? tx('stay.withdraw_request_title') : t('cancel_your_stay'), detail, confirm_label: pending ? tx('stay.withdraw_request') : t('cancel_stay'), cancel_label: pending ? tx('stay.keep_request') : t('keep_stay') }) })
+    }
+    if (messages) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `${messages}?manage=guests` })
+    const guests = stay.party_size ?? stay.adults + stay.children
+    add({ id: 'party', group: 'party', label: `${guests} ${guests === 1 ? 'guest' : 'guests'}` })
+    add({ id: 'code', group: 'details', label: t('confirmation_code'), value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase(), copy_value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase() })
+    if (policy) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policy.terms[0] ?? policy.summary, lines: policy.terms.slice(1) })
+    if (stay.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: stay.cancellation_reason })
+    for (const answer of stay.answers) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
+    agreementRows(stay.agreement, 'stay')
+    const deposit = stay.deposit
+    if (deposit && (deposit.required_minor !== null || deposit.entries.length)) {
+      if (!isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
+      add({ id: 'deposit', group: 'agreement', label: depositLabel('stay', locale), icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale) })
+    }
+    const address = home.location?.address ? formatPostalAddress(home.location.address) : null
+    if (address) add({ id: 'address', group: 'getting_there', label: address, icon: 'i-lucide-copy', copy_value: address, value: t('copy_address') })
+    if (home.location?.maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: home.location.maps_url })
+    if (guide?.directions) add({ id: 'directions', group: 'getting_there', label: t('directions_from_your_host'), value: guide.directions })
+    if (guide?.check_in_method) add({ id: 'method', group: 'checking_in', label: t('check_in_method'), value: stayCheckInMethods(locale)[guide.check_in_method].label })
+    if (guide?.check_in_instructions) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'), value: guide.check_in_instructions })
+    if (guide?.wifi_network || guide?.wifi_password) add({ id: 'wifi', group: 'checking_in', label: t('wi_fi'), lines: [guide.wifi_network, guide.wifi_password].filter((line): line is string => Boolean(line)) })
+    if (guide?.house_manual) add({ id: 'manual', group: 'rules', label: t('house_manual'), value: guide.house_manual })
+    if (home.house_rules.length) add({ id: 'rules', group: 'rules', label: t('house_rules'), lines: home.house_rules })
+    if (home.safety.length) add({ id: 'safety', group: 'rules', label: t('safety_and_property'), lines: home.safety })
+    if (home.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: home.host.bio })
+    for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
+    if (messages) add({ id: 'message', group: 'host', label: tx('stay.message_host'), icon: 'i-lucide-message-circle', to: messages })
+    if (home.contact_phone) add({ id: 'call', group: 'host', label: t('call_value_1', { value_1: tx('vertical.host_noun') }), icon: 'i-lucide-phone', external_url: `tel:${home.contact_phone}` })
+    const channel = stay.channel
+    add({ id: 'total', group: 'payments', label: t('total'), value: money(stay.total_minor) })
+    if (channel === 'direct') {
+      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
+      add({ id: 'balance', group: 'payments', label: t('balance'), value: money(Math.max(stay.total_minor - stay.paid_minor, 0)) })
+    }
+    for (const period of stay.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
+      summary: t('due_value_1', { value_1: day(period.period_start) }), value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
+      badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })
+    for (const online of stay.online_payments.filter(entry => entry.receipt_url)) add({ id: online.payment_id, group: 'payments', label: t('receipt_value_1', { value_1: formatTimestamp(online.created_at, locale, 'UTC', { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', external_url: online.receipt_url })
+    return finish(home.photo_urls, stay.status === 'confirmed' && stay.owner === 'app' ? stayItinerary(stay, home, stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase()) : null)
+  }
+
+  if (!record || !record.product_kind || record.type !== 'booking') throw new Error('The booking has no product')
+  const copy = getVerticalCopy(record.vertical, locale)
+  const noun = resolveBookingPresentation(record.product_kind, record.vertical, locale).noun
+  const actions = record.available_actions
+  const status = record.status === 'cancelled' ? t('cancelled') : record.status === 'pending' ? t('awaiting_review') : null
+  add({ id: 'summary', group: 'summary', heading: true, label: record.product_kind === 'table' ? record.location_title : record.name, ...(status ? { badge: { label: status, tone: record.status === 'pending' ? 'warning' : 'neutral' } } : {}) })
+  if (record.host) add({ id: 'host', group: 'host', label: record.host.name, avatar: true, image: record.host.photo_url })
+  if (record.guest_name) add({ id: 'guest', group: 'party', label: record.guest_name, image: record.guest_image_url, avatar: true })
+  if (record.pending_change && record.conversation_id) {
+    add({ id: 'pending-lead', group: 'changes', label: t('value_1_requested_a_change', { value_1: record.organization_name }) })
+    for (const [label, terms] of [[tx('booking.change_before'), record.pending_change.before], [tx('booking.change_proposed'), record.pending_change.after]] as const) {
+      add({ id: `pending-${label}`, group: 'changes', label, lines: [terms.when_label, terms.location_title, `${terms.party_size} ${terms.party_size === 1 ? copy.guestLabel : copy.guestsLabelPlural}`, terms.assigned_member_name ?? tx('booking.change_unassigned')] })
+    }
+    for (const decision of ['accept', 'decline'] as const) add({ id: `pending-${decision}`, group: 'changes', label: t(decision), icon: decision === 'accept' ? 'i-lucide-check' : 'i-lucide-x',
+      action: request(`/api/public/booking-changes/${encodeURIComponent(record.conversation_id)}/${encodeURIComponent(record.pending_change.message_id)}`, { decision }, t(decision)) })
+    add({ id: 'pending-waiting', group: 'changes', label: t('your_booking_stays_unchanged_until_you_accept') })
+  }
+  add({ id: 'date', group: 'when', label: t('date'), value: day(record.booking_date) })
+  if (record.booking_time) add({ id: 'time', group: 'when', label: t('time'), value: `${formatTime(record.booking_time, locale)}${record.booking_end_time ? ` – ${formatTime(record.booking_end_time, locale)}` : ''}` })
+  if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_value_1', { value_1: noun }), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
+  if (actions.includes('retry_cancel') || actions.includes('cancel')) {
+    const label = actions.includes('retry_cancel') ? t('retry_deposit_refund') : t('cancel_value_1', { value_1: noun })
+    const refundable = (record.payments ?? []).reduce((sum, entry) => sum + entry.payment.captured_amount - entry.payment.refunded_amount, 0)
+    const detail = [t('value_1_is_told_the_value_2_was_cancelled', { value_1: record.organization_name, value_2: noun }),
+      refundable > 0 && record.guest_cancel_refunds ? t('your_payment_is_refunded_in_full') : refundable > 0 ? t('free_cancellation_has_closed_so_your_payment_won_t_be_refunded') : '',
+      t('this_cannot_be_undone')].filter(Boolean).join(' ')
+    add({ id: 'cancel', group: 'actions', label, icon: actions.includes('retry_cancel') ? 'i-lucide-refresh-cw' : 'i-lucide-ban',
+      action: request(`/api/account/bookings/${encodeURIComponent(owned.booking_id)}/cancel`, { version: record.version }, label,
+        { title: t('cancel_value_1', { value_1: noun }), detail, confirm_label: t('cancel_value_1', { value_1: noun }), cancel_label: t('keep_value_1', { value_1: noun }) }) })
+  }
+  if (messages) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: copy.guestsLabelPlural }), icon: 'i-lucide-users-round', to: `${messages}?manage=${record.vertical === 'service' ? 'clients' : 'guests'}` })
+  if (record.party_size !== null) add({ id: 'party', group: 'party', label: resolveBookingPresentation(record.product_kind, record.vertical, locale).formatCount(record.party_size) })
+  add({ id: 'code', group: 'details', label: t('confirmation_code'), value: owned.booking_id.slice(0, 8).toUpperCase(), copy_value: owned.booking_id.slice(0, 8).toUpperCase() })
+  const policy = record.policy?.items.find(item => item.id === 'cancellation')?.text
+  if (policy) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policy })
+  if (record.notes) add({ id: 'requests', group: 'details', label: t('your_requests'), value: record.notes })
+  for (const answer of record.answers) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
+  agreementRows('agreement' in record ? record.agreement : undefined, record.product_kind)
+  const deposit = 'deposit' in record ? record.deposit : null
+  if (deposit && (deposit.required_minor !== null || deposit.entries.length)) {
+    if (!isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
+    add({ id: 'deposit', group: 'agreement', label: depositLabel(record.product_kind, locale), icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale) })
+  }
+  if (record.location_title && record.product_kind !== 'table') add({ id: 'location', group: 'getting_there', label: record.location_title })
+  if (record.location_address) add({ id: 'address', group: 'getting_there', label: record.location_address, icon: 'i-lucide-copy', copy_value: record.location_address, value: t('copy_address') })
+  if (record.location_maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: record.location_maps_url })
+  if (record.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: record.host.bio })
+  if (messages) add({ id: 'message', group: 'host', label: tx('stay.message_host'), icon: 'i-lucide-message-circle', to: messages })
+  if (record.contact_phone) add({ id: 'call', group: 'host', label: t('call_value_1', { value_1: tx('vertical.host_noun') }), icon: 'i-lucide-phone', external_url: `tel:${record.contact_phone}` })
+  const methods = stayPaymentMethodLabels(locale)
+  const balance = record.balance
+  if (balance && isCurrencyCode(balance.currency)) {
+    const money = (minor: number) => `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), balance.currency as never, locale)}`
+    add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor) })
+    add({ id: 'paid', group: 'payments', label: t('paid'), value: money(balance.paid_minor) })
+    add({ id: 'balance', group: 'payments', label: t('due_at_the_start'), value: money(balance.owed_minor) })
+    for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${methods[receipt.method as StayPaymentMethod]}`, summary: `${formatCalendarDate(receipt.paid_on, locale)}${receipt.reference ? ` · ${receipt.reference}` : ''}` })
+  }
+  for (const entry of record.payments ?? []) {
+    add({ id: entry.payment.id, group: 'payments', label: paymentStateLabel(entry.payment, locale), icon: 'i-lucide-receipt-text' })
+    for (const line of paymentDisplayLines(entry.payment, entry.refunds, locale)) add({ id: `${entry.payment.id}-${line.id}`, group: 'payments', label: line.label, summary: line.detail, value: line.amount })
+    if (entry.payment.receipt_url) add({ id: `${entry.payment.id}-receipt`, group: 'payments', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', external_url: entry.payment.receipt_url })
+  }
+  return finish(record.resource_photo_urls, record.vertical === 'service' ? null : timedItinerary(record, owned.booking_id.slice(0, 8).toUpperCase()))
+}

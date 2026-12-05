@@ -1822,6 +1822,8 @@
   "cms.loading_map": "지도 불러오는 중",
   "cms.delivery_days_at_least": "배송 일수(최소)",
   "cms.delivery_days_at_most": "배송 일수(최대)",
+  "cms.new_stay": "새 숙박",
+  "cms.create_stay": "숙박 만들기",
   "cms.free_price": "무료",
   "cms.business_plan_name": "비즈니스",
   "cms.service_requirements": "요구 사항",

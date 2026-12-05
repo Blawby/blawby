@@ -1,0 +1,328 @@
+import { HTTPError, type H3Event } from 'nitro'
+import { getQuery } from 'nitro/h3'
+import { applicationLocale } from '~/server/utils/localization'
+import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
+import { listDashboardBookingChangeSessions } from '~/server/utils/dashboard-booking-details'
+import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
+import { platformText } from '~/shared/platform-locales'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { bookingScreenBase } from '~/server/utils/booking-detail-screen'
+import { STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
+import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
+import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
+import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { getVerticalCopy } from '~/utils/vertical-copy'
+import { paymentMoney } from '~/shared/payment-display'
+import { bookingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { agreementStatusLine } from '~/shared/agreements'
+import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
+import { addLocalDays, formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
+
+type Text = (key: string, values?: Record<string, string | number>) => string
+
+const notFound = (message: string) => new HTTPError({ statusCode: 404, message })
+
+/**
+ * The small forms of a reservation — its dates, guest, private note, a payment recorded or a refund sent — as catalog documents.
+ * Each reads the one reservation read the detail screen reads and writes through the same endpoint the app calls; the version read goes back with the write.
+ */
+export async function readBookingLeafScreen(event: H3Event, slug: string, bookingId: string, leaf: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+  const read = await dashboardBookingDetails(event, { orgSlug: slug, bookingId })
+  const org = encodeURIComponent(slug)
+  const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
+  const back = bookingScreenBase(event, slug, bookingId)
+  const form = (title: string, fields: CatalogField[], commit: Extract<NonNullable<CatalogScreenDocument['commit']>, { kind: 'submit_request' }>, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument =>
+    ({ title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), back_to: back, commit, ...extra })
+  const text = (key: string, label: string, value: string, more: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value, trim: true, ...more })
+  // The business's own stay, or its timed booking: the two reads a reservation has for the people who run it.
+  const record = read.booking
+  const night = record.unit === 'nights' && 'available_actions' in record && 'version' in record ? record : null
+  const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
+
+  if (leaf === 'dates') {
+    if (!night) throw notFound('This reservation has no dates to change')
+    return form(t('change_reservation'), [
+      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date },
+      { key: 'adults', label: t('adults'), kind: 'number', value: String(night.adults), min: 1 },
+      { key: 'children', label: t('children'), kind: 'number', value: String(night.children), min: 0 },
+    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back })
+  }
+
+  if (leaf === 'guest') {
+    if (night && night.channel === 'direct' && night.status !== 'cancelled' && !(night.status === 'pending' && night.respond_by)) {
+      return form(t('guest'), [
+        text('guest_name', t('name'), night.guest_name ?? '', { max_length: 200 }),
+        { key: 'guest_email', label: t('email'), kind: 'text', value: night.guest_email ?? '', trim: true, optional: true, empty_as_null: true, max_length: 254, ...(night.guest_email ? {} : { hint: t('optional') }) },
+        { key: 'guest_phone', label: t('phone'), kind: 'phone', value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') },
+      ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: night.version }, return_to: back },
+      { ...(night.guest_email ? {} : { lead: t('add_the_guest_s_email_to_message_them_from_blawby') }) })
+    }
+    // A timed booking's guest gave their own details: read here, with the ways to reach them.
+    const guest = timed ?? night
+    if (!guest) throw notFound('This reservation has no guest')
+    const email = 'guest_email' in guest ? guest.guest_email : null
+    const phone = 'guest_phone' in guest ? guest.guest_phone : null
+    const conversation = 'conversation_id' in guest && typeof guest.conversation_id === 'string' ? guest.conversation_id : null
+    const rows: CatalogRow[] = [
+      ...(email ? [{ id: 'email', label: t('email'), value: email, copy_value: email }] : []),
+      ...(phone ? [{ id: 'phone', label: t('phone'), value: phone, external_url: `tel:${phone}`, copy_value: phone }] : []),
+      ...(conversation ? [{ id: 'message', label: t('message'), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` }] : []),
+    ]
+    return { title: guest.guest_name ?? '', presentation: dashboardPresentation, rows, fields: [], back_to: back }
+  }
+
+  if (leaf === 'private-note') {
+    const editable = timed ? timed.booking_id && timed.version !== null : night && !(night.status === 'pending' && night.respond_by)
+    const noted = timed ?? night
+    if (!editable || !noted || noted.version === null) throw notFound('This reservation has no private note editor')
+    return form(t('private_note'), [
+      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: ('private_notes' in noted ? noted.private_notes : null) ?? '', placeholder: t('add_a_note_for_your_team'), max_length: 2000, optional: true, trim: true },
+    ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: noted.version }, return_to: back }, { lead: t('only_your_team_can_see_this_note') })
+  }
+
+  if (leaf === 'payment') {
+    const stay = night && !isChannelManagedStay(night) ? night : null
+    const session = timed?.balance ? timed : null
+    const currency = stay?.currency ?? session?.balance?.currency
+    const timezone = stay?.timezone ?? session?.timezone
+    if (!isCurrencyCode(currency) || !timezone) throw notFound(t('this_stay_records_no_payments_here'))
+    const periods = stay?.installments ?? null
+    const open = (period: { amount_minor: number; paid_minor: number }) => Math.max(period.amount_minor - period.paid_minor, 0)
+    const outstanding = periods?.reduce((sum, period) => sum + open(period), 0) ?? 0
+    const first = periods?.find(period => period.status !== 'paid')
+    const months = periods ? [
+      ...periods.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: formatCalendarDate(period.period_start, locale), value_2: formatMinorAmount(open(period), currency, locale) }),
+        sets: { amount_minor: minorAmountToMajor(open(period), currency) }, body: { period_start: period.period_start } })),
+      // One transfer covering several months pays the oldest months first: it names no month.
+      { value: 'whole-stay', label: t('whole_stay_oldest_months_first_value_1_left', { value_1: formatMinorAmount(outstanding, currency, locale) }), sets: { amount_minor: minorAmountToMajor(outstanding, currency) }, body: {} },
+    ] : null
+    const labels = stayPaymentMethodLabels(locale)
+    return form(t('record_a_payment'), [
+      ...(months ? [{ key: 'period_start', label: t('for'), kind: 'select' as const, value: first?.period_start ?? 'whole-stay', choices: months }] : []),
+      { key: 'amount_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: first ? minorAmountToMajor(open(first), currency) : '', signed: true, minor_digits: currencyFractionDigits(currency), hint: t('negative_for_a_refund') },
+      { key: 'method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })) },
+      { key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone) },
+      { key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true },
+    ], { kind: 'submit_request', path: `${path}/payments?org=${org}`, method: 'POST', idempotency_key: 'idempotency_key', return_to: back },
+    { save_label: t('record_payment'), lead: t('money_you_received_or_refunded_outside_blawby_recording_it_moves_no_money') })
+  }
+
+  if (leaf === 'refund') {
+    const paymentId = getQuery(event).payment
+    const payment = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)?.payment
+    if (!payment) throw notFound(t('payment_not_found_on_this_booking'))
+    return refundScreen(locale, slug, back, payment, timed!.guest_name)
+  }
+
+  // The agreement the booking carries now: its file, who signed and what the viewer can do with it. Preparing one is its own screen.
+  if (leaf === 'agreement') {
+    const agreement = 'agreement' in record ? record.agreement : undefined
+    const conversation = 'conversation_id' in record ? record.conversation_id : null
+    if (!agreement || typeof conversation !== 'string') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
+    const agreementPath = `/api/messages/${encodeURIComponent(conversation)}/agreement`
+    // A booking's document is a private link to the media route, which saves it when asked; the listing's own agreement is a public file.
+    const download = new URL(agreement.signed_url ?? agreement.url)
+    if (download.pathname.startsWith('/api/media/')) download.searchParams.set('download', '1')
+    const rows: CatalogRow[] = [{ id: 'file', group: 'file', label: agreement.file_name, icon: 'i-lucide-file-text', external_url: agreement.url,
+      summary: agreement.source === 'listing' ? t('agreement_from_listing') : agreement.status === 'stored' ? t('agreement_signed_copy') : t('agreement_for_booking') }]
+    for (const signer of agreement.signers) rows.push({ id: signer.key, group: 'signers', label: signer.key === agreement.viewer_signer_key ? t('you_08b041') : signer.name, avatar: true,
+      summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, 'UTC', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
+      ...(signer.signed_at ? { status: 'success' as const } : {}) })
+    if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: `${back}/agreement/sign` })
+    if (agreement.can_manage && agreement.status !== 'signed') {
+      rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: `${back}/agreement/prepare` },
+        { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: `${back}/agreement/prepare?intent=store` })
+      if (agreement.source === 'booking') {
+        const label = agreement.status === 'stored' ? t('remove_signed_copy') : t('cancel_signing_request')
+        rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',
+          action: { kind: 'request', label, requests: [{ path: `${agreementPath}/cancel`, method: 'POST', body: {} }], confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } })
+      }
+    }
+    rows.push({ id: 'download', group: 'actions', label: agreement.signed_url ? t('download_signed_pdf') : t('download'), icon: 'i-lucide-download', external_url: download.href })
+    return { title: agreement.label, lead: agreementStatusLine(agreement, locale), presentation: dashboardPresentation, fields: [], rows, back_to: back,
+      groups: [{ id: 'file', label: '' }, { id: 'signers', label: t('signers') }, { id: 'actions', label: '' }] }
+  }
+
+  // A deposit: what the business asks for and what it holds, then one form for each thing it can record.
+  const deposit = 'deposit' in record ? record.deposit ?? null : null
+  if (leaf === 'deposit' || leaf === 'deposit-required' || leaf.startsWith('deposit-entry-')) {
+    const kind = timed?.product_kind ?? (night ? 'stay' : null)
+    const timezone = night?.timezone ?? timed?.timezone
+    if (!deposit || !kind) throw notFound(t('this_booking_has_no_price_so_it_has_no_deposit'))
+    if (!timezone) throw new Error(t('a_booking_with_a_deposit_has_no_timezone_to_date_its_entries'))
+    if (!isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
+    const currency = deposit.currency
+    const label = depositLabel(kind, locale)
+    const money = (minor: number) => formatMinorAmount(minor, currency, locale)
+    const link = (next: string): Pick<CatalogRow, 'to' | 'document'> => ({ to: `${back}/${next}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, next.replace('/', '-')) } })
+    const methods = stayPaymentMethodLabels(locale)
+    const kinds: Record<DepositEntryKind, { entry: string; action: string; icon: string }> = {
+      received: { entry: t('received'), action: t('record_money_received'), icon: 'i-lucide-arrow-down-left' },
+      returned: { entry: t('returned'), action: t('record_money_returned'), icon: 'i-lucide-arrow-up-right' },
+      withheld: { entry: t('kept'), action: t('keep_part_of_it'), icon: 'i-lucide-hand-coins' },
+    }
+    const index = `${back}/deposit`
+    if (leaf === 'deposit') {
+      return { title: label, lead: t('what_you_ask_for_and_what_you_received_returned_or_kept_blawby'), presentation: dashboardPresentation, fields: [], back_to: back,
+        groups: [{ id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],
+        empty_group: 'recorded', empty_title: t('nothing_recorded_yet'), empty_illustration: '/images/empty-states/payments.webp',
+        rows: [
+          { id: 'required', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') },
+          { id: 'held', label: t('held_now'), value: money(deposit.held_minor) },
+          ...deposit.entries.map((entry): CatalogRow => ({ id: entry.id, group: 'recorded', label: `${kinds[entry.kind].entry} · ${money(entry.amount_minor)}`,
+            summary: [formatCalendarDate(entry.paid_on, locale), entry.kind === 'withheld' ? null : methods[entry.method], entry.reference, entry.note].filter(Boolean).join(' · '),
+            action: { kind: 'request', label: t('remove_value_1_of_value_2', { value_1: kinds[entry.kind].entry.toLowerCase(), value_2: money(entry.amount_minor) }),
+              requests: [{ path: `${path}/deposit/entries/${encodeURIComponent(entry.id)}?org=${org}`, method: 'DELETE' }],
+              confirm: { title: t('remove_value_1_of_value_2', { value_1: kinds[entry.kind].entry.toLowerCase(), value_2: money(entry.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('remove_value_1_of_value_2', { value_1: kinds[entry.kind].entry.toLowerCase(), value_2: money(entry.amount_minor) }), cancel_label: t('cancel') } } })),
+          ...DEPOSIT_ENTRY_KINDS.filter(entry => entry === 'received' || deposit.held_minor > 0).map((entry): CatalogRow => ({ id: entry, group: 'record', label: kinds[entry].action, icon: kinds[entry].icon, ...link(`deposit/${entry}`) })),
+        ] }
+    }
+    if (leaf === 'deposit-required') {
+      return form(t('amount_you_ask_for'), [{ key: 'deposit_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: deposit.required_minor === null ? '' : minorAmountToMajor(deposit.required_minor, currency), optional: true,
+        minor_digits: currencyFractionDigits(currency), hint: platformText(locale, 'cms_semantics.no_deposit') }],
+      { kind: 'submit_request', path: `${path}/deposit?org=${org}`, method: 'PUT', return_to: index }, { title: label, back_to: index })
+    }
+    const entry = leaf.slice('deposit-entry-'.length)
+    if (!DEPOSIT_ENTRY_KINDS.some(value => value === entry)) throw notFound('Deposit screen not found')
+    const kindOfEntry = entry as DepositEntryKind
+    // Received opens with what is still owed; returned with what is held.
+    const suggested = kindOfEntry === 'received' ? Math.max((deposit.required_minor ?? 0) - deposit.held_minor - deposit.returned_minor - deposit.withheld_minor, 0) : kindOfEntry === 'returned' ? deposit.held_minor : 0
+    const kept = kindOfEntry === 'withheld'
+    const fields: CatalogField[] = [{ key: 'amount_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: suggested > 0 ? minorAmountToMajor(suggested, currency) : '', minor_digits: currencyFractionDigits(currency),
+      ...(kindOfEntry === 'received' ? {} : { hint: t('value_1_held', { value_1: money(deposit.held_minor) }) }) }]
+    if (!kept) fields.push({ key: 'method', label: t('how'), kind: 'select', value: 'bank_transfer', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: methods[value] })) })
+    fields.push({ key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone) })
+    if (!kept) fields.push({ key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, hint: t('optional') })
+    fields.push({ key: 'note', label: kept ? t('what_it_was_kept_for') : t('note'), kind: 'textarea', value: '', trim: true, empty_as_null: true, ...(kept ? {} : { optional: true, hint: t('optional') }) })
+    return form(kinds[kindOfEntry].action, fields, { kind: 'submit_request', path: `${path}/deposit/entries?org=${org}`, method: 'POST', base: { kind: kindOfEntry }, idempotency_key: 'idempotency_key', return_to: index },
+    { save_label: t('record'), back_to: index })
+  }
+
+  // An appointment's change request: the sessions it can move to, grouped by day, and the party; nothing moves until the guest accepts.
+  // Cancelling states what follows and lets the business say why; the note travels with the notification the guest receives.
+  if (leaf === 'cancel') {
+    const version = night?.version ?? timed?.version
+    const guestName = night?.guest_name ?? timed?.guest_name ?? ''
+    const first = guestName.trim().split(/\s+/)[0] || guestName
+    if (version === null || version === undefined || !(night?.available_actions ?? timed?.available_actions)?.includes('cancel')) throw notFound('This booking cannot be cancelled')
+    let title: string
+    let lead: string
+    let cancelLabel: string
+    let keepLabel: string
+    if (night) {
+      if (!isCurrencyCode(night.currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(night.currency) }))
+      const held = night.online_payments.reduce((sum, online) => sum + online.captured_minor - online.refunded_minor, 0)
+      title = guestName ? t('cancel_value_1_s_stay', { value_1: guestName }) : t('cancel_this_stay')
+      lead = held > 0 ? t('cancel_stay_refund_details', { guest: guestName || platformText(locale, 'cms_metadata.today.the_guest'), amount: formatMinorAmount(held, night.currency, locale) })
+        : night.request_status ? t('cancel_stay_request_details') : t('cancel_stay_details')
+      cancelLabel = t('cancel_stay')
+      keepLabel = t('keep_stay')
+    } else {
+      if (!timed?.product_kind) throw notFound('This booking cannot be cancelled')
+      const noun = resolveBookingPresentation(timed.product_kind, timed.vertical, locale).noun
+      const refundable = (timed.payments ?? []).reduce((sum, entry) => sum + entry.payment.captured_amount - entry.payment.refunded_amount, 0)
+      const currency = timed.payments?.[0]?.payment.currency
+      title = t('cancel_value_1', { value_1: noun })
+      lead = [t('value_1_is_told_the_value_2_was_cancelled_value_3', { value_1: first, value_2: noun, value_3: '' }).trim(),
+        refundable > 0 && currency ? t('their_value_1_payment_is_refunded_in_full_you_approve_that_next', { value_1: paymentMoney(refundable, currency, locale) }) : '',
+        t('this_cannot_be_undone')].filter(Boolean).join(' ')
+      cancelLabel = title
+      keepLabel = t('keep_value_1', { value_1: noun })
+    }
+    return form(title, [{ key: 'reason', label: t('add_a_note_for_value_1', { value_1: first }), kind: 'textarea', value: '', max_length: 500, trim: true, optional: true, omit_empty: true,
+      placeholder: t('let_them_know_why_and_what_happens_next'), hint: t('optional') }],
+    { kind: 'submit_request', path: `${path}/cancel?org=${org}`, method: 'POST', base: { version }, idempotency_key: 'idempotency_key', return_to: back },
+    { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true })
+  }
+
+  if (leaf === 'change') {
+    if (!timed || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('edit') && !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
+    const from = timed.booking_date
+    const to = addLocalDays(from, 30)
+    const here = await listDashboardBookingChangeSessions(event, { bookingId, from, to })
+    // A table may move to the business's tables at another of its locations.
+    const elsewhere = timed.product_kind === 'table' ? timed.locations.filter(location => location.id !== timed.location_id) : []
+    const others = await Promise.all(elsewhere.map(location => listDashboardBookingChangeSessions(event, { bookingId, from, to, locationId: location.id })))
+    const sessions = [...here, ...others.flat()]
+    const choices = sessions.map(row => {
+      const day = formatTimestamp(row.starts_at, locale, row.timezone, { weekday: 'long', month: 'long', day: 'numeric' })
+      return { value: row.id, label: formatTimestamp(row.starts_at, locale, row.timezone, { hour: 'numeric', minute: '2-digit' }),
+        group: elsewhere.length ? `${row.location_title} · ${day}` : day, body: { product_session_id: row.id, product_id: row.product_id } }
+    })
+    const noun = resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).noun
+    const cancellation = timed.policy?.items.find(item => item.id === 'cancellation')?.text
+    return form(t('what_do_you_want_to_change'), [
+      { key: 'product_session_id', label: t('time'), kind: 'radio', value: timed.product_session_id ?? '', choices, empty_label: t('no_open_times_on_this_day') },
+      { key: 'party_size', label: getVerticalCopy(timed.vertical, locale).guestsLabelPlural.replace(/^./u, letter => letter.toUpperCase()), kind: 'number', value: String(timed.party_size ?? 1), min: 1, max: 99 },
+    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { apply: false, version: timed.version }, idempotency_key: 'idempotency_key', return_to: back },
+    { save_label: t('send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name }] }, lead: [t('nothing_changes_until_value_1_accepts', { value_1: stayGuestFirstName(timed.guest_name) ?? '' }), cancellation].filter(Boolean).join(' ') })
+  }
+
+  throw notFound('Booking screen not found')
+}
+
+/** Recording a stay the business took itself: its home, dates, guest, total and, optionally, a payment already received. */
+export async function readStayNewScreen(event: H3Event, slug: string, query: Record<string, unknown>): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+  const { homes, manage } = await readDashboardStayHomes(event, slug)
+  if (!manage) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_add_stays') })
+  const supplied = typeof query.product_id === 'string' ? query.product_id : ''
+  if (supplied && !homes.some(home => home.product_id === supplied)) throw notFound(t('that_home_is_not_available_in_this_organization'))
+  if (!homes.length) throw notFound(t('add_a_home_in_catalog_before_recording_a_stay'))
+  const chosen = homes.find(home => home.product_id === supplied) ?? homes[0]!
+  const date = (key: string) => typeof query[key] === 'string' ? query[key] : ''
+  const labels = stayPaymentMethodLabels(locale)
+  const paid = { field: 'record_payment', values: ['true'] }
+  // A home's price is in its own currency, so each currency in use gets its own total and payment amount, shown for its homes.
+  const currencies = [...new Set(homes.map(home => home.currency))]
+  const priced = (key: string, label: (currency: string) => string, extra: Partial<CatalogField> = {}) => currencies.map((currency): CatalogField => ({
+    key, label: label(currency), kind: 'money', value: '', minor_digits: currencyFractionDigits(currency),
+    visible_when: [{ field: 'product_id', values: homes.filter(home => home.currency === currency).map(home => home.product_id) }, ...(extra.visible_when ?? [])], ...extra.optional ? { optional: true } : {},
+  }))
+  return {
+    title: t('new_stay'), presentation: dashboardPresentation, rows: [], save_label: t('create_stay'), cancel_label: t('cancel'),
+    fields: [
+      supplied ? { key: 'product_id', label: t('home'), kind: 'text', value: supplied, display_only: true, disabled: true, display_value: `${chosen.internal_name} · ${chosen.timezone}` }
+        : { key: 'product_id', label: t('home'), kind: 'select', value: chosen.product_id, choices: homes.map(home => ({ value: home.product_id, label: home.internal_name })) },
+      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date') },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date') },
+      { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true },
+      { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200 },
+      { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },
+      { key: 'guest_phone', label: t('phone'), kind: 'phone', value: '', trim: true, optional: true, empty_as_null: true, max_length: 40 },
+      { key: 'adults', label: t('adults'), kind: 'number', value: '1', min: 1, max: 99 },
+      { key: 'children', label: t('children'), kind: 'number', value: '0', min: 0, max: 99 },
+      { key: 'infants', label: t('infants'), kind: 'number', value: '0', min: 0, max: 99 },
+      ...priced('total_minor', currency => t('stay_total_value_1', { value_1: currency })),
+      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
+      { key: 'record_payment', label: t('record_a_payment_already_received'), kind: 'toggle', value: 'false', display_only: true },
+      ...priced('payment.amount_minor', currency => t('amount_received_value_1', { value_1: currency }), { visible_when: [paid] }),
+      { key: 'payment.method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })), visible_when: [paid] },
+      { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), visible_when: [paid] },
+      { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
+    ],
+    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
+      return_to: `/dashboard/${encodeURIComponent(slug)}/bookings/{id}` },
+    lead: t('sleeps_up_to_value_1_guests_excluding_infants', { value_1: Math.max(...homes.map(home => home.max_guests)) }),
+    back_to: `/dashboard/${encodeURIComponent(slug)}`,
+  }
+}
+
+/** The form that prepares a refund of one payment; the owner approves it on the next screen. */
+export function refundScreen(locale: string, slug: string, back: string, payment: { id: string; currency: string; captured_amount: number; refunded_amount: number }, guestName: string | null): CatalogScreenDocument {
+  const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+  if (!isCurrencyCode(payment.currency)) throw notFound(t('payment_not_found_on_this_booking'))
+  const org = encodeURIComponent(slug)
+  return { title: t('send_a_refund'), presentation: dashboardPresentation, rows: [], save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
+    lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
+    fields: [
+      { key: 'amount', label: t('amount_value_1', { value_1: payment.currency }), kind: 'money', value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
+      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: t('value_1_will_see_this', { value_1: stayGuestFirstName(guestName) ?? '' }) },
+    ],
+    commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
+      return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }
+}

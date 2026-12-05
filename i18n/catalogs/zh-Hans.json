@@ -1822,6 +1822,8 @@
   "cms.loading_map": "正在加载地图",
   "cms.delivery_days_at_least": "送达天数（至少）",
   "cms.delivery_days_at_most": "送达天数（至多）",
+  "cms.new_stay": "新建住宿",
+  "cms.create_stay": "创建住宿",
   "cms.free_price": "免费",
   "cms.business_plan_name": "商业版",
   "cms.service_requirements": "要求",

@@ -1862,6 +1862,8 @@
   "cms.loading_map": "กำลังโหลดแผนที่",
   "cms.delivery_days_at_least": "วันจัดส่งอย่างน้อย",
   "cms.delivery_days_at_most": "วันจัดส่งมากที่สุด",
+  "cms.new_stay": "การเข้าพักใหม่",
+  "cms.create_stay": "สร้างการเข้าพัก",
   "cms.free_price": "ฟรี",
   "cms.business_plan_name": "ธุรกิจ",
   "cms.service_requirements": "ข้อกำหนด",

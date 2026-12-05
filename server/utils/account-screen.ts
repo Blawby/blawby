@@ -22,6 +22,7 @@ import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNo
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
 import { describeNotificationSetting, isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS } from '~/shared/notification-categories'
 import { prepareBuyerMemberships } from '~/server/domain/memberships'
+import { readAccountBookingScreen } from '~/server/utils/account-booking-screen'
 import { preparePurchaseDetails, type DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
 import { prepareMemberCalendarConflicts, prepareMemberSchedulingSettings } from '~/server/domain/member-scheduling'
@@ -369,6 +370,11 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const purchase = preparePurchaseDetails(env, { buyerUserId: user }, view.slice('purchase:'.length))
     return { queries: purchase.queries, async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       return accountPurchaseScreen(await purchase.read(results), locale)
+    } }
+  }
+  if (view.startsWith('booking:')) {
+    return { queries: [], async read(session: AccountSession): Promise<CatalogScreenDocument> {
+      return readAccountBookingScreen(event, session.user, view.slice('booking:'.length))
     } }
   }
   if (view.startsWith('activity:')) {

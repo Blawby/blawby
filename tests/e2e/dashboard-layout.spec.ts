@@ -387,7 +387,7 @@ test('All Homes edits a night at two homes through one form and one write', asyn
     await expect(form.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
     await form.getByRole('radio', { name: 'Set price', exact: true }).click()
     await form.getByRole('textbox', { name: 'Set price', exact: true }).fill(String(price))
-    await form.getByRole('textbox', { name: 'Minimum nights on arrival', exact: true }).fill('3')
+    await form.getByRole('spinbutton', { name: 'Minimum nights on arrival', exact: true }).fill('3')
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await form.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await saved).status()).toBe(200)
@@ -411,7 +411,7 @@ test('All Homes edits a night at two homes through one form and one write', asyn
   } finally { await release() }
 })
 
-test('Places blocks a day at two locations through the keyboard range, one form and one write', async ({ page, baseURL }, testInfo) => {
+test('Places blocks a day at two places through the keyboard range, one form and one write', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('restaurant')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
   try {
@@ -423,33 +423,34 @@ test('Places blocks a day at two locations through the keyboard range, one form 
     expect(response.status(), await response.text()).toBe(200)
     return placesCalendarWindowSchema.parse(await response.json()).places
   }
-  // The first two places are the seeded locations, side by side in the grid; pick a day both leave open.
+  // The grid's first two places sit side by side (the restaurant's table location, then its first offering); pick a day both leave open.
   const window = await read(addLocalDays(today, 3), addLocalDays(today, 17))
   const [first, second] = window
-  if (first?.place.kind !== 'location' || second?.place.kind !== 'location') throw new Error('The restaurant fixture needs two locations at the top of the places grid')
+  if (!first || !second) throw new Error('The restaurant fixture needs two places in the places grid')
   const day = first.days.find(candidate => !candidate.closed && !candidate.held && second.days.some(other => other.date === candidate.date && !other.closed && !other.held))?.date
-  if (!day) throw new Error('The restaurant fixture has no day open at both locations')
-  const ids = [first.place.id, second.place.id]
+  if (!day) throw new Error('The restaurant fixture has no day open at both places')
+  const places = [first.place, second.place]
+  const ids = places.map(place => place.id)
   const states = async () => Object.fromEntries((await read(day, addLocalDays(day, 1))).filter(entry => ids.includes(entry.place.id)).map(entry => [entry.place.id, entry.days[0]!.closed]))
   try {
     await page.setViewportSize(WIDE)
     await open(page, `/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ view: 'places', from: addLocalDays(today, 3) })}`)
-    const cell = page.getByTestId('places-grid').getByTestId(`place-location:${ids[0]}-${day}`)
+    const cell = page.getByTestId('places-grid').getByTestId(`place-${places[0]!.kind}:${ids[0]}-${day}`)
     await cell.click()
     await cell.press('Shift+ArrowDown')
     await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
-    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/dates` && url.searchParams.get('places') === ids.map(id => `location:${id}`).join(',') && url.searchParams.get('from') === day)
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/dates` && url.searchParams.get('places') === places.map(place => `${place.kind}:${place.id}`).join(',') && url.searchParams.get('from') === day)
     const form = page.locator('#dashboard-panel-place-dates')
     await form.getByRole('radio', { name: /^Block /u }).click()
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/places/dates' && response.request().method() === 'POST')
     await form.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await saved).status()).toBe(200)
-    // Read back through the window the grid reads, for both locations.
+    // Read back through the window the grid reads, for both places.
     expect(await states()).toEqual({ [ids[0]!]: true, [ids[1]!]: true })
   } finally {
-    // The fixture's locations return to the day being open.
-    for (const id of ids) {
-      const response = await page.request.put(`/api/dashboard/places/location/${id}/dates`, { data: { from: day, to: addLocalDays(day, 1), closed: false } })
+    // The fixture's places return to the day being open.
+    for (const place of places) {
+      const response = await page.request.put(`/api/dashboard/places/${place.kind}/${place.id}/dates`, { data: { from: day, to: addLocalDays(day, 1), closed: false } })
       expect(response.status(), await response.text()).toBe(200)
     }
     expect(await states()).toEqual({ [ids[0]!]: false, [ids[1]!]: false })

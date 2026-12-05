@@ -5,6 +5,8 @@ import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-scr
 import { readWebsiteScreen } from '~/server/utils/website-screen'
 import { readListingScreen } from '~/server/utils/listing-screen'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
+import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
+import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
 import { prepareDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import type { BatchQuery } from '~/server/db'
@@ -109,6 +111,8 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
     if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })
     return { document: await readPlatformAccountsScreen(event, slug, offset, typeof query.user === 'string' ? query.user : null) }
   }
+  if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
+  if (query.view === 'offering_setup') return { document: await readOfferingSetupScreen(event, query) }
   if (query.view === 'product_create') return { document: await readProductCreateScreen(event, slug, query) }
   if (query.view === 'listing') {
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })

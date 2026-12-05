@@ -1820,6 +1820,7 @@
   "cms.loading_location_f251d6": "Standort wird geladen…",
   "cms.loading_locations": "Standorte werden geladen",
   "cms.loading_map": "Karte wird geladen",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "Gib Kreditkartengebühren an den Käufer weiter. Der Aufschlag wird vor der Zahlung angezeigt und ist im Gesamtbetrag enthalten. Stripe begrenzt ihn für jede Karte und erhebt nie einen Aufschlag auf Debit- oder Prepaid-Karten.",
   "cms.stopping_sync": "Synchronisierung wird beendet…",
   "cms.preparing_your_home": "Deine Unterkunft wird vorbereitet…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "Einrichtung nicht abgeschlossen · sie wird beim Anwenden fertiggestellt",

@@ -79,7 +79,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     setNotice({ entries, next })
     return true
   }
-  const go = (to: string, replace?: boolean) => void act(() => host.openRoute({ to, presentation: 'page', replace }))
+  const go = (to: string, replace?: boolean) => void act(() => host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace }))
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
   const refreshSeconds = doc?.filters?.find(filter => filter.value === doc.active_filter)?.document?.refresh_interval_seconds

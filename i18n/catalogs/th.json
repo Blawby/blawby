@@ -1860,6 +1860,7 @@
   "cms.loading_location_f251d6": "กำลังโหลดสถานที่…",
   "cms.loading_locations": "กำลังโหลดสาขา",
   "cms.loading_map": "กำลังโหลดแผนที่",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "ส่งต่อค่าธรรมเนียมบัตรเครดิตให้ผู้ซื้อ ค่าธรรมเนียมเพิ่มจะแสดงก่อนชำระเงินและรวมอยู่ในยอดรวม Stripe กำหนดเพดานสำหรับบัตรแต่ละใบ และไม่เรียกเก็บกับบัตรเดบิตหรือบัตรเติมเงิน",
   "cms.stopping_sync": "กำลังหยุดการซิงค์…",
   "cms.preparing_your_home": "กำลังเตรียมที่พักของคุณ…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "การตั้งค่ายังไม่เสร็จ · จะเสร็จเมื่อคุณใช้การเปลี่ยนแปลง",

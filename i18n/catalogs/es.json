@@ -1820,6 +1820,7 @@
   "cms.loading_location_f251d6": "Cargando ubicación…",
   "cms.loading_locations": "Cargando ubicaciones",
   "cms.loading_map": "Cargando mapa",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "Traslada las comisiones de la tarjeta de crédito al comprador. El recargo se muestra antes de pagar y se incluye en el total. Stripe lo limita para cada tarjeta y nunca lo aplica a tarjetas de débito ni prepago.",
   "cms.stopping_sync": "Deteniendo la sincronización…",
   "cms.preparing_your_home": "Preparando tu alojamiento…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "La configuración no terminó · termina cuando aplicas",

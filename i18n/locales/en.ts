@@ -4769,6 +4769,7 @@ export default {
     "add_new": "Add new",
     "no_matching_rooms_or_spaces": "No matching rooms or spaces.",
     "loading_map": "Loading map",
+    "pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "Pass credit card fees on to the buyer. The surcharge is shown before they pay and included in the total. Stripe caps it for each card and never adds one to debit or prepaid cards.",
     "stopping_sync": "Stopping sync…",
     "preparing_your_home": "Preparing your home…",
     "setup_didn_t_finish_it_finishes_when_you_apply": "Setup didn’t finish · it finishes when you apply",

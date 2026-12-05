@@ -1820,6 +1820,7 @@
   "cms.loading_location_f251d6": "Chargement de l'établissement…",
   "cms.loading_locations": "Chargement des lieux",
   "cms.loading_map": "Chargement de la carte",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "Répercutez les frais de carte de crédit sur l’acheteur. Le supplément est affiché avant le paiement et inclus dans le total. Stripe le plafonne pour chaque carte et n’en ajoute jamais aux cartes de débit ou prépayées.",
   "cms.stopping_sync": "Arrêt de la synchronisation…",
   "cms.preparing_your_home": "Préparation de votre logement…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "La configuration n’est pas terminée · elle se termine à l’application",

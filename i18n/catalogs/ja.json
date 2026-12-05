@@ -1860,6 +1860,7 @@
   "cms.loading_location_f251d6": "拠点を読み込み中…",
   "cms.loading_locations": "拠点を読み込み中",
   "cms.loading_map": "地図を読み込み中",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "クレジットカード手数料を購入者に転嫁します。追加料金は支払い前に表示され、合計に含まれます。Stripe はカードごとに上限を設け、デビットカードやプリペイドカードには追加しません。",
   "cms.stopping_sync": "同期を停止しています…",
   "cms.preparing_your_home": "物件を準備しています…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "設定が完了していません · 適用すると完了します",

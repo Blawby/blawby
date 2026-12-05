@@ -1820,6 +1820,7 @@
   "cms.loading_location_f251d6": "正在載入地點…",
   "cms.loading_locations": "正在載入地點",
   "cms.loading_map": "正在載入地圖",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "將信用卡手續費轉嫁給買家。附加費會在付款前顯示，並計入總額。Stripe 會為每張卡設定上限，且絕不會向簽帳金融卡或預付卡收取。",
   "cms.stopping_sync": "正在停止同步…",
   "cms.preparing_your_home": "正在準備你的房源…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "設定未完成 · 套用後即可完成",

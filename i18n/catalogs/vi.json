@@ -1860,6 +1860,7 @@
   "cms.loading_location_f251d6": "Đang tải địa điểm…",
   "cms.loading_locations": "Đang tải địa điểm",
   "cms.loading_map": "Đang tải bản đồ",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "Chuyển phí thẻ tín dụng cho người mua. Phụ phí được hiển thị trước khi họ thanh toán và đã bao gồm trong tổng số. Stripe đặt mức trần cho từng thẻ và không bao giờ áp dụng cho thẻ ghi nợ hoặc thẻ trả trước.",
   "cms.stopping_sync": "Đang dừng đồng bộ…",
   "cms.preparing_your_home": "Đang chuẩn bị nhà của bạn…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "Thiết lập chưa hoàn tất · sẽ hoàn tất khi bạn áp dụng",

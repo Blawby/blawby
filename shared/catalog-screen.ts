@@ -459,3 +459,7 @@ export function hostawayMigrationEndpoint(slug: string) {
 export function integrationsListEndpoint(slug: string, plan = 'all') {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integrations', plan })
 }
+
+export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-method' | 'surcharge' | 'unpaid') {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'payments', leaf })
+}

@@ -126,19 +126,6 @@ export function useUnpaid() {
   return { unpaid: computed(() => data.value?.bookings ?? null), unpaidError: error, unpaidPending: computed(() => status.value === 'idle' || status.value === 'pending') }
 }
 
-/** Stripe's status, in the words the payout rows use. */
-export function connectStatusPresentation(status: StripeConnectStatus | undefined, locale: string): { label: string; description: string } {
-  switch (status) {
-    case 'ready': return { label: platformText(locale, 'cms_metadata.stay.ready'), description: platformText(locale, 'cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business') }
-    case 'action_required': return { label: platformText(locale, 'cms.action_required'), description: platformText(locale, 'cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled') }
-    case 'restricted': return { label: platformText(locale, 'cms_metadata.stay.restricted'), description: platformText(locale, 'cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action') }
-    case 'pending_review': return { label: platformText(locale, 'cms_metadata.stay.pending_review'), description: platformText(locale, 'cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information') }
-    case 'creation_failed': return { label: platformText(locale, 'cms_metadata.stay.setup_failed'), description: platformText(locale, 'cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue') }
-    case 'creating': return { label: platformText(locale, 'cms_metadata.stay.setup_started'), description: platformText(locale, 'cms_metadata.stay.the_stripe_account_is_being_created') }
-    default: return { label: platformText(locale, 'cms_metadata.stay.not_started'), description: platformText(locale, 'cms_metadata.stay.set_up_stripe_when_you_re_ready_to_accept_payments_through_your_website') }
-  }
-}
-
 type Methods = { payment_methods: PaymentMethodRow[] }
 const isMethods = (value: unknown): value is Methods => isRecord(value) && Array.isArray(value.payment_methods)
   && value.payment_methods.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.brand === 'string' && typeof row.last4 === 'string' && Number.isSafeInteger(row.exp_month) && Number.isSafeInteger(row.exp_year) && typeof row.default === 'boolean')

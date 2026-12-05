@@ -1820,6 +1820,7 @@
   "cms.loading_location_f251d6": "위치 불러오는 중…",
   "cms.loading_locations": "위치 불러오는 중",
   "cms.loading_map": "지도 불러오는 중",
+  "cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay": "신용카드 수수료를 구매자에게 전가합니다. 추가 요금은 결제 전에 표시되며 총액에 포함됩니다. Stripe는 카드마다 상한을 두며 체크카드나 선불카드에는 부과하지 않습니다.",
   "cms.stopping_sync": "동기화를 중지하는 중…",
   "cms.preparing_your_home": "숙소를 준비하는 중…",
   "cms.setup_didn_t_finish_it_finishes_when_you_apply": "설정이 완료되지 않았습니다 · 적용하면 완료됩니다",

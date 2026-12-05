@@ -21,7 +21,7 @@ const push = usePushSubscription(() => session.value.data?.session)
 const invalidations = useDashboardInvalidations()
 const appearance = usePlatformTheme()
 const { value: colorMode } = appearance
-const { logOut } = useDashboardMenu()
+const { logOut, reauthenticate } = useDashboardMenu()
 
 function snapshot(): DeviceSnapshot {
   return { status: push.status.value, dismissed: push.decided.value, registered: push.removable.value,
@@ -40,6 +40,10 @@ const host: DashboardHost = {
       await authClient.deleteUser(password ? { password } : {}, { throw: true })
       await navigateTo('/', { replace: true, external: true })
     }),
+    linkProvider: async (provider, returnPath) => { await authClient.linkSocial({ provider, callbackURL: returnPath, errorCallbackURL: returnPath }, { throw: true }) },
+    revokeSession: async token => { await authClient.revokeSession({ token }, { throw: true }) },
+    reauthenticate: returnPath => app.runWithContext(() => reauthenticate(returnPath)),
+    navigate: to => app.runWithContext(() => navigateTo(to, { external: /^https?:/.test(to) })),
     refreshSession: async () => {
       await session.value.refetch()
       if (session.value.error) throw new Error(session.value.error.message || 'Your session could not be refreshed.')

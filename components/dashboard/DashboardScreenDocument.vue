@@ -160,6 +160,7 @@
 </template>
 
 <script setup lang="ts">
+import { oauthErrorMessage } from '~/shared/oauth-error'
 import DashboardDateGrid from './DashboardDateGrid.vue'
 import OrganizationLocationSelector, { type OrganizationLocationSelectorItem } from '~/components/dashboard/OrganizationLocationSelector.vue'
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'

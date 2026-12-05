@@ -1,6 +1,6 @@
-<template><DashboardDocumentLeaf id="account-appearance" /></template>
+<template><AccountScreenPage id="account-appearance" /></template>
 
 <script setup lang="ts">
-import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
+import AccountScreenPage from '~/components/dashboard/AccountScreenPage.vue'
 definePageMeta({ layout: 'dashboard' })
 </script>

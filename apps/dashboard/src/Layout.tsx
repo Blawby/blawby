@@ -22,7 +22,7 @@ interface Props {
   action(value: DashboardLayoutAction): void
   deviceAction(value: DeviceCommand): void
 }
-const commands = {
+export const commands = {
   enable: 'enableNotifications', retry_enable: 'enableNotifications', disable: 'disableNotifications',
   retry_disable: 'disableNotifications', retry_check: 'notificationState', open_system_settings: 'openSettings',
 } as const

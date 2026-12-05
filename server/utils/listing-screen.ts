@@ -3,21 +3,20 @@ import { getDashboardMemberContext, readDashboardMemberResources } from '~/serve
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
-import { parseStayMapSharing } from '~/shared/stay-listing'
+import { parseStayMapSharing, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes , stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability  } from '~/shared/stay-listing'
+import { authorizePayments } from '~/server/domain/payments'
+import { organizationMemberships } from '~/server/domain/memberships'
+import { membershipStateLabels, offeredPrice, MEMBERSHIP_KINDS, billingCadence  } from '~/shared/memberships'
+import { formatCalendarDate } from '~/utils/timezone'
 import { listPhoneCountries } from '~/utils/phone'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { readBookingScreen } from '~/server/utils/booking-screen'
-import { offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
-import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
+import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
-import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
+import { STAY_ARRIVAL_TEXT_LIMITS, stayCheckInWindow  } from '~/shared/stay-arrival'
 import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
-import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
-import { stayCheckInWindow } from '~/shared/stay-arrival'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
-import { stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -26,7 +25,7 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 
 /** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
 export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const document = await readBookingScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
+  const document = await readBookingScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
   if (document) return document
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
@@ -326,4 +325,30 @@ async function readPriceScreen(event: H3Event, slug: string, productId: string, 
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH', return_to: `${base}/price`,
       base: { updated_at: product.updated_at, variants: [{ id: variant.id, prices: [own ? { id: own.id } : scoped] }], ...(wording ? { details_mode: 'merge' } : {}) } },
   }
+}
+
+/** What belongs to an offering beyond its settings: the page it has and who has joined it. */
+async function readOfferingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
+  if (screen !== 'members' && screen !== 'page') return null
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  if (screen === 'page') {
+    const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+    const back = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+    if (product.page) return { title: t('page'), presentation: dashboardPresentation, fields: [], back_to: back,
+      rows: [{ id: 'page', label: product.page.title, summary: t('edit_page_content'), icon: 'i-lucide-file-text', to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}` }] }
+    // A service with no page gets one, bound to it in the same write: its name as the first title and its slug under /services/.
+    return { title: t('page'), presentation: dashboardPresentation, rows: [], fields: [], allow_unchanged: true, save_label: t('create_page'), cancel_label: t('cancel'), desktop_cancel: true, empty_title: t('no_page'), empty_illustration: '/images/empty-states/pages.webp',
+      commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/pages`, method: 'POST', return_to: `${back}/page`,
+        base: { product_id: product.id, path: `/services/${product.slug}`, title: product.name, page_type: 'recipe', recipe: 'service-detail', blocks: [] } } }
+  }
+  const { db, env, organization, userId } = await readDashboardMemberResources(event, { slug }, [])
+  await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+  const memberships = await organizationMemberships(db, env, organization.id, productId)
+  const day = (at: string) => formatCalendarDate(at.slice(0, 10), locale, { month: 'short', day: 'numeric', year: 'numeric' })
+  return { title: t('members'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
+    ...(memberships.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp' }),
+    rows: memberships.map(membership => ({ id: membership.id, label: membership.member_name ?? membership.member_email ?? t('member'), icon: 'i-lucide-user',
+      summary: [membershipStateLabels(locale)[membership.state], membership.terms, membership.current_period_end ? `${membership.state === 'cancelling' ? 'Access until' : 'Next payment'} ${day(membership.current_period_end)}` : null].filter(Boolean).join(' · '),
+      to: `/dashboard/${encodeURIComponent(slug)}/bookings/payment/${encodeURIComponent(membership.payments[0]!.id)}` })) }
 }

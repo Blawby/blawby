@@ -6032,6 +6032,6 @@
   "cms.setup_needed": "需要設定",
   "cms.setup_website": "{name}：網站設定尚未完成",
   "cms.setup_no_menu": "{name}：沒有已發布的菜單",
-  "cms.setup_unpriced_dishes": "{name}：{count} 道已發布的菜品沒有價格",
+  "cms.setup_unpriced_dishes": "{name}：{count} 道已發布的菜品沒有價格 | {name}：{count} 道已發布的菜品沒有價格",
   "cms.setup_no_payments": "{name}：未啟用付款"
 }

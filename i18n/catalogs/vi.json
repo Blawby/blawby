@@ -6054,6 +6054,6 @@
   "cms.setup_needed": "Cần thiết lập",
   "cms.setup_website": "{name}: chưa thiết lập xong trang web",
   "cms.setup_no_menu": "{name}: chưa có thực đơn được xuất bản",
-  "cms.setup_unpriced_dishes": "{name}: {count} món đã xuất bản chưa có giá",
+  "cms.setup_unpriced_dishes": "{name}: {count} món đã xuất bản chưa có giá | {name}: {count} món đã xuất bản chưa có giá",
   "cms.setup_no_payments": "{name}: chưa bật thanh toán"
 }

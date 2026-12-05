@@ -1,12 +1,9 @@
 <template>
-  <CatalogScreenPage id="booking-guest" :endpoint="endpoint" />
+  <BookingScreen id="booking-guest" leaf="guest" />
 </template>
 
 <script setup lang="ts">
-import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
-import { bookingScreenEndpoint } from '~/shared/catalog-screen'
+import BookingScreen from '~/components/dashboard/BookingScreen.vue'
 
 definePageMeta({ layout: 'dashboard' })
-const route = useRoute()
-const endpoint = computed(() => bookingScreenEndpoint(String(route.params.org_slug), String(route.params.record_id), 'guest', route.query))
 </script>

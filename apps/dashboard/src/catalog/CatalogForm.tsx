@@ -251,8 +251,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
       await saved()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
-  // A request-sending form is a step the reader answers as shown, so it needs no edit; leaving a guide sends what is filled in.
-  const sends = commit.kind === 'submit_request'
+  // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
+  const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false
   async function save(leaving = false) {
     if (!commit || (!sends && !dirty && !failure) || (!valid && !leaving) || busy) return
     setBusy(true)

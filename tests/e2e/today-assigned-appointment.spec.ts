@@ -234,7 +234,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await detail.getByRole('link', { name: 'Change consultation', exact: true }).click()
     const change = memberPage.locator('#dashboard-panel-booking-change')
     await expect(change.getByRole('heading', { name: 'Consultation details', exact: true })).toBeVisible()
-    await expect(change.getByRole('spinbutton', { name: 'Clients', exact: true })).toHaveValue('1')
+    await expect(change.getByRole('textbox', { name: 'Clients', exact: true })).toHaveValue('1')
     await expect(change.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled()
     await change.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(memberPage).toHaveURL(new URL(reservationPath, baseURL!).toString())

@@ -1,10 +1,10 @@
 <template>
   <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :column="column ?? 'reading'">
     <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
-    <ExpoDashboardHost screen="catalog" :document-path="endpoint" :refresh-key="revision" @titled="screen = $event" @changed="revision++" />
+    <ClientOnly><ExpoDashboardHost screen="catalog" :document-path="endpoint" :refresh-key="revision" @titled="screen = $event" @changed="revision++" /></ClientOnly>
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
-    <ExpoDashboardHost screen="catalog" :document-path="endpoint" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="revision++" />
+    <ClientOnly><ExpoDashboardHost screen="catalog" :document-path="endpoint" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="revision++" /></ClientOnly>
   </DashboardLeafPanel>
 </template>
 

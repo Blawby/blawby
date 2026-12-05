@@ -40,6 +40,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const lock = useRef(false)
   const latest = useRef(0)
   const seededScope = useRef(initialDocument === undefined ? undefined : { host, path })
+  const shownHost = useRef(host)
   const painted = useRef(false)
   const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
@@ -71,7 +72,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   useEffect(() => {
     if (seededScope.current?.host !== host || seededScope.current.path !== path) {
       // A new host is a new session and shows nothing it has not read; a new path keeps the current screen until its read lands.
-      if (seededScope.current?.host !== host) setDocument(undefined)
+      if (shownHost.current !== host) setDocument(undefined)
+      shownHost.current = host
       seededScope.current = undefined
       void refresh()
     }
@@ -140,7 +142,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       } else if (action.kind === 'append') {
         const first = document
         if (!first) return
-        const read = latest.current
+        // The page joins the document on screen now; a refresh landing first would be overwritten, so it is superseded.
+        const read = ++latest.current
         const next = layoutDocumentSchema.parse(await host.request(action.document.endpoint))
         if (latest.current !== read) return
         setDocument(appendLayoutPage(first, next, action))

@@ -65,7 +65,9 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   /** One request the business's own operation takes (publish a language, delete a redirect): confirmed if it names a confirmation, then the document is read again. */
   z.object({ kind: z.literal('request'), label: z.string(),
     requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
-    confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional() }),
+    confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional(),
+    /** Where to go once they succeed, for a request that removes the screen it was made from. */
+    return_to: z.string().startsWith('/dashboard/').optional() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
 ])
 export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>

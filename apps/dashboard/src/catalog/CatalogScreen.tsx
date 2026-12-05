@@ -109,7 +109,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       } else if (action.kind === 'request') {
         if (action.confirm && !await asking.confirm({ title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label })) return
         for (const request of action.requests) await host.request(request.path, request.method, request.body)
-        await saved()
+        if (action.return_to) { host.changed?.(); await host.openRoute({ to: action.return_to, presentation: 'page', replace: true }) } else await saved()
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }

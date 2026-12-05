@@ -75,5 +75,5 @@ export async function readTurnoverScreen(event: H3Event, slug: string, productId
   ], { items: [...written(checklist.items), ...(adding ? [written([item])[0]] : [])] }, adding || !access.manage ? {} : { rows: [
     { id: 'position', label: t('turnover_checklist'), summary: String(at + 1), to: `${index}/order/${encodeURIComponent(item.id)}`, document: link(`turnover-checklist/order/${item.id}`) },
     { id: 'remove', label: t('remove'), value: t('remove'), action: { kind: 'request', label: t('remove'), requests: [{ path, method: 'PUT', body: { expected_revision: checklist.revision, items: written(others) } }],
-      confirm: { title: item.title, detail: t('remove'), confirm_label: t('remove'), cancel_label: t('cancel') } } }] })
+      confirm: { title: item.title, detail: t('remove'), confirm_label: t('remove'), cancel_label: t('cancel') }, return_to: index } }] })
 }

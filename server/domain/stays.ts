@@ -3173,7 +3173,8 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
   }
 }
 
-export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> {
+/** One home's night write, validated and ready to commit: its statements, what a refused commit means for it, and what follows a committed one. */
+async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }) {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
   if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
@@ -3263,7 +3264,7 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
     query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM prices WHERE ${priceScope} AND stay_date IN (${datesSql}) AND unit_amount > 9007199254740991) THEN json('Night price too large') ELSE NULL END`,
     params: [...priceParams, nights],
   })
-  await executeBatch(db, [
+  const queries: BatchQuery[] = [
     listingGuard,
     ...(options?.requireUnbooked ? [assertBookingBatchWrite({
       query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql}))`,
@@ -3281,27 +3282,51 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
     ...prices,
     audit.after,
     pendingConnectedChannelNightsQuery(access.organizationId, home.product_id, dates.filter(day => day >= localToday), now),
-  ], { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
+  ]
+  /** Throws the refusal a failed commit means for this home; returns when the failure says nothing about it. */
+  const refusal = async (cause: unknown) => {
     if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'A selected night is now booked. Reload the calendar to edit the remaining nights.', 'from')
     if (percent !== null && String(cause).includes('Night price too large')) fail(422, 'INVALID_AMOUNT', 'A night’s price would be too large', 'price_change_percent')
     if ((await readStayHome(db, access, home.product_id)).updated_at !== home.updated_at) {
       fail(409, 'STAY_HOME_CHANGED', 'The listing changed while its nights were being edited. Reload the calendar and try again.', 'product_id')
     }
+  }
+  const finish = async (): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> => {
+    // The channel hears the runs of nights that changed.
+    const ranges: Array<[string, string]> = []
+    for (const night of dates) {
+      const last = ranges.at(-1)
+      if (last?.[1] === night) last[1] = addLocalDays(night, 1)
+      else ranges.push([night, addLocalDays(night, 1)])
+    }
+    const channelPush = await pushNights(db, env, access, home.product_id, ranges, 'saved')
+    return completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
+      await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
+      // The home's calendar as the host Calendar reads it, after the write.
+      return readHomeCalendar(db, inputAccess, { productId: home.product_id, from, to })
+    })
+  }
+  return { home, queries, refusal, finish }
+}
+
+/** Sets a home's nights: one D1 batch, then the channel push. */
+export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; from: unknown; to: unknown }, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }): Promise<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> {
+  const write = await prepareStayNights(db, env, inputAccess, input, options)
+  await executeBatch(db, write.queries, { operation: 'Set stay nights' }).catch(async (cause: unknown) => { await write.refusal(cause); throw cause })
+  return write.finish()
+}
+
+/** The same nights write across several homes: every home's statements in one D1 batch, so a refused night leaves every home as it was. */
+export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: Array<Record<string, unknown> & { product_id: string; from: unknown; to: unknown }>, options?: { requireUnbooked: boolean; requireCurrentOrFuture?: boolean }): Promise<Array<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }>> {
+  const writes: Awaited<ReturnType<typeof prepareStayNights>>[] = []
+  for (const input of inputs) writes.push(await prepareStayNights(db, env, inputAccess, input, options))
+  await executeBatch(db, writes.flatMap(write => write.queries), { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
+    for (const write of writes) await write.refusal(cause)
     throw cause
   })
-  // The channel hears the runs of nights that changed.
-  const ranges: Array<[string, string]> = []
-  for (const night of dates) {
-    const last = ranges.at(-1)
-    if (last?.[1] === night) last[1] = addLocalDays(night, 1)
-    else ranges.push([night, addLocalDays(night, 1)])
-  }
-  const channelPush = await pushNights(db, env, access, home.product_id, ranges, 'saved')
-  return completeChannelPush(channelPush, { product_id: home.product_id, updated_at: now, ranges }, async () => {
-    await publishStayInvalidation(env, { type: 'nights.changed', organization_id: access.organizationId, location_id: home.location_id, product_id: home.product_id, booking_id: null }, { updated_at: now })
-    // The home's calendar as the host Calendar reads it, after the write.
-    return readHomeCalendar(db, inputAccess, { productId: home.product_id, from, to })
-  })
+  const results: Array<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> = []
+  for (const write of writes) results.push(await write.finish())
+  return results
 }
 
 /** One night of a channel's calendar. Airbnb's minimum applies to arrivals on that date. */

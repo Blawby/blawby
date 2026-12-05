@@ -290,6 +290,7 @@ export const NATIVE_CONNECTION_RETURN_ORIGIN = 'krabiclaw://connections'
 export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
 const NATIVE_RETURN_SCHEMES = ['blawby:', 'krabiclaw:']
+const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize'])
 
 function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Request) => string[]) {
   const origins = new Set<string>()
@@ -607,6 +608,14 @@ function buildAuth(env: CloudflareEnv) {
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
+        // The app only signs in through Google's and Apple's authorization endpoints.
+        if (ctx.path === '/expo-authorization-proxy') {
+          const target = URL.parse(String(ctx.query?.authorizationURL ?? ''))
+          if (!target || !EXPO_AUTHORIZATION_ENDPOINTS.has(target.origin + target.pathname)) {
+            throw new APIError('BAD_REQUEST', { message: 'Sign in through Google or Apple.' })
+          }
+        }
         if (ctx.path === '/phone-number/verify' && ctx.body?.updatePhoneNumber !== true) {
           throw new APIError('BAD_REQUEST', { message: 'A phone number is verified from your account profile, not used to sign in.' })
         }

@@ -30,17 +30,21 @@ export default function SignIn() {
     setError('')
     try {
       const result = await operation()
-      if (result?.error) setError(result.error.message || screen?.failed || '')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      if (result?.error) setError(screen!.failed)
+    } catch {
+      setError(screen!.failed)
     } finally {
       setBusy(false)
     }
   }
   async function apple() {
     const credential = await AppleAuthentication.signInAsync({ requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL, AppleAuthentication.AppleAuthenticationScope.FULL_NAME] })
-    if (!credential.identityToken) throw new Error('Apple returned no identity token')
-    return authClient.signIn.social({ provider: 'apple', idToken: { token: credential.identityToken } })
+    if (!credential.identityToken) return { error: {} }
+    const { givenName, familyName } = credential.fullName ?? {}
+    return authClient.signIn.social({ provider: 'apple', idToken: {
+      token: credential.identityToken,
+      ...((givenName || familyName) && { user: { name: { firstName: givenName ?? undefined, lastName: familyName ?? undefined } } }),
+    } })
   }
 
   if (!screen) return <SafeAreaView style={styles.page}>{error ? <Pressable accessibilityRole="button" onPress={load}><Text accessibilityRole="alert" style={styles.error}>{error}</Text></Pressable> : <ActivityIndicator />}</SafeAreaView>

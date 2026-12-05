@@ -26,12 +26,15 @@ export async function api(path: string, method = 'GET', body?: Record<string, un
     },
     ...(body && { body: JSON.stringify(body) }),
   })
-  const value: unknown = response.status === 204 ? null : await response.json()
   if (!response.ok) {
-    const message = typeof value === 'object' && value && 'message' in value && typeof value.message === 'string' ? value.message : response.statusText
-    throw Object.assign(new Error(message), { statusCode: response.status })
+    const failure = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status })
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      const value: unknown = await response.json()
+      if (typeof value === 'object' && value && 'message' in value && typeof value.message === 'string') failure.message = value.message
+    }
+    throw failure
   }
-  return value
+  return response.status === 204 ? null : await response.json() as unknown
 }
 
 const devices = new Set<() => void>()

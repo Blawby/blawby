@@ -114,7 +114,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order']),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order', 'palette', 'navigation']),
   choices: z.array(z.object({ value: z.string(), label: z.string(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
@@ -123,6 +123,19 @@ const catalogFieldSchema = z.object({
   empty_as_null: z.literal(true).optional(), section: z.literal('details').optional(), placeholder: z.string().optional(), remaining_label: z.string().optional(), display_url: z.string().nullable().optional(),
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
+  /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
+  palette: z.object({
+    roles: z.array(z.object({ role: z.string(), label: z.string(), rule: z.string() })), modes: z.array(z.string()),
+    starters: z.array(z.object({ id: z.string(), label: z.string(), palette: z.record(z.string(), z.record(z.string(), z.string())) })),
+    labels: z.object({ starters: z.string(), starters_hint: z.string(), colors: z.string(), role: z.string(), use_starter: z.string(), color: z.string(), below: z.string(), note: z.string() }),
+    reset: z.object({ label: z.string(), path: z.string() }).optional(),
+  }).optional(),
+  /** A site's navigation: its stored JSON (empty while automatic), the pages a link can name and every word the editor shows. */
+  navigation: z.object({
+    pages: z.array(z.object({ id: z.string(), title: z.string(), path: z.string() })),
+    limits: z.object({ header: z.number(), children: z.number(), columns: z.number(), links: z.number() }),
+    labels: z.record(z.string(), z.string()),
+  }).optional(),
   edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
 export type CatalogField = z.infer<typeof catalogFieldSchema>

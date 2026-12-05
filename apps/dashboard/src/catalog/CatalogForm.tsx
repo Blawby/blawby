@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
+import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
   const keys = path.split('.')
@@ -15,6 +17,9 @@ function getPath(source: Record<string, unknown>, path: string): unknown {
   return path.split('.').reduce<unknown>((node, key) => isRecord(node) ? node[key] : undefined, source)
 }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** Key order differs between what was sent and what the server stores; colors differ in hex case. */
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
+  === JSON.stringify(b, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
 
 function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
@@ -32,6 +37,64 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled && (!field.max_items || values.length < field.max_items)} value={text}
       onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onBlur={() => commit(text)}
       style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+  </View>
+}
+
+
+const HEX = /^#[0-9a-f]{6}$/i
+// The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
+const ROLE_PAIRS: Record<string, string[]> = {
+  text: ['text on ground', 'text on surface'], muted: ['secondary text on ground', 'secondary text on surface'],
+  action: ['action on ground', 'button label on action'], accent: ['button label on accent'],
+}
+const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '')
+
+/** A site's six colors in a light and a dark mode: starter palettes, hex fields and the contrast each role is judged by. */
+function PaletteControl({ field, value, setValue, disabled, ink, reset }: { field: CatalogField; value: string; setValue(next: string): void; disabled: boolean; ink: CatalogInk; reset?: () => void }) {
+  const control = field.palette!
+  const palette = JSON.parse(value) as Record<string, Record<string, string>>
+  const complete = control.modes.every(mode => control.roles.every(entry => HEX.test(palette[mode]?.[entry.role] ?? '')))
+  const checks = complete ? paletteContrast(palette as unknown as SitePalette) : []
+  const set = (mode: string, role: string, color: string) => setValue(JSON.stringify({ ...palette, [mode]: { ...palette[mode], [role]: color } }))
+  return <View style={{ gap: 24 }}>
+    <View style={{ gap: 8 }}>
+      <Text style={{ color: ink.text, fontWeight: '600' }}>{control.labels.starters}</Text>
+      <Text style={{ color: ink.secondary }}>{control.labels.starters_hint}</Text>
+      <View testID="starter-palettes" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {control.starters.map(starter => <Pressable key={starter.id} accessibilityRole="button" accessibilityLabel={fill(control.labels.use_starter, { role: starter.label })} disabled={disabled}
+          onPress={() => setValue(JSON.stringify(starter.palette))} style={{ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: ink.border, gap: 6, width: 120 }}>
+          <View style={{ flexDirection: 'row', height: 40, borderRadius: 6, overflow: 'hidden' }}>
+            {control.modes.map(mode => <View key={mode} style={{ flex: 1, flexDirection: 'row', backgroundColor: starter.palette[mode]?.ground }}>
+              <View style={{ flex: 1, margin: 6, borderRadius: 3, backgroundColor: starter.palette[mode]?.action }} />
+              <View style={{ width: 8, marginVertical: 6, marginRight: 6, borderRadius: 3, backgroundColor: starter.palette[mode]?.accent }} /></View>)}
+          </View>
+          <Text style={{ color: ink.text }}>{starter.label}</Text></Pressable>)}
+      </View>
+    </View>
+    <View testID="palette-table" style={{ gap: 12 }}>
+      <Text style={{ color: ink.text, fontWeight: '600' }}>{control.labels.colors}</Text>
+      {control.roles.map(entry => <View key={entry.role} style={{ gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+        <Text style={{ color: ink.text, fontWeight: '500' }}>{entry.label}</Text>
+        <Text style={{ color: ink.secondary }}>{entry.rule}</Text>
+        {control.modes.map(mode => {
+          const color = palette[mode]?.[entry.role] ?? ''
+          const relevant = checks.filter(check => check.mode === mode && (ROLE_PAIRS[entry.role] ?? []).includes(check.pair))
+          const worst = relevant.length ? relevant.reduce((low, check) => check.ratio / check.minimum < low.ratio / low.minimum ? check : low) : undefined
+          return <View key={mode} style={{ gap: 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ width: 32, height: 32, borderRadius: 6, borderWidth: 1, borderColor: ink.border, backgroundColor: HEX.test(color) ? color : undefined }} />
+              <Text style={{ color: ink.secondary, width: 48 }}>{mode}</Text>
+              <TextInput accessibilityLabel={fill(control.labels.color, { role: entry.label, mode })} editable={!disabled} maxLength={7} value={color} autoCapitalize="none"
+                onChangeText={next => set(mode, entry.role, next)} style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 8, width: 120 }} />
+            </View>
+            {worst ? <Text style={{ color: worst.ratio >= worst.minimum ? ink.secondary : ink.accent }}>{worst.ratio}:1{worst.ratio < worst.minimum ? ' ' + fill(control.labels.below, { minimum: String(worst.minimum) }) : ''}</Text> : null}
+          </View>
+        })}
+      </View>)}
+      <Text style={{ color: ink.secondary }}>{control.labels.note}</Text>
+    </View>
+    {reset && control.reset ? <Pressable accessibilityRole="button" disabled={disabled} onPress={reset} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
+      <Text style={{ color: ink.text }}>{control.reset.label}</Text></Pressable> : null}
   </View>
 }
 
@@ -71,6 +134,8 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       const values = lists[field.key] ?? []
       return field.disabled || (field.optional || values.length > 0) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
     }
+    if (field.kind === 'palette') { try { const value = JSON.parse(text) as Record<string, Record<string, string>>; return field.palette!.modes.every(mode => field.palette!.roles.every(entry => HEX.test(value[mode]?.[entry.role] ?? ''))) } catch { return false } }
+    if (field.kind === 'navigation') return navigationValid(text)
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })
   const reset = () => { setBaseline(doc); setDraft(initial(doc)); setLists(initialLists(doc)); setFailure('') }
@@ -83,6 +148,16 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       next = batch.refresh.status === 'pending' ? batch.next_cursor : null
     } while (next)
   }
+  async function resetPalette() {
+    const control = doc.fields.find(field => field.kind === 'palette')?.palette?.reset
+    if (!control || busy) return
+    setBusy(true); setFailure('')
+    try {
+      const response = await host.request(control.path, 'PATCH', { palette: null })
+      if (!isRecord(response) || response.success !== true || !isRecord(response.settings) || response.settings.palette_source !== 'default') throw new Error('The default colors could not be verified.')
+      await saved()
+    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+  }
   async function save() {
     if (!commit || !dirty || !valid || busy) return
     setBusy(true)
@@ -94,6 +169,8 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
           return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entries }
         }
         const text = draft[field.key] ?? ''
+        if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
+        if (field.kind === 'palette') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
@@ -106,7 +183,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         if (!settings) throw new Error('The server did not confirm the change.')
         if (!sent.every(field => {
           const actual = getPath(settings, field.key)
-          return Array.isArray(field.value) ? JSON.stringify(actual) === JSON.stringify(field.value) : (actual ?? '') === (field.value ?? '')
+          return typeof field.value === 'object' && field.value !== null ? sameJson(actual, field.value) : (actual ?? '') === (field.value ?? '')
         })) throw new Error('The saved changes could not be verified.')
         const refresh = settings.social_card_refresh
         if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
@@ -155,7 +232,9 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       <Text style={{ color: ink.text, fontWeight: '500' }}>{field.label}{field.optional ? '' : ' *'}</Text>
       {field.hint ? <Text style={{ color: ink.secondary }}>{field.hint}</Text> : null}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+      {field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
+        : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>
           {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={draft[field.key] === choice.value}
             disabled={busy || field.disabled} onPress={() => setDraft(current => ({ ...current, [field.key]: choice.value }))}

@@ -1,10 +1,12 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { prepareTenantPages } from '~/server/utils/content/pages'
 import { prepareSettingsPayload } from '~/server/utils/organization-settings'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { websitePreferencesRows, websiteSettingsDisplay } from '~/shared/organization-settings'
+import { SITE_PALETTE_MODES, SITE_PALETTE_ROLES, STARTER_PALETTES } from '~/shared/site-palette'
 import { organizationFontOptions } from '~/shared/organization-fonts'
 import { SETTINGS_CURRENCIES } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -17,9 +19,11 @@ const settingsCommit = { kind: 'save_organization_settings', path: '/api/dashboa
 export async function readWebsiteScreen(event: H3Event, slug: string, screen: string): Promise<CatalogScreenDocument> {
   const env = cloudflareEnv(event)
   const plan = prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
-  const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
+  const pagePlan = screen === 'brand/navigation' ? prepareTenantPages({ sql: BATCH_VIEWER.organization }) : undefined
+  const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...pagePlan?.queries ?? []])
   await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-  const settings = plan.read(rows)
+  const settings = plan.read(rows.slice(0, plan.queries.length))
+  const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
@@ -79,6 +83,25 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
     case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50 })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
     case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
     case 'brand/contact': return form(t('contact_details'), brand, [text('contact_email', t('contact_email'), settings.contact_email, { optional: true })])
+    case 'brand/color': {
+      if (!settings.palette) return form(t('colors'), brand, [], { lead: t('blawby_s_own_site_keeps_its_colors'), save_label: undefined, cancel_label: undefined })
+      return form(t('colors'), brand, [field('palette', t('colors'), JSON.stringify(settings.palette), 'palette', { palette: {
+        roles: SITE_PALETTE_ROLES.map(entry => ({ ...entry })), modes: [...SITE_PALETTE_MODES],
+        starters: STARTER_PALETTES.map(starter => ({ id: starter.id, label: starter.label, palette: { light: { ...starter.palette.light }, dark: { ...starter.palette.dark } } })),
+        labels: { starters: t('start_from_a_palette'), starters_hint: t('each_sets_light_and_dark_colors_together_you_can_adjust_any_of'), colors: t('your_colors'), role: t('role'),
+          use_starter: platformText(locale, 'cms.use_the_value_1_palette', { value_1: '{role}' }), color: platformText(locale, 'cms.value_1_value_2_hex_color', { value_1: '{role}', value_2: '{mode}' }),
+          below: platformText(locale, 'cms.below_value_1_1', { value_1: '{minimum}' }), note: t('borders_tints_and_hover_states_are_made_from_these_ratios_are_wcag') },
+        ...(settings.palette_source === 'custom' ? { reset: { label: t('use_the_default_colors'), path: '/api/dashboard/settings' } } : {}),
+      } })])
+    }
+    case 'brand/navigation': {
+      const labels = Object.fromEntries(['header_links', 'add_link', 'add_dropdown', 'use_automatic_links', 'dropdown_name', 'link_text', 'add_a_link_to_this_dropdown', 'header_button', 'button_text', 'contact_us', 'use_automatic_button',
+        'footer_columns', 'column_title', 'add_a_link_to_this_column', 'add_column', 'use_automatic_columns', 'a_page', 'a_path_on_this_site', 'another_website', 'link_to', 'choose_a_page', 'page', 'path', 'move_up', 'move_down', 'remove', 'automatic', 'edit']
+        .map(key => [key, t(key)]).concat([['path_placeholder', t('blog_8caafe')], ['url_placeholder', t('https_66dfee')], ['url', t('another_website')]]))
+      return form(t('navigation'), brand, [field('navigation', t('navigation'), settings.navigation ? JSON.stringify(settings.navigation) : '', 'navigation', { optional: true, empty_as_null: true,
+        navigation: { pages: sitePages.map(page => ({ id: page.page_id, title: page.title, path: page.path })), limits: { header: 8, children: 12, columns: 4, links: 12 }, labels } })],
+      { lead: t('the_links_in_your_website_s_header_and_footer_anything_left_automatic'), commit: { ...settingsCommit, base: { expected_navigation_revision: settings.navigation_revision }, return_to: brand } })
+    }
     case 'brand/font': return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'radio',
       { choices: organizationFontOptions(locale).filter(option => settings.font_choices.some(choice => choice.value === option.value)).map(option => ({ value: option.value, label: option.label })) })])
     case 'brand/announcement/visibility': return form(t('show_announcement'), announcementPath, [

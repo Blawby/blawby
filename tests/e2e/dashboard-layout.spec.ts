@@ -562,13 +562,13 @@ test.describe('dashboard pane hierarchy', () => {
   test('automatic messages use the vertical’s words and show an exact hour offset', async ({ page }) => {
     const restaurant = seededTenant('restaurant')
     await page.setViewportSize(PHONE)
-    await open(page, `/dashboard/${restaurant.slug}/messages/automatic/new`)
-    const editor = page.locator('#dashboard-panel-new-automatic-message')
-    await expect(editor.getByRole('button', { name: 'Tables and experiences', exact: true })).toBeVisible()
-    await editor.getByRole('button', { name: 'Timing', exact: true }).click()
-    await page.getByPlaceholder('Search timing', { exact: true }).fill('1 hour before')
-    await page.getByRole('option', { name: '1 hour before', exact: true }).click()
-    await expect(editor.getByText('1 hour before the reservation starts', { exact: true })).toBeVisible()
+    await open(page, `/dashboard/${restaurant.slug}/messages/automatic`)
+    await page.getByRole('button', { name: 'New automatic message', exact: true }).click()
+    const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
+    await expect(form.getByText('Tables and experiences', { exact: true })).toBeVisible()
+    await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toContainText('Reservation start')
+    await form.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 hour before' })
+    await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toContainText('1 hour before')
   })
 
   test('task creation uses one form and team messaging names its recipients', async ({ page }, testInfo) => {

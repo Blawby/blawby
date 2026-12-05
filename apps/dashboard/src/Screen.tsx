@@ -113,7 +113,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   }, [route])
   const dialogRoute = Platform.OS === 'web' ? route : nativeDialogRoute
   const dialog = document && dialogRoute
-    ? findDialog(document.screen.layout.header, routeKey(dialogRoute, host.apiBaseUrl), host.apiBaseUrl)
+    ? [document.screen.layout.header, document.screen.layout.body].map(node => findDialog(node, routeKey(dialogRoute, host.apiBaseUrl), host.apiBaseUrl)).find(Boolean)
     : undefined
 
   async function act(run: () => Promise<void>) {

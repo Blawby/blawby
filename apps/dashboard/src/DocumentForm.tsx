@@ -8,18 +8,25 @@ import { newRequestId } from './requestId'
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
 }
+function put(body: Record<string, unknown>, key: string, value: unknown) {
+  const path = key.split('.')
+  let target = body
+  for (const part of path.slice(0, -1)) target = (target[part] ??= {}) as Record<string, unknown>
+  target[path.at(-1)!] = value
+}
 function formBody(doc: DashboardForm, values: Record<string, string>, id: string) {
-  const body: Record<string, unknown> = { ...doc.form.body, ...(doc.form.idempotency_key ? { [doc.form.idempotency_key]: id } : {}) }
+  const body: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries({ ...doc.form.body, ...(doc.form.idempotency_key ? { [doc.form.idempotency_key]: id } : {}) })) put(body, key, value)
   for (const field of doc.fields.filter(f => visible(f, values))) {
     const raw = values[field.key] ?? ''
     const value = field.trim ? raw.trim() : raw
     if (!value && !field.optional) throw new Error(field.label)
-    if (field.kind === 'checkboxes') body[field.submit!.key] = value.split(',')
+    if (field.kind === 'checkboxes') put(body, field.submit!.key, value.split(','))
     else if (field.choices) {
       const choice = field.choices.find(option => option.value === value)
       if (!choice && value) throw new Error(field.label)
-      Object.assign(body, choice?.body)
-      if (field.submit?.format === 'entry' && value) body[field.submit.key] = { ...body[field.submit.key] as object, [field.submit.entry!]: value }
+      for (const [key, chosen] of Object.entries(choice?.body ?? {})) put(body, key, chosen)
+      if (field.submit?.format === 'entry' && value) (((body[field.submit.key] ??= {}) as Record<string, unknown>)[field.submit.entry!] = value)
     } else if (field.submit) {
       let result: string | null = value
       if (!value && field.empty_as_null) result = null
@@ -30,7 +37,7 @@ function formBody(doc: DashboardForm, values: Record<string, string>, id: string
         if (date.getFullYear() !== +parts[1]! || date.getMonth() !== +parts[2]! - 1 || date.getDate() !== +parts[3]!) throw new Error(field.label)
         result = date.toISOString()
       }
-      body[field.submit.key] = result
+      put(body, field.submit.key, result)
     }
   }
   return body
@@ -50,6 +57,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
   const locked = useRef(false)
   const [identifier] = useState(newRequestId)
   const savedId = useRef<string | undefined>(undefined)
+  const [confirming, setConfirming] = useState(false)
   const activeRead = useRef<AbortSignal | undefined>(undefined)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
@@ -89,6 +97,19 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       locked.current = false
       if (!signal.aborted) setBusy(false)
     }
+  }
+  async function remove() {
+    const target = doc?.form.delete
+    if (!doc || !target || locked.current) return
+    if (!confirming) { setConfirming(true); return }
+    locked.current = true
+    setBusy(true)
+    setFailure('')
+    try {
+      await host.request(target.path, 'DELETE', target.body)
+      await close(doc.form.return_to, true)
+    } catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)) }
+    finally { locked.current = false; setBusy(false) }
   }
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const color = ink?.text
@@ -131,6 +152,10 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}
             style={{ color, borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />}
         </View>)}
+        {doc.form.delete && !savedId.current ? <>
+          {confirming ? <Text style={{ color }}>{doc.form.delete.description}</Text> : null}
+          <Pressable testID="form-delete" accessibilityRole="button" disabled={busy} onPress={remove}
+            style={{ padding: 14, borderColor: ink?.accent, borderWidth: 1, borderRadius: 8 }}><Text style={{ color: ink?.accent }}>{doc.form.delete.label}</Text></Pressable></> : null}
         <Pressable testID="form-submit" accessibilityRole="button" disabled={busy} onPress={save} style={{ padding: 14, backgroundColor: color, borderRadius: 8 }}>
           <Text style={{ color: ink?.background }}>{doc.save_label}</Text></Pressable>
       </> : !failure && <ActivityIndicator />}

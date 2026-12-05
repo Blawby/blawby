@@ -25,7 +25,10 @@ export const dashboardFormSchema = z.object({
     path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PATCH', 'PUT']), return_to: z.string().startsWith('/dashboard/'),
     /** The response key holding the saved record; with a read-back path the saved record is read again before the form closes. */
     record: z.object({ key: z.string(), readback_path_template: z.string().startsWith('/api/').refine(path => path.includes('{record_id}')) }).optional(),
+    /** Body keys name a path: `schedule.trigger` sends `{ schedule: { trigger } }`. */
     body: formBodySchema, idempotency_key: z.string().optional(), error: z.string(), success: z.string().optional(),
+    /** Removes the saved record after a second press, which shows `description`. */
+    delete: z.object({ label: z.string(), description: z.string(), path: z.string().startsWith('/api/'), body: formBodySchema }).optional(),
   }),
 })
 export type DashboardForm = z.infer<typeof dashboardFormSchema>

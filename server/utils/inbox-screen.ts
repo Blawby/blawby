@@ -1,11 +1,14 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
+import type { DashboardForm, DashboardFormField } from '~/shared/dashboard-form'
+import { platformText } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
+import { automaticMessageFormReference, automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { parseMessageListQuery } from '~/server/domain/guest-message-schedule'
-import { messageScheduleLabel } from '~/utils/message-schedule-presentation'
+import { messageScheduleLabel, scheduleChoices } from '~/utils/message-schedule-presentation'
 import { stayAccessFor } from '~/server/domain/stays'
 import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -214,8 +217,8 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const base = automaticMessagesLink(slug).to
   const outbox = inboxScreenLink(slug).to + '/scheduled' + (productId ? '?' + new URLSearchParams({ product_id: productId }) : '')
   const detail = (id: string): Link => ({
-    ...link(base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''), 'automatic_message_editor'),
-    query: { ...(id !== 'new' && { template_id: id }), ...(productId && { product_id: productId }) },
+    kind: 'route', presentation: 'dialog', to: base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''),
+    return_to: automaticMessagesLink(slug, productId).to, document: automaticMessageFormReference(slug, id, productId),
   })
   const title = 'Automatic messages'
   const heading: Node[] = [{ ...label('automatic-title', title, 'heading'), role: 'heading' }]
@@ -263,4 +266,58 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
       ]),
     },
   } }
+}
+
+/** Creating or editing an automatic message is one form; its offerings, moments and timing come from the workspace. */
+export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, productId?: string): Promise<DashboardForm> {
+  const locale = applicationLocale(event)
+  const text = (key: string) => platformText(locale, 'cms.' + key)
+  const creating = templateId === 'new'
+  const organizationScope = { sql: BATCH_VIEWER.organization }
+  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [
+    messageOfferingsQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId)]),
+  ])
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change automatic messages', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
+  const { offerings } = readMessageOfferings(rows[0]!.results as MessageOfferingRow[])
+  const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined))
+  const schedule = template?.schedule ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: [] as string[] }
+  const choices = scheduleChoices(organization.vertical)
+  const moment = ['check_in', 'check_out']
+  const timings = [
+    ...choices.days.filter(offset => offset.value < 0).map(offset => ({ value: 'd:' + offset.value, label: offset.label, body: { 'schedule.offset_days': offset.value } })),
+    ...choices.hours.map(offset => ({ value: 'h:' + offset.value, label: offset.label, body: { 'schedule.offset_hours': offset.value } })),
+    ...choices.days.filter(offset => offset.value >= 0).map(offset => ({ value: 'd:' + offset.value, label: offset.label, body: { 'schedule.offset_days': offset.value } })),
+  ]
+  const dayValues = timings.filter(timing => timing.value.startsWith('d:')).map(timing => timing.value)
+  const field = (key: string, label: string, kind: DashboardFormField['kind'], value: string, extra: Partial<DashboardFormField> = {}): DashboardFormField => ({ key, label, value, kind, optional: false, ...extra })
+  const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?org=' + encodeURIComponent(slug)
+  return {
+    title: creating ? text('automatic_message') : template!.title, presentation: dashboardPresentation, rows: [],
+    save_label: creating ? text('create') : text('save'), cancel_label: text('cancel'),
+    fields: [
+      field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100, submit: { key: 'title', format: 'text' } }),
+      field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000, submit: { key: 'body', format: 'text' } }),
+      field('trigger', text('when_to_send'), 'select', schedule.trigger, {
+        choices: choices.triggers.map(trigger => ({ value: trigger.id, label: trigger.label,
+          body: { 'schedule.trigger': trigger.id, ...(trigger.id === 'booking_received' ? { 'schedule.delay_minutes': 5 } : {}) } })),
+      }),
+      field('product_ids', choices.scope, 'checkboxes', schedule.product_ids.join(','), {
+        choices: offerings.map(offering => ({ value: offering.id, label: offering.name, ...(offering.timezone ? { description: offering.timezone } : {}) })),
+        submit: { key: 'schedule.product_ids', format: 'list' },
+      }),
+      field('timing', text('timing'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
+        choices: timings, visible_when: [{ field: 'trigger', values: moment }],
+      }),
+      field('local_time', text('local_time'), 'text', 'local_time' in schedule ? schedule.local_time : '09:00', {
+        placeholder: 'HH:MM', max_length: 5, trim: true, submit: { key: 'schedule.local_time', format: 'text' },
+        visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }],
+      }),
+    ],
+    form: {
+      path, method: creating ? 'POST' : 'PUT', return_to: automaticMessagesLink(slug, productId).to, body: creating ? {} : { version: template!.version },
+      error: text('the_automatic_message_could_not_be_saved'),
+      ...(template ? { delete: { label: text('delete_automatic_message'), description: text('its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), path, body: { version: template.version } } } : {}),
+    },
+  }
 }

@@ -78,3 +78,10 @@ export function automaticMessageReader(slug: string, id: string, productId?: str
     document: { kind: 'layout', endpoint: '/api/dashboard/message-templates/' + encodeURIComponent(id) + '?' + new URLSearchParams({ org: slug, view: 'screen' }) },
   }
 }
+
+/** The form that creates (`new`) or edits one automatic message, opened over the automatic messages list. */
+export function automaticMessageFormReference(slug: string, id: string, productId?: string): DashboardDocumentLink['document'] {
+  const query = new URLSearchParams({ org: slug, view: 'form' })
+  if (productId) query.set('product_id', productId)
+  return { kind: 'catalog_screen', endpoint: '/api/dashboard/message-templates/' + encodeURIComponent(id) + '?' + query }
+}

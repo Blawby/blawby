@@ -115,7 +115,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
       code_label: z.string(), code_length: z.number().int().positive() }) }),
 ])
 
-const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))
+const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null(), z.array(z.string())]))
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
   kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order', 'palette', 'navigation']),

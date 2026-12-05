@@ -184,13 +184,13 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
     case 'brand/sharing-image': return image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image'))
     case 'brand/announcement/image': return image(t('image_optional'), announcementPath, 'announcement', t('select_announcement_image'))
     case 'brand/logo': {
-      const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel'].map(key => [key, t(key)])
+      const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel', 'remove_photo'].map(key => [key, t(key)])
         .concat([['shape_of', platformText(locale, 'cms.value_1_shape', { value_1: '{title}' })], ['set_focus', platformText(locale, 'cms.set_the_value_1_focus', { value_1: '{title}' })]]))
       const logo = (slot: 'logo' | 'logo_dark', title: string, hint: string, picker: string) => {
         const item = settings.media.find(entry => entry.slot === slot)
         return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
       }
-      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels,
+      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', max_bytes: 20 * 1024 * 1024 },
         logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
     }
     case 'preferences/reviews': return { title: t('review_settings'), presentation: dashboardPresentation, fields: [], back_to: preferences, rows: [

@@ -18,7 +18,6 @@
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
     <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
-    <WebsiteLogoEditor v-if="screen?.logo_edit" :edit="screen.logo_edit" @saved="changed" />
     <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
       :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path"
       :load-values="localizer?.load" :save-values="localizer?.save" />
@@ -28,7 +27,6 @@
 <script setup lang="ts">
 import CatalogPreviewDialog from '~/components/dashboard/CatalogPreviewDialog.vue'
 import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
-import WebsiteLogoEditor from '~/components/dashboard/WebsiteLogoEditor.vue'
 import type { CatalogHead } from '@blawby/dashboard/host'
 import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 

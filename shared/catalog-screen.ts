@@ -391,6 +391,7 @@ const catalogScreenSchema = z.object({
   /** The logo and the logo for dark backgrounds: each is a picked image with a shape and a focus point, saved through the one settings operation. */
   logo_edit: z.object({
     organization_id: z.string(), path: z.string().startsWith('/api/dashboard/settings?org='),
+    upload: z.object({ path: z.string(), field: z.string(), max_bytes: z.number() }),
     logos: z.array(z.object({ slot: z.enum(['logo', 'logo_dark']), title: z.string(), hint: z.string(), picker_title: z.string(), asset_id: z.string().nullable(), preview_url: z.string().nullable(),
       presentation: z.object({ shape: z.enum(['original', 'square', 'circle']), focus: z.object({ x: z.number(), y: z.number() }) }) })),
     labels: z.record(z.string(), z.string()),

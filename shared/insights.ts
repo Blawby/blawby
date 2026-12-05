@@ -9,7 +9,7 @@ import { platformText } from './platform-locales'
  */
 
 export * from './insights-contract'
-import { INSIGHTS_KINDS, type InsightsKind, type InsightsKindFilter, type InsightsPageDefinition, type InsightsPageId } from './insights-contract'
+import type { InsightsKind, InsightsKindFilter, InsightsPageDefinition, InsightsPageId } from './insights-contract'
 
 export const insightsKindLabels = (locale = 'en'): Record<InsightsKind, string> => ({
   stay: platformText(locale, 'site.footer.stays'), experience: platformText(locale, 'site.header.experiences'), service: platformText(locale, 'vertical.service.page_kicker'), table: platformText(locale, 'cms.insights_tables'),

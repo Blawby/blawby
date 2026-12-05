@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:2afc6ccb920972d4da7b4d44d6e482d033307a59c7b1a716704edf05b8b081e1",
-  "documentationFingerprint": "sha256:857416239fc7407f99fbec9076a9e460659f4008ead871a0768e49abf199a843",
+  "fingerprint": "sha256:6e7d477223d37ed75763e95c34f736e140c6b1dbb6e27feff32e8309f1e94b68",
+  "documentationFingerprint": "sha256:4b12b0990d2deed9939446381c81d54f16e632ff0e6abaa05eeec8bf97d1417b",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -55826,10 +55826,14 @@
     {
       "name": "get_organization_analytics",
       "title": "Get organization analytics",
-      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order.",
+      "description": "Read one Insights page, as the dashboard shows it: its headline numbers, each one by day, and its list, every number written as the page shows it. A page that reads booked kinds is there only when the business books one of them (a business books a kind when it has a bookable offering of it); kind narrows to one the page reads. Pages by what they read: quality/overall-rating (every business); rates/occupancy-rate (stay); rates/bookings (experience, service, table); rates/cancellation-rate (stay, experience, service, table); rates/length-of-stay (stay); rates/party-size (experience, table); rates/nightly-rate (stay); rates/average-value (experience, service, table); rates/income-by-channel (stay, experience, service, table); rates/orders (orders, once the business has taken one); conversion/booking-conversion (stay, experience, service, table); conversion/lead-time (stay, experience, service, table); conversion/returning (stay, experience, service, table); conversion/page-views (every business); conversion/top-pages (every business); conversion/sources (every business). Booking conversion includes website clicks to book, call or order. The orders page counts paid orders by the day they were paid, with captured, refunded and net collected (captured minus refunds) per currency and by source and campaign; a click to order is not a paid purchase.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "currency": {
+            "description": "Three-letter currency code. Read by the orders page only, which never combines currencies; defaults to the business currency.",
+            "type": "string"
+          },
           "end_date": {
             "description": "Inclusive local end date in YYYY-MM-DD format. Defaults to today.",
             "type": "string"
@@ -55867,6 +55871,7 @@
               "rates/nightly-rate",
               "rates/average-value",
               "rates/income-by-channel",
+              "rates/orders",
               "conversion/booking-conversion",
               "conversion/lead-time",
               "conversion/returning",
@@ -55952,7 +55957,8 @@
                             "param": {
                               "enum": [
                                 "kind",
-                                "location_id"
+                                "location_id",
+                                "currency"
                               ],
                               "type": "string"
                             },
@@ -56051,6 +56057,7 @@
                                   "rates/nightly-rate",
                                   "rates/average-value",
                                   "rates/income-by-channel",
+                                  "rates/orders",
                                   "conversion/booking-conversion",
                                   "conversion/lead-time",
                                   "conversion/returning",
@@ -56099,6 +56106,58 @@
               }
             ]
           },
+          "labels": {
+            "additionalProperties": false,
+            "properties": {
+              "apply": {
+                "type": "string"
+              },
+              "end_date": {
+                "type": "string"
+              },
+              "last_30_days": {
+                "type": "string"
+              },
+              "last_365_days": {
+                "type": "string"
+              },
+              "last_7_days": {
+                "type": "string"
+              },
+              "opportunities": {
+                "type": "string"
+              },
+              "pages": {
+                "type": "string"
+              },
+              "performance": {
+                "type": "string"
+              },
+              "private_feedback": {
+                "type": "string"
+              },
+              "recent_issues": {
+                "type": "string"
+              },
+              "start_date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "performance",
+              "pages",
+              "apply",
+              "start_date",
+              "end_date",
+              "private_feedback",
+              "recent_issues",
+              "opportunities",
+              "last_7_days",
+              "last_30_days",
+              "last_365_days"
+            ],
+            "type": "object"
+          },
           "list": {
             "anyOf": [
               {
@@ -56106,6 +56165,69 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "also": {
+                        "default": [],
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "columns": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "label"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "empty": {
+                              "type": "string"
+                            },
+                            "heading": {
+                              "type": "string"
+                            },
+                            "rows": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cells": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "cells"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "heading",
+                            "columns",
+                            "rows",
+                            "empty"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "columns": {
                         "items": {
                           "additionalProperties": false,
@@ -56159,11 +56281,12 @@
                       }
                     },
                     "required": [
-                      "kind",
                       "heading",
                       "columns",
                       "rows",
-                      "empty"
+                      "empty",
+                      "kind",
+                      "also"
                     ],
                     "type": "object"
                   },
@@ -56388,6 +56511,7 @@
         },
         "required": [
           "index",
+          "labels",
           "title",
           "subtitle",
           "note",
@@ -145458,7 +145582,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:b3c7230f3cc8f321cf6778748488186b3246ee7dd8b0a4c14faba76aa332f448",
+        "get_organization_analytics": "sha256:efd2ccbc51b38762200307bc088e373beda85e211cf8486c784414acf6810116",
         "get_product": "sha256:80f366fe04069ed3cbfafbeed59e5b9764cb4562012f4181de9ba184f0766d89",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

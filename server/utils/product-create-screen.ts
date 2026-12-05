@@ -26,6 +26,7 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
   const collectionId = typeof query.collection_id === 'string' ? query.collection_id : null
   const org = encodeURIComponent(organization.id)
   const when = (kinds: readonly string[]) => fixed ? {} : { visible_when: [{ field: 'kind', values: [...kinds] }] }
+  const kindNames = (kind: (typeof PRODUCT_KINDS)[number]) => { const word = kind === 'service' ? 'practice area' : presentationForProduct({ kind }, organization.theme_id).itemLabel.toLowerCase(); return { title: `New ${word}`, save_label: `${t('create')} ${word}` } }
   const shown = (kind: string) => fixed === null || fixed === kind
   const noun = fixed === 'service' ? 'practice area' : fixed ? presentationForProduct({ kind: fixed }, organization.theme_id).itemLabel.toLowerCase() : t('product').toLowerCase()
   const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
@@ -33,7 +34,7 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
   const text = (key: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: '', trim: true, ...extra })
   const fields: CatalogField[] = [
     ...(fixed ? [] : [{ key: 'kind', label: t('type'), kind: 'radio', value: '', choices: PRODUCT_KINDS.map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value],
-      body: value === 'service' ? { active: false } : {} })) } satisfies CatalogField]),
+      body: value === 'service' ? { active: false } : {}, ...kindNames(value) })) } satisfies CatalogField]),
     ...(shown('stay') ? [
       { key: 'stay.location_id', label: t('location'), kind: 'select', value: places.length === 1 ? places[0]!.id : placeId ?? '', placeholder: t('choose_a_location'), choices: places.map(place => ({ value: place.id, label: place.title })), ...when(['stay']) } satisfies CatalogField,
       text('stay.internal_name', t('internal_name'), { hint: t('a_short_name_for_your_team'), max_length: PRODUCT_LIMITS.name, ...when(['stay']) }),

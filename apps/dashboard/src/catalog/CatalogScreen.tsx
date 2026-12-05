@@ -26,6 +26,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown }) {
   const [raw, setDoc] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
   const [failure, setFailure] = useState('')
+  const [retitled, setRetitled] = useState<string | undefined>()
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
@@ -55,9 +56,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     return () => { latest.current++; stop() }
   }, [host, reload])
   // Another document starts clean: nothing open on the last one can act on this one.
+  useEffect(() => { setRetitled(undefined) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, logo_edit: doc.logo_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.logo_edit, doc?.localization, doc?.header_action])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, media_edit: doc.media_edit, logo_edit: doc.logo_edit, localization: doc.localization, header_action: doc.header_action }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.media_edit, doc?.logo_edit, doc?.localization, doc?.header_action])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -148,7 +150,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
       <EmptyState doc={doc} ink={ink} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} />
+      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} />
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}

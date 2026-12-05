@@ -1,5 +1,7 @@
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { readListingScreen } from '~/server/utils/listing-screen'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 export default defineHandler(async (event) => {
@@ -22,6 +24,11 @@ export default defineHandler(async (event) => {
       editor: query.editor === '1' || query.document === 'true' || typeof query.field === 'string', calendar,
       template: query.include === 'agreement_template', collectionMembership: query.field === 'collections' || query.include === 'collection_membership',
     })
+    // A stay's other documents are its listing screens.
+    if (query.document === 'true' && result.product.kind === 'stay' && (typeof query.field === 'string' ? !Object.hasOwn(result.field_documents ?? {}, query.field) : !result.offering)) {
+      const { organization } = await readDashboardMemberResources(event, organizationId)
+      return jsonResponse(await readListingScreen(event, organization.slug, productId, typeof query.field === 'string' ? query.field : query.guide === 'arrival' ? 'arrival' : 'index'), { headers: { 'cache-control': 'private, no-store' } })
+    }
     const payload = typeof query.field === 'string' ? result.field_documents?.[query.field] : query.document === 'true' ? result.offering : result
     if (!payload || query.field !== undefined && (typeof query.field !== 'string' || !Object.hasOwn(result.field_documents ?? {}, query.field))) {
       throw new HTTPError({ statusCode: 404, statusMessage: 'This Product editor document is unavailable' })

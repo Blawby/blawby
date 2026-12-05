@@ -56,8 +56,8 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
     timezone = saved.timezone
     const start = local(saved.starts_at, timezone), end = local(saved.ends_at, timezone)
     fields.push(
-      { key: 'date', label: t('start_date'), kind: 'date', value: start.date },
-      { key: 'start_time', label: t('starts'), kind: 'time', value: start.time },
+      { key: 'date', label: t('start_date'), kind: 'date', value: start.date, disabled: hasGuests },
+      { key: 'start_time', label: t('starts'), kind: 'time', value: start.time, disabled: hasGuests },
       { key: 'end_date', label: t('end_date'), kind: 'date', value: end.date, disabled: hasGuests },
       { key: 'end_time', label: t('ends'), kind: 'time', value: end.time, disabled: hasGuests },
     )
@@ -65,13 +65,13 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
     const active = locations.filter(entry => entry.status === 'active')
     const chosen = locations.find(entry => entry.id === query.location_id) ?? (active.length === 1 ? active[0] : undefined)
     if (!active.length) throw new HTTPError({ statusCode: 409, message: t('no_active_value_1_is_assigned_to_this_value_2', { value_1: placeLabel, value_2: t(service ? 'consultation' : 'experience') }) })
-    timezone = chosen?.timezone ?? active[0]!.timezone
+    timezone = chosen?.timezone ?? ''
     const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
     fields.push(
-      { key: 'location_id', label: placeLabel, kind: 'select', value: chosen?.id ?? '', choices: active.map(entry => ({ value: entry.id, label: entry.title })) },
+      { key: 'location_id', label: placeLabel, kind: 'select', value: chosen?.id ?? '', choices: active.map(entry => ({ value: entry.id, label: active.length > 1 ? `${entry.title} · ${entry.timezone}` : entry.title })) },
       { key: 'date', label: t('start_date'), kind: 'date', value: date },
       { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
-      { key: 'end_date', label: t('end_date'), kind: 'date', value: '', optional: true, empty_as_null: true, hint: t('blank_means_no_limit') },
+      { key: 'end_date', label: t('end_date'), kind: 'date', value: '', optional: true, empty_as_null: true },
       { key: 'end_time', label: t('ends'), kind: 'time', value: '' },
     )
   }
@@ -81,10 +81,12 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
   const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
   return {
     title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
-    lead: [t('times_are_in_value_1', { value_1: timezone }), saved ? savedPlace?.title ?? t('online') : undefined].filter(Boolean).join(' · '),
+    lead: [timezone ? t('times_are_in_value_1', { value_1: timezone }) : undefined, saved ? savedPlace?.title ?? t('online') : undefined].filter(Boolean).join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',
-      base: { product_id: product.id, ...(saved ? { session_id: saved.id, updated_at: saved.updated_at } : {}), month: typeof query.month === 'string' ? query.month : undefined,
+      base: { product_id: product.id, ...(saved ? { session_id: saved.id, updated_at: saved.updated_at } : {}),
+        // A booked time keeps its times and status: those fields are disabled, so the form does not send them.
+        ...(saved && hasGuests ? { date: local(saved.starts_at, timezone).date, start_time: local(saved.starts_at, timezone).time, end_date: local(saved.ends_at, timezone).date, end_time: local(saved.ends_at, timezone).time, status: saved.status } : {}), month: typeof query.month === 'string' ? query.month : undefined,
         view: typeof query.view === 'string' ? query.view : undefined, scope: typeof query.location_id === 'string' ? query.location_id : undefined } },
   } satisfies CatalogScreenDocument
 }

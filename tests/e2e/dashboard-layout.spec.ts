@@ -355,6 +355,7 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
 test('All Homes edits a night at two homes through one form and one write', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  try {
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const homes = ['cabin-03', 'cabin-04'].map(key => tenant.products[key] ?? (() => { throw new Error(`The lodging fixture is missing ${key}`) })())
@@ -405,13 +406,15 @@ test('All Homes edits a night at two homes through one form and one write', asyn
       const response = await page.request.put(`/api/dashboard/stay-homes/${id}/nights`, { data: { ...window, reset: true } })
       expect(response.status(), await response.text()).toBe(200)
     }
-    release()
+    expect(Object.values(await edited()).map(entry => entry.price_minor)).toEqual(before.map(entry => entry.night.price_minor))
   }
+  } finally { await release() }
 })
 
 test('Places blocks a day at two locations through the keyboard range, one form and one write', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('restaurant')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  try {
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const today = localDateAt(new Date(), tenant.timezone)
@@ -450,13 +453,14 @@ test('Places blocks a day at two locations through the keyboard range, one form 
       expect(response.status(), await response.text()).toBe(200)
     }
     expect(await states()).toEqual({ [ids[0]!]: false, [ids[1]!]: false })
-    release()
   }
+  } finally { await release() }
 })
 
 test('A scheduled time is created, edited and cancelled through its form and read back through the sessions API', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('experience')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  try {
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const product = tenant.products['wheel-class'] ?? (() => { throw new Error('The experience fixture is missing the wheel class') })()
@@ -500,7 +504,7 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   await form.getByRole('radio', { name: 'Cancelled', exact: true }).click()
   await saveForm()
   expect(await read()).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
-  release()
+  } finally { await release() }
 })
 
 test.describe('dashboard pane hierarchy', () => {

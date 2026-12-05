@@ -5,7 +5,7 @@ import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { readPlacesCalendar, setPlacesDates, type PlaceKind } from '~/server/domain/places'
-import { isValidCalendarDate } from '~/shared/calendar-date'
+import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -36,6 +36,7 @@ export async function readPlaceDatesScreen(event: H3Event): Promise<CatalogScree
     ?? (() => { throw new HTTPError({ statusCode: 404, message: 'A selected place is not available in this workspace calendar', data: { code: 'PLACE_NOT_FOUND' } }) })())
   const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
   const back = `${route}?${new URLSearchParams({ view: 'places', from })}`
+  const last = addLocalDays(to, -1)
   const weekdays = typeof query.weekdays === 'string' && query.weekdays ? query.weekdays.split(',') : []
   const fields: CatalogField[] = [
     { key: 'availability', label: t('availability'), kind: 'radio', value: 'keep', choices: [
@@ -47,7 +48,7 @@ export async function readPlaceDatesScreen(event: H3Event): Promise<CatalogScree
   ]
   return {
     title: t('selected_nights'), presentation: dashboardPresentation, rows: [], fields,
-    lead: [from === to ? from : `${from} – ${to}`, chosen.map(entry => entry.place.name).join(', ')].join(' · '),
+    lead: [from === last ? from : `${from} – ${last}`, chosen.map(entry => entry.place.name).join(', ')].join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${DATES_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: back,
       base: { places: places.map(place => `${place.kind}:${place.id}`), from, to } },

@@ -291,6 +291,10 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
       const data = plan.data as { error?: string; code?: string; field?: string }
       throw new HTTPError({ statusCode: plan.status, statusMessage: data.error ?? 'The location dates could not be saved', data: { code: data.code ?? 'INVALID_PLACE_DATES', ...(data.field ? { field: data.field } : {}) } })
     }
+    if (!('prepared' in plan)) {
+      // Unchanged here, but read: another request changing it before the batch commits refuses every place's write.
+      statements.push({ query: "SELECT CASE WHEN EXISTS (SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ? AND updated_at IS ?) THEN NULL ELSE json('LOCATION_VERSION_CONFLICT') END", params: [principal.organizationId, row.id, row.updated_at ?? null] })
+    }
     if ('prepared' in plan) {
       statements.push(...plan.statements)
       after = async () => {

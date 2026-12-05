@@ -72,23 +72,23 @@ export async function readStayNightsScreen(event: H3Event): Promise<CatalogScree
       hint: only(night => night.max_stay === null ? t('not_set') : String(night.max_stay)) },
     { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,
       choices: WEEKDAYS.map((name, index) => ({ value: String(index), label: platformText(locale, `cms.${name}`) })) },
+    ...(prices ? [keep('reset', t('reset_all_night_settings'), [['reset', t('reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay', { value_1: t('nights') }), { reset: true }]])] : []),
     keep('closed_to_arrival', t('allow_check_in'), [['open', t('allowed'), { closed_to_arrival: false }], ['block', t('not_allowed'), { closed_to_arrival: true }]]),
     keep('closed_to_departure', t('allow_checkout'), [['open', t('allowed'), { closed_to_departure: false }], ['block', t('not_allowed'), { closed_to_departure: true }]]),
   ]
   const days = weekdays ?? WEEKDAYS.map((_, index) => index)
-  const dateRange = from === to ? from : `${from} – ${to}`
+  // `to` is the exclusive end: the last night is the day before it.
+  const last = new Date(Date.parse(`${to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  const dateRange = last === from ? from : `${from} – ${last}`
   return {
     title: t('selected_nights'), presentation: dashboardPresentation, fields,
-    rows: [{ id: 'reset', label: t('reset_all_night_settings'), summary: t('reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay', { value_1: t('nights') }),
-      action: { kind: 'request', label: t('reset_all_night_settings'), return_to: route,
-        requests: [{ path: `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', body: { product_ids: ids, from, to, ...(weekdays ? { weekdays } : {}), reset: true } }],
-        confirm: { title: t('reset_all_night_settings'), detail: t('reset_value_1_remove_the_selected_nights_custom_prices_closures_and_stay', { value_1: t('nights') }), confirm_label: t('reset_all_night_settings'), cancel_label: t('cancel') } } }],
+    rows: [],
     lead: [dateRange, `${ids.length} ${t(ids.length === 1 ? 'home_4ea140' : 'homes_cd6688')}`, `${free.length} ${t(free.length === 1 ? 'night' : 'nights')}`,
       ...(chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
       ...(weekdays ? [days.map(day => platformText(locale, `cms.${WEEKDAYS[day]}`)).join(', ')] : [])].join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: route,
     commit: { kind: 'submit_request', path: `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: route,
-      base: { product_ids: ids, from, to } },
+      base: { product_ids: ids, from, to, booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.map(dashboardCalendarNight).filter(night => night.booking_id).map(night => night.date)])) } },
   } satisfies CatalogScreenDocument
 }
 
@@ -99,7 +99,8 @@ export async function writeStayNights(event: H3Event) {
   const { env, db, organization, session } = await getDashboardMemberContext(event, {})
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
-  const { product_ids: _ids, from: _from, to: _to, weekdays: _weekdays, ...patch } = body
-  const results = await setStayNightsAtHomes(db, env, access, ids.map(product_id => ({ ...patch, product_id, from, to, ...(weekdays ? { weekdays } : {}) })), { requireUnbooked: true, requireCurrentOrFuture: true })
+  const { product_ids: _ids, from: _from, to: _to, weekdays: _weekdays, booked, ...patch } = body
+  const bookedAtOpen = typeof booked === 'object' && booked !== null && !Array.isArray(booked) ? booked as Record<string, unknown> : {}
+  const results = await setStayNightsAtHomes(db, env, access, ids.map(product_id => ({ ...patch, product_id, from, to, ...(weekdays ? { weekdays } : {}), ...(Array.isArray(bookedAtOpen[product_id]) ? { exclude_dates: bookedAtOpen[product_id] } : {}) })), { requireUnbooked: true, requireCurrentOrFuture: true })
   return jsonResponse({ homes: results.map(result => ({ product_id: result.home.product_id, channel_push: result.channel_push })) })
 }

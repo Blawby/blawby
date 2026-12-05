@@ -37,7 +37,7 @@ import { isStayCheckInMethod, STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LI
 import { stayNightlyGroups, AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, isStayAmenity, parseStayAmenityAnswers, parseStayMapSharing, STAY_ALARM_DETAIL_KEYS, stayCancellationPolicies, stayLongTermCancellationPolicies, type StayAmenityAnswer, type StayMapSharing, stayCheckInMethods, stayCheckoutTasks, stayAmenities, stayAmenityGroups, stayPropertyTypeGroups, stayPropertyTypes, type StayAmenity, type StayCancellationPolicy, type StayCheckInMethod, type StayCheckoutTask, type StayListingType, type StayLongTermCancellationPolicy, type StayPropertySizeUnit, type StayPropertyType, type StayPropertyTypeGroup } from '~/shared/stay-listing'
 import { validateProductDetails, validateStayAlarmDetails, stayHouseRuleLines, type ProductDetails } from '~/shared/product-details'
 import { staySafetyLines, stayAlarmLines } from '~/shared/stay-safety'
-import { addLocalDays, formatTime, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, formatTime, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { createProduct, getProduct, readStayCalendarRules, setProductPublication, stayImportWrittenQuery, stayWeekendPriceSql, updateProduct, type StayImportWrite } from '~/server/utils/product-management'
 import type { Product, ProductStayConfig, UpdateProductInput } from '~/server/types/products'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -3179,7 +3179,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
   }
-  const unknown = Object.keys(input).find(key => !['organization_id', 'product_id', 'location_id', 'from', 'to', 'weekdays', 'reset', 'closed', 'price_minor', 'price_change_percent', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure'].includes(key))
+  const unknown = Object.keys(input).find(key => !['organization_id', 'product_id', 'location_id', 'from', 'to', 'weekdays', 'exclude_dates', 'reset', 'closed', 'price_minor', 'price_change_percent', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure'].includes(key))
   if (unknown) fail(422, 'INVALID_STAY_FIELD', `${unknown} is not a night setting`, unknown)
   const { from, to } = range(input, STAY_CALENDAR_DAYS)
   // Weekdays narrow [from, to) to the nights falling on them, 0 Sunday to 6 Saturday.
@@ -3190,7 +3190,12 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     }
     weekdays = input.weekdays as number[]
   }
-  const dates = Array.from({ length: days(from, to) }, (_, offset) => addLocalDays(from, offset)).filter(night => !weekdays || weekdays.includes(new Date(`${night}T00:00:00Z`).getUTCDay()))
+  // Nights the editor left out because they were booked when it opened; a night booked after that still fails the write.
+  if (input.exclude_dates !== undefined && (!Array.isArray(input.exclude_dates) || !input.exclude_dates.every(day => typeof day === 'string' && isValidCalendarDate(day)))) {
+    fail(422, 'INVALID_STAY_FIELD', 'exclude_dates must list calendar dates', 'exclude_dates')
+  }
+  const excluded = new Set<string>((input.exclude_dates as string[] | undefined) ?? [])
+  const dates = Array.from({ length: days(from, to) }, (_, offset) => addLocalDays(from, offset)).filter(night => !excluded.has(night) && (!weekdays || weekdays.includes(new Date(`${night}T00:00:00Z`).getUTCDay())))
   if (!dates.length) fail(422, 'INVALID_STAY_FIELD', 'No night in this range falls on the chosen weekdays', 'weekdays')
   const home = await readStayHome(db, access, input.product_id)
   if (input.location_id !== undefined && input.location_id !== home.location_id) {
@@ -3324,9 +3329,11 @@ export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, i
     for (const write of writes) await write.refusal(cause)
     throw cause
   })
-  const results: Array<{ home: StayCalendarHome; nights: StayNight[]; stays: StayCalendarStay[]; channel_push: SuccessfulChannelPush | null }> = []
-  for (const write of writes) results.push(await write.finish())
-  return results
+  // Every committed home publishes its change; a channel failure at one home is thrown after the rest have finished.
+  const settled = await Promise.allSettled(writes.map(write => write.finish()))
+  const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+  if (failed) throw failed.reason
+  return settled.map(result => (result as PromiseFulfilledResult<Awaited<ReturnType<typeof setStayNights>>>).value)
 }
 
 /** One night of a channel's calendar. Airbnb's minimum applies to arrivals on that date. */

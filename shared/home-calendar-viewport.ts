@@ -95,7 +95,8 @@ export type CalendarStay = z.infer<typeof calendarStay>
 export type CalendarPresentation = z.infer<typeof calendarPresentationSchema>
 export type NightEditor = z.infer<typeof nightEditor>
 
-const editorHomeIds = z.array(z.string().min(1).refine(id => id.trim() === id)).min(1).max(500)
+// One atomic write takes at most eight statements per home, and a D1 batch holds 900.
+const editorHomeIds = z.array(z.string().min(1).refine(id => id.trim() === id)).min(1).max(100)
   .refine(ids => new Set(ids).size === ids.length)
 
 /** The editor route transports the exact selected home IDs as a single query value. */

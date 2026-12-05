@@ -207,7 +207,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
           labels: { previous: text('previous_week'), next: text('next_week'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),
             empty: text('nothing_scheduled'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places') },
-          step: { previous: root({ from: addLocalDays(anchor, -7) }).to, next: root({ from: addLocalDays(anchor, 7) }).to, today: root({ from: undefined }).to },
+          step: { previous: root({ from: addLocalDays(anchor, -7), date: undefined }).to, next: root({ from: addLocalDays(anchor, 7), date: undefined }).to, today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
           edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: calendarPresentation } } : {}) }
     : undefined
   const locationFilter: NonNullable<BusinessCalendarScreen['location_filter']> = {
@@ -228,10 +228,9 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     if (params.location_id === 'online' ? session.location_id !== null : params.location_id && session.location_id !== params.location_id) return []
     const dayKey = localDateAt(new Date(session.starts_at), session.timezone)
     const place = session.location_id ? calendarLocations.find(row => row.id === session.location_id) : undefined
-    if (session.location_id && !place) throw new HTTPError({ statusCode: 409, message: 'A scheduled time\'s saved location could not be loaded' })
     return [{ id: session.id, day_key: dayKey, title: product!.name, name: null,
       subtitle: text('value_1_reserved_value_2', { value_1: `${session.claimed}`, value_2: session.capacity === null ? '' : ` · ${session.capacity}` }),
-      location_title: place?.title ?? text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
+      location_title: session.location_id ? place?.title ?? null : text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
       kind: 'booking', status: session.status,
       to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({
         product_id: product!.id, ...(session.location_id ? { location_id: session.location_id } : params.location_id === 'online' ? { location_id: 'online' } : {}), date: dayKey, month: dayKey.slice(0, 7), view })}` }]

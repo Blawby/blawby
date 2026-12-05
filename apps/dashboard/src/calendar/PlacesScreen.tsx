@@ -41,7 +41,7 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
       try {
         const config = screenSchema.parse(await host.request(documentPath, 'GET', undefined, controller.signal)).business_calendar.operation
         const window = placesCalendarWindowSchema.parse(await host.request(config.endpoint, 'GET', undefined, controller.signal))
-        if (!controller.signal.aborted) { select(null); setAnchor(null); setState({ path: documentPath, config, window }) }
+        if (!controller.signal.aborted) { select(null); setAnchor(null); keyAnchor.current = undefined; dragStart.current = null; setState({ path: documentPath, config, window }) }
       } catch (cause) { if (!controller.signal.aborted) setState({ path: documentPath, failure: cause instanceof Error ? cause.message : String(cause) }) }
     })()
     return () => controller.abort()
@@ -56,6 +56,7 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
       : <ActivityIndicator />}</View>
   }
   const { labels, step, edit_to: editTo, presentation } = config
+  const placeLink = (place: { kind: string; id: string }) => `${step.today.split('?')[0]}?${new URLSearchParams(place.kind === 'location' ? { location_id: place.id } : { product_id: place.id })}`
   const go = (to: string, replace = true) => void host.openRoute({ to, presentation: 'page', replace })
   const rows = current.window.places.map(entry => ({ id: `${entry.place.kind}:${entry.place.id}`, ...entry }))
   const selectRange = (start: Position, target: Position) => {
@@ -75,7 +76,7 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
   const keyDown = (event: KeyEvent, row: string, date: string) => {
     const { key, shiftKey } = event.nativeEvent
     if (!shiftKey || key === 'Escape' || key === 'Tab') keyAnchor.current = undefined
-    if (key === 'Escape') { select(null); setAnchor(null); return }
+    if (key === 'Escape') { select(null); setAnchor(null); dragStart.current = null; return }
     const direction = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as Record<string, [number, number]>)[key]
     if (!direction) return
     event.preventDefault()
@@ -104,12 +105,14 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
   }
   const inSelection = (row: string, date: string) => Boolean(selected?.rows.includes(row) && date >= selected.start && date <= selected.end)
   const cell = (row: (typeof rows)[number], day: (typeof row.days)[number]) => {
-    const text = day.held?.kind === 'hours' || day.held?.kind === 'inactive' ? labels.closed : day.closed ? labels.blocked : day.free ? labels.free.replace('{value_1}', String(day.free)).replace(/^[\s·]+/, '') : ''
+    const text = day.held?.kind === 'hours' || day.held?.kind === 'inactive' ? day.held.text || labels.closed : day.closed ? labels.blocked : day.free ? labels.free.replace('{value_1}', String(day.free)).replace(/^[\s·]+/, '') : ''
     const marked = inSelection(row.id, day.date)
     return <Pressable key={day.date} accessibilityRole="button" nativeID={cellId(row.id, day.date)} testID={cellId(row.id, day.date)} aria-selected={marked}
       {...(Platform.OS === 'web' ? {
         onKeyDown: (event: KeyEvent) => keyDown(event, row.id, day.date),
         onPointerDown: ({ nativeEvent }: { nativeEvent: { pointerType: string; button: number } }) => { if (nativeEvent.pointerType === 'mouse' && nativeEvent.button === 0) drag('start', row.id, day.date) },
+        onPointerUp: () => { dragStart.current = null },
+        onPointerCancel: () => { dragStart.current = null },
         onPointerEnter: ({ nativeEvent }: { nativeEvent: { pointerType: string; buttons: number } }) => { if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', row.id, day.date) },
       } : {})}
       accessibilityLabel={`${row.place.name} · ${day.date} · ${day.held ? day.held.text : day.closed ? labels.blocked : text}`}
@@ -135,8 +138,8 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
               <Text style={{ color: colors.secondary, fontSize: 12 }}>{date.slice(5)}</Text></View>)}
           </View>
           {rows.map(row => <View key={row.id} style={styles.row}>
-            <Pressable accessibilityRole="link" accessibilityLabel={row.place.name} style={[styles.name, { width: presentation.home_column_width, borderColor: colors.border, backgroundColor: colors.background }]}
-              onPress={() => go(`${step.today.split('?')[0]}?${new URLSearchParams(row.place.kind === 'location' ? { location_id: row.place.id } : { product_id: row.place.id })}`, false)}>
+            <Pressable accessibilityRole="link" accessibilityLabel={row.place.name} {...(Platform.OS === 'web' ? { href: placeLink(row.place), onKeyDown: (event: KeyEvent) => { if (event.nativeEvent.key === 'Enter') go(placeLink(row.place), false) } } : {})} style={[styles.name, { width: presentation.home_column_width, borderColor: colors.border, backgroundColor: colors.background }]}
+              onPress={() => go(placeLink(row.place), false)}>
               <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '500' }}>{row.place.name}</Text>
               <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 12 }}>{row.place.detail}</Text>
             </Pressable>
@@ -149,7 +152,7 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
       <Text style={{ color: colors.text }}>{selected.start} – {selected.end}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={labels.edit} onPress={() => go(`${editTo}?${new URLSearchParams({ places: selected.rows.join(','), from: selected.start, to: addLocalDays(selected.end, 1) })}`, false)}>
         <Text style={{ color: colors.accent }}>{labels.edit}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={labels.cancel} onPress={() => { select(null); setAnchor(null) }}><Text style={{ color: colors.text }}>{labels.cancel}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={labels.cancel} onPress={() => { select(null); setAnchor(null); keyAnchor.current = undefined }}><Text style={{ color: colors.text }}>{labels.cancel}</Text></Pressable>
     </View>}
   </View>
 }

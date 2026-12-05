@@ -115,7 +115,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>
-          {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityState={{ checked: draft[field.key] === choice.value }}
+          {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={draft[field.key] === choice.value}
             disabled={busy || field.disabled} onPress={() => setDraft(current => ({ ...current, [field.key]: choice.value }))}
             style={{ padding: 14, borderRadius: 12, borderWidth: 1, borderColor: draft[field.key] === choice.value ? ink.text : ink.border }}>
             <Text style={{ color: ink.text }}>{choice.label}</Text></Pressable>)}
@@ -127,7 +127,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-      <Pressable testID="catalog-save" accessibilityRole="button" accessibilityState={{ disabled: !dirty || !valid || busy }} disabled={!dirty || !valid || busy} onPress={() => void save()}
+      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!dirty || !valid || busy} disabled={!dirty || !valid || busy} onPress={() => void save()}
         style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: dirty && valid ? 1 : 0.4 }}>
         {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{doc.save_label}</Text>}</Pressable>
     </View> : null}

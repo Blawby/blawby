@@ -19,7 +19,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press }
   const shown = editing ? row.remove?.label : value ?? row.value ?? row.summary
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
   const nav = to && !(row.action && !editing) ? link(to, pressed) : { role: 'button' as const, onPress: pressed }
-  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.label} accessibilityState={{ disabled: busy, selected: active }}
+  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')} aria-disabled={busy} aria-selected={active}
     disabled={busy || !((!editing && row.action) || to || (!editing && row.external_url))} {...nav}
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
       ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }

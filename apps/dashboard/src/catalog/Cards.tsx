@@ -52,7 +52,7 @@ export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocum
     {cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={card.label}
-        accessibilityState={{ selected: card.id === active }} {...link(card.to, () => go(card.to!))} style={{ flexGrow: 1, flexBasis: 220, gap: 8 }}>
+        aria-selected={card.id === active} {...link(card.to, () => go(card.to!))} style={{ flexGrow: 1, flexBasis: 220, gap: 8 }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.card }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.card, alignItems: 'center', justifyContent: 'center', padding: 12, gap: 4 }}>

@@ -29,7 +29,7 @@ export function Schedule(props: Props) {
   }
   const put = (body: Record<string, unknown>) => write(control.scheduling_path, 'PUT', { updated_at: record?.updated_at ?? null, ...body })
   const field = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
-  const save = (text: string, onPress: () => void, enabled = true) => <Pressable testID="catalog-save" accessibilityRole="button" accessibilityState={{ disabled: !enabled || busy }}
+  const save = (text: string, onPress: () => void, enabled = true) => <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!enabled || busy}
     disabled={!enabled || busy} onPress={onPress} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
     {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{text}</Text>}</Pressable>
   const body = control.kind === 'timezone' ? <Timezone {...props} record={record} save={save} put={put} field={field} />

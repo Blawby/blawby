@@ -134,7 +134,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
       const link = !editing && row.to
       return <View key={row.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
         {!readOnly && editing && selectable ? <Pressable testID={`list-editor-select-${row.id}`} accessibilityRole="checkbox" accessibilityLabel={row.label}
-          accessibilityState={{ checked: selected.includes(row.id) }} disabled={busy}
+          aria-checked={selected.includes(row.id)} disabled={busy}
           onPress={() => setSelected(current => current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id])}
           style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: ink.text, backgroundColor: selected.includes(row.id) ? ink.text : undefined }} /> : null}
         {!readOnly && editing && !selectable && row.remove_action ? <Pressable accessibilityRole="button" accessibilityLabel={`${row.remove_action.label} ${row.label}`} disabled={busy}
@@ -169,7 +169,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
           <ScrollView contentContainerStyle={{ gap: 8 }}>
             {active.mode === 'move' ? <>
               {active.labels.select_target ? <Text style={{ color: ink.text, fontWeight: '500' }}>{active.labels.select_target}</Text> : null}
-              {active.targets?.length ? active.targets.map(target => <Pressable key={target.id} accessibilityRole="radio" accessibilityState={{ checked: targetId === target.id }}
+              {active.targets?.length ? active.targets.map(target => <Pressable key={target.id} accessibilityRole="radio" aria-checked={targetId === target.id}
                 onPress={() => setTargetId(target.id)} style={{ padding: 12, borderRadius: 12, borderWidth: 1, borderColor: targetId === target.id ? ink.text : ink.border }}>
                 <Text style={{ color: ink.text, fontWeight: '600' }}>{target.label}</Text>
                 {target.summary ? <Text style={{ color: ink.secondary }}>{target.summary}</Text> : null}
@@ -178,7 +178,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
               {active.create ? button(active.create.label, () => { setActive(undefined); go(active.create!.to) }) : null}
               {active.labels.search ? <TextInput accessibilityLabel={active.labels.search} placeholder={active.labels.search} value={search} onChangeText={setSearch}
                 style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} /> : null}
-              {choices.length ? choices.map(choice => <Pressable key={choice.id} accessibilityRole="checkbox" accessibilityState={{ checked: chosen.includes(choice.id) }}
+              {choices.length ? choices.map(choice => <Pressable key={choice.id} accessibilityRole="checkbox" aria-checked={chosen.includes(choice.id)}
                 onPress={() => setChosen(current => current.includes(choice.id) ? current.filter(id => id !== choice.id) : [...current, choice.id])}
                 style={{ flexDirection: 'row', gap: 12, padding: 8 }}>
                 <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: ink.text, backgroundColor: chosen.includes(choice.id) ? ink.text : undefined }} />
@@ -221,7 +221,7 @@ export function TargetPicker({ action, host, ink, cancel, done }: { action: Cata
       <View role="dialog" accessibilityLabel={action.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{action.title}</Text>
         {action.labels.select_target ? <Text style={{ color: ink.text, fontWeight: '500' }}>{action.labels.select_target}</Text> : null}
-        {action.targets?.length ? action.targets.map(option => <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{ checked: target === option.id }} disabled={busy}
+        {action.targets?.length ? action.targets.map(option => <Pressable key={option.id} accessibilityRole="radio" aria-checked={target === option.id} disabled={busy}
           onPress={() => setTarget(option.id)} style={{ padding: 12, borderRadius: 12, borderWidth: 1, borderColor: target === option.id ? ink.text : ink.border }}>
           <Text style={{ color: ink.text, fontWeight: '600' }}>{option.label}</Text>
           {option.summary ? <Text style={{ color: ink.secondary }}>{option.summary}</Text> : null}

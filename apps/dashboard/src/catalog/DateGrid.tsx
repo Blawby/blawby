@@ -18,7 +18,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
       <View accessibilityLabel={month.label} style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         {grid.weekdays.map(day => <Text key={day} numberOfLines={1} style={{ width: `${100 / 7}%`, textAlign: 'center', color: ink.secondary, fontSize: 12 }}>{compact ? day.slice(0, 2) : day}</Text>)}
         {month.days.map(day => <View key={day.date} style={{ width: `${100 / 7}%`, padding: 1 }}>
-          <Pressable testID={`day-${day.date}`} accessibilityLabel={day.accessibility_label} accessibilityState={{ selected: day.today || activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to) }}
+          <Pressable testID={`day-${day.date}`} accessibilityLabel={day.accessibility_label} aria-selected={day.today || activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)}
             {...(selection?.selecting ? { role: 'button' as const, onPress: () => selection.choose(day.date) } : link(day.to, () => go(day.to)))}
             style={{ minHeight: compact ? 32 : 64, padding: 4, alignItems: 'center', borderWidth: 1, borderRadius: 6, borderColor: day.today || activeDay === day.date || (selection?.range && day.date >= selection.range.from && day.date <= selection.range.to) ? ink.accent : ink.border,
               backgroundColor: day.unavailable || activeDay === day.date || (selection?.range && day.date >= selection.range.from && day.date <= selection.range.to) ? ink.card : undefined }}>

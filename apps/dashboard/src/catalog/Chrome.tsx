@@ -28,7 +28,7 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
   return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
     {linked.map(filter => {
       const active = doc.active_filter === filter.value
-      return <Pressable key={filter.value} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => go(filter.to!)}
+      return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
         style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: active ? ink.text : ink.card }}>
         <Text style={{ color: active ? ink.background : ink.text }}>{filter.label}</Text></Pressable>
     })}

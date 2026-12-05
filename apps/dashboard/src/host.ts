@@ -41,6 +41,8 @@ export interface DashboardHost {
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
     /** Better Auth's account photo, offered as a member's public photo. */
     image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void>
+    /** Better Auth Stripe's subscription calls for this business: change plan (Stripe checkout), keep a cancelled plan, open Stripe's billing portal. */
+    startCheckout(plan: string, service?: 'managed-ads' | 'strategy'): Promise<void>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void>
     /** Make another workspace the one the reader works in, then open `to`. */
     switchWorkspace(organizationId: string | null, to: string): Promise<void> }
   /** The device clipboard, for copying a link. */

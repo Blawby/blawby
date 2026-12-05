@@ -76,6 +76,10 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     return_to: z.string().startsWith('/dashboard/').optional() }),
   /** A file the reader saves: a CSV the server wrote (`text`) or one an endpoint answers with (`path`). */
   z.object({ kind: z.literal('download'), label: z.string(), filename: z.string(), path: z.string().startsWith('/api/').optional(), text: z.string().optional() }),
+  /** Better Auth Stripe's subscription calls, made by the host that holds the session: checkout (a plan change), restoring a cancelled plan, Stripe's billing portal. */
+  z.object({ kind: z.literal('start_checkout'), label: z.string(), plan: z.string(), service: z.enum(['managed-ads', 'strategy']).optional() }),
+  z.object({ kind: z.literal('restore_subscription'), label: z.string() }),
+  z.object({ kind: z.literal('open_stripe_billing_portal'), label: z.string() }),
   z.object({ kind: z.literal('open_billing_portal'), label: z.string(), path: z.string(), return_path: z.string() }),
 ])
 export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
@@ -349,6 +353,8 @@ const catalogScreenSchema = z.object({
     row_trigger: z.boolean().optional(),
   }).optional(),
   allow_unchanged: z.boolean().optional(),
+  /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
+  auto_action: catalogScreenActionSchema.optional(),
   empty_group: z.string().optional(), empty_title: z.string().optional(), empty_illustration: z.string().optional(),
   presentation: dashboardPresentationSchema.optional(), auto_open: z.string().optional(), create_open: z.string().optional(),
   card_image_size: z.number().positive().optional(), image_size: z.number().positive().optional(), empty_image_size: z.number().positive().optional(),
@@ -469,4 +475,9 @@ export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-met
 export type EarningsLeaf = 'index' | 'performance' | 'booking-value' | 'payouts' | 'payout' | 'refunds' | 'refund-approval' | 'transactions'
 export function earningsScreenEndpoint(slug: string, leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'earnings', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'strategy' | 'managed-ads'
+export function billingScreenEndpoint(slug: string, leaf: BillingLeaf, params: Record<string, string | undefined> = {}) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'billing', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }

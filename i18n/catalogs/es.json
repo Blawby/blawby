@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "Cargando ubicación…",
   "cms.loading_locations": "Cargando ubicaciones",
   "cms.loading_map": "Cargando mapa",
+  "cms.delivery_days_at_least": "Días de entrega, como mínimo",
+  "cms.delivery_days_at_most": "Días de entrega, como máximo",
   "cms.free_price": "Gratis",
   "cms.business_plan_name": "Business",
   "cms.service_requirements": "Requisitos",

@@ -1860,6 +1860,8 @@
   "cms.loading_location_f251d6": "Đang tải địa điểm…",
   "cms.loading_locations": "Đang tải địa điểm",
   "cms.loading_map": "Đang tải bản đồ",
+  "cms.delivery_days_at_least": "Số ngày giao hàng, tối thiểu",
+  "cms.delivery_days_at_most": "Số ngày giao hàng, tối đa",
   "cms.free_price": "Miễn phí",
   "cms.business_plan_name": "Business",
   "cms.service_requirements": "Yêu cầu",

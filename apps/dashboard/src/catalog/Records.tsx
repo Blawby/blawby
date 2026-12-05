@@ -1,0 +1,76 @@
+import React from 'react'
+import { Pressable, Text, TextInput, View } from 'react-native'
+import type { CatalogField } from '../../../../shared/catalog-screen'
+import type { CatalogInk } from './ink'
+
+type Column = NonNullable<CatalogField['records']>['columns'][number]
+export type RecordRow = Record<string, string>
+
+const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '')
+const parse = (text: string): RecordRow[] => { const rows = JSON.parse(text) as unknown; return Array.isArray(rows) ? rows as RecordRow[] : [] }
+
+/** One column's typed text as the value a save sends, or `undefined` when it is not a valid one. Empty is null. */
+function columnValue(column: Column, text: string): string | number | null | undefined {
+  const typed = text.trim()
+  if (!typed) return null
+  if (column.kind === 'text') return typed
+  if (column.kind === 'integer') return /^\d+$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : undefined
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(typed)
+  if (!match) return undefined
+  if (column.kind === 'money') {
+    const digits = column.minor_digits ?? 2
+    if ((match[2]?.length ?? 0) > digits) return undefined
+    const minor = Number(match[1] + (match[2] ?? '').padEnd(digits, '0'))
+    return Number.isSafeInteger(minor) ? minor : undefined
+  }
+  const scaled = Math.round(Number(typed) * (column.scale ?? 1))
+  return Number.isSafeInteger(scaled) ? scaled : undefined
+}
+
+const blank = (field: CatalogField): RecordRow => Object.fromEntries(field.records!.columns.map(column => [column.key, '']))
+const empty = (field: CatalogField, row: RecordRow) => field.records!.columns.every(column => !(row[column.key] ?? '').trim())
+
+/** The rows a save sends: a row with every column empty is dropped, the row's `id` kept, and `null` for an empty optional column. */
+export function recordsValue(field: CatalogField, text: string): Array<Record<string, unknown>> {
+  return parse(text).filter(row => !empty(field, row)).map(row => ({
+    ...(row.id ? { id: row.id } : {}),
+    ...Object.fromEntries(field.records!.columns.map(column => [column.key, columnValue(column, row[column.key] ?? '')])),
+  }))
+}
+
+export function recordsValid(field: CatalogField, text: string): boolean {
+  return field.disabled || parse(text).filter(row => !empty(field, row)).every(row => field.records!.columns.every(column => {
+    const typed = (row[column.key] ?? '').trim()
+    return typed ? columnValue(column, typed) !== undefined : Boolean(column.optional)
+  }))
+}
+
+/** A repeating record: each row a fieldset of typed columns, with controls to remove it and to add another. */
+export function RecordsControl({ field, value, setValue, disabled, ink }: { field: CatalogField; value: string; setValue(next: string): void; disabled: boolean; ink: CatalogInk }) {
+  const control = field.records!
+  const rows = parse(value)
+  const write = (next: RecordRow[]) => setValue(JSON.stringify(next))
+  return <View style={{ gap: 12 }}>
+    {rows.map((row, index) => <View key={row.id ?? index} role="group" accessibilityLabel={fill(control.item_label, { value_1: String(index + 1) })}
+      style={{ gap: 12, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{fill(control.item_label, { value_1: String(index + 1) })}</Text>
+        {!disabled ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.remove_label, { value_1: row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
+          onPress={() => write(rows.filter((_, at) => at !== index))}><Text style={{ color: ink.accent }}>×</Text></Pressable> : null}
+      </View>
+      {control.columns.map(column => <View key={column.key} style={{ gap: 4 }}>
+        <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
+        {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TextInput accessibilityLabel={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} editable={!disabled} value={row[column.key] ?? ''}
+            inputMode={column.kind === 'text' ? 'text' : column.kind === 'integer' ? 'numeric' : 'decimal'}
+            onChangeText={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text } : entry))}
+            style={{ flex: 1, minHeight: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, color: ink.text }} />
+          {column.suffix ? <Text style={{ color: ink.secondary }}>{column.suffix}</Text> : null}
+        </View>
+      </View>)}
+    </View>)}
+    {!disabled ? <Pressable accessibilityRole="button" onPress={() => write([...rows, blank(field)])} style={{ alignSelf: 'flex-start', padding: 12 }}>
+      <Text style={{ color: ink.accent }}>{control.add_label}</Text></Pressable> : null}
+  </View>
+}

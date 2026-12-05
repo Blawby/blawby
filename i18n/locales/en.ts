@@ -4769,6 +4769,8 @@ export default {
     "add_new": "Add new",
     "no_matching_rooms_or_spaces": "No matching rooms or spaces.",
     "loading_map": "Loading map",
+    "delivery_days_at_least": "Delivery days, at least",
+    "delivery_days_at_most": "Delivery days, at most",
     "free_price": "Free",
     "business_plan_name": "Business",
     "service_requirements": "Requirements",

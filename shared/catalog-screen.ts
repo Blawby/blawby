@@ -310,6 +310,8 @@ const catalogScreenSchema = z.object({
     instructions_url: z.string().url(), messages: z.record(z.string(), z.string()) }).optional(),
   notification_control: notificationControlSchema.optional(),
   commit: z.discriminatedUnion('kind', [
+    /** The plan the form's `plan` choice names, bought through the host's Better Auth Stripe checkout. */
+    z.object({ kind: z.literal('start_checkout'), service: z.enum(['managed-ads', 'strategy']).optional() }),
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
     /** The business settings operation `update_organization_settings` (MCP) shares: each field's key is a dotted path into its body, merged over `base`. */
     z.object({ kind: z.literal('save_organization_settings'), path: z.string().startsWith('/api/dashboard/settings?org='), method: z.literal('PATCH'),

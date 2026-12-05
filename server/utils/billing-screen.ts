@@ -84,11 +84,11 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
     if (onStarter && service !== 'managed-ads') {
       const features = (id: string) => id === GROWTH_PLAN_ID ? [offer('custom_domain', locale).name, t('cms.social_publishing'), t('cms.whatsapp_booking_alerts')]
         : [t('cms.everything_in_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), ...BUSINESS_ADDITIONS.map(row => row.id === 'payments' ? t('cms.payments_and_direct_stays') : t(ADDITIONS[row.id]![0]))]
-      return { title: t('cms.choose_a_plan'), presentation: dashboardPresentation, fields: [], ...(service ? { back_to: `${base}/${service}` } : {}),
-        groups: [{ id: 'plans', label: t('cms.plans') }],
-        rows: [...notice, ...[GROWTH_PLAN_ID, BUSINESS_PLAN_ID].map((id): CatalogRow => ({ id, group: 'plans', label: nameOf(id), value: monthly(PAID_PLAN_PRICES[id].monthly), image: `/images/offers/${id}-plan.webp`, image_fit: 'contain',
-          lines: features(id),
-          ...(canUpdate ? { action: checkout(id, t('cms.continue_to_stripe'), service) } : {}) })), { id: 'note', group: 'plans', label: stripeNote }] }
+      const plans = [GROWTH_PLAN_ID, BUSINESS_PLAN_ID]
+      return { title: t('cms.choose_a_plan'), lead: stripeNote, presentation: dashboardPresentation, ...(service ? { back_to: `${base}/${service}` } : {}),
+        fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: query.plan === BUSINESS_PLAN_ID ? BUSINESS_PLAN_ID : GROWTH_PLAN_ID, disabled: !canUpdate,
+          choices: plans.map(id => ({ value: id, label: nameOf(id), description: [monthly(PAID_PLAN_PRICES[id].monthly), ...features(id)].join(' · ') })) }],
+        rows: notice, ...(canUpdate ? { save_label: t('cms.continue_to_stripe'), commit: { kind: 'start_checkout' as const, ...(service ? { service } : {}) } } : {}) }
     }
     return { title: t('cms.upgrade_to_business'), presentation: dashboardPresentation, fields: [], ...(service ? { back_to: `${base}/${service}` } : {}),
       groups: [{ id: 'plan', label: nameOf(BUSINESS_PLAN_ID) }, { id: 'additions', label: t('cms.business_plan_name') }],

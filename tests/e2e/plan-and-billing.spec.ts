@@ -127,8 +127,9 @@ test.describe('Plan and billing', () => {
     await expect(page).toHaveURL(new URL(`${base}/billing/upgrade?plan=growth`, page.url()).href)
     const upgrade = page.locator('#dashboard-panel-organization-upgrade')
     await expect(upgrade.getByRole('heading', { name: 'Choose a plan', exact: true })).toBeVisible()
-    await expect(upgrade.getByTestId('catalog-growth')).toContainText('$49/mo')
-    await expect(upgrade.getByTestId('catalog-business')).toContainText('$149/mo')
+    await expect(upgrade.getByRole('radio', { name: /^Growth\b/ })).toBeChecked()
+    await expect(upgrade.getByRole('radio', { name: /^Growth\b/ })).toContainText('$49/mo')
+    await expect(upgrade.getByRole('radio', { name: /^Business\b/ })).toContainText('$149/mo')
   })
 
   test('a Growth owner upgrades to Business in one step', async ({ page, baseURL }) => {
@@ -151,7 +152,7 @@ test.describe('Plan and billing', () => {
         await expect(card).toContainText('Growth')
         await expect(card).toContainText('$49/mo')
         await expect(card).toContainText(/Renews \w{3} \d{1,2}, \d{4}/)
-        await expect(index.getByTestId('catalog-change').getByText('Upgrade to Business', { exact: true })).toBeVisible()
+        await expect(index.getByRole('link', { name: 'Upgrade to Business', exact: true })).toHaveAttribute('href', /\/billing\/upgrade$/)
         await expect(index.getByTestId('catalog-homes')).toHaveCount(0)
         await expect(index.getByTestId('catalog-portal')).toContainText('Card, invoices and receipts, cancel')
         await expect(index.getByTestId('catalog-cancel')).toHaveCount(0)
@@ -161,6 +162,7 @@ test.describe('Plan and billing', () => {
         await expect(upgrade.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
         await expect(upgrade.getByText('$149/mo', { exact: true })).toBeVisible()
         await expect(upgrade.getByText('This upgrade applies immediately. Stripe calculates any prorated charge for the rest of your billing period.', { exact: true })).toBeVisible()
+        await expect(upgrade.locator('[data-testid^="catalog-"]')).toHaveCount(7)
         await expect(upgrade.getByTestId('catalog-payments')).toContainText('1.4% of payment volume, plus Stripe fees')
         await expect(upgrade.getByTestId('catalog-payments')).toContainText('Online payments and direct stay booking')
         await expect(upgrade.getByTestId('catalog-google-ads')).toContainText('Google Ads campaigns')

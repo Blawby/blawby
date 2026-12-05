@@ -494,6 +494,11 @@ export function platformAccountsEndpoint(slug: string, offset = 0, user?: string
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-accounts', offset: String(offset), ...user ? { user } : {}, ...organization ? { organization } : {} })
 }
 
+/** The form that starts a conversation with teammates. */
+export function teamConversationEndpoint(slug: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'team-conversation' })
+}
+
 /** The platform reports screen: the reports of one status. */
 export function platformReportsEndpoint(slug: string, status: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-reports', status })

@@ -209,7 +209,7 @@ const readSection: Reader = async (event, slug) => {
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
         requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
     save_label: creating ? t('add') : t('save'),
-    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent), ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
+    commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent), ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}?type=${block.type}` } : {} } }
 }
 
 /** One record of a section's list: its columns, its pictures, and where it sits among the others. */
@@ -234,7 +234,7 @@ const readRecord: Reader = async (event, slug) => {
   const nouns = tenantPageRecordNouns(locale)[collection as TenantPageBlockCollection]
   if (!nouns) throw new HTTPError({ statusCode: 404, message: 'Record not found' })
   const api = `/api/editor/organizations/${encodeURIComponent(editor.organization.id)}/pages/${encodeURIComponent(page.id)}`
-  const section = `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(page.id)}/sections/${encodeURIComponent(blockId)}`
+  const section = `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(page.id)}/sections/${encodeURIComponent(blockId)}?type=${saved.type}`
   const prefix = `blocks.${index}`
   // The block as this screen's save sends it: the other records' pictures stay, and this record's are the form's.
   const sent = requestBlock(saved, slot => slot.startsWith(`${collection}.${at}.`)) as PageBlock

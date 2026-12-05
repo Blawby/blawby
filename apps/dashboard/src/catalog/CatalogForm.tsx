@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { newRequestId } from '../requestId'
 import { ActivityIndicator, Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -173,6 +174,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
+  // One request identity for the form, so a save repeated after a lost response is the same operation.
+  const [requestId] = useState(newRequestId)
   // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
   const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
   useEffect(() => { retitle?.(chosen?.title) }, [retitle, chosen?.title])
@@ -240,7 +243,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   async function save() {
-    if (!commit || !dirty || !valid || busy) return
+    if (!commit || (!dirty && !failure) || !valid || busy) return
     setBusy(true)
     setFailure('')
     try {
@@ -269,6 +272,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
           const parent = field.key.split('.').slice(0, -1).join('.')
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
+        if (commit.idempotency_key) body[commit.idempotency_key] = requestId
         const response = await host.request(commit.path, commit.method, body)
         await saved()
         // A record this request created is named in the response; its screen's path says where with `{id}`.

@@ -54,7 +54,7 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
   ]
   const base = `/dashboard/${encodeURIComponent(slug)}/products`
   return { title: `New ${noun}`, presentation: dashboardPresentation, rows: [], fields, save_label: `${t('create')} ${noun}`, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
-    commit: { kind: 'submit_request', path: `/api/editor/organizations/${org}/products`, method: 'POST', return_to: `${base}/{id}${placeId ? `?location_id=${encodeURIComponent(placeId)}` : ''}`,
+    commit: { kind: 'submit_request', path: `/api/editor/organizations/${org}/products`, method: 'POST', idempotency_key: 'idempotency_key', return_to: `${base}/{id}${placeId ? `?location_id=${encodeURIComponent(placeId)}` : ''}`,
       base: { ...(fixed ? { kind: fixed, ...(fixed === 'service' ? { active: false } : {}) } : {}),
         placement: { location_id: placeId, ...(collectionId ? { collection_id: collectionId } : {}) },
         ...(fixed === 'stay' ? { stay: { amenities: [], ...NEW_HOME_CANCELLATION_POLICIES } } : {}) } } }

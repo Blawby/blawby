@@ -70,15 +70,15 @@ const host: DashboardHost = {
   },
   clipboard: { write: text => navigator.clipboard.writeText(text) },
   install: { available: () => pwa.canInstall.value, prompt: async () => { await pwa.promptInstall() }, subscribe: fn => watch(pwa.canInstall, fn) },
-  upload: (path, field, maxBytes) => new Promise((resolve, reject) => {
+  upload: (path, field, maxBytes, accept = 'image') => new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = 'image/*'
+    input.accept = accept === 'pdf' ? 'application/pdf' : 'image/*'
     input.addEventListener('cancel', () => resolve(undefined))
     input.addEventListener('change', () => {
       const file = input.files?.[0]
       if (!file) { resolve(undefined); return }
-      if (file.size > maxBytes) { reject(new Error(`Images must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
+      if (file.size > maxBytes) { reject(new Error(`${accept === 'pdf' ? 'PDFs' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
       const body = new FormData()
       body.append(field, file)
       app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), { method: 'POST', body, validate: isRecord })).then(resolve, reject)

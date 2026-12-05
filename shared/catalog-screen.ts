@@ -118,7 +118,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'date', 'datetime', 'order', 'palette', 'navigation']),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation']),
   choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
@@ -127,6 +127,9 @@ const catalogFieldSchema = z.object({
   empty_as_null: z.literal(true).optional(), section: z.literal('details').optional(), placeholder: z.string().optional(), remaining_label: z.string().optional(), display_url: z.string().nullable().optional(),
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
+  /** An upload field's value is the asset id the upload answers with: a photo or a PDF chosen on the device and posted to `path` as `field`. */
+  upload: z.object({ path: z.string().startsWith('/api/'), field: z.enum(['image', 'file']), accept: z.enum(['image', 'pdf']), max_bytes: z.number().int().positive(),
+    choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.string().optional() }).optional(),
   /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
   palette: z.object({
     roles: z.array(z.object({ role: z.string(), label: z.string(), rule: z.string() })), modes: z.array(z.string()),

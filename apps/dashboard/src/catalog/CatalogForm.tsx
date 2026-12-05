@@ -67,6 +67,40 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
   </View>
 }
 
+
+/** A photo or PDF chosen on the device: it is posted when chosen, and the field holds the asset id the upload answers with. */
+function UploadControl({ field, value, setValue, host, disabled, ink }: { field: CatalogField; value: string; setValue(next: string): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
+  const upload = field.upload!
+  const [shown, setShown] = useState<{ url: string | null; name: string | null } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const preview = shown ? shown.url : value === field.value ? field.display_url ?? null : null
+  const name = shown ? shown.name : value === field.value ? upload.file_name ?? null : null
+  async function choose() {
+    setBusy(true); setFailure('')
+    try {
+      if (!host.upload) throw new Error('This device cannot choose a file here.')
+      const response = await host.upload(upload.path, upload.field, upload.max_bytes, upload.accept)
+      if (response === undefined) return
+      if (!isRecord(response) || typeof response.asset_id !== 'string') throw new Error('The upload could not be verified.')
+      setValue(response.asset_id)
+      setShown({ url: typeof response.thumbnail_url === 'string' ? response.thumbnail_url : typeof response.url === 'string' ? response.url : null, name: typeof response.file_name === 'string' ? response.file_name : null })
+    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+  }
+  const button = (label: string, onPress: () => void) => <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={onPress}
+    style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, alignSelf: 'flex-start', opacity: disabled || busy ? 0.4 : 1 }}>
+    {busy ? <ActivityIndicator /> : <Text style={{ color: ink.text }}>{label}</Text>}</Pressable>
+  return <View style={{ gap: 8 }}>
+    {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: 96, height: 96, borderRadius: 8 }} /> : null}
+    {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {button(value ? upload.replace_label : upload.choose_label, () => { void choose() })}
+      {value && field.optional ? button(upload.remove_label, () => { setValue(''); setShown({ url: null, name: null }) }) : null}
+    </View>
+    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+  </View>
+}
+
 const HEX = /^#[0-9a-f]{6}$/i
 /** A typed major amount as whole minor units, or null when it is not a positive amount with at most `digits` decimals. */
 function minorAmount(text: string, digits: number): number | null {
@@ -289,6 +323,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
+        : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>

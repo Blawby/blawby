@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { hasPublicLocationPages } from '~/utils/site-routing'
 import { parsePricingAmount, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
@@ -162,7 +162,7 @@ export interface TenantPageBlockDefinition {
 }
 
 export const SOCIAL_POSTS_BLOCK_MAX = 12
-export const transcriptDefaultLabel = useMemoize((locale: string = 'en') => (platformText(locale, 'cms_metadata.registry.read_the_transcript_bc649e')), { getKey: (locale: string = 'en') => locale })
+export const transcriptDefaultLabel = memoize((locale: string = 'en') => (platformText(locale, 'cms_metadata.registry.read_the_transcript_bc649e')), { getKey: (locale: string = 'en') => locale })
 
 /** A transcript's control label: the author's, or the default. */
 export function transcriptLabel(data: Record<string, unknown>, locale = 'en'): string {
@@ -190,7 +190,7 @@ const prose = (label: string, extra: Partial<TenantPageField> = {}): TenantPageF
 const link = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'url', label, translatable: false, section: 'button', ...extra })
 
 // Product captures retain their original file; the page owns the visible crop.
-const productImageFields = useMemoize((locale: string = 'en') => ({
+const productImageFields = memoize((locale: string = 'en') => ({
   image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', options: [
     { value: 'original', label: platformText(locale, 'cms_metadata.registry.original_88d759') }, { value: 'portrait', label: platformText(locale, 'cms_metadata.registry.portrait_4_5_66a1d9') },
     { value: 'square', label: platformText(locale, 'cms.square') }, { value: 'landscape', label: platformText(locale, 'cms_metadata.registry.landscape_6_5_a185ea') },
@@ -202,7 +202,7 @@ const productImageFields = useMemoize((locale: string = 'en') => ({
 
 // A section's band: the site's palette as the visitor's color mode picks it, or
 // always its light or always its dark colors, so a page can alternate bands.
-const toneField = useMemoize((locale: string = 'en') => ({
+const toneField = memoize((locale: string = 'en') => ({
   tone: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.band_0bd9ce'), translatable: false, section: 'settings', default: 'site', options: [
     { value: 'site', label: platformText(locale, 'cms_metadata.registry.follow_the_site_9f0375') }, { value: 'light', label: platformText(locale, 'cms_metadata.account.theme_light') }, { value: 'dark', label: platformText(locale, 'cms_metadata.account.theme_dark') },
   ] },
@@ -217,7 +217,7 @@ const videoPlaybackField = (section: string, locale = 'en'): TenantPageField => 
 })
 
 /** A call to action is one prompt and one button, and the button needs both halves. */
-const ctaFields = useMemoize((locale: string = 'en') => ({
+const ctaFields = memoize((locale: string = 'en') => ({
   layout: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', options: [
     { value: 'centered', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') }, { value: 'compact', label: platformText(locale, 'cms_metadata.registry.compact_994526'), platformOnly: true },
   ] },
@@ -248,7 +248,7 @@ const videoDurationField = (section: string, locale = 'en'): TenantPageField => 
   description: platformText(locale, 'cms_metadata.registry.the_video_s_length_h_mm_ss_mm_ss_or_iso_8601_505bc7'),
 })
 
-const gridItemFields = useMemoize((locale: string = 'en') => ({
+const gridItemFields = memoize((locale: string = 'en') => ({
   title: text(platformText(locale, 'cms.title'), { required: true }),
   description: prose(platformText(locale, 'cms.description')),
   // A card whose words are a list of links — a firm's contact methods — needs
@@ -266,7 +266,7 @@ const gridItemFields = useMemoize((locale: string = 'en') => ({
   url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),
 } as const), { getKey: (locale: string = 'en') => locale })
 
-export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Record<TenantPageBlockType, TenantPageBlockDefinition> => ({
+export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<TenantPageBlockType, TenantPageBlockDefinition> => ({
   heading: blockDefinitionWithMetadata('heading', platformText(locale, 'cms_metadata.registry.heading_b34f17'), 'i-lucide-heading', platformText(locale, 'cms_metadata.registry.a_heading_a_visitor_reads_29ccea'), ALL_RECIPES, {
     text: text(platformText(locale, 'cms_metadata.registry.heading_text_9301c4'), { required: true, section: 'content' }),
     // Writes the block's own column. See TenantPageField.store.
@@ -535,7 +535,7 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
         title: text(platformText(locale, 'cms.language_name'), { required: true }),
         locale: {
           kind: 'enum', label: platformText(locale, 'cms.language'), translatable: false, required: true,
-          options: PLATFORM_LOCALES.map(({ locale }) => ({ value: locale, label: new Intl.DisplayNames('en', { type: 'language' }).of(locale)! })),
+          options: languageOptions(),
         },
         image: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.picture_of_the_site_in_this_language_ad3a3a'), translatable: false, section: 'image', slot: 'image' },
       },
@@ -734,6 +734,15 @@ export const tenantPageBlockRegistry = useMemoize((locale: string = 'en'): Recor
     markdown: { kind: 'markdown', label: platformText(locale, 'cms_metadata.registry.transcript_721164'), required: true, section: 'content' },
   }, { allowedPageTypes: [] }),
 }), { getKey: (locale: string = 'en') => locale })
+
+let languages: Array<{ value: string; label: string }> | undefined
+/** One Intl.DisplayNames names every language; constructing one per language is what made this table cost milliseconds at startup. */
+function languageOptions() {
+  if (languages) return languages
+  const names = new Intl.DisplayNames('en', { type: 'language' })
+  languages = PLATFORM_LOCALES.map(({ locale }) => ({ value: locale, label: names.of(locale)! }))
+  return languages
+}
 
 const BLOCK_TYPES = new Set(Object.keys(tenantPageBlockRegistry()))
 const EMBEDDED_MEDIA_FIELDS = new Set(['asset_id', 'asset_ids', 'image_url', 'public_url', 'thumbnail_url', 'media'])

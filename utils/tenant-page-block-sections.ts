@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { tenantPageBlockRegistry, type TenantPageBlock, type TenantPageBlockType, type TenantPageField } from '~/utils/tenant-page-blocks'
 
@@ -35,7 +35,7 @@ export interface TenantPageBlockSection {
   sources?: readonly string[]
 }
 
-const sectionPresentation = useMemoize((locale: string = 'en'): Record<string, { label: string; icon?: string }> => ({
+const sectionPresentation = memoize((locale: string = 'en'): Record<string, { label: string; icon?: string }> => ({
   content: { label: platformText(locale, 'cms_metadata.registry.content_47bd29') },
   copy: { label: platformText(locale, 'cms_metadata.registry.page_copy_section') },
   button: { label: platformText(locale, 'cms.button'), icon: 'i-lucide-mouse-pointer-click' },
@@ -61,7 +61,7 @@ const sectionPresentation = useMemoize((locale: string = 'en'): Record<string, {
 }), { getKey: (locale: string = 'en') => locale })
 
 /** How one record of a nested collection is named in its list and its heading. */
-export const tenantPageRecordNouns = useMemoize((locale: string = 'en') => ({
+export const tenantPageRecordNouns = memoize((locale: string = 'en') => ({
   items: { one: platformText(locale, 'cms.item'), add: platformText(locale, 'cms_metadata.registry.add_an_item_d94420') },
   buttons: { one: platformText(locale, 'cms.button'), add: platformText(locale, 'cms_metadata.registry.add_a_button_b1d61a') },
   steps: { one: platformText(locale, 'cms.step'), add: platformText(locale, 'cms_metadata.registry.add_a_step_e45a44') },
@@ -106,7 +106,7 @@ function blockSections(type: TenantPageBlockType, locale = 'en'): readonly Tenan
   return sections
 }
 
-const sectionsByBlockType = useMemoize((locale: string = 'en'): Record<TenantPageBlockType, readonly TenantPageBlockSection[]> => (Object.fromEntries(
+const sectionsByBlockType = memoize((locale: string = 'en'): Record<TenantPageBlockType, readonly TenantPageBlockSection[]> => (Object.fromEntries(
   (Object.keys(tenantPageBlockRegistry(locale)) as TenantPageBlockType[]).map(type => [type, blockSections(type, locale)]),
 ) as Record<TenantPageBlockType, readonly TenantPageBlockSection[]>), { getKey: (locale: string = 'en') => locale })
 
@@ -133,34 +133,34 @@ export interface TenantPageRecordSection {
   label: string
 }
 
-const gridItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+const gridItemSections = memoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
   { key: 'copy', label: platformText(locale, 'cms_metadata.registry.page_copy_section') },
   { key: 'image', label: platformText(locale, 'cms.image') },
   { key: 'link', label: platformText(locale, 'cms.link') },
 ]), { getKey: (locale: string = 'en') => locale })
 
-const featureItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+const featureItemSections = memoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
   { key: 'copy', label: platformText(locale, 'cms_metadata.registry.page_copy_section') },
   { key: 'icon', label: platformText(locale, 'cms.icon') },
   { key: 'image', label: platformText(locale, 'cms.image') },
   { key: 'link', label: platformText(locale, 'cms.link') },
 ]), { getKey: (locale: string = 'en') => locale })
 
-const showcaseItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+const showcaseItemSections = memoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
   { key: 'copy', label: platformText(locale, 'cms.statement') },
   { key: 'pictures', label: platformText(locale, 'cms_metadata.registry.pictures_1e6245') },
 ]), { getKey: (locale: string = 'en') => locale })
 
-const languageItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+const languageItemSections = memoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
   { key: 'copy', label: platformText(locale, 'cms.language') },
   { key: 'image', label: platformText(locale, 'cms_metadata.registry.picture_9a1c54') },
 ]), { getKey: (locale: string = 'en') => locale })
 
-const stepItemSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+const stepItemSections = memoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
   { key: 'copy', label: platformText(locale, 'cms.step') },
 ]), { getKey: (locale: string = 'en') => locale })
 
-const personSections = useMemoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
+const personSections = memoize((locale: string = 'en'): readonly TenantPageRecordSection[] => ([
   { key: 'name', label: platformText(locale, 'cms.name') },
   { key: 'role', label: platformText(locale, 'cms_metadata.registry.team_person_job_title') },
   { key: 'bio', label: platformText(locale, 'cms.bio') },

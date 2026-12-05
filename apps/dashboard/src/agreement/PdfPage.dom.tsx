@@ -23,6 +23,9 @@ export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }
     let rendering: RenderTask | undefined
     void (async () => {
       try {
+        // pdf.js is evaluated when a page is first drawn, not when the bundle loads: the Worker reads this bundle too and its startup budget cannot carry it.
+        const { getDocument } = await import('./pdfjs')
+        if (!live) return
         let data: Uint8Array
         if (base64 !== undefined) data = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
         else {
@@ -30,8 +33,8 @@ export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }
           if (!response.ok) throw new Error(`The document could not be opened (${response.status}).`)
           data = new Uint8Array(await response.arrayBuffer())
         }
-        // pdf.js is evaluated when a page is first drawn, not when the bundle loads: the Worker reads this bundle too and its startup budget cannot carry it.
-        loading = (await import('./pdfjs')).getDocument({ data })
+        if (!live) return
+        loading = getDocument({ data })
         const document = await loading.promise
         const current = await document.getPage(page)
         if (!live || !canvas.current) return

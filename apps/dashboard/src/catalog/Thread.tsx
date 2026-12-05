@@ -79,7 +79,7 @@ export function Avatar({ name, image, ink, size = 32 }: { name: string; image: s
 }
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
-export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
+export function Thread({ doc, host, ink, route, dialog }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; dialog(endpoint: string, host: DashboardHost): React.ReactNode }) {
   const data = doc.thread!
   const L: ThreadWords = useCallback((key, values) => threadLabel(data.labels, key, values), [data.labels])
   const [page, setPage] = useState<ConversationPage>(data.page)
@@ -104,6 +104,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [notice, setNotice] = useState('')
   const [reporting, setReporting] = useState<ConversationMessage | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  // A message action that names a document opens it over the thread; leaving it by save, cancel or back closes it.
+  const [opened, setOpened] = useState<{ endpoint: string; title: string } | null>(null)
   const attempt = useRef<{ key: string; body: string; photos: PickedPhoto[] } | null>(null)
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const nearEnd = useRef(true)
@@ -154,6 +156,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }, [host, data.api_path, L])
 
   useEffect(() => host.subscribeRefresh(() => void refresh()), [host, refresh])
+  const dialogHost = useMemo<DashboardHost>(() => ({
+    ...host,
+    titled: head => setOpened(current => current && current.title !== head.title ? { ...current, title: head.title } : current),
+    openRoute: async () => { setOpened(null); await refresh() },
+  }), [host, refresh])
   useEffect(() => host.subscribeConversation?.(data.conversation_id, () => void refresh()), [host, data.conversation_id, refresh])
 
   const before = older.length ? older[0]!.page.before : page.page.before
@@ -364,7 +371,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           // The message's ⋯ menu: the server's actions for it (a maintenance job from a guest's message) and, in a team thread, Report.
           const items = [
             ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
-              ? [{ label: option.label, run: () => void host.openRoute(option.action as Parameters<typeof host.openRoute>[0]) }] : []),
+              ? [{ label: option.label, run: () => {
+                const action = option.action as Parameters<typeof host.openRoute>[0] & { document?: { kind: string; endpoint: string } }
+                if (action.presentation === 'dialog' && action.document?.kind === 'catalog_screen') setOpened({ endpoint: action.document.endpoint, title: '' })
+                else void host.openRoute(action)
+              } }] : []),
             ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
           ]
           if (!items.length) return null
@@ -436,6 +447,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); { const at = new Date(sendAt ?? Date.now() + 3_600_000); setScheduling(new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ')) } }) : null}
       </View> : null}
     </View>
+    {opened ? <View role="dialog" aria-label={opened.title} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ink.background }}>
+      {dialog(opened.endpoint, dialogHost)}</View> : null}
     {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} /> : null}
     {checklist ? <ChecklistSheet checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} close={() => setViewer(null)} /> : null}

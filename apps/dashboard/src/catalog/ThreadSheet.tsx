@@ -1,0 +1,200 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import type { ThreadScreen } from '../../../../shared/catalog-screen'
+import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
+import type { DashboardHost } from '../host'
+import { message, type CatalogInk } from './ink'
+import type { ThreadWords } from './Thread'
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const order = ['Host', 'Co-host', 'Booker', 'Guest', 'Team']
+type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
+type Group = { action: 'rename'; name: string | null } | { action: 'add'; member_user_ids: string[] } | { action: 'remove'; user_id: string } | { action: 'leave' }
+
+/** "In this conversation": who is in it, what the reader can do to it, support and its photos. Each change is the messages or team API's own request, read back from the thread. */
+export function ThreadSheet({ data, page, host, ink, L, close, changed, left, reservationTo }: { data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+  close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
+  const conversation = page.conversation
+  const [details, setDetails] = useState<ConversationDetails | null>(null)
+  const [error, setError] = useState('')
+  const [name, setName] = useState(conversation.name ?? '')
+  const [manage, setManage] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const [picking, setPicking] = useState<Array<{ id: string; name: string; email: string }> | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [inviting, setInviting] = useState(false)
+  const [email, setEmail] = useState('')
+  const [url, setUrl] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [reporting, setReporting] = useState<{ block: boolean } | null>(null)
+  const [reason, setReason] = useState('')
+  const [allPhotos, setAllPhotos] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const keys = useRef(new Map<string, string>())
+  const key = (identity: string) => { const known = keys.current.get(identity) ?? globalThis.crypto.randomUUID(); keys.current.set(identity, known); return known }
+  const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
+  const party = data.party
+
+  useEffect(() => {
+    let current = true
+    host.request(`${data.api_path}/details`).then(answer => {
+      if (!current) return
+      if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Error(L('cms.conversation_details_request_failed'))
+      setDetails(answer as unknown as ConversationDetails)
+    }).catch(cause => { if (current) setError(message(cause) || L('cms.conversation_details_request_failed')) })
+    return () => { current = false }
+  }, [host, data.api_path])
+
+  const run = async (work: () => Promise<void>, fallback: string) => {
+    if (busy) return
+    setBusy(true); setError('')
+    try { await work() } catch (cause) { setError(message(cause) || fallback) } finally { setBusy(false) }
+  }
+  const operate = (operation: Group) => run(async () => {
+    const identity = JSON.stringify(operation)
+    const result = await host.request(`/api/dashboard/team/threads/${encodeURIComponent(data.conversation_id)}/operations`, 'POST', { ...operation, idempotency_key: key(identity) })
+    if (!isRecord(result) || result.conversation_id !== data.conversation_id || result.status !== (operation.action === 'leave' ? 'left' : 'updated')) throw new Error(L('cms.the_conversation_change_could_not_be_verified'))
+    keys.current.delete(identity)
+    if (operation.action === 'leave') { left(); return }
+    setSelected([]); setRemoving(null)
+    await changed()
+  }, L('cms.the_conversation_could_not_be_updated'))
+
+  const participants = conversation.booking_id ? [...conversation.participants].sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title)) : conversation.participants
+  const target = (person: ConversationParticipant) => person.invitation_id ?? person.id
+  const canManageGuests = Boolean(page.capabilities.can_invite_guest || conversation.participants.some(person => person.can_remove))
+  const removeParticipant = () => {
+    const id = removing
+    if (!id) return Promise.resolve()
+    if (page.capabilities.can_manage_participants) return operate({ action: 'remove', user_id: id })
+    return run(async () => {
+      const result = await host.request(`${data.api_path}/participants/${encodeURIComponent(id)}`, 'DELETE')
+      if (!isRecord(result) || result.removed !== true) throw new Error(L('cms.the_guest_could_not_be_removed'))
+      setRemoving(null)
+      await changed()
+    }, L('cms.the_guest_could_not_be_removed'))
+  }
+  const move = (transition: Move, why?: string) => run(async () => {
+    if (transition === 'archive' || transition === 'unarchive') {
+      const archived = transition === 'archive'
+      const result = await host.request(`${data.api_path}/archive`, 'POST', { archived })
+      if (!isRecord(result) || result.archived !== archived) throw new Error(L('cms.the_conversation_could_not_be_moved'))
+    } else {
+      const result = await host.request(`${guestPath}/operations/${transition}`, 'POST', why === undefined ? { idempotency_key: key(`${transition}:`) } : { idempotency_key: key(`${transition}:${why}`), reason: why })
+      if (!isRecord(result)) throw new Error(L('cms.the_conversation_could_not_be_moved'))
+    }
+    if (transition === 'archive' || transition === 'block') { left(); return }
+    close()
+    await changed()
+  }, transition === 'report' || transition === 'block' ? L('cms.the_report_could_not_be_sent') : L('cms.the_conversation_could_not_be_moved'))
+  const markUnread = () => run(async () => {
+    const result = await host.request(`${data.api_path}/unread`, 'POST')
+    if (!isRecord(result) || result.read !== false) throw new Error(L('cms.the_conversation_could_not_be_marked_as_unread'))
+    left()
+  }, L('cms.the_conversation_could_not_be_marked_as_unread'))
+  const loadMembers = () => run(async () => {
+    const result = await host.request('/api/dashboard/team/members')
+    if (!isRecord(result) || !Array.isArray(result.members)) throw new Error(L('cms.workspace_members_could_not_be_loaded'))
+    setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
+  }, L('cms.workspace_members_could_not_be_loaded'))
+  const invite = () => run(async () => {
+    setUrl(''); setCopied(false)
+    const result = await host.request(`${data.api_path}/invite`, 'POST', { email: email.trim() })
+    if (!isRecord(result) || typeof result.url !== 'string') throw new Error(L('cms.the_invitation_link_could_not_be_created'))
+    setUrl(result.url)
+  }, L('cms.the_invitation_link_could_not_be_created'))
+  const copy = () => run(async () => {
+    if (!host.clipboard) throw new Error(L('cms.the_invitation_link_could_not_be_copied'))
+    await host.clipboard.write(url)
+    setCopied(true)
+  }, L('cms.the_invitation_link_could_not_be_copied'))
+
+  const text = { color: ink.text } as const
+  const row = (label: string, onPress: () => void, danger = false) => <Pressable key={label} accessibilityRole="button" disabled={busy} onPress={onPress} style={{ paddingVertical: 14, opacity: busy ? 0.5 : 1 }}>
+    <Text style={{ color: danger ? ink.accent : ink.text, fontSize: 16 }}>{label}</Text></Pressable>
+  const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
+    style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: primary ? ink.text : ink.card, opacity: busy || disabled ? 0.5 : 1 }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
+  const heading = (label: string) => <Text accessibilityRole="header" style={{ ...text, fontSize: 18, fontWeight: '600', marginTop: 24 }}>{label}</Text>
+  const partyLabel = (key: 'cms.content_1_manage_value_1') => L(key, { value_1: party })
+  const can = details?.actions
+  const photos = details ? allPhotos ? details.photos : details.photos.slice(0, 3) : []
+  const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
+
+  return <View testID="conversation-sheet" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ink.background }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ ...text, flex: 1, fontSize: 18, fontWeight: '600' }}>{L('cms.in_this_conversation')}</Text>
+      {button(L('cms.done'), close)}
+    </View>
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled">
+      {reservationTo ? row(L('cms.show_reservation'), () => { close(); void host.openRoute({ to: reservationTo, presentation: 'page' }) }) : null}
+      {page.capabilities.can_manage_participants ? <View style={{ gap: 8, marginBottom: 12 }}>
+        <Text style={text}>{L('cms.conversation_name')}</Text>
+        <TextInput accessibilityLabel={L('cms.conversation_name')} maxLength={100} value={name} onChangeText={setName} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+        {button(L('cms.save_name'), () => void operate({ action: 'rename', name: name.trim() || null }), false, (name.trim() || null) === conversation.name)}
+      </View> : null}
+      {participants.map((person, index) => <View key={target(person) ?? index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, flexWrap: 'wrap' }}>
+        {person.image ? <Image accessibilityLabel={person.name} source={{ uri: person.image }} style={{ width: 48, height: 48, borderRadius: 24 }} />
+          : <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: ink.card, alignItems: 'center', justifyContent: 'center' }}><Text style={text}>{[...person.name.trim()][0]?.toUpperCase() ?? '?'}</Text></View>}
+        <View style={{ flex: 1 }}><Text style={{ ...text, fontSize: 16 }}>{person.id === data.viewer_user_id ? L('cms.you_08b041') : person.name}</Text><Text style={{ color: ink.secondary }}>{person.title}</Text></View>
+        {((manage && person.can_remove) || (page.capabilities.can_manage_participants && person.id !== data.viewer_user_id)) && target(person) && removing !== target(person)
+          ? button(L('cms.remove'), () => setRemoving(target(person))) : null}
+        {removing !== null && removing === target(person) ? <View style={{ width: '100%', gap: 8 }}>
+          <Text style={{ color: ink.secondary }}>{L('cms.remove_value_1_from_this_conversation', { value_1: person.name })}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.remove'), () => void removeParticipant(), true)}{button(L('cms.cancel'), () => setRemoving(null))}</View>
+        </View> : null}
+      </View>)}
+      {conversation.kind === 'support' ? <Text style={{ ...text, paddingVertical: 12 }}>{L('cms.airbnb_support')}</Text> : null}
+      {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), () => { setManage(!manage); setRemoving(null) }) : null}
+      {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
+        {picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
+          {picking.map(person => <Pressable key={person.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected.includes(person.id) }} disabled={busy}
+            onPress={() => setSelected(selected.includes(person.id) ? selected.filter(id => id !== person.id) : [...selected, person.id])} style={{ paddingVertical: 8 }}>
+            <Text style={text}>{`${selected.includes(person.id) ? '☑' : '☐'} ${person.name}`}</Text><Text style={{ color: ink.secondary }}>{person.email}</Text></Pressable>)}
+          {!picking.length ? <Text style={{ color: ink.secondary }}>{L('cms.everyone_in_this_workspace_is_already_in_the_conversation')}</Text> : null}
+          {picking.length ? button(L('cms.add'), () => void operate({ action: 'add', member_user_ids: selected }), true, !selected.length || selected.length + conversation.participants.length > 50) : null}
+        </>}
+      </View> : null}
+      {page.capabilities.can_leave ? <View style={{ marginTop: 16, gap: 8 }}>
+        {!leaving ? row(L('cms.leave_conversation'), () => setLeaving(true), true) : <>
+          <Text style={{ color: ink.secondary }}>{L('cms.leave_this_conversation_the_remaining_participants_will_keep_its_messages')}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.leave_conversation'), () => void operate({ action: 'leave' }), true)}{button(L('cms.cancel'), () => setLeaving(false))}</View></>}
+      </View> : null}
+      {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent, marginTop: 12 }}>{error}</Text>}
+      {!details && !error ? <ActivityIndicator accessibilityLabel={L('cms.loading')} style={{ marginTop: 16 }} /> : null}
+      {details ? <>
+        {manage && page.capabilities.can_invite_guest ? <View style={{ gap: 8, marginTop: 8 }}>
+          {button(party === 'clients' ? L('cms.invite_a_client') : L('cms.invite_a_guest'), () => setInviting(!inviting))}
+          {inviting ? <>
+            <Text style={text}>{L('cms.email_address')}</Text>
+            <TextInput accessibilityLabel={L('cms.email_address')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+            {button(L('cms.create_invitation_link'), () => void invite(), true, !email.trim())}
+            {url ? <><Text style={text}>{L('cms.invitation_link')}</Text><Text selectable style={{ color: ink.secondary }}>{url}</Text>{button(copied ? L('cms.copied') : L('cms.copy_link'), () => void copy())}</> : null}
+          </> : null}
+        </View> : null}
+        {heading(L('cms.conversation_actions'))}
+        {row(L('cms.mark_as_unread'), () => void markUnread())}
+        {can?.archive ? row(L('cms.archive'), () => void move('archive')) : null}
+        {can?.unarchive ? row(L('cms.move_to_messages'), () => void move('unarchive')) : null}
+        {heading(L('cms.support'))}
+        {row(L('cms.content_1_visit_the_help_center'), () => open('/help'))}
+        {can?.report ? row(L('cms.report'), () => { setReason(''); setReporting({ block: false }) }) : null}
+        {can?.block ? row(L('cms.block_this_guest'), () => { setReason(''); setReporting({ block: true }) }, true) : null}
+        {can?.unblock ? row(L('cms.unblock'), () => void move('unblock')) : null}
+        {details.photos.length ? <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>{heading(L('cms.gallery'))}
+            {details.photos.length > 3 ? <Text accessibilityRole="button" style={{ ...text, fontWeight: '500' }} onPress={() => setAllPhotos(!allPhotos)}>{allPhotos ? L('cms.show_less') : L('cms.show_all')}</Text> : null}</View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={L('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })} onPress={() => open(photo.url)}>
+            <Image source={{ uri: photo.thumbnail_url }} style={{ width: 104, height: 104, borderRadius: 12, backgroundColor: ink.card }} /></Pressable>)}</View>
+        </> : null}
+      </> : null}
+    </ScrollView>
+    {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
+      <Text style={{ ...text, fontSize: 18, fontWeight: '600' }}>{reporting.block ? L('cms.block_this_guest') : L('cms.report_this_conversation')}</Text>
+      <Text style={{ color: ink.secondary }}>{L('cms.value_1_blawby_reviews_every_report_within_24_hours', { value_1: reporting.block ? L('cms.their_conversation_moves_to_blocked_value_1_and_new_messages_from_them', { value_1: data.party_label }) : L('cms.tell_blawby_what_this_value_1_sent', { value_1: data.party_label }) })}</Text>
+      <Text style={text}>{L('cms.what_is_wrong')}</Text>
+      <TextInput accessibilityLabel={L('cms.what_is_wrong')} multiline maxLength={1000} value={reason} onChangeText={setReason} style={{ minHeight: 72, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>{button(reporting.block ? 'Block and report' : 'Report', () => void move(reporting.block ? 'block' : 'report', reason.trim()), true, !reason.trim())}{button(L('cms.cancel'), () => setReporting(null))}</View>
+    </View> : null}
+  </View>
+}

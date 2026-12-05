@@ -1,0 +1,105 @@
+import React, { useState } from 'react'
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
+import type { DashboardHost, PickedPhoto } from '../host'
+import { message, type CatalogInk } from './ink'
+import type { ThreadWords } from './Thread'
+
+/** A submitted turnover checklist: progress, what is short first, each photo beside how it should look. */
+export function ChecklistCard({ checklist, sentAt, ink, L, view }: { checklist: ChecklistSubmissionView; sentAt: string; ink: CatalogInk; L: ThreadWords; view(photo: ChecklistPhoto): void }) {
+  const done = checklist.items.filter(item => !item.flagged).length
+  const taken = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sentAt))
+  const result = (item: ChecklistSubmissionView['items'][number]) => item.type === 'confirm'
+    ? (item.confirmed ? L('cms.done') : L('cms.not_done'))
+    : `${item.counted} / ${item.required}${item.shortage ? ` · ${L('cms.short_by_value_1', { value_1: item.shortage })}` : ''}`
+  return <View testID="turnover-checklist-card" style={{ width: '100%', maxWidth: 448, padding: 16, borderRadius: 24, backgroundColor: ink.card, gap: 8 }}>
+    <Text style={{ color: ink.secondary }}>{checklist.arrival_label}</Text>
+    <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{checklist.summary}</Text>
+    <Text style={{ color: ink.secondary }}>{`${done} / ${checklist.items.length}`}</Text>
+    {checklist.items.map(item => <View key={item.id} style={{ gap: 6, paddingVertical: 8 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+        <Text style={{ color: ink.text, fontWeight: '500', flex: 1 }}>{item.title}</Text>
+        <Text style={{ color: item.flagged ? ink.accent : ink.secondary }}>{result(item)}</Text>
+      </View>
+      {item.photo || item.reference_photo ? <View style={{ flexDirection: 'row', gap: 8 }}>
+        {item.photo ? <View style={{ flex: 1 }}>
+          <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.photo!)}><Image source={{ uri: item.photo.thumbnail_url }} style={{ width: '100%', aspectRatio: 1, borderRadius: 12 }} /></Pressable>
+          <Text style={{ color: ink.secondary, fontSize: 12 }}>{taken}</Text></View> : null}
+        {item.reference_photo ? <View style={{ flex: 1 }}>
+          <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.reference_photo!)}><Image source={{ uri: item.reference_photo.thumbnail_url }} style={{ width: '100%', aspectRatio: 1, borderRadius: 12 }} /></Pressable></View> : null}
+      </View> : null}
+    </View>)}
+    {checklist.note ? <Text style={{ color: ink.text }}>{checklist.note}</Text> : null}
+  </View>
+}
+
+/** Done on a turnover with a checklist: each item with its reference photo, a yes/no or a number, and a photo where required. The server checks every answer and photo and names what is missing. */
+export function ChecklistSheet({ checklist, path, host, ink, L, view, close, done }: { checklist: TaskChecklist; path: string; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+  view(photo: ChecklistPhoto): void; close(): void; done(): void }) {
+  const [answers, setAnswers] = useState<Record<string, { confirmed?: boolean; counted?: number }>>({})
+  const [photos, setPhotos] = useState<Record<string, PickedPhoto>>({})
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const shortage = (item: TaskChecklist['items'][number]) => { const counted = answers[item.id]?.counted; return counted === undefined || item.required === null ? 0 : Math.max(0, item.required - counted) }
+  const attempt = async (work: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true); setError('')
+    try { await work() } catch (cause) { setError(message(cause)) } finally { setBusy(false) }
+  }
+  const pick = (id: string) => attempt(async () => {
+    if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
+    const chosen = await host.photos.pick(10 * 1024 * 1024)
+    if (chosen) setPhotos(current => ({ ...current, [id]: chosen }))
+  })
+  const submit = () => attempt(async () => {
+    if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
+    const answered = checklist.items.flatMap(item => { const answer = answers[item.id]; return answer && (answer.confirmed !== undefined || answer.counted !== undefined) ? [{ id: item.id, ...answer }] : [] })
+    const fields: Record<string, string> = { checklist: JSON.stringify(answered) }
+    if (note.trim()) fields.note = note.trim()
+    const files = Object.entries(photos).map(([id, photo]): [string, PickedPhoto] => [`photo:${id}`, photo])
+    await host.photos.post(path, fields, files)
+    done()
+  })
+  const closeWithout = () => attempt(async () => {
+    await host.request(path, 'POST', note.trim() ? { note: note.trim() } : {})
+    done()
+  })
+  const choice = (label: string, selected: boolean, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: selected ? ink.text : 'transparent' }}>
+    <Text style={{ color: selected ? ink.background : ink.text }}>{label}</Text></Pressable>
+  return <View testID="turnover-checklist-sheet" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ink.background }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ color: ink.text, flex: 1, fontSize: 18, fontWeight: '600' }}>{checklist.arrival_label}</Text>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={close} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}><Text style={{ color: ink.text }}>{L('cms.cancel')}</Text></Pressable>
+    </View>
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
+      {checklist.items.map(item => <View key={item.id} style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          {item.reference_photo ? <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.reference_photo!)}>
+            <Image source={{ uri: item.reference_photo.thumbnail_url }} style={{ width: 64, height: 64, borderRadius: 8 }} /></Pressable> : null}
+          <View style={{ flex: 1 }}><Text style={{ color: ink.text, fontSize: 16, fontWeight: '500' }}>{item.title}</Text>{item.instructions ? <Text style={{ color: ink.secondary }}>{item.instructions}</Text> : null}</View>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          {item.type === 'confirm' ? <>
+            {choice(L('cms.done'), answers[item.id]?.confirmed === true, () => setAnswers({ ...answers, [item.id]: { confirmed: true } }))}
+            {choice(L('cms.not_done'), answers[item.id]?.confirmed === false, () => setAnswers({ ...answers, [item.id]: { confirmed: false } }))}
+          </> : <>
+            <TextInput accessibilityLabel={item.title} keyboardType="number-pad" value={answers[item.id]?.counted === undefined ? '' : String(answers[item.id]!.counted)}
+              onChangeText={value => setAnswers({ ...answers, [item.id]: /^\d+$/.test(value) ? { counted: Number(value) } : {} })} style={{ width: 96, padding: 10, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+            <Text style={{ color: ink.secondary }}>{`/ ${item.required ?? 0}`}</Text>
+            {shortage(item) > 0 ? <Text style={{ color: ink.accent, fontWeight: '500' }}>{L('cms.short_by_value_1', { value_1: shortage(item) })}</Text> : null}
+          </>}
+          <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {photos[item.id] ? <Image source={{ uri: photos[item.id]!.preview }} style={{ width: 48, height: 48, borderRadius: 8 }} /> : null}
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void pick(item.id)} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: item.photo_required && !photos[item.id] ? ink.accent : ink.border }}>
+              <Text style={{ color: ink.text }}>{L('cms.photo')}</Text></Pressable>
+          </View>
+        </View>
+      </View>)}
+      <TextInput multiline value={note} onChangeText={setNote} accessibilityLabel={L('cms.note')} placeholder={L('cms.note')} placeholderTextColor={ink.secondary} style={{ minHeight: 64, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
+      {checklist.close_without ? <Text testID="turnover-checklist-close-without" accessibilityRole="button" style={{ color: ink.accent, textDecorationLine: 'underline' }} onPress={() => void closeWithout()}>{L('cms.close_without_the_checklist')}</Text> : null}
+      {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{error}</Text>}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={{ padding: 14, borderRadius: 8, backgroundColor: ink.text, alignItems: 'center', opacity: busy ? 0.5 : 1 }}><Text style={{ color: ink.background }}>{L('cms.done')}</Text></Pressable>
+    </ScrollView>
+  </View>
+}

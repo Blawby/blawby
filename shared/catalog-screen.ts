@@ -5,6 +5,7 @@ import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
 import { PRODUCT_KINDS } from './product-kinds'
+import type { ConversationPage } from './messages-contract'
 
 export const activationTermsSchema = z.object({
   plan: z.string(), currency: z.string(), amount_minor: z.number().int().nonnegative(), unit_amount_minor: z.number().int().nonnegative(),
@@ -258,8 +259,21 @@ const businessCalendarSchema = z.object({
 })
 export type BusinessCalendarScreen = z.infer<typeof businessCalendarSchema>
 
+/**
+ * A conversation: its first page as the messages route answers it, the wording the thread shows, and where it reads again.
+ * The renderer owns the transcript, the composer and the sheet; a refresh reads `api_path` again.
+ */
+const threadSchema = z.object({
+  conversation_id: z.string(), api_path: z.string().startsWith('/api/messages/'), personal: z.boolean(), org_slug: z.string().nullable(), viewer_user_id: z.string(),
+  /** What the business calls the people it serves: invitations and reports name them. */
+  party: z.enum(['clients', 'guests']), party_label: z.string(), locale: z.string(),
+  labels: z.record(z.string(), z.string()),
+  page: z.custom<ConversationPage>(value => typeof value === 'object' && value !== null && 'conversation' in value && 'entries' in value),
+})
+export type ThreadScreen = z.infer<typeof threadSchema>
+
 const catalogScreenSchema = z.object({
-  date_grid: dateGridSchema.optional(), business_calendar: businessCalendarSchema.optional(),
+  date_grid: dateGridSchema.optional(), business_calendar: businessCalendarSchema.optional(), thread: threadSchema.optional(),
   title: z.string(), availability_context: z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
     scheduling: memberSchedulingSettingsSchema.nullable(),

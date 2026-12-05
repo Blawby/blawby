@@ -60,7 +60,9 @@ export interface DashboardHost {
   /** Saves a file on this device: its text, or what the endpoint at `path` answers with. */
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
-  upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf'): Promise<unknown | undefined>
+  upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
+  /** Photos chosen on this device one at a time, made small enough to send, then posted together with other form parts (a checklist's answers beside its photos). */
+  photos?: { pick(maxBytes: number): Promise<PickedPhoto | undefined>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
   pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
@@ -68,9 +70,13 @@ export interface DashboardHost {
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
   subscribeRefresh(listener: () => void): () => void
+  /** A message in this conversation was written or changed, or the live connection came back: read it again. A host without a live connection leaves this out and reads on return. */
+  subscribeConversation?(conversationId: string, listener: () => void): () => void
   subscribeDevice(listener: () => void): () => void
 }
 export interface PickedPdf { name: string; bytes: Uint8Array }
+/** `preview` is a URL the device can draw; `file` is the device's own handle, handed back to `post`. */
+export interface PickedPhoto { name: string; preview: string; file: unknown }
 export interface DashboardProps {
   screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign'
   documentPath: string

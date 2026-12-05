@@ -10,6 +10,7 @@ import { admin, anonymous, bearer, genericOAuth, getOrgAdapter, hasPermission, j
 import { stripe as betterAuthStripe, type Subscription } from '@better-auth/stripe'
 import { oauthProvider } from '@better-auth/oauth-provider'
 import { cimd } from '@better-auth/cimd'
+import { expo } from '@better-auth/expo'
 import { fetchCimdMetadataResource } from '~/server/utils/cimd-metadata-fetch'
 import type { GenericEndpointContext } from '@better-auth/core'
 import { defineRequestState, getCurrentAuthEndpointContext, hasRequestState, runWithAdapter } from '@better-auth/core/context'
@@ -298,12 +299,11 @@ function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Requ
   for (const origin of [authOrigin, platformOrigin, freeOrganizationOrigin, wildcardOrigin(freeOrganizationOrigin)]) {
     if (origin) origins.add(origin)
   }
-  // Better Auth matches custom schemes by scheme and authority. Bind the
-  // trust to billing and integration returns for both generations of app.
-  for (const scheme of NATIVE_RETURN_SCHEMES) {
-    origins.add(`${scheme}//billing`)
-    origins.add(`${scheme}//connections`)
-  }
+  // The Expo app signs in from its own scheme (expo-origin) and receives
+  // every return there. The Swift app keeps its billing and integration returns.
+  origins.add('blawby://')
+  origins.add('krabiclaw://billing')
+  origins.add('krabiclaw://connections')
   // Sign in with Apple returns to the website by posting a form from Apple.
   origins.add('https://appleid.apple.com')
   if (import.meta.dev || env.E2E_ALLOW_DEV_ROUTES === 'true') {
@@ -845,6 +845,7 @@ function buildAuth(env: CloudflareEnv) {
       },
     },
     plugins: [
+      expo(),
       bearer(),
       oneTimeToken({
         disableClientRequest: true, disableSetSessionCookie: false, storeToken: 'hashed', expiresIn: 1,

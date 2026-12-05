@@ -153,7 +153,10 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
     // A refresh of the record being edited keeps the reader's unsaved words.
     const sameRecord = next?.kind === 'save_catalog_fields' && old?.kind === 'save_catalog_fields' && Boolean(next.record_id) && next.record_id === old.record_id && next.path === old.path
     const sameSettings = next?.kind === 'save_organization_settings' && old?.kind === 'save_organization_settings' && next.path === old.path && next.return_to === old.return_to
-    if (before !== doc && (sameRecord || sameSettings)
+    // A refresh that reads the same values as the document being edited has nothing to say about the reader's words.
+    const unchanged = doc.fields.length === before.fields.length && doc.fields.every((field, index) => field.key === before.fields[index]!.key && field.value === before.fields[index]!.value
+      && JSON.stringify(field.values) === JSON.stringify(before.fields[index]!.values))
+    if (before !== doc && (sameRecord || sameSettings || unchanged)
       && doc.fields.map(field => field.key).join(':') === before.fields.map(field => field.key).join(':') && dirtyRef.current && !busy) return
     setBaseline(doc)
     setDraft(initial(doc))

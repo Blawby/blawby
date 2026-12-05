@@ -152,11 +152,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(legalCards.getByTestId('editor-card-page')).not.toHaveAttribute('href')
     const description = `${product.description} Bring your questions about this legal consultation.`
     const descriptionLeaf = memberPage.locator('#dashboard-panel-product-description')
-    // The renderer mounts after Nuxt: text typed before it does is dropped, so type until the form holds it.
-    await expect(async () => {
-      await descriptionLeaf.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
-      await expect(descriptionLeaf.getByRole('button', { name: 'Save', exact: true })).toBeEnabled({ timeout: 1_000 })
-    }).toPass()
+    await descriptionLeaf.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)
     const savedDescription = memberPage.waitForResponse(response => new URL(response.url()).pathname === `${EDITOR}/products/${product!.id}` && response.request().method() === 'PATCH')
     await descriptionLeaf.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await savedDescription).status()).toBe(200)

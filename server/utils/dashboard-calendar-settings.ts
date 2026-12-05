@@ -121,7 +121,7 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
             authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: slug })}`,
             ...(canManageBilling ? { billing_to: offerDestination(offer('calendar_sync', locale), `/dashboard/${encodeURIComponent(slug)}`) } : {}),
             labels: { retry: 'Retry', connect: 'Connect Google Calendar', disconnect: 'Disconnect Google Calendar',
-              disconnect_confirmation: 'Disconnect Google Calendar from this workspace?', cancel: text('cancel'), billing: offerActionLabel(offer('calendar_sync', locale), locale),
+              disconnect_confirmation: 'Disconnect Google Calendar from this workspace?', cancel: text('cancel'), failure: text('google_calendar_could_not_be_updated'), billing: offerActionLabel(offer('calendar_sync', locale), locale),
               ...(!entitled && !canManageBilling && (!account.calendar || account.calendar.status === 'disabled') ? { locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) } : {}),
               checking: 'Check for conflicts', bookings: 'Add bookings to', disconnecting: 'Disconnecting…',
               coverage: account.coverage ? `${account.coverage.checking} of ${account.coverage.members} team members checking their calendar` : 'Team members checking their calendar',

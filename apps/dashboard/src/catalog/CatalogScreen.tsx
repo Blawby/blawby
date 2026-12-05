@@ -8,6 +8,10 @@ import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
 import { CatalogForm } from './CatalogForm'
 import { Cards, FooterLinks, Gallery, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
 import { EditableList, TargetPicker, writeListEdit } from './Lists'
+import { HostawayMigration } from './HostawayMigration'
+import { AirbnbSync } from './AirbnbSync'
+import { PlaceSearch } from './PlaceSearch'
+import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
 import { EmptyState, Filters, Toolbar } from './Chrome'
 import { DateGrid } from './DateGrid'
@@ -34,6 +38,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY)
   const [targets, setTargets] = useState<CatalogListEdit>()
   const [activation, setActivation] = useState<{ action: Extract<CatalogScreenAction, { kind: 'review_home_activation' }>; review: ActivationReview }>()
+  const [setup, setSetup] = useState<Extract<CatalogScreenAction, { kind: 'channex_setup' }>>()
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
   const doc = useMemo(() => raw && calendarMain(raw), [raw])
@@ -85,7 +90,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   }, [refreshSeconds, reload])
   const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
-  const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
+  const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
     const result = await host.request(action.path, 'DELETE')
@@ -134,6 +139,17 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         if (!announce(response, () => void act(leave))) await leave()
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
+      else if (action.kind === 'channex_setup') {
+        // Channex prepares a home's property before its page opens; ask again until it is ready.
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const started = await host.request(action.start_path, 'POST', { product_id: action.product_id })
+          if (isRecord(started) && typeof started.url === 'string' && started.url.startsWith('https://')) { await host.openRoute({ to: started.url, presentation: 'external' }); setSetup(action); return }
+          if (!isRecord(started) || started.preparing !== true) throw new Error(action.preparing)
+          await new Promise(resolve => setTimeout(resolve, 2000))
+        }
+        throw new Error(action.preparing)
+      } else if (action.kind === 'connect_integration') await account().connectIntegration(action.provider, action.scopes, action.params, action.return_path)
+      else if (action.kind === 'impersonate_user') await account().impersonate(action.user_id, action.organization_id)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
       else if (action.kind === 'request_password_reset') await account().navigate(action.to)
       else if (action.kind === 'reauthenticate') await account().reauthenticate(action.return_path)
@@ -173,9 +189,20 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <LinkCards doc={doc} host={host} ink={ink} />
       <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
       {doc.schedule_control && doc.availability_context && <Schedule doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()} />}
+      <HostawayMigration doc={doc} host={host} ink={ink} saved={saved} />
+      <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
+      <PlaceSearch doc={doc} host={host} ink={ink} saved={saved} />
+      <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
         done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
+      {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
+          const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })
+          if (!isRecord(done) || done.success !== true) throw new Error(setup.preparing)
+          setSetup(undefined)
+          await saved()
+        })} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}><Text style={{ color: ink.background }}>{setup.done_label}</Text></Pressable></View>}
       {invitation && <InvitationPanel action={invitation} host={host} ink={ink} cancel={() => setInvitation(undefined)} />}
       {doc.more_label && shown < paged.length ? <Pressable accessibilityRole="button" onPress={() => setShown(shown + (doc.page_size ?? 0))} style={{ padding: 14, borderRadius: 8, backgroundColor: ink.card, alignItems: 'center' }}>
         <Text style={{ color: ink.text }}>{doc.more_label}</Text></Pressable> : null}

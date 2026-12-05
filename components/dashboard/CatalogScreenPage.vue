@@ -5,7 +5,7 @@
       <UButton :icon="screen.header_action.icon" color="neutral" variant="soft" square :aria-label="screen.header_action.label" :to="screen.header_action.to" />
     </template>
     <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
-    <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
+    <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
     <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
     <CatalogPreviewDialog v-if="preview && endpoint" :endpoint="endpoint" />
     <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
@@ -13,7 +13,7 @@
       :load-values="screen.localization.resource_type === 'product' ? productLocalization.load : undefined" :save-values="screen.localization.resource_type === 'product' ? productLocalization.save : undefined" />
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
-    <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
+    <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
     <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
     <DashboardCoverPhotoField v-if="screen?.media_edit" :organization-id="screen.media_edit.organization_id" :model-value="screen.media_edit.asset_id" :preview-url="screen.media_edit.preview_url"
       :preview-alt="screen.media_edit.preview_alt" :title="screen.media_edit.title" :empty-label="screen.media_edit.upload_label" :change-label="screen.media_edit.upload_label"
@@ -36,7 +36,7 @@ import { getErrorMessage } from '~/utils/errors'
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
  * The cover-photo and translation editors a document names are Vue editors, not catalog controls, so they sit under the screen.
  */
-const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean }>()
+const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
 const level = useRouteLevel()

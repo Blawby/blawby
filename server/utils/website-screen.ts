@@ -73,7 +73,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
   if (screen === 'index') {
     const display = websiteSettingsDisplay(settings, locale)
     const published = settings.status === 'active'
-    const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; tasks: Array<{ id: string; headline: string; reason: string; to: string }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
+    const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
       content_editors: Array<{ id: string; label: string; summary: string; to: string }> }
     const content = (id: string) => site.content_editors.find(editor => editor.id === id)
     const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
@@ -81,7 +81,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
     const toggleTo = published ? 'inactive' : 'active'
     return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: content('pages')?.to,
       header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
-      groups: [{ id: 'status', label: '' }, ...site.tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: site.tasks.length, value_2: t(site.tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
+      groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
       cards: [
         ...card('website-pages-featured-card', content('pages'), { photos }),
         ...card('website-blog-featured-card', content('blog'), { photos: site.articles.map(article => article.cover?.thumbnail_url || article.cover?.public_url).filter((url): url is string => Boolean(url)).slice(0, 3) }),
@@ -93,7 +93,6 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
           summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
           ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
             confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
-        ...site.tasks.map(task => ({ id: `task-${task.id}`, label: task.headline, summary: task.reason, to: task.to, group: 'tasks' })),
         ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
           ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
         { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },

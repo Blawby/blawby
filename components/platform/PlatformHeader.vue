@@ -49,7 +49,7 @@
       </nav>
 
       <PlatformCommandSearchTrigger
-        v-if="section !== 'platform'"
+        v-if="section !== 'platform' && !documentOnly"
         :surface="searchSurface"
         :label="searchLabel"
         :aria-label="searchLabel"
@@ -59,7 +59,7 @@
       <!-- Account actions + the one shared hamburger -->
       <div class="flex shrink-0 items-center gap-2.5">
         <PlatformCommandSearchTrigger
-          v-if="section !== 'platform'"
+          v-if="section !== 'platform' && !documentOnly"
           :surface="searchSurface"
           :aria-label="searchLabel"
           compact
@@ -71,8 +71,9 @@
           type="button"
           class="grid size-11 shrink-0 place-items-center rounded-lg border border-default text-default transition-colors hover:bg-muted"
           :class="section === 'platform' ? 'nav:hidden' : ''"
-          :aria-label="mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
-          :aria-expanded="mobileOpen"
+          :aria-label="documentOnly ? $t('cms.site') : mobileOpen ? $t('cms.close_menu') : $t('cms.open_menu')"
+          :aria-expanded="documentOnly ? undefined : mobileOpen"
+          :popovertarget="documentOnly ? 'platform-mobile-nav' : undefined"
           aria-controls="platform-mobile-nav"
           @click="mobileOpen = !mobileOpen"
         >
@@ -83,13 +84,15 @@
 
     <!-- Collapsed navigation. One implementation for marketing, docs and blog. -->
     <div
-      v-if="mobileOpen"
+      v-if="documentOnly || mobileOpen"
       id="platform-mobile-nav"
+      :popover="documentOnly ? 'auto' : undefined"
       class="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-default bg-default py-4.5"
-      :class="section === 'platform' ? 'nav:hidden' : ''"
+      :class="[section === 'platform' ? 'nav:hidden' : '', documentOnly ? 'fixed inset-x-0 top-16 bottom-auto m-0 w-full max-w-none border-x-0 border-b-0' : '']"
     >
       <nav :aria-label="$t('cms.site')" class="mx-auto px-6" :class="containerClass">
         <PlatformCommandSearchTrigger
+          v-if="!documentOnly"
           :surface="searchSurface"
           :label="searchLabel"
           :aria-label="searchLabel"
@@ -163,6 +166,7 @@
 import { authClient } from '~/lib/auth-client'
 import PlatformCommandSearchTrigger from '~/components/platform/search/PlatformCommandSearchTrigger.vue'
 import ArticleSidebar from '~/components/blog/ArticleSidebar.vue'
+import { isMcpToolReferencePath } from '~/shared/public-locale-routes'
 import { articleNavKey } from '~/composables/useArticleNav'
 import type { PlatformSearchPaletteSurface } from '~/composables/usePlatformSearchPalette'
 import { isNavigationGroup, type NavigationLink } from '~/utils/site-navigation'
@@ -185,6 +189,7 @@ function linkAttributes(link: NavigationLink) {
 }
 
 const route = useRoute()
+const documentOnly = computed(() => isMcpToolReferencePath(route.path))
 // The same client-only session read as PlatformAccountCta, gated the same way
 // so the server and the hydrating client agree on the signed-out link.
 const session = authClient.useSession()

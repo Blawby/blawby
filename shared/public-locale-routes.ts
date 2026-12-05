@@ -1,4 +1,11 @@
-export const DOCUMENT_ONLY_PUBLIC_PATHS = ['/menu', '/reviews', '/locations/:slug/menu', '/locations/:slug/reviews'] as const
+import { splitLocalePrefix } from '../utils/tenant-locale-path'
+
+export const MCP_TOOL_REFERENCE_PATH = '/docs/mcp-tool-reference'
+export const DOCUMENT_ONLY_PUBLIC_PATHS = ['/menu', '/reviews', '/locations/:slug/menu', '/locations/:slug/reviews', MCP_TOOL_REFERENCE_PATH] as const
+
+export function isMcpToolReferencePath(path: string): boolean {
+  return splitLocalePrefix(path).sourcePath.replace(/\/$/, '') === MCP_TOOL_REFERENCE_PATH
+}
 
 export function isDocumentOnlyPublicPath(path: string): boolean {
   const source = path.replace(/\/$/, '')

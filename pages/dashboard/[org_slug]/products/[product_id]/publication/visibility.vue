@@ -13,7 +13,7 @@
       class="w-full"
     />
   </DashboardLeafPanel>
-  <CatalogScreenPage v-else id="product-visibility" :endpoint="endpoint" @saved="p.reload()" />
+  <CatalogScreenPage v-else id="product-visibility" :endpoint="field.endpoint" :document="field.document" @saved="p.reload()" />
 </template>
 
 <script setup lang="ts">
@@ -26,7 +26,7 @@ const { t } = useI18n()
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
 const level = useRouteLevel()
-const endpoint = useProductFieldEndpoint(() => 'publication/visibility')
+const field = useProductField(() => 'publication/visibility')
 const isStay = computed(() => p.product.value?.kind === 'stay')
 const screen = computed(() => p.fieldDocuments.value['publication/visibility'] ?? null)
 const status = computed({

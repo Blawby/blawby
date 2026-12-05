@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="product-location" :endpoint="endpoint" @saved="p.reload()" />
+  <CatalogScreenPage id="product-location" :endpoint="field.endpoint" :document="field.document" @saved="p.reload()" />
 </template>
 
 <script setup lang="ts">
@@ -10,5 +10,5 @@ definePageMeta({ layout: 'dashboard' })
 
 const p = inject(productEditorKey)!
 const route = useRoute()
-const endpoint = useProductFieldEndpoint(() => `locations/${String(route.params.location_id)}`)
+const field = useProductField(() => `locations/${String(route.params.location_id)}`)
 </script>

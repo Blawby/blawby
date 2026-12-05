@@ -11,7 +11,7 @@
       class="[&_.group]:border-0 [&_.group]:py-6 [&_.font-semibold]:font-normal [&_.font-semibold]:text-base [&_.line-clamp-2]:whitespace-pre-line [&_.line-clamp-2]:break-words"
     />
   </DashboardIndexPanel>
-  <CatalogScreenPage v-else id="product-description" :endpoint="endpoint" @saved="p.reload()" />
+  <CatalogScreenPage v-else id="product-description" :endpoint="field.endpoint" :document="field.document" @saved="p.reload()" />
 </template>
 
 <script setup lang="ts">
@@ -27,7 +27,7 @@ const p = inject(productEditorKey)!
 const level = useRouteLevel()
 const route = useRoute()
 const router = useRouter()
-const endpoint = useProductFieldEndpoint(() => 'description')
+const field = useProductField(() => 'description')
 const isStay = computed(() => p.product.value?.kind === 'stay')
 const descriptionFields = computed(() => productDetailFields('stay', locale.value).filter(field => (STAY_DESCRIPTION_DETAIL_KEYS as readonly string[]).includes(field.key)))
 const groups = computed<EditorNavigationGroup[]>(() => [{

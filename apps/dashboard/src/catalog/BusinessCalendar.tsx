@@ -58,7 +58,7 @@ function Choice({ filter, ink, go }: { filter: Filter; ink: CatalogInk; go: Go }
       <Pressable accessibilityLabel={filter.label} onPress={() => setOpen(false)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
         <View accessibilityViewIsModal style={{ maxHeight: '80%', maxWidth: 420, width: '100%', alignSelf: 'center', borderRadius: 16, backgroundColor: ink.background, padding: 8 }}>
           <ScrollView>
-            {filter.choices.map(choice => <Pressable key={choice.value} accessibilityRole="menuitem" accessibilityState={{ selected: choice.value === filter.value }}
+            {filter.choices.map(choice => <Pressable key={choice.value} accessibilityRole="option" accessibilityState={{ selected: choice.value === filter.value }}
               onPress={() => { setOpen(false); go(choice.to, true) }} style={{ padding: 14, borderRadius: 8, backgroundColor: choice.value === filter.value ? ink.card : undefined }}>
               <Text style={{ color: ink.text }}>{choice.label}</Text></Pressable>)}
           </ScrollView>

@@ -3,7 +3,7 @@
     <DashboardContentLoading v-if="p.homeQuotePending.value" :label="$t('cms.loading_home_cost')" />
     <SettingRow v-if="p.product.value && !p.loadError.value" v-model="p.form.active" :label="$t('cms.accept_bookings')" :disabled="p.saving.value" />
   </DashboardLeafPanel>
-  <CatalogScreenPage v-else id="product-availability" :endpoint="endpoint" @saved="p.reload()" />
+  <CatalogScreenPage v-else id="product-availability" :endpoint="field.endpoint" :document="field.document" @saved="p.reload()" />
 </template>
 
 <script setup lang="ts">
@@ -17,7 +17,7 @@ const { t } = useI18n()
 definePageMeta({ layout: 'dashboard' })
 const p = inject(productEditorKey)!
 const level = useRouteLevel()
-const endpoint = useProductFieldEndpoint(() => 'publication/availability')
+const field = useProductField(() => 'publication/availability')
 const isStay = computed(() => p.product.value?.kind === 'stay')
 const screen = computed(() => p.fieldDocuments.value['publication/availability'] ?? null)
 watchEffect(() => {

@@ -1,11 +1,12 @@
 <template>
   <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :create="screen?.create_open" :column="column ?? 'reading'">
     <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
-    <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
+    <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
+    <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
     <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
-    <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
+    <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
     <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
     <DashboardCoverPhotoField v-if="screen?.media_edit" :organization-id="screen.media_edit.organization_id" :model-value="screen.media_edit.asset_id" :preview-url="screen.media_edit.preview_url"
       :preview-alt="screen.media_edit.preview_alt" :title="screen.media_edit.title" :empty-label="screen.media_edit.upload_label" :change-label="screen.media_edit.upload_label"
@@ -24,9 +25,10 @@ import { getErrorMessage } from '~/utils/errors'
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
  * The cover-photo and translation editors a document names are Vue editors, not catalog controls, so they sit under the screen.
  */
-const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string }>()
+const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
+const level = useRouteLevel()
 const screen = ref<CatalogHead>()
 const panel = useTemplateRef('panel')
 const mediaFailure = ref('')

@@ -2,7 +2,7 @@
   <DashboardIndexPanel id="product-publication" :title="draftStay ? $t('cms.complete_steps_to_publish') : isStay ? $t('cms.listing_status') : screen?.title ?? ''" column="leaf">
     <UAlert v-if="p.loadError.value || p.saveError.value" color="error" variant="soft" :description="p.loadError.value || p.saveError.value || ''" class="mb-6" />
     <EditorNavigationList v-if="isStay && !p.loadError.value" :groups="groups" :active-item="level.child.value" variant="cards" />
-    <ExpoScreenEntry v-if="screen" :key="endpoint" screen="catalog" :document-path="endpoint" />
+    <ExpoScreenEntry v-if="screen" :key="field.endpoint" screen="catalog" :document-path="field.endpoint" :document="field.document" />
   </DashboardIndexPanel>
 </template>
 
@@ -17,7 +17,7 @@ const level = useRouteLevel()
 const route = useRoute()
 const isStay = computed(() => p.product.value?.kind === 'stay')
 const screen = computed(() => p.fieldDocuments.value.publication)
-const endpoint = useProductFieldEndpoint(() => 'publication')
+const field = useProductField(() => 'publication')
 const draftStay = computed(() => isStay.value && !p.published.value && !p.product.value?.stay?.live)
 const groups = computed(() => draftStay.value ? [{ id: 'requirements', items: [
   {

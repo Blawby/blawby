@@ -1,5 +1,5 @@
 <template>
-  <CatalogScreenPage id="product-kind" :endpoint="endpoint" @saved="p.reload()" />
+  <CatalogScreenPage id="product-kind" :endpoint="field.endpoint" :document="field.document" @saved="p.reload()" />
 </template>
 
 <script setup lang="ts">
@@ -9,5 +9,5 @@ import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 definePageMeta({ layout: 'dashboard' })
 
 const p = inject(productEditorKey)!
-const endpoint = useProductFieldEndpoint(() => 'kind')
+const field = useProductField(() => 'kind')
 </script>

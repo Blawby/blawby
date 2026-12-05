@@ -1,11 +1,11 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import type { FormQuestion, FormQuestionType } from '~/shared/form-questions'
 
 /** A question as the editor sends it: a new question or choice has no ID yet, and the writer gives it one. */
 export type FormQuestionWrite = Omit<FormQuestion, 'id' | 'choices'> & { id?: string; choices: Array<{ id?: string; label: string }> }
 
-export const FORM_QUESTION_TYPE_LABELS = useMemoize((locale: string = 'en'): Record<FormQuestionType, { label: string; icon: string }> => ({
+export const FORM_QUESTION_TYPE_LABELS = memoize((locale: string = 'en'): Record<FormQuestionType, { label: string; icon: string }> => ({
   short_text: { label: platformText(locale, 'cms_metadata.form.short_answer'), icon: 'i-lucide-text-cursor-input' },
   long_text: { label: platformText(locale, 'cms_metadata.form.paragraph'), icon: 'i-lucide-align-left' },
   single_choice: { label: platformText(locale, 'cms_metadata.form.one_choice'), icon: 'i-lucide-circle-dot' },

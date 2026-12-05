@@ -171,7 +171,7 @@ export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' 
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
     groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: t('publish') }],
     rows: [...blocks.flatMap((_, index) => blockRows(index)), ...addRows,
-      { id: 'categories', group: 'tools', label: t('categories'), icon: 'i-lucide-folder', external_url: new URL(`${base}/categories?${new URLSearchParams({ collection })}`, platformOrigin(env)).href },
+      { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', external_url: new URL(`${base}/categories?${new URLSearchParams({ collection })}`, platformOrigin(env)).href },
       ...publishRows],
     save_label: post ? t('save') : t('save_draft'),
     commit: post

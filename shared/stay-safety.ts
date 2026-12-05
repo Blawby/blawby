@@ -1,10 +1,10 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from './memoize'
 import { platformText } from './platform-locales.ts'
 import { STAY_ALARM_AMENITIES, stayAlarmDetails, STAY_ALARM_DETAIL_KEYS, stayAmenities, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 
 /** Public disclosures authored by a host. Unanswered choices are not a No. */
 export const STAY_SAFETY_DETAILS_LIMIT = 300
-export const staySafetyFields = useMemoize((locale: string = 'en') => ({
+export const staySafetyFields = memoize((locale: string = 'en') => ({
   unsecured_pool: { name: platformText(locale, 'cms_metadata.registry.unsecured_pool_or_hot_tub_5f4aba'), description: platformText(locale, 'cms_metadata.registry.guests_can_reach_a_pool_or_hot_tub_without_a_gate_or_afd5cb'), detailsKey: 'unsecured_pool_details' },
   nearby_water: { name: platformText(locale, 'cms_metadata.registry.nearby_water_967cf9'), description: platformText(locale, 'cms_metadata.registry.guests_can_reach_a_body_of_water_on_or_next_to_the_beb5a5'), detailsKey: 'nearby_water_details' },
   climbing_structures: { name: platformText(locale, 'cms_metadata.registry.climbing_or_play_structures_ac58c8'), description: platformText(locale, 'cms_metadata.registry.play_or_climbing_structures_are_available_to_guests_bb8c86'), detailsKey: 'climbing_structures_details' },
@@ -21,7 +21,7 @@ export const staySafetyFields = useMemoize((locale: string = 'en') => ({
   weapons_on_property: { name: platformText(locale, 'cms_metadata.registry.weapons_on_the_property_1f6a8c'), description: platformText(locale, 'cms_metadata.registry.tell_guests_about_weapons_stored_on_the_property_3bf054'), detailsKey: 'weapons_on_property_details' },
 } as const), { getKey: (locale: string = 'en') => locale })
 
-export const staySafetySections = useMemoize((locale: string = 'en') => ({
+export const staySafetySections = memoize((locale: string = 'en') => ({
   considerations: { label: platformText(locale, 'cms_metadata.registry.safety_considerations_f1e973'), fields: ['unsecured_pool', 'nearby_water', 'climbing_structures', 'unprotected_heights', 'dangerous_animals'], textKey: 'special_safety_considerations' },
   devices: { label: platformText(locale, 'cms_metadata.registry.safety_devices_e745cd'), fields: ['exterior_security_cameras', 'noise_decibel_monitors'] },
   'property-info': { label: platformText(locale, 'cms_metadata.registry.property_info_5f6884'), fields: ['stairs_required', 'potential_noise', 'resident_pets', 'no_property_parking', 'shared_spaces', 'limited_essentials', 'weapons_on_property'] },
@@ -32,7 +32,7 @@ export type StaySafetyDetailKey = ReturnType<typeof staySafetyFields>[StaySafety
 export type StaySafetyKey = StaySafetyFlag | StaySafetyDetailKey
 
 /** The registry consumed by the one Product details validator and schema. */
-export const staySafetyDetailFields = useMemoize((locale: string = 'en') => ({
+export const staySafetyDetailFields = memoize((locale: string = 'en') => ({
   ...Object.fromEntries(Object.entries(staySafetyFields(locale)).flatMap(([key, field]) => [
     [key, { name: field.name, description: field.description, value_type: 'boolean', kinds: ['stay'], localizable: false, validations: {} }],
     [field.detailsKey, { name: platformText(locale, 'cms_metadata.registry.value_1_details_740a89', { value_1: field.name }), description: platformText(locale, 'cms_metadata.registry.host_authored_details_about_value_1_requires_its_disclosure_to_be_yes_112740', { value_1: field.name.toLowerCase() }), value_type: 'multi_line_text', kinds: ['stay'], localizable: true, validations: { max_length: STAY_SAFETY_DETAILS_LIMIT } }],

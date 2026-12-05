@@ -1,9 +1,9 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from '../shared/memoize'
 import { platformText } from '~/shared/platform-locales'
 import { tenantPageBlockRegistry, type TenantPageBlock, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
 
 /** The lists a section holds records in, and what one record and adding one are called. */
-export const tenantPageRecordNouns = useMemoize((locale: string = 'en') => ({
+export const tenantPageRecordNouns = memoize((locale: string = 'en') => ({
   items: { one: platformText(locale, 'cms.item'), add: platformText(locale, 'cms_metadata.registry.add_an_item_d94420') },
   buttons: { one: platformText(locale, 'cms.button'), add: platformText(locale, 'cms_metadata.registry.add_a_button_b1d61a') },
   steps: { one: platformText(locale, 'cms.step'), add: platformText(locale, 'cms_metadata.registry.add_a_step_e45a44') },

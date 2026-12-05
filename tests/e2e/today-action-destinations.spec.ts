@@ -50,7 +50,7 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await kitchenChoice.check()
     await expect(save).toBeDisabled()
     await bodyField.fill(body)
-    await expect(page.getByRole('link', { name: 'Categories', exact: true })).toHaveAttribute('href', new RegExp(`/dashboard/${orgSlug}/website/blog/categories\\?collection=blog$`))
+    await expect(page.getByRole('link', { name: 'Manage categories', exact: true })).toHaveAttribute('href', new RegExp(`/dashboard/${orgSlug}/website/blog/categories\\?collection=blog$`))
     await expect(titleField).toHaveValue(title)
     await expect(bodyField).toHaveValue(body)
     await expect(kitchenChoice).toBeChecked()

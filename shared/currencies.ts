@@ -24,11 +24,17 @@ export function currencyFractionDigits(currency: CurrencyCode): 0 | 2 | 3 {
   return STRIPE_ZERO_DECIMAL.has(currency) ? 0 : STRIPE_THREE_DECIMAL.has(currency) ? 3 : 2
 }
 
-const currencyNames = new Intl.DisplayNames(['en'], { type: 'currency' })
+let currencyOptions: Array<{ label: string; value: CurrencyCode }> | undefined
 
-export const CURRENCY_OPTIONS: Array<{ label: string; value: CurrencyCode }> = [...ISO_CURRENCIES]
-  .map(code => ({ label: `${currencyNames.of(code)} (${code})`, value: code }))
-  .sort((a, b) => a.label.localeCompare(b.label, 'en'))
+/** Every currency as a labelled option, built on first read: naming the whole ISO list costs more than the Worker's startup can spend. */
+export function currencyChoices(): Array<{ label: string; value: CurrencyCode }> {
+  if (currencyOptions) return currencyOptions
+  const names = new Intl.DisplayNames(['en'], { type: 'currency' })
+  currencyOptions = [...ISO_CURRENCIES]
+    .map(code => ({ label: `${names.of(code)} (${code})`, value: code }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'en'))
+  return currencyOptions
+}
 
 /**
  * The currency a country's businesses price in, used to propose an initial

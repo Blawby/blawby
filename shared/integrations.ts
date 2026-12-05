@@ -1,4 +1,4 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import type { ProductFeature } from '~/config/cms-registry'
 
@@ -59,7 +59,7 @@ export interface IntegrationDefinition {
   asks: string
 }
 
-export const INTEGRATIONS = useMemoize((locale: string = 'en'): readonly IntegrationDefinition[] => [
+export const INTEGRATIONS = memoize((locale: string = 'en'): readonly IntegrationDefinition[] => [
   {
     key: 'google-calendar', name: platformText(locale, 'cms.google_calendar_sync'), provider_name: 'Google Calendar', logo: 'i-logos-google-calendar', group: 'sync', entitlement: 'calendar_sync', items: { noun: platformText(locale, 'cms_metadata.integrations.calendar'), plural: platformText(locale, 'cms_metadata.integrations.calendars'), selection: 'one', count_key: 'cms_metadata.integrations.count_calendar_count_calendars' },
     purpose: platformText(locale, 'cms_metadata.registry.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show_8f7f77'),

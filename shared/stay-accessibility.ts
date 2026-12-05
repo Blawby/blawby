@@ -1,9 +1,9 @@
-import { useMemoize } from '@vueuse/core'
+import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { MAX_ORDERED_MEDIA_ASSETS } from './media-placement-contract'
 
 /** Features inspected on Airbnb's bedroom editor; these are host-authored facts, not approvals. */
-export const stayRoomAccessibilityDefinitions = useMemoize((locale: string = 'en') => ({
+export const stayRoomAccessibilityDefinitions = memoize((locale: string = 'en') => ({
   step_free_access: {
     label: platformText(locale, 'stay.home_accessibility_features.home_step_free_access.label'), icon: 'i-lucide-accessibility',
     description: platformText(locale, 'stay.accessibility_features.step_free_access.description'),
@@ -17,7 +17,7 @@ export const stayRoomAccessibilityDefinitions = useMemoize((locale: string = 'en
 } as const), { getKey: (locale: string = 'en') => locale })
 
 /** Listing-wide features inspected on Airbnb; none creates or identifies a room. */
-export const stayHomeAccessibilityDefinitions = useMemoize((locale: string = 'en') => ({
+export const stayHomeAccessibilityDefinitions = memoize((locale: string = 'en') => ({
   disabled_parking_spot: {
     label: platformText(locale, 'stay.home_accessibility_features.disabled_parking_spot.label'), icon: 'i-lucide-accessibility',
     description: platformText(locale, 'stay.home_accessibility_features.disabled_parking_spot.description'),

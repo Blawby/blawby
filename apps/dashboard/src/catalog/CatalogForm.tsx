@@ -8,6 +8,9 @@ import { message, type CatalogInk } from './ink'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
+import { PhotosControl } from './Photos'
+import { PinControl } from './Pin'
+import { PlaceControl } from './Place'
 
 /** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
@@ -172,14 +175,18 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
-  const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
+  const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => (field.kind === 'tags' || field.kind === 'photos') && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
   // One request identity for the form, so a save repeated after a lost response is the same operation.
   const [requestId] = useState(newRequestId)
   // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
   const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
-  useEffect(() => { retitle?.(chosen?.title) }, [retitle, chosen?.title])
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
+  const [stepId, setStepId] = useState(doc.active_step ?? doc.steps?.[0]?.id)
+  const stepIndex = Math.max(0, doc.steps?.findIndex(entry => entry.id === stepId) ?? 0)
+  const step = doc.steps?.[stepIndex]
+  const lastStep = !doc.steps || stepIndex === doc.steps.length - 1
+  useEffect(() => { retitle?.(chosen?.title ?? step?.title) }, [retitle, chosen?.title, step?.title])
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -206,11 +213,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
   }, [doc])
   if (!commit) return null
   const shown = (field: CatalogField) => field.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true
-  const toggles = doc.fields.filter(field => field.kind === 'toggle' && shown(field))
-  const fields = doc.fields.filter(field => field.kind !== 'toggle' && shown(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
-  const valid = doc.fields.filter(shown).every(field => {
+  // A form in steps shows only the fields of the step the reader is on.
+  const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
+  const toggles = doc.fields.filter(field => field.kind === 'toggle' && here(field))
+  const fields = doc.fields.filter(field => field.kind !== 'toggle' && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
+  const valid = doc.fields.filter(here).every(field => {
     const text = draft[field.key] ?? ''
-    if (field.kind === 'tags') {
+    if (field.kind === 'tags' || field.kind === 'photos') {
       const values = lists[field.key] ?? []
       return field.disabled || (field.optional || values.length > 0) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
     }
@@ -242,29 +251,34 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
       await saved()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
-  async function save() {
-    if (!commit || (!dirty && !failure) || !valid || busy) return
+  // A request-sending form is a step the reader answers as shown, so it needs no edit; leaving a guide sends what is filled in.
+  const sends = commit.kind === 'submit_request'
+  async function save(leaving = false) {
+    if (!commit || (!sends && !dirty && !failure) || (!valid && !leaving) || busy) return
     setBusy(true)
     setFailure('')
     try {
-      const sent = baseline.fields.filter(field => !field.disabled && shown(field)).map(field => {
-        if (field.kind === 'tags') {
+      const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
+        if (field.kind === 'tags' || field.kind === 'photos') {
           const entries = lists[field.key] ?? []
           return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entries }
         }
         const text = draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
+        if (field.kind === 'pin') return { key: field.key, section: field.section, value: text ? JSON.parse(text) as unknown : null }
         if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value ? minorAmount(value, field.minor_digits ?? 2) : null) : !value && field.empty_as_null ? null : value }
-      })
+      }).filter(entry => !(baseline.fields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
       if (commit.kind === 'submit_request') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         const optioned = new Set(baseline.fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
         for (const field of sent) {
           // An options field is the product save itself: its parts sit at the body's top level.
-          if (baseline.fields.find(entry => entry.key === field.key)?.kind === 'options') Object.assign(body, field.value)
+          const kind = baseline.fields.find(entry => entry.key === field.key)
+          if (kind?.kind === 'options') Object.assign(body, field.value)
+          else if (kind?.kind === 'pin') { for (const [axis, degrees] of Object.entries(field.value as Record<string, unknown>)) setPath(body, `${kind.pin!.target}.${axis}`, degrees) }
           else if (!optioned.has(field.key)) setPath(body, field.key, field.value)
         }
         // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
@@ -273,11 +287,25 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
+        if (commit.step_key && step) body[commit.step_key] = step.id
+        if (leaving && commit.exit) Object.assign(body, commit.exit.base)
         const response = await host.request(commit.path, commit.method, body)
+        // A step that is not the last is sent to be checked; the response names the step that follows.
+        if (commit.step_key && step && !lastStep && !leaving) {
+          const following = isRecord(response) ? response[commit.next_key ?? 'next'] : undefined
+          const index = doc.steps!.findIndex(entry => entry.id === following)
+          if (index < 0) throw new Error(commit.next_failed_label ?? commit.path)
+          const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
+          if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
+          setStepId(doc.steps![index]!.id)
+          return
+        }
         await saved()
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? isRecord(response.product) ? response.product.id : response.id : undefined
-        const to = commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
+        if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
+        const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return
@@ -326,8 +354,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
       else if (doc.close_on_save) host.closed?.()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
+  /** A reader's edit to a field, which may blank the fields it makes stale. */
+  const change = (field: CatalogField, next: string) => setDraft(current => ({ ...current, [field.key]: next,
+    ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }))
   const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
   return <View style={{ gap: doc.presentation.gap }}>
+    {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
     {toggles.map(field => <View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ color: ink.text, fontWeight: '500' }}>{field.label}</Text>
@@ -343,11 +375,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
         : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => setDraft(current => ({ ...current, ...next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>
           {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={draft[field.key] === choice.value}
-            disabled={busy || field.disabled} onPress={() => setDraft(current => ({ ...current, [field.key]: choice.value }))}
+            disabled={busy || field.disabled} onPress={() => change(field, choice.value)}
             style={{ padding: 14, borderRadius: 12, borderWidth: 1, borderColor: draft[field.key] === choice.value ? ink.text : ink.border }}>
             <Text style={{ color: ink.text }}>{choice.label}</Text>{choice.description ? <Text style={{ color: ink.secondary }}>{choice.description}</Text> : null}</Pressable>)}
           {field.map_preview ? <View style={{ gap: 8 }}>
@@ -360,7 +395,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         </View>
           : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' || field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
-            onChangeText={next => setDraft(current => ({ ...current, [field.key]: next }))} style={input} />}
+            onChangeText={next => change(field, next)} style={input} />}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
@@ -369,10 +404,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
+      {step && stepIndex > 0 ? <Pressable testID="catalog-back" accessibilityRole="button" disabled={busy} onPress={() => { setFailure(''); setStepId(doc.steps![stepIndex - 1]!.id) }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.back_step_label}</Text></Pressable> : null}
+      {commit.kind === 'submit_request' && commit.exit ? <Pressable testID="catalog-exit" accessibilityRole="button" disabled={busy} onPress={() => void save(true)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{commit.exit.label}</Text></Pressable> : null}
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!dirty && !failure) || !valid || busy} disabled={(!dirty && !failure) || !valid || busy} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: (dirty || failure) && valid ? 1 : 0.4 }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{chosen?.save_label ?? doc.save_label}</Text>}</Pressable>
+      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!sends && !dirty && !failure) || !valid || busy} disabled={(!sends && !dirty && !failure) || !valid || busy} onPress={() => void save()}
+        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: (sends || dirty || failure) && valid ? 1 : 0.4 }}>
+        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{chosen?.save_label ?? (step && !lastStep ? step.next_label : undefined) ?? doc.save_label}</Text>}</Pressable>
     </View> : null}
   </View>
 }

@@ -1,0 +1,80 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import type { CatalogField } from '../../../../shared/catalog-screen'
+import type { DashboardHost } from '../host'
+import { newRequestId } from '../requestId'
+import { message, type CatalogInk } from './ink'
+
+type Suggestion = { google_place_id: string; name: string; address_label: string }
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * A search of Google Maps places through the server's Autocomplete and Place Details operations. One session token covers a search and the
+ * details of the chosen prediction; choosing a place fills the address fields the document names.
+ */
+export function PlaceControl({ field, value, host, setValues, disabled, ink }: { field: CatalogField; value: string; host: DashboardHost; setValues(next: Record<string, string>): void; disabled: boolean; ink: CatalogInk }) {
+  const place = field.place!
+  const [text, setText] = useState(value)
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const token = useRef<string | null>(null)
+  const latest = useRef(0)
+  const chosen = useRef<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { latest.current++; if (timer.current) clearTimeout(timer.current) }, [])
+  function type(next: string) {
+    setText(next)
+    setValues({ [field.key]: next.slice(0, 200) })
+    if (next === chosen.current) return
+    chosen.current = null
+    if (timer.current) clearTimeout(timer.current)
+    const request = ++latest.current
+    setSuggestions([]); setFailure('')
+    if (next.trim().length < place.min_length) { setBusy(false); return }
+    setBusy(true)
+    timer.current = setTimeout(() => void search(next.trim(), request), 250)
+  }
+  async function search(input: string, request: number) {
+    token.current ??= newRequestId()
+    try {
+      const response = await host.request(place.autocomplete_path, 'POST', { input, session_token: token.current, purpose: place.purpose })
+      if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Error(place.search_failed_label)
+      if (request === latest.current) setSuggestions(response.suggestions as Suggestion[])
+    } catch (cause) { if (request === latest.current) setFailure(message(cause)) } finally { if (request === latest.current) setBusy(false) }
+  }
+  async function choose(suggestion: Suggestion) {
+    const session = token.current ?? newRequestId()
+    token.current = null
+    chosen.current = suggestion.name
+    if (timer.current) clearTimeout(timer.current)
+    const request = ++latest.current
+    setSuggestions([]); setFailure(''); setBusy(true); setText(suggestion.name)
+    try {
+      const details = await host.request(place.details_path, 'POST', { google_place_id: suggestion.google_place_id, session_token: session, purpose: place.purpose })
+      if (!isRecord(details)) throw new Error(place.details_failed_label)
+      const address = details.address
+      if (!isRecord(address) || typeof address.regionCode !== 'string' || !Array.isArray(address.addressLines)) throw new Error(place.no_address_label)
+      const t = place.targets
+      const fill: Record<string, string> = { [field.key]: suggestion.name }
+      if (t.country) fill[t.country] = address.regionCode
+      if (t.address) fill[t.address] = address.addressLines.join(', ')
+      if (t.city) fill[t.city] = typeof address.locality === 'string' ? address.locality : ''
+      if (t.state) fill[t.state] = typeof address.administrativeArea === 'string' ? address.administrativeArea : ''
+      if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
+      if (t.timezone && typeof details.timezone === 'string') fill[t.timezone] = details.timezone
+      if (request === latest.current) setValues(fill)
+    } catch (cause) { chosen.current = null; if (request === latest.current) setFailure(message(cause)) } finally { if (request === latest.current) setBusy(false) }
+  }
+  return <View style={{ gap: 8 }}>
+    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus
+      style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+    {busy ? <ActivityIndicator /> : null}
+    {suggestions.map(suggestion => <Pressable key={suggestion.google_place_id} accessibilityRole="button" accessibilityLabel={`${suggestion.name} ${suggestion.address_label}`} disabled={disabled} onPress={() => void choose(suggestion)}
+      style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+      <Text style={{ color: ink.text, fontWeight: '500' }}>{suggestion.name}</Text><Text style={{ color: ink.secondary }}>{suggestion.address_label}</Text></Pressable>)}
+    {!busy && !suggestions.length && !failure && text.trim().length >= place.min_length && text !== chosen.current ? <Text style={{ color: ink.secondary }}>{place.empty_label}</Text> : null}
+    {suggestions.length ? <Text style={{ color: ink.secondary, textAlign: 'right', fontSize: 12 }}>{place.attribution}</Text> : null}
+    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+  </View>
+}

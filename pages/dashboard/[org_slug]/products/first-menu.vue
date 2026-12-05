@@ -1,9 +1,13 @@
 <template>
-  <GuidedOfferingSetup />
+  <CatalogScreenPage id="offering-setup" index :endpoint="endpoint" />
 </template>
 
 <script setup lang="ts">
-import GuidedOfferingSetup from '~/components/dashboard/GuidedOfferingSetup.vue'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
+import { offeringSetupEndpoint } from '~/shared/catalog-screen'
+
+const route = useRoute()
+const endpoint = computed(() => offeringSetupEndpoint(String(route.params.org_slug), route.query, route.params.product_id))
 
 definePageMeta({
   layout: 'dashboard',

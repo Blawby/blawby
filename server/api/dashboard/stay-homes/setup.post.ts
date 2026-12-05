@@ -3,9 +3,9 @@ import { queryFirst } from '~/server/db'
 import { createStayHome, placeStayHomePhotosFirst, readStayHome, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { requireStays } from '~/server/utils/cms-capabilities'
-import { dashboardOrganizationRequired, dashboardOrgQueryParam, getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
-import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { planStayListing } from '~/server/utils/product-management'
 import { isRecord } from '~/server/utils/type-guards'
 import { STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_TITLE_LIMIT, stayHomeDraftInput, staySetupNightlyRates } from '~/shared/stay-home-setup'
@@ -13,7 +13,8 @@ import { isStayAmenityCodes, parseStayMapSharing, stayListingTypes } from '~/sha
 import { coordinatesFailure } from '~/utils/location-map'
 import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
-import { prepareStayHomeSetup, stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps as steps, highlightChoices, disclosures, suggestedDiscounts, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
+import { readStayHomeSetupFlow } from '~/server/utils/stay-setup-screen'
+import { stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps as steps, highlightChoices, disclosures, suggestedDiscounts, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 import { creationDedupeKey, readCreationRecord } from '~/server/utils/organization-events'
 
 const roomStep = steps.find(step => step.id === 'rooms')!
@@ -23,15 +24,11 @@ const discountStep = steps.find(step => step.id === 'discounts')!
 
 export default defineHandler(async (event) => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
-  const plan = body.step === undefined ? prepareStayHomeSetup(BATCH_VIEWER) : null
-  const initial = plan
-    ? await readDashboardMemberResources(event, { slug: dashboardOrgQueryParam(event) ?? (() => { throw dashboardOrganizationRequired() })() }, plan.queries)
-    : null
-  const { env, db, organization } = initial ?? await getDashboardMemberContext(event, {})
+  if (body.step === undefined) return jsonResponse((await readStayHomeSetupFlow(event)).flow)
+  const { env, db, organization } = await getDashboardMemberContext(event, {})
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
-  if (plan && initial) return jsonResponse(plan.read(initial.rows))
   await requireStays(db, organization.id)
   const defaults = async (locationId?: string) => {
     const main = await queryFirst<StayHomeSetupLocation>(db, `
@@ -50,7 +47,8 @@ export default defineHandler(async (event) => {
 
   const index = steps.findIndex(step => step.id === body.step)
   if (index === -1 || !isRecord(body.answers)) throw new HTTPError({ statusCode: 400, message: 'Choose a home setup step and supply its answers' })
-  const answers = body.answers
+  // A checkbox the dashboard sends is the 1 or 0 the native apps send.
+  const answers = Object.fromEntries(Object.entries(body.answers).map(([key, value]) => [key, typeof value === 'boolean' ? Number(value) : value]))
   const step = steps[index]!
   const next = () => jsonResponse({ next: steps[index + 1]!.id })
   const invalid = (field: string, message: string): never => {

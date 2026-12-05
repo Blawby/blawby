@@ -1854,7 +1854,7 @@ test('Apple account deletion uses the owned web or native grant, and absence nev
  }
 })
 
-test('Better Auth trusts billing and connection callbacks from either registered app scheme', async t => {
+test('Better Auth trusts the Expo app scheme and only billing and connection callbacks from the Swift app scheme', async t => {
  const { runtime, env } = await boot()
  try {
   const fetchNetwork = globalThis.fetch
@@ -1863,12 +1863,14 @@ test('Better Auth trusts billing and connection callbacks from either registered
    return (url.hostname === 'api.stripe.com' && publishedCatalogResponse(url)) || fetchNetwork(request, init)
   })
   const auth = await createAuth(stripeEnv(env)).$context
-  for (const scheme of ['blawby', 'krabiclaw']) {
-   assert.equal(auth.isTrustedOrigin(`${scheme}://billing/success`), true)
-   assert.equal(auth.isTrustedOrigin(`${scheme}://connections/google-calendar`), true)
-   assert.equal(auth.isTrustedOrigin(`${scheme}://invitation?id=example`), false)
-   assert.equal(auth.isTrustedOrigin(`${scheme}://billing.example/success`), false)
-  }
+  // The Expo client sends `blawby://` as its origin, so the scheme is trusted as Better Auth's Expo setup documents.
+  assert.equal(auth.isTrustedOrigin('blawby://'), true)
+  assert.equal(auth.isTrustedOrigin('blawby:///'), true)
+  assert.equal(auth.isTrustedOrigin('krabiclaw://billing/success'), true)
+  assert.equal(auth.isTrustedOrigin('krabiclaw://connections/google-calendar'), true)
+  assert.equal(auth.isTrustedOrigin('krabiclaw://invitation?id=example'), false)
+  assert.equal(auth.isTrustedOrigin('krabiclaw://billing.example/success'), false)
+  assert.equal(auth.isTrustedOrigin('example://'), false)
   assert.equal(auth.isTrustedOrigin('https://appleid.apple.com'), true)
  } finally { await runtime.dispose() }
 })

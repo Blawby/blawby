@@ -18,9 +18,11 @@ export interface DashboardScreen {
   screen?: string
   take?: readonly string[]
   with?: Readonly<Record<string, string>>
-  component?: 'booking' | 'member-section' | 'member-leaf' | 'member-time-off' | 'layout' | 'agreement-sign'
+  component?: 'booking' | 'member-section' | 'member-leaf' | 'member-time-off' | 'layout' | 'agreement-sign' | 'members' | 'member' | 'invite'
   section?: 'hours' | 'profile'
   index?: true
+  /** Stripe sends the owner back with the outcome in the address: it is read once, tracked, and the address cleaned. */
+  checkoutReturn?: true
   column?: 'reading' | 'record' | 'leaf'
   /** The i18n key of the name a screen's panel carries, and of its document title. */
   name?: string
@@ -46,6 +48,7 @@ const booking = (path: string, id: string, leaf: string, extra: Partial<Dashboar
 const member = (path: string, extra: Partial<DashboardScreen>): DashboardScreen => ({ path: `team/:member_id/${path}`, id: `team-member-${path.replace(/\W+/g, '-')}`, ...extra })
 
 export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
+  { path: 'billing', id: 'organization-billing', view: 'billing', leaf: 'index', take: ['?success', '?plan', '?canceled', '?checkout'], index: true, name: 'cms.plan_and_billing', title: 'cms.plan_and_billing_blawby', checkoutReturn: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'billing/change', id: 'organization-change-plan', view: 'billing', leaf: 'change', title: 'cms.change_plan_blawby' },
   { path: 'billing/managed-ads', id: 'organization-managed-ads', view: 'billing', leaf: 'managed-ads', title: 'cms.managed_ads_blawby' },
   { path: 'billing/strategy', id: 'organization-strategy', view: 'billing', leaf: 'strategy', title: 'cms.seo_and_marketing_strategy_blawby' },
@@ -113,6 +116,9 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'shipping/pickup', id: 'shipping-pickup', view: 'shipping', leaf: 'pickup', title: 'cms.local_pickup_blawby' },
   { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'], title: 'cms.shipping_zone_blawby' },
 
+  { path: 'team', id: 'organization-members', component: 'members', title: 'cms.team_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'team/invite', id: 'team-invite', component: 'invite', endpoint: '/api/dashboard/members/invitations', take: ['org=org_slug'] },
+  { path: 'team/:member_id', id: 'team-member', component: 'member', blank: true },
   member('hours', { component: 'member-section', section: 'hours', blank: true }),
   member('hours/:concern', { component: 'member-leaf' }),
   member('profile', { component: 'member-section', section: 'profile', blank: true }),
@@ -178,9 +184,9 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 
 /** Page files whose directory showed nothing of its own, only the children's screens. */
 const BLANK_PAGES: readonly { scope?: 'account'; path: string }[] = [
-  { path: 'billing' }, { path: 'bookings/:booking_type/:record_id' }, { path: 'calendar' }, { path: 'calendar/settings' }, { path: 'calendar/settings/availability' },
+  { path: 'bookings/:booking_type/:record_id' }, { path: 'calendar' }, { path: 'calendar/settings' }, { path: 'calendar/settings/availability' },
   { path: 'products' }, { path: 'products/menu/:collection_id' },
-  { path: 'team' }, { path: 'team/:member_id' }, { path: 'website' },
+  { path: 'website' },
   
 ]
 

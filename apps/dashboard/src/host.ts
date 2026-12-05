@@ -45,6 +45,10 @@ export interface DashboardHost {
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf'): Promise<unknown | undefined>
+  /** Where this host serves pdf.js, the library that draws a PDF's pages. */
+  pdfjs?: { module_url: string; worker_url: string }
+  /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
+  pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */
@@ -52,8 +56,9 @@ export interface DashboardHost {
   subscribeRefresh(listener: () => void): () => void
   subscribeDevice(listener: () => void): () => void
 }
+export interface PickedPdf { name: string; bytes: Uint8Array }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form' | 'catalog'
+  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

@@ -5,6 +5,8 @@ import 'maplibre-gl/dist/maplibre-gl.css' // the home setup pin map is MapLibre 
 import { createDashboardRoot } from '@blawby/dashboard/web'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
+import pdfModuleUrl from 'pdfjs-dist/build/pdf.min.mjs?url'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { authClient } from '~/lib/auth-client'
 import { MEMBER_BUSY_SCOPES } from '~/shared/member-scheduling'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
@@ -86,6 +88,28 @@ const host: DashboardHost = {
     })
     input.click()
   }),
+  pdfjs: { module_url: pdfModuleUrl, worker_url: pdfWorkerUrl },
+  pdf: {
+    pick: maxBytes => new Promise((resolve, reject) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = 'application/pdf'
+      input.addEventListener('cancel', () => resolve(undefined))
+      input.addEventListener('change', () => {
+        const file = input.files?.[0]
+        if (!file) { resolve(undefined); return }
+        if (file.size > maxBytes) { reject(new Error(`PDFs must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
+        file.arrayBuffer().then(buffer => resolve({ name: file.name, bytes: new Uint8Array(buffer) }), reject)
+      })
+      input.click()
+    }),
+    post: (path, file, fields) => {
+      const body = new FormData()
+      body.append('file', new File([file.bytes.slice()], file.name, { type: 'application/pdf' }))
+      for (const [key, value] of Object.entries(fields)) body.append(key, value)
+      return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), { method: 'POST', body, validate: isRecord }))
+    },
+  },
   appearance: { read: () => appearance.preference.value, write: value => appearance.setPreference(value) },
   suggestedReplies: { read: () => suggestedReplies.value, write: value => { suggestedReplies.value = value } },
   request(path, method = 'GET', body, signal) {

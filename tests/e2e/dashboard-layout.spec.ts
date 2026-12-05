@@ -5,6 +5,8 @@ import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
 import type { DashboardLocation } from '../../composables/useDashboardOrganization'
+import type { CatalogScreenDocument } from '../../shared/catalog-screen'
+import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
@@ -356,6 +358,36 @@ test.describe('dashboard pane hierarchy', () => {
     await loginAs(page.request, baseURL!)
   })
 
+  test('Account links open the same notification controls in the browser and the signed document', async ({ page }) => {
+    await page.setViewportSize(PHONE)
+    const read = async (endpoint: string) => {
+      const result = await page.request.get(endpoint)
+      expect(result.status(), await result.text()).toBe(200)
+      expect(result.headers()['x-d1-batch-count']).toBe('1')
+      return await result.json() as CatalogScreenDocument
+    }
+    const account = await read(`/api/account/screen?${new URLSearchParams({ path: ACCOUNT_SETTINGS_DESTINATION.to })}`)
+    const notifications = account.rows.find(row => row.id === 'notifications')
+    if (!notifications?.document || !notifications.to) throw new Error('Account did not publish its Notifications document')
+    const index = await read(notifications.document.endpoint)
+    const security = index.rows.find(row => row.id === 'account_security')
+    if (!security?.document || !security.to) throw new Error('Notifications did not publish its Account and security document')
+    const category = await read(security.document.endpoint)
+    expect(category.fields.map(field => field.key)).toEqual(['email', 'whatsapp', 'push'])
+
+    await open(page, ACCOUNT_SETTINGS_DESTINATION.to)
+    await page.locator(`a[href="${notifications.to}"]`).click()
+    await page.locator(`a[href="${security.to}"]`).click()
+    const leaf = page.locator('[id="dashboard-panel-account-notification-category"]')
+    await expect(leaf.getByRole('heading', { name: category.title })).toBeVisible()
+    for (const field of category.fields) {
+      const control = leaf.getByRole('switch', { name: field.label })
+      await expect(control).toBeChecked({ checked: field.value === 'true' })
+      if (field.disabled) await expect(control).toBeDisabled()
+      else await expect(control).toBeEnabled()
+    }
+  })
+
   test('website booking controls follow consultation choices rather than the service vertical', async ({ page }) => {
     const organizations = await page.request.get('/api/auth/organization/list')
     expect(organizations.status(), await organizations.text()).toBe(200)
@@ -477,9 +509,13 @@ test.describe('dashboard pane hierarchy', () => {
     let release!: () => void, requested!: () => void
     const held = new Promise<void>(resolve => { release = resolve })
     const pending = new Promise<void>(resolve => { requested = resolve })
-    await page.route(`**/api/organizations/${tenant.organizationId}/locations/${second.id}?*`, async route => {
-      requested()
-      await held
+    await page.route('**/api/dashboard/bookings/calendar?*', async route => {
+      const query = new URL(route.request().url()).searchParams
+      const path = query.get('path')
+      if (query.get('view') === 'screen' && path && new URL(path, 'https://dashboard.local').searchParams.get('location_id') === second.id) {
+        requested()
+        await held
+      }
       await route.continue()
     })
     try {

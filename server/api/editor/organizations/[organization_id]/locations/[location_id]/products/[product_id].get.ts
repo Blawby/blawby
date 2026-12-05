@@ -14,7 +14,10 @@ export default defineHandler(async (event) => {
     return jsonResponse({ error: 'Organization ID, location ID and product ID are required' }, { status: 400 })
   }
   try {
-    return jsonResponse(await loadDashboardProduct(event, organizationId, locationId, productId, getQuery(event).editor === '1'), { headers: { 'cache-control': 'private, no-store' } })
+    const query = getQuery(event)
+    return jsonResponse(await loadDashboardProduct(event, organizationId, locationId, productId, {
+      editor: query.editor === '1', template: query.include === 'agreement_template', collectionMembership: query.include === 'collection_membership',
+    }), { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {
     rethrowHttpError(error)
     console.error('location_product_read_failed', { organizationId, locationId, productId, error: error instanceof Error ? error.message : String(error) })

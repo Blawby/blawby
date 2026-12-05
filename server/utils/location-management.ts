@@ -190,9 +190,10 @@ export function locationFromRecord(row: LocationRecord, placements: import('~/se
   }
 }
 
-export const LOCATION_COLUMNS = `id, slug, title, phone, email, website_url, maps_url, latitude, longitude, google_review_url, google_place_id,
+const LOCATION_COLUMNS = `id, slug, title, phone, email, website_url, maps_url, latitude, longitude, google_review_url, google_place_id,
   rating, review_count, description, short_description, status, address, stay_map_sharing, opening_hours, special_hours, categories, price_level,
   timezone, seo_title, seo_description, canonical_url, created_at, updated_at`
+export { LOCATION_COLUMNS }
 
 async function loadLocation(
   db: D1Database,

@@ -1385,7 +1385,7 @@ export async function createTask(db: DbClient, viewer: TaskViewer, body: Record<
       : { query: 'SELECT id AS location_id, timezone FROM business_locations WHERE organization_id = ? AND id = ?', params: [organizationId, locationId] },
     { query: 'SELECT timezone FROM organization WHERE id = ?', params: [organizationId] },
     { query: `SELECT 1 FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id AND c.kind IN ('contact', 'booking')
-      WHERE m.organization_id = ? AND m.id = ? AND m.author_kind = 'guest'`, params: [organizationId, sourceMessageId] },
+      WHERE m.organization_id = ? AND m.id = ? AND m.author_kind = 'guest' AND ${conversationMemberSql('c', '?')}`, params: [organizationId, sourceMessageId, actorId] },
     { query: `SELECT 1 FROM products p JOIN organization o ON o.id = p.organization_id
       WHERE ? IS NOT NULL AND p.organization_id = ? AND p.id = ? AND p.kind IN ('stay', 'table', 'service', 'experience') AND (? IS NULL OR o.vertical = ?)`,
     params: [claimRole, organizationId, productId, roleVertical, roleVertical] },

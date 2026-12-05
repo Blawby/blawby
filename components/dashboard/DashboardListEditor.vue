@@ -14,7 +14,7 @@
           <slot v-if="!readOnly && editing && selected.length" name="selection-actions" :selected="selected" />
           <UButton
             v-if="!readOnly && editable && (items.length || editing)"
-            :label="editing ? $t('cms.done') : $t('cms.edit')"
+            :label="editing ? (doneLabel ?? $t('cms.done')) : (editLabel ?? $t('cms.edit'))"
             color="neutral"
             :variant="editing ? 'solid' : 'soft'"
             :disabled="disabled"
@@ -168,6 +168,8 @@ import { dashboardPanelActionsKey } from '~/lib/components/workspace/dashboard/d
 // the `#item` slot. Without it every custom row had to look its record back up
 // by id for each field it rendered, which is both noisy and quadratic.
 const props = withDefaults(defineProps<{
+  editLabel?: string
+  doneLabel?: string
   items: T[]
   title: string
   emptyTitle: string

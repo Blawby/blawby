@@ -1,19 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
-import type { DashboardLayoutAction, DashboardLayoutNode, ExpectedFields } from '../../../shared/dashboard-layout'
+import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { Layout } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 import { DocumentForm } from './DocumentForm'
 
-function matches(value: unknown, fields: ExpectedFields): boolean {
-  if (!value || typeof value !== 'object') return false
-  return Object.entries(fields).every(([key, expected]) => {
-    const actual = (value as Record<string, unknown>)[key]
-    return typeof expected === 'object' ? matches(actual, expected) : actual === expected
-  })
-}
+type ScreenDocument = TodayScreenResponse | LayoutDocument
+const parse = (screen: DashboardProps['screen'], value: unknown): ScreenDocument =>
+  screen === 'today' ? todayScreenResponseSchema.parse(value) : layoutDocumentSchema.parse(value)
 function routeKey(path: string, origin: string) {
   const url = new URL(path, origin)
   url.searchParams.sort()
@@ -29,10 +25,12 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
     if (result) return result
   }
 }
-export function Today({ host, documentPath, route, initialDocument, colorScheme }: DashboardProps) {
+/** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
+export function Screen({ host, screen: kind, documentPath, route, initialDocument, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
   const [path, setPath] = useState(documentPath)
-  const [document, setDocument] = useState<TodayScreenResponse | undefined>(() =>
-    initialDocument === undefined ? undefined : todayScreenResponseSchema.parse(initialDocument))
+  const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
+    initialDocument === undefined ? undefined : parse(kind, initialDocument))
+  const pages = useRef(1)
   const [device, setDevice] = useState<DeviceSnapshot>()
   const [documentError, setDocumentError] = useState('')
   const [deviceError, setDeviceError] = useState('')
@@ -42,15 +40,22 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
   const lock = useRef(false)
   const latest = useRef(0)
   const seededScope = useRef(initialDocument === undefined ? undefined : { host, path })
+  const shownHost = useRef(host)
   const painted = useRef(false)
   const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
+  useEffect(() => { pages.current = 1; setPath(documentPath) }, [documentPath])
   const refresh = useCallback(async () => {
     const read = ++latest.current
     try {
-      const value = await host.request(path)
-      const parsed = todayScreenResponseSchema.parse(value)
+      let parsed = parse(kind, await host.request(path))
+      // A refresh keeps the pages already loaded, in their current order.
+      for (let count = 1; count < pages.current && latest.current === read; count++) {
+        const next = nextLayoutPage(parsed.screen.layout.body)
+        if (!next) break
+        parsed = appendLayoutPage(parsed, layoutDocumentSchema.parse(await host.request(next.document.endpoint)), next)
+      }
       if (latest.current === read) { setDocument(parsed); setDocumentError('') }
     } catch (cause) {
       if (latest.current === read) {
@@ -60,13 +65,16 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
         setDocumentError(cause instanceof Error ? cause.message : String(cause))
       }
     }
-  }, [host, path])
+  }, [host, kind, path])
+  useEffect(() => { if (document) host.loaded?.(document) }, [host, document])
   // A late action completion refreshes whatever document is on screen now.
   const current = useRef({ refresh, readDevice: async () => {}, available: false })
   useEffect(() => {
     if (seededScope.current?.host !== host || seededScope.current.path !== path) {
+      // A new host is a new session and shows nothing it has not read; a new path keeps the current screen until its read lands.
+      if (shownHost.current !== host) setDocument(undefined)
+      shownHost.current = host
       seededScope.current = undefined
-      setDocument(undefined)
       void refresh()
     }
     const unsubscribe = host.subscribeRefresh(() => void refresh())
@@ -78,7 +86,7 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
     const timer = setInterval(() => { if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh() }, interval * 1000)
     return () => clearInterval(timer)
   }, [document?.screen.refresh_interval_seconds, refresh])
-  const sheet = document?.screen.sheet
+  const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])
   const readDevice = useCallback(async (retry = false) => {
@@ -129,8 +137,17 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
         } else await host.openRoute(action)
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
-        if (!matches(response, action.expect)) throw new Error('The server did not confirm the requested change')
+        if (!matchesExpectedFields(response, action.expect)) throw new Error('The server did not confirm the requested change')
         await current.current.refresh()
+      } else if (action.kind === 'append') {
+        const first = document
+        if (!first) return
+        // The page joins the document on screen now; a refresh landing first would be overwritten, so it is superseded.
+        const read = ++latest.current
+        const next = layoutDocumentSchema.parse(await host.request(action.document.endpoint))
+        if (latest.current !== read) return
+        setDocument(appendLayoutPage(first, next, action))
+        pages.current++
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
@@ -146,12 +163,19 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
     return act(() => updateDevice(command))
   }
   const screen = document?.screen
+  async function closeDialog(returnTo: string | undefined, saved?: boolean) {
+    if (Platform.OS === 'web') {
+      if (!returnTo) throw new Error('The dialog has no return route')
+      await host.openRoute({ to: returnTo, presentation: 'page', replace: true })
+    } else setNativeDialogRoute(undefined)
+    if (saved) await refresh()
+  }
   const ink = screen?.presentation[scheme === 'dark' ? 'dark' : 'light']
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
       ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
-      busy={busy} action={perform} deviceAction={deviceAction} />
+      busy={busy} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
   }
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
@@ -171,6 +195,8 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
   </>
   return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
+    {screen?.dismiss_label && dismiss && <Pressable accessibilityRole="button" onPress={dismiss} style={{ alignSelf: 'flex-end', padding: 16 }}>
+      <Text style={{ color: ink?.text }}>{screen.dismiss_label}</Text></Pressable>}
     {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {renderNode(screen.layout.header)}
       {renderNode(screen.layout.body)}
@@ -180,14 +206,12 @@ export function Today({ host, documentPath, route, initialDocument, colorScheme 
       {renderNode(sheet.content)}
       {alerts}
     </DocumentSheet>}
-    {dialog?.document && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
-      close={async (returnTo, saved) => {
-        if (Platform.OS === 'web') {
-          const to = returnTo ?? dialog.return_to
-          if (!to) throw new Error('The dialog has no return route')
-          await host.openRoute({ to, presentation: 'page', replace: true })
-        } else setNativeDialogRoute(undefined)
-        if (saved) await refresh()
-      }} />}
+    {dialog?.document?.kind === 'layout' && <Modal visible animationType="slide" presentationStyle="pageSheet"
+      onRequestClose={() => void act(() => closeDialog(dialog.return_to))}>
+      <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
+        dismiss={() => void act(() => closeDialog(dialog.return_to))} />
+    </Modal>}
+    {dialog?.document && dialog.document.kind !== 'layout' && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
+      close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} />}
   </View>
 }

@@ -32,7 +32,7 @@ const { t } = useI18n()
 definePageMeta({ layout: 'dashboard', tab: 'messages' })
 const route = useRoute()
 const dashboard = useDashboardOrganization()
-const { permissions } = useOrganizationSettingsNavigation(dashboard.organization, ref(null))
+const { permissions } = useOrganizationSettingsNavigation(dashboard.organization)
 const session = authClient.useSession()
 // The member picker must know its caller before offering anyone as a recipient.
 if (session.value.isPending) await session.value.refetch()

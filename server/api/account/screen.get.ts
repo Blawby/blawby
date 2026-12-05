@@ -1,111 +1,38 @@
 import { defineHandler, HTTPError } from 'nitro'
-import { isAPIError } from 'better-auth/api'
 import { getQuery } from 'nitro/h3'
-import { accountRows, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountRowId } from '~/shared/account-screen'
-import type { CatalogScreen } from '~/shared/catalog-screen'
+import { accountScreenView, type AccountScreenView } from '~/shared/account-screen'
+import { validatedInternalPath } from '~/shared/auth/return-target'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
-import { createAuth, getAuthSession } from '~/server/utils/auth'
-import { formatTimestamp, isValidTimezone } from '~/utils/timezone'
-import { queryFirst } from '~/server/db'
-import { getNotificationPreferences } from '~/server/domain/notification-preferences'
-import { buyerPayments } from '~/server/domain/payments/buyer'
+import { readAccountScreen, readLoginMethods } from '~/server/utils/account-screen'
+import { getAuthSession } from '~/server/utils/auth'
+import { isValidTimezone } from '~/utils/timezone'
 
-/** Where each Account settings row opens in the iPhone app. */
-const NATIVE: Record<AccountRowId, string> = {
-  personal: 'account-personal',
-  login: 'account-login',
-  notifications: 'account-notifications',
-  calendar: 'account-profile',
-  appearance: 'account-appearance',
-  payments: 'account-payments',
-  organizations: 'account-organizations',
-  'log-out': 'sign-out',
+function screenView(query: Record<string, unknown>) {
+  if (query.path === undefined) return query.view
+  const path = validatedInternalPath(query.path)
+  if (query.view !== undefined || !path || path !== query.path || !/^\/dashboard\/account(?:\/[^?#]*)?$/.test(path)) {
+    throw new HTTPError({ statusCode: 400, message: 'Choose an account screen path', data: { code: 'INVALID_ACCOUNT_SCREEN_PATH', field: 'path' } })
+  }
+  return accountScreenView(path)
 }
 
-/**
- * GET /api/account/screen?view=account|account-payments|account-devices — the signed-in
- * account's Account settings for the iPhone app, in the catalog screen shape
- * it already draws. It needs no organization: setup opens it before one exists.
- */
+const privateHeaders = { 'cache-control': 'private, no-store' }
+
+/** Account screens share one authenticated read with the web and native renderers. The view selector also serves installed builds. */
 export default defineHandler(async event => {
   const env = cloudflareEnv(event)
-  const session = await getAuthSession(event, env)
-  if (!session) throw new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } })
-  const view = getQuery(event).view
-  const userId = session.user.id
-  let screen: CatalogScreen
-  if (view === 'account') {
-    const [preferences, membership] = await Promise.all([
-      getNotificationPreferences(env.DB, userId),
-      queryFirst<{ count: number }>(env.DB, 'SELECT COUNT(*) AS count FROM member WHERE userId = ?', [userId]),
-    ])
-    if (!membership) throw new HTTPError({ statusCode: 500, message: 'Your organizations could not be counted' })
-    const user = session.user as typeof session.user & { phoneNumber?: string | null }
-    screen = {
-      title: 'Account settings',
-      fields: [],
-      rows: accountRows({
-        name: user.name || null,
-        phoneNumber: user.phoneNumber ?? null,
-        email: user.email,
-        notifications: Object.values(preferences),
-        organizations: membership.count,
-      }).map(row => ({ ...row, native: NATIVE[row.id] })),
-    }
-  } else if (view === 'account-payments') {
-    const { entries } = await buyerPayments(env.DB, userId)
-    const groups = [...new Set(entries.map(entry => paymentYearLabel(entry)))]
-    screen = {
-      title: 'Payments',
-      fields: [],
-      empty_title: 'No payments yet',
-      groups: groups.map(label => ({ id: label, label })),
-      rows: entries.map(entry => ({
-        id: entry.id,
-        label: paymentHeadline(entry),
-        summary: [entry.organization_name, paymentWhenLabel(entry), paymentAmountLabel(entry)].filter(Boolean).join('\n'),
-        image: entry.image_url,
-        group: paymentYearLabel(entry),
-      })),
-    }
-  } else if (view === 'account-devices' || view === 'account-login') {
-    const timezone = getQuery(event).timezone
-    if (typeof timezone !== 'string' || !isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid timezone', data: { code: 'INVALID_TIMEZONE', field: 'timezone' } })
-    const auth = createAuth(env)
-    try {
-      const [sessions, linked_accounts] = await Promise.all([
-        auth.api.listSessions({ headers: event.req.headers }),
-        view === 'account-login' ? auth.api.listUserAccounts({ headers: event.req.headers }) : null,
-      ])
-      screen = deviceScreen(sessions, session.session.token, timezone)
-      if (view === 'account-login') return jsonResponse({ linked_accounts, devices: screen }, { headers: { 'cache-control': 'private, no-store' } })
-    } catch (error) {
-      if (!isAPIError(error)) throw error
-      throw new HTTPError({
-        statusCode: error.statusCode,
-        message: error.body?.code === 'SESSION_NOT_FRESH' ? 'Sign in again to view your sign-in methods and device history.' : error.message,
-        data: error.body,
-        cause: error,
-      })
-    }
-  } else {
+  const query = getQuery(event)
+  const view = screenView(query)
+  if (query.path !== undefined && view !== undefined || view === 'account' || view === 'account-payments') {
+    return jsonResponse(await readAccountScreen(event, view as AccountScreenView, query.path !== undefined), { headers: privateHeaders })
+  }
+  const session = await getAuthSession(event, env, { authoritative: true })
+  if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } })
+  if (view !== 'account-devices' && view !== 'account-login') {
     throw new HTTPError({ statusCode: 404, message: 'Account screen not found', data: { code: 'ACCOUNT_SCREEN_NOT_FOUND' } })
   }
-  return jsonResponse(screen, { headers: { 'cache-control': 'private, no-store' } })
+  const timezone = query.timezone
+  if (typeof timezone !== 'string' || !isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid timezone', data: { code: 'INVALID_TIMEZONE', field: 'timezone' } })
+  const login = await readLoginMethods(event, session.session.token, timezone, view === 'account-login')
+  return jsonResponse(view === 'account-login' ? login : login.devices, { headers: privateHeaders })
 })
-
-function deviceScreen(sessions: Awaited<ReturnType<ReturnType<typeof createAuth>['api']['listSessions']>>, current: string, timezone: string): CatalogScreen {
-  return {
-      title: 'Device history',
-      fields: [],
-      rows: sessions
-        .map(item => ({ ...item, current: item.token === current }))
-        .sort((a, b) => Number(b.current) - Number(a.current) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-        .map(item => ({
-          id: item.id,
-          label: describeDevice(item.userAgent),
-          summary: item.current ? 'Current session' : formatTimestamp(item.updatedAt, 'en', timezone),
-          ...(item.current ? {} : { query: { token: item.token } }),
-        })),
-  }
-}

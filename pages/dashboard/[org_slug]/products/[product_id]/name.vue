@@ -1,28 +1,12 @@
 <template>
-  <DashboardLeafPanel
-    id="product-name"
-    :title="stayTitle ? $t('cms.listing_title') : p.sectionLabels['name']"
-    :desktop-cancel="!p.isNew.value"
-    :saving="p.saving.value"
-    :disabled="p.saveDisabled.value"
-    :save-label="p.saveLabel.value"
-    :error="p.loadError.value || p.saveError.value || p.photoError.value || ''"
-    @cancel="p.revert"
-    @save="p.save"
-  >
-    <template v-if="p.isNew.value || p.product.value">
-      <p class="mb-2 text-sm font-semibold text-muted">{{ $t('cms.value_1_240_available', { value_1: charactersRemaining }) }}</p>
-      <UInput v-model="p.form.name" :aria-label="stayTitle ? $t('cms.listing_title') : $t('cms.name')" maxlength="240" autofocus class="w-full" />
-    </template>
-  </DashboardLeafPanel>
+  <DashboardDocumentLeaf id="product-name" :document="p.fieldDocuments.value['name'] ?? null" :failure="p.loadError.value" :reload-document="p.reload" />
 </template>
 
 <script setup lang="ts">
+import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 
 definePageMeta({ layout: 'dashboard' })
 
 const p = inject(productEditorKey)!
-const stayTitle = computed(() => !p.isNew.value && p.form.kind === 'stay')
-const charactersRemaining = computed(() => 240 - (p.form.name?.length ?? 0))
 </script>

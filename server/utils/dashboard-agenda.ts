@@ -1,8 +1,9 @@
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { dashboardSessionUserQuery, getAuthSession, type CloudflareEnv, type DashboardAuthRead } from '~/server/utils/auth'
 import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, addLocalDays } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
-import { executeBatch, MAX_D1_BATCH_STATEMENTS, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { assignedGuestThreadScope, assignedMemberSql, BATCH_VIEWER, locationMemberSql, roleAllows, assertRoleAllows, withViewer, type ResolvedMembership } from '~/server/utils/member-access'
-import type { CloudflareEnv } from '~/server/utils/auth'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { bookingDay } from '~/server/domain/requests'
@@ -161,24 +162,36 @@ export async function agendaStaff(principal?: AgendaPrincipal) {
 
 export async function listAgenda(db: DbClient, scope: AgendaScope, query: AgendaQuery): Promise<AgendaPayload> {
   const staff = await agendaStaff(query.principal)
-  const plan = prepareAgenda(db, scope, query, staff)
+  const plan = prepareAgenda(scope, query, staff)
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read the agenda' }), Boolean(staff))
 }
 
-type AgendaPlanScope = AgendaScope | { organizationId: { sql: string }; buyerUserId?: undefined }
+/** Read session ownership and all dated records and media in the same D1 batch. */
+export async function readAccountAgenda(event: import('nitro').H3Event, query: AgendaQuery, signedAccount: boolean) {
+  const env = cloudflareEnv(event)
+  const prepare = (buyerUserId: string | BatchQuery) => prepareAgenda({ buyerUserId }, query, null)
+  let plan: ReturnType<typeof prepare> | undefined
+  const document: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
+  const session = await getAuthSession(event, env, { document, forwardCookies: true, authoritative: true })
+  if (!session || signedAccount && session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your bookings' })
+  plan ??= prepare(session.user.id)
+  return plan.read(document.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read account visits' }), false)
+}
+
+type AgendaPlanScope = AgendaScope | { organizationId: { sql: string }; buyerUserId?: undefined } | { buyerUserId: BatchQuery; organizationId?: undefined }
 
 export function prepareAgenda(
-  db: DbClient,
   scope: AgendaPlanScope,
   query: AgendaQuery,
   staff: ResolvedMembership | null,
-  document?: { membership: BatchQuery },
+  document?: { membership?: BatchQuery },
 ) {
   assertCalendarDate(query.from)
   assertCalendarDate(query.to)
   if (query.from > query.to) throw new Error('from must not be after to')
   const org = typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'
   const orgParams = typeof scope.organizationId === 'string' ? [scope.organizationId] : []
+  const buyer = typeof scope.buyerUserId === 'object' ? scope.buyerUserId : { query: '?', params: [scope.buyerUserId] }
   const staffUser = document ? { column: BATCH_VIEWER.user } : staff?.userId
   const userSql = typeof staffUser === 'object' ? staffUser.column : '?'
   const userParams = typeof staffUser === 'string' ? [staffUser, staffUser] : []
@@ -188,12 +201,12 @@ export function prepareAgenda(
   const wants = (kind: AgendaKind) => !query.kinds?.length || query.kinds.includes(kind)
   const queries: BatchQuery[] = [
     { query: `WITH agenda_organizations(organization_id) AS MATERIALIZED (
-        ${scope.buyerUserId ? `SELECT DISTINCT r.organization_id FROM conversations r WHERE r.user_id = ? AND ${CURRENT_GUEST_SQL('r')}` : `SELECT ${org}`}
+        ${scope.buyerUserId ? `SELECT DISTINCT r.organization_id FROM conversations r WHERE r.user_id = ${buyer.query} AND ${CURRENT_GUEST_SQL('r')}` : `SELECT ${org}`}
       ) SELECT
         EXISTS (SELECT 1 FROM product_booking_configs WHERE organization_id IN agenda_organizations)
           OR EXISTS (SELECT 1 FROM bookings WHERE organization_id IN agenda_organizations) AS booking,
         EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id IN agenda_organizations) AS stay`,
-      params: scope.buyerUserId ? [scope.buyerUserId] : orgParams },
+      params: scope.buyerUserId ? buyer.params : orgParams },
   ]
   const locationIndex = scope.organizationId ? queries.push({
     query: `SELECT l.id, l.organization_id, l.title FROM business_locations l WHERE l.organization_id = ${org}
@@ -205,7 +218,7 @@ export function prepareAgenda(
       ORDER BY l.title, l.id`, params: [...orgParams, ...(assignedRequests ? [...assignedRequests.params, ...userParams] : [])],
   }) - 1 : -1
   const viewer: BatchQuery = scope.buyerUserId
-    ? { query: 'SELECT NULL AS organization_id, ? AS user_id, NULL AS member_id, NULL AS role, 0 AS organization_wide', params: [scope.buyerUserId] }
+    ? { query: `SELECT NULL AS organization_id, ${buyer.query} AS user_id, NULL AS member_id, NULL AS role, 0 AS organization_wide`, params: buyer.params }
     : { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide', params: [scope.organizationId, query.principal?.membership.userId ?? null, staff?.memberId ?? null, staff?.role ?? null, staff ? 0 : 1] }
   const readBookings = wants('booking') || (wants('stay') && !query.assignedMemberId)
   const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide ?? BATCH_VIEWER.organizationWide }, {
@@ -235,26 +248,28 @@ export function prepareAgenda(
   const bookingOwners = queries[bookingIndex]
   const postOwners = queries[postIndex]
   const locationOwners = queries[locationIndex]
-  const mediaIndex = scope.organizationId ? queries.length : -1
-  if (scope.organizationId) {
-    const media = mediaPlacementsQuery({
-      organizationId: scope.organizationId, ownerType: { sql: 'mp.owner_type' }, includeOrganizationFallback: true,
-      owners: { sql: 'SELECT owner_id FROM agenda_picture_owners WHERE owner_type = mp.owner_type' },
-    })
-    queries.push({
-      query: `WITH agenda_picture_owners(owner_type, owner_id) AS MATERIALIZED (
-        SELECT NULL, NULL WHERE 0
-        ${bookingOwners ? `UNION ALL SELECT
-          CASE WHEN product_kind <> 'table' THEN 'product' WHEN location_id IS NULL THEN 'organization' ELSE 'business_location' END,
-          CASE WHEN product_kind <> 'table' THEN product_id ELSE COALESCE(location_id, organization_id) END
-          FROM (${bookingOwners.query})` : ''}
-        ${postOwners ? `UNION ALL SELECT picture_owner_type, picture_owner_id FROM (${postOwners.query})` : ''}
-        ${locationOwners ? `UNION ALL SELECT 'business_location', id FROM (${locationOwners.query})` : ''}
-      ) ${media.query}`,
-      params: [...bookingOwners?.params ?? [], ...postOwners?.params ?? [], ...locationOwners?.params ?? [], ...media.params ?? []],
-    })
-  }
-  return { queries: document ? queries.map(statement => withViewer(document.membership, statement)) : queries, read }
+  const mediaIndex = queries.length
+  // A buyer can have visits with several businesses. Read pictures for the exact
+  // (business, owner type, owner) triples produced by the same authorized agenda.
+  const media = mediaPlacementsQuery({
+    organizationId: scope.organizationId ?? { sql: 'mp.organization_id' }, ownerType: { sql: 'mp.owner_type' },
+    owners: { sql: `SELECT owner_id FROM agenda_picture_owners WHERE organization_id = mp.organization_id AND owner_type = mp.owner_type
+      ${scope.buyerUserId ? "UNION ALL SELECT organization_id FROM agenda_picture_owners WHERE organization_id = mp.organization_id AND mp.owner_type = 'organization' AND mp.slot = 'social_share'" : ''}` },
+    includeOrganizationFallback: Boolean(scope.organizationId),
+  })
+  queries.push({
+    query: `WITH agenda_picture_owners(organization_id, owner_type, owner_id) AS MATERIALIZED (
+      SELECT NULL, NULL, NULL WHERE 0
+      ${bookingOwners ? `UNION ALL SELECT organization_id,
+        CASE WHEN product_kind <> 'table' THEN 'product' WHEN location_id IS NULL THEN 'organization' ELSE 'business_location' END,
+        CASE WHEN product_kind <> 'table' THEN product_id ELSE COALESCE(location_id, organization_id) END FROM (${bookingOwners.query})` : ''}
+      ${postOwners ? `UNION ALL SELECT organization_id, picture_owner_type, picture_owner_id FROM (${postOwners.query})` : ''}
+      ${locationOwners ? `UNION ALL SELECT organization_id, 'business_location', id FROM (${locationOwners.query})` : ''}
+    ) ${media.query}`,
+    params: [...bookingOwners?.params ?? [], ...postOwners?.params ?? [], ...locationOwners?.params ?? [], ...media.params ?? []],
+  })
+  const membership = document?.membership
+  return { queries: membership ? queries.map(statement => withViewer(membership, statement)) : queries, read }
 
   async function read(results: D1Result[], isStaff: boolean): Promise<AgendaPayload> {
     const available = results[0]!.results[0] as { booking: number; stay: number }
@@ -310,17 +325,12 @@ export function prepareAgenda(
       const loaded = ownerPicturesFromRows(organizationId, ownerType, [...ids], rows)
       for (const [id, picture] of loaded) pictures.set(`${organizationId}\n${ownerType}\n${id}`, picture?.imageUrl ?? null)
     }
-    if (mediaIndex >= 0) {
-      for (const group of groups) applyPictures(group, results[mediaIndex]!.results)
-    } else {
-      for (let offset = 0; offset < groups.length; offset += MAX_D1_BATCH_STATEMENTS) {
-        const page = groups.slice(offset, offset + MAX_D1_BATCH_STATEMENTS)
-        const media = await executeBatch(db, page.map(({ organizationId, ownerType, ids }) => mediaPlacementsQuery({
-          organizationId, ownerType, owners: [...ids], includeOrganizationFallback: true,
-        })), { operation: 'Read buyer agenda pictures' })
-        for (const [index, group] of page.entries()) applyPictures(group, media[index]!.results)
-      }
-    }
+    const mediaByOrg = Map.groupBy(results[mediaIndex]!.results, row => {
+      if (!row || typeof row !== 'object' || !('organization_id' in row) || typeof row.organization_id !== 'string') throw new Error('Agenda media has no organization')
+      return row.organization_id
+    })
+    for (const group of groups) applyPictures(group, mediaByOrg.get(group.organizationId) ?? [])
+
     const organizationPath = query.organizationSlug ?? (typeof scope.organizationId === 'string' ? scope.organizationId : undefined)
     const items = rows.flatMap<AgendaItem>((row) => {
       const timezone = row.timezone
@@ -338,7 +348,7 @@ export function prepareAgenda(
       return [{
         assigned_member_id:row.assigned_member_id,assigned_member_name:row.assigned_member_name,
         id: `${row.kind}:${row.kind === 'booking' && !row.viewer_can_read_details ? row.operational_id : row.id}`,
-        conversation_id: row.viewer_can_read_details ? row.id : null, booking_id: row.kind === 'booking' ? row.operational_id : null, product_id: row.product_id, stay_channel: null, stay_moment: null, kind: row.kind, starts_at,
+        conversation_id: scope.buyerUserId || row.viewer_can_read_details ? row.id : null, booking_id: row.kind === 'booking' ? row.operational_id : null, product_id: row.product_id, stay_channel: null, stay_moment: null, kind: row.kind, starts_at,
         ends_at: row.ends_at === null ? null : instantDate(row.ends_at).toISOString(),
         day_key, timezone, show_time_zone: false,
         title: scope.buyerUserId || (row.kind === 'booking' && !row.viewer_can_read_details) ? row.resource_title ?? row.title : row.title,
@@ -408,12 +418,16 @@ export async function listTodayAgenda(
     locationId: input.locationId,
     currentStaysAt: now,
   })
+  return agendaForToday(nearby, Boolean(scope.buyerUserId), now)
+}
+
+export function agendaForToday(nearby: AgendaPayload, buyer: boolean, now: Date): TodayAgendaPayload {
   return {
     ...nearby,
     available_kinds: nearby.available_kinds.filter(kind => kind === 'booking' || kind === 'stay'),
     items: nearby.items.filter(item => {
       const today = todayKeyForTimeZone(now, item.timezone)
-      return item.day_key === today || (scope.buyerUserId && item.kind === 'stay' && item.ends_at !== null
+      return item.day_key === today || (buyer && item.kind === 'stay' && item.ends_at !== null
         && item.day_key <= today && bookingDay(item.ends_at, item.timezone) >= today)
     }),
     resolved_at: now.toISOString(),

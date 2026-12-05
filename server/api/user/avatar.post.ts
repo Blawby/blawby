@@ -11,7 +11,7 @@ import { createAuth, getAuthSession } from '~/server/utils/auth'
 import { assertCloudflareImagesConfigured, deleteImage, deleteImageOwnedBy, uploadImageBuffer } from '~/server/utils/cloudflare-images'
 import { sniffMediaMimeType, POSTER_IMAGE_MIME_TYPES } from '~/server/utils/media-mime'
 
-const MAX_AVATAR_BYTES = 5 * 1024 * 1024
+import { ACCOUNT_AVATAR_MAX_BYTES } from '~/shared/account-screen'
 
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
@@ -22,7 +22,7 @@ export default defineHandler(async (event) => {
   const form = await readFormData(event)
   const file = form.get('file')
   if (!(file instanceof File)) return jsonResponse({ error: 'An image file is required' }, { status: 400 })
-  if (file.size > MAX_AVATAR_BYTES) return jsonResponse({ error: 'Images must be 5MB or smaller' }, { status: 413 })
+  if (file.size > ACCOUNT_AVATAR_MAX_BYTES) return jsonResponse({ error: 'Images must be 5MB or smaller' }, { status: 413 })
 
   // Sniffed from the bytes, never from the client's Content-Type.
   const buffer = new Uint8Array(await file.arrayBuffer())

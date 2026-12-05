@@ -11,7 +11,6 @@
         </UDropdownMenu>
       </div>
     </template>
-    <UAlert v-if="offeringsError" class="m-6" color="error" variant="soft" :title="$t('cms.offerings_could_not_be_loaded')" :description="offeringsError" />
     <UAlert v-if="initialError" class="m-6" color="error" variant="soft" :title="$t('cms.the_nightly_calendar_could_not_be_loaded')" :description="initialError" />
     <div v-else class="min-h-0 flex-1" :class="level.mode.value === 'index' ? 'lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(18rem,3fr)]' : undefined">
       <div class="min-w-0 overflow-y-auto px-4 pb-24 sm:px-6 lg:pb-8" :aria-busy="status === 'pending'">
@@ -175,7 +174,7 @@ interface CalendarPayload {
   bookings: CalendarStay[]
   entries: HomeWindowRow[]
 }
-const props = defineProps<{ productId: string; homes: Pick<StayHome, 'product_id' | 'name' | 'internal_name' | 'timezone'>[]; manage: boolean; homeError: string; offeringsError?: string }>()
+const props = defineProps<{ productId: string; homes: Pick<StayHome, 'product_id' | 'name' | 'internal_name' | 'timezone'>[]; manage: boolean }>()
 const route = useRoute()
 const level = useRouteLevel()
 const router = useRouter()
@@ -183,7 +182,7 @@ const orgSlug = String(route.params.org_slug)
 const api = useDashboardApi(computed(() => ({ orgSlug })))
 const pane = useDashboardPane()
 const homeOption = computed(() => props.homes.find(home => home.product_id === props.productId))
-const initialError = computed(() => props.homeError || (!homeOption.value ? t('cms.that_place_to_stay_is_not_available_in_this_organization') : ''))
+const initialError = computed(() => !homeOption.value ? t('cms.that_place_to_stay_is_not_available_in_this_organization') : '')
 const requestedMonth = typeof route.query.month === 'string' ? `${route.query.month}-01` : null
 if (route.query.month !== undefined && (!requestedMonth || !isValidCalendarDate(requestedMonth))) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_a_valid_calendar_month') } })
 // The multi-calendar opens a home on the night that was tapped, selected.

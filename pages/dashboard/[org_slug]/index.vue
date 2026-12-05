@@ -1,9 +1,9 @@
 <template>
-  <ExpoTodayEntry :document-path="documentPath" :org-slug="String(route.params.org_slug)" />
+  <ExpoScreenEntry screen="today" :document-path="documentPath" :org-slug="String(route.params.org_slug)" />
 </template>
 
 <script setup lang="ts">
-import ExpoTodayEntry from '~/components/dashboard/ExpoTodayEntry.vue'
+import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
 const route = useRoute()
 const { t, locale } = useI18n()
 useSeoMeta({ title: () => t('cms.today_blawby'), robots: 'noindex, nofollow' })

@@ -79,6 +79,7 @@
       <div class="shrink-0 border-t border-default py-3" :class="dashboardGutterClass">
         <DashboardPanelFooter
           :save-label="saveLabel"
+          :cancel-label="cancelLabel"
           :loading="saving"
           :disabled="disabled"
           :desktop-cancel="desktopCancel"
@@ -108,6 +109,7 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   error?: string
   saveLabel?: string | null
+  cancelLabel?: string
   /** Off for a leaf whose controls act at once and has nothing to Save. */
   footer?: boolean
   /** Keep the explicit Cancel action beside a focused lodging editor. */
@@ -149,4 +151,5 @@ function cancel() {
   }
   if (pane.value) parent?.focus?.()
 }
+defineExpose({ close: cancel })
 </script>

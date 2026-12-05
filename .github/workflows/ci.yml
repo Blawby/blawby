@@ -107,6 +107,17 @@ jobs:
       # global setup seeds the synthetic businesses through the app's own
       # boundaries (tests/e2e/seed). No production data reaches a pull request.
       - run: yarn test:e2e
+      - name: Save dashboard screenshots for pull request review
+        if: ${{ success() && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dashboard-screenshots
+          path: |
+            test-results/**/inbox-desktop.png
+            test-results/**/today-*.png
+            test-results/**/calendar-phone.png
+          retention-days: 14
+          if-no-files-found: error
       # Wrangler's own log names why the local Worker stopped serving; run
       # 36298734414 died serving _nuxt chunks with nothing else to read.
       - name: Upload Playwright report

@@ -1,6 +1,5 @@
-<template><MemberAvailabilityLeaf :concern="String(route.params.concern)" /></template>
+<template><DashboardDocumentLeaf id="member-hours-field" /></template>
 <script setup lang="ts">
-import MemberAvailabilityLeaf from '~/components/dashboard/MemberAvailabilityLeaf.vue'
-definePageMeta({layout:'dashboard'})
-const route=useRoute()
+import DashboardDocumentLeaf from '~/components/dashboard/DashboardDocumentLeaf.vue'
+definePageMeta({ layout: 'dashboard' })
 </script>

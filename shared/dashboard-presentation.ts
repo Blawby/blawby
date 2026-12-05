@@ -6,6 +6,7 @@ export const dashboardDocumentReferenceSchema = z.object({
   refresh_interval_seconds: z.number().int().positive().optional(),
 })
 export type DashboardDocumentReference = z.infer<typeof dashboardDocumentReferenceSchema>
+export interface DashboardDocumentLink { to: string; document: DashboardDocumentReference }
 
 export const dashboardButtonSchema = z.object({
   corner_radius: z.number().nonnegative(), min_height: z.number().positive(),
@@ -52,7 +53,7 @@ export const calendarPresentation = calendarPresentationSchema.parse({
 export function dashboardThemeStyle(presentation: DashboardPresentation) {
   return Object.fromEntries((['light', 'dark'] as const).flatMap(mode => {
     const palette = presentation[mode]
-    return Object.entries({ background: palette.background, card: palette.card, text: palette.text, secondary: palette.secondary, border: palette.border })
+    return Object.entries({ background: palette.background, card: palette.card, text: palette.text, secondary: palette.secondary, border: palette.border, accent: palette.accent })
       .map(([key, value]) => [`--dashboard-${key}-${mode}`, value])
   }))
 }

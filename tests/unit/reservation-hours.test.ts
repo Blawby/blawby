@@ -1,6 +1,6 @@
 ﻿import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseOpeningHours, parseSpecialHours, normalizeGoogleOpeningHours, getDateIntervals, isOpenNow, closeDates, openDates, closureOnDate } from '../../shared/reservation-hours.ts'
+import { parseOpeningHours, parseSpecialHours, normalizeGoogleOpeningHours, getDateIntervals, isOpenNow, closeDates, openDates, closureOnDate, weeklyHoursForEditing, isFullDayOpeningPeriod } from '../../shared/reservation-hours.ts'
 
 test('weekly hours retain close weekdays, Sunday rollover and exact 23:59 endpoints', () => {
   const hours = parseOpeningHours({ periods: [{ open: { day: 6, hour: 22, minute: 0 }, close: { day: 0, hour: 2, minute: 0 } }] })
@@ -20,6 +20,26 @@ test('unknown, explicitly closed, and always open remain distinct', () => {
   assert.deepEqual(getDateIntervals(always, null, '2099-01-05'), [{ start: 0, end: 2880 }])
   assert.equal(isOpenNow(null, 'Asia/Bangkok'), undefined)
   assert.equal(isOpenNow(always, null), undefined)
+})
+
+test('editing one day of an always-open week preserves the other days and Saturday rollover', () => {
+  const stored = parseOpeningHours({ periods: [{ open: { day: 0, hour: 0, minute: 0 } }] })
+  const editor = weeklyHoursForEditing(stored)!
+  assert.equal(stored!.periods.length, 1)
+  assert.equal(stored!.periods[0]!.close, undefined)
+  assert.equal(editor.periods.length, 7)
+  assert.ok(editor.periods.every(isFullDayOpeningPeriod))
+  assert.deepEqual(editor.periods[6]?.close, { day: 0, hour: 0, minute: 0 })
+  assert.deepEqual(parseOpeningHours(editor), editor)
+  const lateSaturday = { open: { day: 6, hour: 0, minute: 0 }, close: { day: 0, hour: 0, minute: 1 } }
+  assert.throws(() => parseOpeningHours({ periods: [...editor.periods.slice(0, 6), lateSaturday] }), /must not overlap/)
+
+  const saved = parseOpeningHours({ periods: editor.periods.filter(period => period.open.day !== 1) })
+  assert.equal(saved!.periods.length, 6)
+  assert.ok(saved!.periods.every(isFullDayOpeningPeriod))
+  assert.deepEqual(getDateIntervals(saved, null, '2099-01-03'), [{ start: 0, end: 2880 }])
+  assert.deepEqual(getDateIntervals(saved, null, '2099-01-04'), [{ start: 0, end: 1440 }])
+  assert.deepEqual(getDateIntervals(saved, null, '2099-01-05'), [])
 })
 
 test('dated exceptions replace incoming overnight hours and closures have inclusive and indefinite bounds', () => {

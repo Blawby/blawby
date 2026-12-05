@@ -77,19 +77,42 @@ export function messageTemplate(row: MessageTemplateRow): MessageTemplate {
   return { ...template, schedule: templateSchedule(row)! }
 }
 
+export function prepareMessageTemplates(organization: string | { sql: string }, page: MessageListQuery, productId?: string) {
+  const org = typeof organization === 'string' ? '?' : organization.sql
+  return {
+    statement: {
+      query: `SELECT * FROM message_templates WHERE organization_id = ${org}
+        ${productId === undefined ? '' : "AND EXISTS (SELECT 1 FROM json_each(schedule_json, '$.product_ids') WHERE value = ?)"}
+        ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
+      params: [...(typeof organization === 'string' ? [organization] : []), ...(productId ? [productId] : []), page.limit + 1, page.offset],
+    },
+    read(rows: MessageTemplateRow[]) {
+      const { items: templates, pagination } = messageListPage(rows.map(messageTemplate), page)
+      return { templates, pagination }
+    },
+  }
+}
+
 export async function listMessageTemplates(db: DbClient, access: StayAccess, query: MessageListQuery, productId?: string) {
-  const rows = await queryAll<MessageTemplateRow>(db, `SELECT * FROM message_templates WHERE organization_id = ?
-    ${productId === undefined ? '' : "AND EXISTS (SELECT 1 FROM json_each(schedule_json, '$.product_ids') WHERE value = ?)"}
-    ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
-    [access.organizationId, ...(productId === undefined ? [] : [productId]), query.limit + 1, query.offset])
-  const page = messageListPage(rows.map(messageTemplate), query)
-  return { templates: page.items, pagination: page.pagination }
+  const plan = prepareMessageTemplates(access.organizationId, query, productId)
+  return plan.read(await queryAll<MessageTemplateRow>(db, plan.statement.query, plan.statement.params))
+}
+
+export function messageTemplateQuery(organization: string | { sql: string }, templateId: string) {
+  return {
+    query: `SELECT * FROM message_templates WHERE organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND id = ?`,
+    params: [...(typeof organization === 'string' ? [organization] : []), templateId],
+  }
+}
+
+export function requireMessageTemplate(row: MessageTemplateRow | null | undefined): MessageTemplateRow {
+  if (!row) messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'This automatic message does not exist in the workspace', 'templateId')
+  return row
 }
 
 export async function getMessageTemplate(db: DbClient, organizationId: string, templateId: string): Promise<MessageTemplateRow> {
-  const row = await queryFirst<MessageTemplateRow>(db, 'SELECT * FROM message_templates WHERE organization_id = ? AND id = ?', [organizationId, templateId])
-  if (!row) messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'This automatic message does not exist in the workspace', 'templateId')
-  return row
+  const statement = messageTemplateQuery(organizationId, templateId)
+  return requireMessageTemplate(await queryFirst<MessageTemplateRow>(db, statement.query, statement.params))
 }
 
 /**
@@ -97,18 +120,26 @@ export async function getMessageTemplate(db: DbClient, organizationId: string, t
  * home, an experience, a consultation or a restaurant's tables. A home carries
  * its timezone; a session's is its own.
  */
-export async function listMessageOfferings(db: DbClient, access: StayAccess) {
-  const offerings = await queryAll<{ kind: 'stay' | 'experience' | 'service' | 'table'; id: string; name: string; timezone: string | null }>(db, `
-    SELECT p.kind, p.id, COALESCE(home.internal_name, p.name) AS name, l.timezone FROM product_booking_configs c
+export type MessageOfferingRow = { kind: 'stay' | 'experience' | 'service' | 'table'; id: string; name: string; timezone: string | null }
+export function messageOfferingsQuery(organization: string | { sql: string }) {
+  return { query: `SELECT p.kind, p.id, COALESCE(home.internal_name, p.name) AS name, l.timezone FROM product_booking_configs c
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       LEFT JOIN product_stay_configs home ON home.organization_id = c.organization_id AND home.product_id = c.product_id
-      LEFT JOIN business_locations l ON l.organization_id = home.organization_id AND l.id = home.location_id WHERE c.organization_id = ?
-    ORDER BY name, p.id`, [access.organizationId])
+      LEFT JOIN business_locations l ON l.organization_id = home.organization_id AND l.id = home.location_id WHERE c.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
+    ORDER BY name, p.id`, params: typeof organization === 'string' ? [organization] : [] }
+}
+
+export function readMessageOfferings(offerings: MessageOfferingRow[]) {
   for (const offering of offerings) {
     if (!offering.name?.trim()) messagingError(500, 'INVALID_MESSAGE_OFFERING', `Offering ${offering.id} has no name`, 'offerings')
     if (!['stay', 'experience', 'service', 'table'].includes(offering.kind)) messagingError(500, 'INVALID_MESSAGE_OFFERING', `Offering ${offering.id} is a ${offering.kind}, which takes no bookings`, 'offerings')
   }
   return { offerings }
+}
+
+export async function listMessageOfferings(db: DbClient, access: StayAccess) {
+  const statement = messageOfferingsQuery(access.organizationId)
+  return readMessageOfferings(await queryAll<MessageOfferingRow>(db, statement.query, statement.params))
 }
 
 /** A full write names the message's text and its schedule; every automatic message has one. */

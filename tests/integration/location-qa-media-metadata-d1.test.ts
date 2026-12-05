@@ -254,7 +254,7 @@ test('location edits record exact changed facts and do not manufacture an edit f
     const actor = 'location-editor'
     await db.prepare("INSERT INTO user (id, name, email, emailVerified) VALUES (?, 'Editor', 'location-editor@proof.example', 1)").bind(actor).run()
     await db.prepare("UPDATE organization SET onboarding_status = 'active' WHERE id = ?").bind(ORG).run()
-    const env = { ...await runtime.getBindings<CloudflareEnv>(), DB: db } as CloudflareEnv
+    const env = { ...await runtime.getBindings<CloudflareEnv>(), DB: db, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', STRIPE_SECRET_KEY: 'sk_test_no_provider_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test' } as CloudflareEnv
     const created = await createLocation(env, db, ORG, { title: 'Office', timezone: 'Asia/Bangkok' }, actor)
     assert.equal(created.status, 201)
     const id = (created.data as { location: { id: string } }).location.id

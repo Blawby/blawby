@@ -1623,7 +1623,13 @@ export async function createProduct(db: DbClient, input: {
   page?: ProductPageInput
   idempotencyKey?: string
   booking?: { data: ProductBookingSetupInput; env: CloudflareEnv }
-  firstMenuSection?: { id: string; locationId: string | null; expectedProductIds?: string[] }
+  placement?: {
+    location_id: string | null
+    collection_id?: string
+    image_asset_id?: string
+    expected_product_ids?: string[]
+    first_menu?: true
+  }
 }): Promise<Product> {
   const key = input.idempotencyKey?.trim()
   if (input.idempotencyKey !== undefined && (!key || key.length > 200)) invalid('idempotency_key must be 1 to 200 characters')
@@ -1631,8 +1637,14 @@ export async function createProduct(db: DbClient, input: {
   const pageInput = productPageInput(input.product, env, input.page)
   const product = input.product
   const dedupeKey = key ? creationDedupeKey('product', input.organizationId, key) : null
-  const menu = input.firstMenuSection
-  const requestHash = dedupeKey ? await creationRequestHash({ product, page: pageInput?.data ?? null, publication: input.publication ?? null, booking: input.booking?.data ?? null, ...(menu ? { firstMenuSection: menu } : {}) }) : null
+  const placement = input.placement
+  const collectionId = placement?.collection_id
+  // Keep existing first-menu idempotency records valid when the same owner resumes setup.
+  const placementIntent = placement?.first_menu
+    ? { firstMenuSection: { id: collectionId, locationId: placement.location_id, expectedProductIds: placement.expected_product_ids } }
+    : placement ? { placement } : {}
+  const requestHash = dedupeKey ? await creationRequestHash({ product, page: pageInput?.data ?? null, publication: input.publication ?? null,
+    booking: input.booking?.data ?? null, ...placementIntent }) : null
   const replay = async (): Promise<Product | null> => {
     if (!dedupeKey) return null
     const record = await readCreationRecord(db, dedupeKey)
@@ -1657,25 +1669,35 @@ export async function createProduct(db: DbClient, input: {
     assertVariantPricesConsistent(planned)
     const now = new Date().toISOString()
     const writes = [...productWrites(input.organizationId, planned, input.actor, now, 'insert'), ...await stayBookingWrites(db, { organizationId: input.organizationId, planned, actorId: input.actor.actorId, env })]
-    if (menu) {
-      if (planned.kind !== 'dish' || input.publication?.published !== false) invalid('First menu setup requires an unpublished dish')
-      const section = await queryFirst(db, `SELECT 1 FROM collections c
-        WHERE c.organization_id = ? AND c.id = ? AND (c.location_id IS NULL OR c.location_id = ?)
-          AND (? IS NULL OR EXISTS (
-            SELECT 1 FROM business_locations l WHERE l.organization_id = c.organization_id AND l.id = ? AND l.status = 'active'
-          ))`, [input.organizationId, menu.id, menu.locationId, menu.locationId, menu.locationId])
-      if (!section) notFound('Menu section not found at this location')
-      const expected = menu.expectedProductIds ?? []
+    const locationId = placement?.location_id ?? null
+    if (placement?.first_menu && (planned.kind !== 'dish' || input.publication?.published !== false)) invalid('First menu setup requires an unpublished dish')
+    if (locationId && planned.kind === 'stay' && locationId !== planned.stay?.location_id) invalid('The product location must match the home location')
+    if (locationId && planned.kind !== 'stay') {
+      const activeLocation = [input.organizationId, locationId]
+      if (!await queryFirst(db, "SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ? AND status = 'active'", activeLocation)) {
+        notFound('Active location not found')
+      }
+      writes.push({
+        query: `INSERT INTO product_locations (organization_id, product_id, location_id, active, published, created_at, updated_at, created_by, updated_by)
+          VALUES (?, ?, ?, (SELECT 1 FROM business_locations WHERE organization_id = ? AND id = ? AND status = 'active'), 0, ?, ?, ?, ?)`,
+        params: [input.organizationId, planned.id, locationId, ...activeLocation, now, now, input.actor.actorId, input.actor.actorId],
+      })
+    }
+    if (collectionId) {
+      const section = await queryFirst(db, 'SELECT 1 FROM collections WHERE organization_id = ? AND id = ? AND (location_id IS NULL OR location_id = ?)',
+        [input.organizationId, collectionId, locationId])
+      if (!section) notFound('Collection not found at this location')
+      const expected = placement?.expected_product_ids ?? (await queryAll<{ product_id: string }>(db, `SELECT product_id FROM collection_products
+        WHERE organization_id = ? AND collection_id = ? ORDER BY sort_order, product_id`, [input.organizationId, collectionId])).map(row => row.product_id)
       if (expected.length >= PRODUCT_LIMITS.collectionProducts) invalid('This section is full')
-      writes.push(
-        collectionProductsGuard(input.organizationId, menu.id, expected, input.actor),
-        ...(menu.locationId ? [{
-          query: `INSERT INTO product_locations (organization_id, product_id, location_id, active, published, created_at, updated_at, created_by, updated_by)
-            VALUES (?, ?, ?, 1, 0, ?, ?, ?, ?)`,
-          params: [input.organizationId, planned.id, menu.locationId, now, now, input.actor.actorId, input.actor.actorId],
-        }] : []),
-        ...collectionProductsWrites(input.organizationId, menu.id, [...expected, planned.id], input.actor, now),
-      )
+      writes.push(collectionProductsGuard(input.organizationId, collectionId, expected, input.actor),
+        ...collectionProductsWrites(input.organizationId, collectionId, [...expected, planned.id], input.actor, now))
+    }
+    if (placement?.image_asset_id) {
+      const media = await hydrateMediaAssetRefs(db, { organizationId: input.organizationId, refs: [{ asset_id: placement.image_asset_id }],
+        allowedKinds: ['image'], fieldName: 'image_asset_id' })
+      writes.push(...buildMediaPlacementReplacementQueries({ organizationId: input.organizationId,
+        placement: { owner_type: 'product', owner_id: planned.id, slot: 'image' }, media, now }))
     }
     if (input.booking) {
       await assertBookableOffering(db, input.organizationId, planned, input.booking.data.location_id)
@@ -1708,7 +1730,9 @@ export async function createProduct(db: DbClient, input: {
       // A competing creation can claim the slug or page before the audit key.
       const concurrent = await replay()
       if (concurrent) return concurrent
-      if (menu && /collection_products_sort_order_check|FOREIGN KEY constraint failed/.test(error instanceof Error ? error.message : String(error))) collectionProductsChanged(menu.id, error)
+      const errorMessage = error instanceof Error ? error.message : String(error)
+      if (collectionId && /collection_products_sort_order_check/.test(errorMessage)) collectionProductsChanged(collectionId, error)
+      if (locationId && /NOT NULL constraint failed: product_locations\.active/.test(errorMessage)) conflict('The selected location changed during creation')
       if (isProductPageConflict(error)) conflict('Product already has a canonical page')
       if (input.booking) {
         const { bookingConfigurationWriteError } = await import('~/server/utils/availability')
@@ -2718,9 +2742,9 @@ export async function productBookingReadiness(db: DbClient, organizationId: stri
   return { ready: missing.length === 0, missing, allocation }
 }
 
-export async function setProductPublication(db: DbClient, input: {
+export async function prepareProductPublication(db: DbClient, input: {
   organizationId: string; productId: string; published: boolean; actor: Actor & { actorType?: 'system' }; env: CloudflareEnv; allowHomeActivation?: boolean
-}): Promise<void> {
+}) {
   const product = await requireOrganizationProduct(db, input)
   if (input.published) await assertStayBookable(db, input.organizationId, product)
   const alreadyPublished = product.publications.some(publication => publication.organization_id === input.organizationId && publication.published)
@@ -2730,10 +2754,7 @@ export async function setProductPublication(db: DbClient, input: {
     readiness = await productBookingReadiness(db, input.organizationId, product, { requireAllocation: !alreadyPublished, env: input.env })
     if (!readiness.ready) throw new HTTPError({ statusCode: 409, statusMessage: 'This offering needs booking and payment setup before it can be published', data: { code: 'EXPERIENCE_BOOKING_INCOMPLETE', product_id: product.id, missing: readiness.missing } })
   }
-  if (alreadyPublished === input.published) {
-    if (product.kind === 'stay') await reportBillingUsage(input.env, db, input.organizationId, { committed: true })
-    return
-  }
+  if (alreadyPublished === input.published) return { product, writes: [] as BatchQuery[] }
   const now = new Date().toISOString()
   // A home published goes live, so it is billed and held to Basic's limit; one withdrawn reports its count again.
   const writes: BatchQuery[] = [{
@@ -2747,13 +2768,28 @@ export async function setProductPublication(db: DbClient, input: {
     beforeState: { published: alreadyPublished }, afterState: { published: input.published, updated_at: now },
     metadata: { changed_fields: ['publication'], evidence_basis: 'persisted_change' }, onlyIfPreviousChangedOneRow: true }),
   publicResourceCacheInvalidationQuery(input.organizationId, 'product_publication_changed')]
+  return { product, writes }
+}
+
+export async function setProductPublication(db: DbClient, input: Parameters<typeof prepareProductPublication>[1]): Promise<void> {
+  const { product, writes } = await prepareProductPublication(db, input)
+  if (!writes.length) {
+    if (product.kind === 'stay') await reportBillingUsage(input.env, db, input.organizationId, { committed: true })
+    return
+  }
   const operation = 'Set product publication'
   await (product.kind === 'stay'
     ? executeWithinCapacity(input.env, db, input.organizationId, writes, { operation, action: 'publish it', allowHomeActivation: input.allowHomeActivation })
     : executeBatch(db, writes, { operation })).catch(error => {
-    if (/NOT NULL constraint failed: product_publications\.published/.test(error instanceof Error ? error.message : String(error))) throw new HTTPError({statusCode:409,statusMessage:'The offering or its availability changed before publication. Review it and retry.',cause:error})
-    throw error
+    throw productPublicationWriteError(error)
   })
+}
+
+export function productPublicationWriteError(error: unknown) {
+  if (/NOT NULL constraint failed: product_publications\.published/.test(error instanceof Error ? error.message : String(error))) {
+    return new HTTPError({ statusCode: 409, statusMessage: 'The offering or its availability changed before publication. Review it and retry.', cause: error })
+  }
+  return error
 }
 
 export async function prepareProductLocation(db: DbClient, input: {

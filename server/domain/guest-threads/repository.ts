@@ -221,7 +221,7 @@ export async function listConversations(
   return presentConversationList(await queryAll<ListRow>(db, query, params), opts, now)
 }
 
-export function conversationListQuery(organizationId: string | null, opts: ListGuestThreadsOptions, now: Date): BatchQuery {
+export function conversationListQuery(organizationId: string | { sql: string } | null, opts: Omit<ListGuestThreadsOptions, 'userId'> & { userId: string | { sql: string } }, now: Date): BatchQuery {
   const scope = inboxScope(organizationId, opts, now.toISOString())
   const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'gt.user_id = me.user_id')}` : ''
   const unread = unreadSql('gt', opts.userId)
@@ -396,14 +396,23 @@ function requireInboxMembership(result: D1Result | undefined) {
   if (!result?.results[0]) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
 }
 
+/** Share the precise list and unread scope between a standalone inbox read and a signed screen's membership batch. */
+export function prepareInboxRead(organization: string | { sql: string } | null, options: Omit<ListGuestThreadsOptions, 'userId'>, user: string | { sql: string }, now = new Date()) {
+  const scope = { ...options, buyerAudience: organization === null }
+  return {
+    queries: [conversationListQuery(organization, { ...scope, userId: user }, now), hasUnreadQuery(organization, user, now)],
+    read([list, unread]: D1Result[], userId: string) {
+      if (!list) throw new Error('Conversation list could not be read')
+      return { threads: presentConversationList(list.results as ListRow[], { ...scope, userId }, now), has_unread: presentHasUnread(unread) }
+    },
+  }
+}
+
 export async function readWorkspaceInbox(db: DbClient, organizationId: string, opts: ListGuestThreadsOptions, now = new Date()) {
-  const [membership, list, unread] = await executeBatch(db, [
-    workspaceMembershipQuery(organizationId, opts.userId),
-    conversationListQuery(organizationId, opts, now),
-    hasUnreadQuery(organizationId, opts.userId, now),
-  ], { operation: 'Read workspace inbox' })
+  const plan = prepareInboxRead(organizationId, opts, opts.userId, now)
+  const [membership, ...rows] = await executeBatch(db, [workspaceMembershipQuery(organizationId, opts.userId), ...plan.queries], { operation: 'Read workspace inbox' })
   requireInboxMembership(membership)
-  return { threads: presentConversationList(list!.results as ListRow[], opts, now), has_unread: presentHasUnread(unread) }
+  return plan.read(rows, opts.userId)
 }
 
 /** The count contract used by older iOS builds, scoped to the same Current mailbox as the inbox dot. */
@@ -435,12 +444,8 @@ export async function readGuestUnreadCount(db: DbClient, userId: string): Promis
 
 /** A guest's own inbox: their conversations with every business, and whether its Current mailbox holds an unread one. */
 export async function readGuestInbox(db: DbClient, opts: ListGuestThreadsOptions, now = new Date()) {
-  const guest = { ...opts, buyerAudience: true }
-  const [list, unread] = await executeBatch(db, [
-    conversationListQuery(null, guest, now),
-    hasUnreadQuery(null, opts.userId, now),
-  ], { operation: 'Read guest inbox' })
-  return { threads: presentConversationList(list!.results as ListRow[], guest, now), has_unread: presentHasUnread(unread) }
+  const plan = prepareInboxRead(null, opts, opts.userId, now)
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read guest inbox' }), opts.userId)
 }
 
 /** The unread count used by notifications and the app's cross-workspace badge. */

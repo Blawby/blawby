@@ -10,7 +10,8 @@ import { defineHandler, HTTPError } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv, jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
-import { getNotificationCategoryLabels, getNotificationPreferences, setNotificationPreference } from '~/server/domain/notification-preferences'
+import { prepareNotificationCategoryLabels, prepareNotificationPreferences, setNotificationPreference } from '~/server/domain/notification-preferences'
+import { executeBatch } from '~/server/db'
 import { isMandatoryEmailCategory, isNotificationCategory } from '~/shared/notification-categories'
 
 const CHANNELS = ['email', 'whatsapp', 'push'] as const
@@ -39,6 +40,8 @@ export default defineHandler(async (event) => {
   }
 
   await setNotificationPreference(db, env, session.user.id, body.category, setting)
-  const [preferences, labels] = await Promise.all([getNotificationPreferences(db, session.user.id), getNotificationCategoryLabels(db, session.user.id, locale)])
-  return jsonResponse({ preferences, labels })
+  const preferences = prepareNotificationPreferences(session.user.id)
+  const labels = prepareNotificationCategoryLabels(session.user.id, locale)
+  const [settingsResult, labelsResult] = await executeBatch(db, [preferences.query, labels.query])
+  return jsonResponse({ preferences: preferences.read(settingsResult!), labels: labels.read(labelsResult!) })
 })

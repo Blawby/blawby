@@ -21,7 +21,7 @@
   >
     <template #close="{ ui }">
       <UButton
-        icon="i-lucide-x" :aria-label="$t('cms.close_value_1', { value_1: title })"
+        icon="i-lucide-x" :aria-label="cancelLabel ?? $t('cms.close_value_1', { value_1: title })"
         color="neutral" variant="ghost" size="sm" square
         :disabled="saving || removing"
         data-testid="list-item-dismiss" :class="ui.close({ class: 'start-4 end-auto sm:start-6' })"
@@ -50,7 +50,7 @@
         v-if="removable"
         color="error"
         variant="ghost"
-        :label="$t('cms.remove')"
+        :label="removeLabel ?? $t('cms.remove')"
         :loading="removing"
         data-testid="list-item-remove"
         @click="$emit('remove')"
@@ -85,6 +85,8 @@ withDefaults(defineProps<{
   showActions?: boolean
   /** Names the commit for a sheet that does something other than save an edit. */
   saveLabel?: string
+  removeLabel?: string
+  cancelLabel?: string
 }>(), { showActions: true })
 
 defineEmits<{

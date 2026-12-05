@@ -1860,6 +1860,8 @@
   "cms.loading_location_f251d6": "Đang tải địa điểm…",
   "cms.loading_locations": "Đang tải địa điểm",
   "cms.loading_map": "Đang tải bản đồ",
+  "cms.removed_from_the_channel": "Đã gỡ khỏi kênh",
+  "cms.the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "Bài đăng đã thay đổi ở đây sau khi được gửi; bài đăng bên ngoài không được chỉnh sửa.",
   "cms.inquiry_form": "Biểu mẫu liên hệ",
   "cms.inquiry_form_lead": "Được hỏi sau tên, email và điện thoại khi ai đó gửi tin nhắn từ website của bạn. Tin nhắn đã gửi vẫn giữ câu trả lời đã có.",
   "cms.home_questions_lead": "Được hỏi sau tên, email và điện thoại khi khách đặt chỗ ở này. Các kỳ lưu trú đã đặt vẫn giữ câu trả lời đã có.",

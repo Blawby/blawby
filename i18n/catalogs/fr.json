@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "Chargement de l'établissement…",
   "cms.loading_locations": "Chargement des lieux",
   "cms.loading_map": "Chargement de la carte",
+  "cms.removed_from_the_channel": "Supprimée du canal",
+  "cms.the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "La publication a changé ici après son envoi ; la publication externe n’a pas été modifiée.",
   "cms.inquiry_form": "Formulaire de demande",
   "cms.inquiry_form_lead": "Posées après le nom, l’e-mail et le téléphone quand quelqu’un envoie un message depuis votre site. Les messages déjà envoyés gardent leurs réponses.",
   "cms.home_questions_lead": "Posées après le nom, l’e-mail et le téléphone quand un voyageur réserve ce logement. Les séjours déjà réservés gardent leurs réponses.",

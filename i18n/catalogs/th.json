@@ -1860,6 +1860,8 @@
   "cms.loading_location_f251d6": "กำลังโหลดสถานที่…",
   "cms.loading_locations": "กำลังโหลดสาขา",
   "cms.loading_map": "กำลังโหลดแผนที่",
+  "cms.removed_from_the_channel": "ลบออกจากช่องแล้ว",
+  "cms.the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "โพสต์มีการเปลี่ยนแปลงที่นี่หลังจากส่งแล้ว โพสต์ภายนอกไม่ได้ถูกแก้ไข",
   "cms.inquiry_form": "แบบฟอร์มสอบถาม",
   "cms.inquiry_form_lead": "จะถามหลังชื่อ อีเมล และโทรศัพท์ เมื่อมีคนส่งข้อความจากเว็บไซต์ของคุณ ข้อความที่ส่งไปแล้วจะยังคงคำตอบเดิม",
   "cms.home_questions_lead": "จะถามหลังชื่อ อีเมล และโทรศัพท์ เมื่อแขกจองที่พักนี้ การเข้าพักที่จองแล้วจะยังคงคำตอบเดิม",

@@ -1820,6 +1820,8 @@
   "cms.loading_location_f251d6": "正在加载地点…",
   "cms.loading_locations": "正在加载地点",
   "cms.loading_map": "正在加载地图",
+  "cms.removed_from_the_channel": "已从频道中移除",
+  "cms.the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited": "帖子发送后在此处有所更改；外部帖子未被编辑。",
   "cms.inquiry_form": "咨询表单",
   "cms.inquiry_form_lead": "在有人从您的网站发送消息时，于姓名、邮箱和电话之后询问。已发送的消息保留当时的回答。",
   "cms.home_questions_lead": "在住客预订此房源时，于姓名、邮箱和电话之后询问。已预订的住宿保留当时的回答。",

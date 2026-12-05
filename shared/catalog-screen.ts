@@ -213,6 +213,8 @@ const catalogFieldSchema = z.object({
   clears: z.array(z.string()).optional(),
   /** A photos field's value is its asset ids in order, up to `max_items`, each posted through `upload`; `display_urls` shows the saved ones. */
   display_urls: z.record(z.string(), z.string()).optional(),
+  /** A photos field that sends each asset as an object: `key` holds the asset id, `first` merges beside the first photo and `rest` beside the others (a post's cover, then its gallery). */
+  entry: z.object({ key: z.string(), first: z.record(z.string(), z.string()), rest: z.record(z.string(), z.string()) }).optional(),
   /** A pin's value is `{latitude, longitude}` JSON, sent under `target`. The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
   pin: z.object({ target: z.string(), interactive: z.boolean(), source: z.string().optional(), city_key: z.string().optional(), region_key: z.string().optional(), country_key: z.string().optional(),
     approximate_when: z.object({ field: z.string(), value: z.string() }).optional(), style_url: z.string().url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() }).optional(),
@@ -545,7 +547,7 @@ export function locationsScreenEndpoint(slug: string, leaf: LocationLeaf, params
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'locations', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
-export type ContentLeaf = 'qa' | 'qa-record' | 'reviews' | 'review' | 'careers' | 'career' | 'categories' | 'category' | 'posts' | 'newsletter' | 'questions' | 'question' | 'questions-copy'
+export type ContentLeaf = 'qa' | 'qa-record' | 'reviews' | 'review' | 'careers' | 'career' | 'categories' | 'category' | 'posts' | 'post' | 'newsletter' | 'questions' | 'question' | 'questions-copy'
 export function contentScreenEndpoint(slug: string, leaf: ContentLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'content', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }

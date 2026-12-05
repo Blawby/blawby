@@ -268,7 +268,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
       const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') {
           const entries = lists[field.key] ?? []
-          return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entries }
+          const entry = field.entry
+          return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entry ? entries.map((id, index) => ({ [entry.key]: id, ...(index === 0 ? entry.first : entry.rest) })) : entries }
         }
         const text = draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }

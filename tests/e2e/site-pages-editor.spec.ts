@@ -43,7 +43,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     expect(withItem.data.items).toEqual([{ title: 'Do you offer evening consultations?', description: 'Yes, by appointment.' }])
 
     await page.getByRole('button', { name: /^Remove/ }).click()
-    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await page.getByRole('dialog', { name: /^Remove/ }).getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
     expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
   } finally {

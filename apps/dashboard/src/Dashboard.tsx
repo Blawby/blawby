@@ -1,7 +1,7 @@
 import React from 'react'
 import type { DashboardProps } from './host'
 import { Screen } from './Screen'
-import { AllHomesScreen } from './calendar'
+import { AllHomesScreen, PlacesScreen } from './calendar'
 import { DocumentForm } from './DocumentForm'
 import { CatalogScreen } from './catalog/CatalogScreen'
 import { InsightsScreen } from './insights/InsightsScreen'
@@ -14,6 +14,7 @@ const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashb
 
 export function Dashboard(props: DashboardProps) {
   if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
+  if (props.screen === 'places') return <PlacesScreen host={props.host} documentPath={props.documentPath} colorScheme={props.colorScheme} />
   if (props.screen === 'insights') return <InsightsScreen {...props} />
   if (props.screen === 'search') return <SearchScreen key={props.documentPath} {...props} />
   if (props.screen === 'agreement_prepare') return <AgreementPrepareScreen key={props.documentPath} {...props} />

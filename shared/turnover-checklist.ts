@@ -9,95 +9,15 @@ import { cyrb53 } from './form-questions'
  * job's conversation; nothing judges a photo.
  */
 
-export const CHECKLIST_ITEM_TYPES = ['confirm', 'count'] as const
-export type ChecklistItemType = typeof CHECKLIST_ITEM_TYPES[number]
-
-export const CHECKLIST_LIMITS = { items: 30, title: 100, instructions: 500, count: 999 } as const
-
-/** One item as the home stores it. */
-export interface TurnoverChecklistItem {
-  /** Stable: an answer and the item's reference photo name it. */
-  id: string
-  title: string
-  instructions: string | null
-  type: ChecklistItemType
-  /** For `count`: the number required, or the number per arriving guest when `per_guest`. Null for `confirm`. */
-  minimum: number | null
-  per_guest: boolean
-  /** For a `per_guest` count: what is required when no arrival is booked. */
-  baseline: number | null
-  photo_required: boolean
-}
-
-export interface ChecklistPhoto { id: string; url: string; thumbnail_url: string }
-
-/** A home's checklist as the editor and MCP read it. */
-export interface HomeTurnoverChecklist {
-  product_id: string
-  items: Array<TurnoverChecklistItem & { reference_photo: ChecklistPhoto | null }>
-  /** What a save sends back as `expected_revision`, so it never overwrites a change it did not read. */
-  revision: string
-}
+import type { TurnoverChecklistItem, ChecklistPhoto, HomeTurnoverChecklist, ChecklistArrival, TaskChecklist, SubmittedChecklistItem, ChecklistSubmissionView } from './turnover-checklist-types'
+export { CHECKLIST_ITEM_TYPES, CHECKLIST_LIMITS } from './turnover-checklist-types'
+export type { ChecklistItemType, TurnoverChecklistItem, ChecklistPhoto, HomeTurnoverChecklist, ChecklistItemInput, ChecklistArrival, TaskChecklist, ChecklistAnswer, SubmittedChecklistItem, ChecklistSubmission, ChecklistSubmissionView } from './turnover-checklist-types'
 
 /** The checklist's content, as a save checks it was read: its items in order with each reference photo. */
 export function checklistRevision(items: HomeTurnoverChecklist['items']): string {
   return `cr_${cyrb53(JSON.stringify(items.map(item => [item.id, item.title, item.instructions, item.type, item.minimum, item.per_guest, item.baseline, item.photo_required, item.reference_photo?.id ?? null])))}`
 }
 
-/** An item written by the editor or MCP: no id for a new one; the reference photo by asset id, or null for none. */
-export type ChecklistItemInput = Omit<TurnoverChecklistItem, 'id'> & { id?: string; reference_photo_id: string | null }
-
-/** The arrival a job's counts follow: the next confirmed stay at the home after this turnover. */
-export interface ChecklistArrival { guests: number; check_in_date: string }
-
-/** A turnover job's checklist, resolved when the job is read. */
-export interface TaskChecklist {
-  arrival: ChecklistArrival | null
-  /** "4 guests arriving Fri, Nov 28" or "No arrival booked yet". */
-  arrival_label: string
-  /** The viewer is an owner or admin and may close the job without the checklist; anyone else is refused `CHECKLIST_REQUIRED`. */
-  close_without: boolean
-  items: Array<Pick<TurnoverChecklistItem, 'id' | 'title' | 'instructions' | 'type' | 'photo_required'> & {
-    /** The number this job requires, for a count; null for a confirm. */
-    required: number | null
-    reference_photo: ChecklistPhoto | null
-  }>
-}
-
-/** A cleaner's answer to one item: `confirmed` for a confirm, `counted` for a count. Its photo travels as the multipart file `photo:<id>`. */
-export interface ChecklistAnswer { id: string; confirmed?: boolean; counted?: number }
-
-/** One item of a submission, as it was required and as it was answered. */
-export interface SubmittedChecklistItem extends Pick<TurnoverChecklistItem, 'id' | 'title' | 'instructions' | 'type' | 'photo_required'> {
-  required: number | null
-  counted: number | null
-  confirmed: boolean | null
-  /** How many short of required, for a count; null for a confirm. */
-  shortage: number | null
-  /** Short on a count, or a confirm answered no. */
-  flagged: boolean
-  /** The cleaner's photo: one of the message's own photos. */
-  photo_id: string | null
-  /** The reference photo the item had when it was submitted, by asset id: its link is made when the submission is read, as it expires. */
-  reference_photo: Pick<ChecklistPhoto, 'id'> | null
-}
-
-/** What the closing message's payload holds (`payload.checklist`): the checklist as it was made against. */
-export interface ChecklistSubmission {
-  task_id: string
-  arrival: ChecklistArrival | null
-  arrival_label: string
-  items: SubmittedChecklistItem[]
-  /** The cleaner's own words with it. */
-  note: string | null
-}
-
-/** A submission as a conversation draws it: flagged items first, each with the cleaner's photo. */
-export interface ChecklistSubmissionView extends Omit<ChecklistSubmission, 'items'> {
-  /** "3 of 4 done · 1 short". */
-  summary: string
-  items: Array<SubmittedChecklistItem & { photo: ChecklistPhoto | null; reference_photo: ChecklistPhoto | null }>
-}
 
 /** What a count item requires for this arrival. */
 export function requiredCount(item: Pick<TurnoverChecklistItem, 'type' | 'minimum' | 'per_guest' | 'baseline'>, arrival: ChecklistArrival | null): number | null {

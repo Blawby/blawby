@@ -1,6 +1,16 @@
 import type { DashboardLayoutNode } from './dashboard-layout'
-import type { ChecklistSubmissionView } from '~/shared/turnover-checklist'
-import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind } from '~/server/domain/guest-threads/types'
+import type { ChecklistSubmissionView } from './turnover-checklist-types'
+
+export type GuestThreadDeliveryChannel = 'email' | 'whatsapp' | 'airbnb' | 'push'
+export type GuestThreadDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'skipped'
+export type InboxThreadKind = 'guest' | 'support' | 'team'
+export interface InboxPhoto {
+  id: string
+  url: string
+  thumbnail_url: string
+  width: number | null
+  height: number | null
+}
 
 export const PLATFORM_MESSAGE_AUTHOR_KIND = 'blawby'
 export const PLATFORM_MESSAGE_AUTHOR_KINDS = [PLATFORM_MESSAGE_AUTHOR_KIND] as const
@@ -99,6 +109,9 @@ export interface ConversationHeader {
   booking_id: string | null
   /** The order this buyer's conversation is about, for the business's members. */
   order_id: string | null
+  /** The business's slug and vertical: the routes the thread links to and the word it uses for the other party. */
+  organization_slug: string
+  vertical: string | null
   activity_path: string | null
   /** The booking's existing confirmation or creation, placed in the transcript's order. */
   reservation?: {

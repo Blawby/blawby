@@ -19,6 +19,6 @@ export function businessCalendarPatterns(slug: string) {
   return [base, base + '/{day}'].map(path_template => ({
     path_template, path_parameter: 'path', query_parameters: BUSINESS_CALENDAR_QUERY,
     document: { kind: 'catalog_screen' as const, endpoint: BUSINESS_CALENDAR_ENDPOINT + '?view=screen' },
-    ...(path_template.endsWith('/{day}') ? { excluded_values: { day: ['settings', 'sessions'] } } : {}),
+    ...(path_template.endsWith('/{day}') ? { excluded_values: { day: ['settings', 'sessions', 'nights', 'dates'] } } : {}),
   }))
 }

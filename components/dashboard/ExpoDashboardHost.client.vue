@@ -137,7 +137,7 @@ const host: DashboardHost = {
     })
     input.click()
   }),
-  upload: (path, field, maxBytes, accept = 'image') => new Promise((resolve, reject) => {
+  upload: (path, field, maxBytes, accept = 'image', fields = {}) => new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = accept === 'pdf' ? 'application/pdf' : 'image/*'
@@ -148,10 +148,46 @@ const host: DashboardHost = {
       if (file.size > maxBytes) { reject(new Error(`${accept === 'pdf' ? 'PDFs' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)); return }
       const body = new FormData()
       body.append(field, file)
+      for (const [key, value] of Object.entries(fields)) body.append(key, value)
       app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), { method: 'POST', body, validate: isRecord })).then(resolve, reject)
     })
     input.click()
   }),
+  photos: {
+    pick: maxBytes => new Promise((resolve, reject) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = 'image/*'
+      input.setAttribute('capture', 'environment')
+      input.addEventListener('cancel', () => resolve(undefined))
+      input.addEventListener('change', () => {
+        const chosen = input.files?.[0]
+        if (!chosen) { resolve(undefined); return }
+        // A phone photo, made small enough to send: at most 1600px on its long side, as JPEG.
+        createImageBitmap(chosen).then(async bitmap => {
+          const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.round(bitmap.width * scale)
+          canvas.height = Math.round(bitmap.height * scale)
+          canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+          const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
+          if (!blob) throw new Error(`${chosen.name} could not be read as a photo.`)
+          if (blob.size > maxBytes) throw new Error(`Photos must be ${maxBytes / 1024 / 1024}MB or smaller.`)
+          const file = new File([blob], chosen.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+          // A data URL lives and dies with the draft; an object URL would hold the file until the page closes.
+          const preview = await new Promise<string>((done, fail) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result)); reader.onerror = () => fail(reader.error); reader.readAsDataURL(file) })
+          resolve({ name: file.name, preview, file })
+        }).catch(reject)
+      })
+      input.click()
+    }),
+    post: (path, fields, files) => {
+      const body = new FormData()
+      for (const [key, value] of Object.entries(fields)) body.append(key, value)
+      for (const [field, photo] of files) body.append(field, photo.file as File)
+      return app.runWithContext(() => applicationFetch(apiPath(path, window.location.origin), { method: 'POST', body, validate: isRecord }))
+    },
+  },
   pdf: {
     pick: maxBytes => new Promise((resolve, reject) => {
       const input = document.createElement('input')
@@ -210,6 +246,15 @@ const host: DashboardHost = {
     return snapshot()
   },
   subscribeDevice(fn) { return watch(snapshot, fn) },
+  subscribeConversation(conversationId, fn) {
+    // Messages of any conversation reach the socket; this one's, a change of access and a reconnect read the thread again.
+    const stop = watch(invalidations.event, event => {
+      if (!event) return
+      if (event.type === 'access.changed' || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId)) fn()
+    })
+    const stopReconnect = watch(invalidations.reconnectEpoch, epoch => { if (epoch > 0) fn() })
+    return () => { stop(); stopReconnect() }
+  },
   subscribeRefresh(fn) {
     const stop = watch(invalidations.event, event => { if (event && event.type !== 'access.changed' && businessChanged(event)) fn() })
     const stopReconnect = watch(invalidations.reconnectEpoch, epoch => { if (epoch > 0) fn() })

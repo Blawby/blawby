@@ -1,11 +1,12 @@
 import type { GuestRequest } from '~/server/domain/requests'
 import type { GuestThreadMailbox } from './mailbox'
+import type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind } from '../../../shared/messages-contract'
+
+export type { GuestThreadDeliveryChannel, GuestThreadDeliveryStatus, InboxPhoto, InboxThreadKind }
 
 export type GuestThreadSubmissionType = 'contact' | 'booking' | 'stay'
-export type GuestThreadDeliveryChannel = 'email' | 'whatsapp' | 'airbnb' | 'push'
 export type GuestThreadDeliveryProvider = 'resend' | 'meta' | 'channex' | 'apns' | 'fcm' | 'web_push' | 'log_only'
 export type GuestThreadDeliveryPurpose = 'owner_alert' | 'guest_acknowledgement' | 'member_reply' | 'scheduled_message' | 'status_update'
-export type GuestThreadDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'skipped'
 
 export type GuestThreadRow = GuestRequest
 
@@ -43,7 +44,6 @@ export interface GuestThreadEntryAttachmentViewModel {
   height: number | null
 }
 
-export type InboxThreadKind = 'guest' | 'support' | 'team'
 /** The mark at the corner of the person's circle: Airbnb, or the business's own site and email. */
 export type InboxChannel = 'airbnb' | 'direct'
 
@@ -75,14 +75,6 @@ export interface InboxListPage {
   pagination: GuestThreadPagination
   /** The reader's Current mailbox holds an unread conversation, whatever this page's filters. */
   has_unread: boolean
-}
-
-export interface InboxPhoto {
-  id: string
-  url: string
-  thumbnail_url: string
-  width: number | null
-  height: number | null
 }
 
 export interface ListGuestThreadsOptions {

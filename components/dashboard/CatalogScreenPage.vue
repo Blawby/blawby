@@ -1,5 +1,5 @@
 <template>
-  <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="screen?.auto_open" :create="screen?.create_open" :column="column ?? 'reading'">
+  <DashboardIndexPanel v-if="index" :id="id" :title="screen?.title ?? ''" :auto-open="autoOpen" :create="screen?.create_open" :column="column ?? 'reading'">
     <template v-if="screen?.back_to" #leading><DashboardNavbarLeading :to="screen.back_to" /></template>
     <template v-if="screen?.header_action?.to || (screen?.palette && openSearch)" #right>
       <UButton v-if="screen?.palette && openSearch" icon="i-lucide-search" :aria-label="screen.palette.title" color="neutral" variant="soft" square data-testid="dashboard-search" @click="openSearch" />
@@ -27,13 +27,16 @@ import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/das
 /**
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
  */
-const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string }>()
+const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string; /** Choose the document's default child on arrival only, not again after the reader has been in a child. */ autoOpenOnce?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
 const openSearch = inject(dashboardSearchOpenKey, null)
 const level = useRouteLevel()
 const screen = ref<CatalogHead>()
 const panel = useTemplateRef('panel')
+const leftIndex = ref(false)
+watch(() => level.mode.value, mode => { if (mode !== 'index') leftIndex.value = true }, { immediate: true })
+const autoOpen = computed(() => props.autoOpenOnce && leftIndex.value ? null : screen.value?.auto_open)
 // Every catalog screen on the page re-reads once one of them saves.
 const revision = useState('catalog-screen-revision', () => 0)
 const documentPath = computed(() => props.endpoint ?? '/api/account/screen?' + new URLSearchParams({

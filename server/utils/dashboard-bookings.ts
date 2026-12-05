@@ -359,7 +359,7 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
       home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(dashboardCalendarNight), to: route + '&month=' + window.from.slice(0, 7),
       ...(can_edit_nights ? { night_editor: {
         path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
-        to: route, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
+        to: `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
       } } : {}),
     }
   })

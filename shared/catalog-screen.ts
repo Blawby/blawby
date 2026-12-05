@@ -401,6 +401,11 @@ export function productCreateEndpoint(slug: string, query: Record<string, string
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
+/** The guided setup of a first home, one form in steps. */
+export function stayHomeSetupEndpoint(slug: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_setup' })
+}
+
 /** One step of a first-offering guide, for the location, step and way out the URL names. */
 export function offeringSetupEndpoint(slug: string, query: Record<string, unknown>, productId?: unknown) {
   const text = (value: unknown) => typeof value === 'string' ? value : undefined

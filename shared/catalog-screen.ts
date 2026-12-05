@@ -50,6 +50,8 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('review_home_activation'), label: z.string(), quote_path: z.string(), submit_path: z.string(), billing_to: z.string(), airbnb_to: z.string(),
     targets: z.array(z.object({ product_id: z.string(), label: z.string(), airbnb_listing_ids: z.array(z.string()) })).min(1) }),
   z.object({ kind: z.literal('set_device_appearance'), label: z.string(), value: z.enum(['system', 'light', 'dark']) }),
+  /** Better Auth makes this business the session's active organization, then the post-login route opens it (carrying a checkout plan or a page the reader asked for). */
+  z.object({ kind: z.literal('enter_organization'), label: z.string(), organization_id: z.string(), plan: z.string().optional(), redirect: z.string().optional() }),
   z.object({ kind: z.literal('switch_workspace'), label: z.string(), organization_id: z.string().nullable(), to: z.string() }),
   z.object({ kind: z.literal('sign_out'), label: z.string(), confirmation: z.string(), cancel_label: z.string().optional() }),
   z.object({ kind: z.literal('join_invitation'), label: z.string(), input_label: z.string(), submit_label: z.string(), cancel_label: z.string(), error: z.string() }),

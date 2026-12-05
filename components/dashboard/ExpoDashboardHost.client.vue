@@ -10,6 +10,7 @@ import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
 import ReservationItinerary, { type ReservationItineraryDetails } from '~/components/dashboard/ReservationItinerary.vue'
 import { authClient } from '~/lib/auth-client'
+import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { MEMBER_BUSY_SCOPES } from '~/shared/member-scheduling'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { useSuggestedReplies } from '~/lib/components/workspace/messages/guest-messaging-client'
@@ -104,6 +105,11 @@ const host: DashboardHost = {
       if (!peer) throw new Error('Could not find this workspace.')
       if (peer.onSelect) await peer.onSelect()
       else await navigateTo(to)
+    }),
+    enterOrganization: (organizationId, target) => app.runWithContext(async () => {
+      await authClient.organization.setActive({ organizationId }, { throw: true })
+      await session.value.refetch()
+      await navigateTo(buildPostLoginUrl(target), { external: true })
     }),
     refreshSession: async () => {
       await session.value.refetch()

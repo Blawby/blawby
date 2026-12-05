@@ -15,6 +15,9 @@ export const ACCOUNT_WORKSPACE_PICKER = {
   label: 'Organizations', icon: 'i-lucide-building-2', symbol: 'building.2', to: `${ACCOUNT_SETTINGS_DESTINATION.to}/organizations`,
 } as const
 
+/** Signed in with more than one business and none chosen: the screen that asks which to open. */
+export const ACCOUNT_CHOOSE_ORGANIZATION_PATH = '/dashboard/account/choose-organization'
+
 export function accountWorkspaceDeletionPath(organizationId: string) {
   return `${ACCOUNT_WORKSPACE_PICKER.to}/${encodeURIComponent(organizationId)}/delete`
 }
@@ -60,6 +63,7 @@ export type AccountScreenView =
   | 'account-personal'
   | 'account-availability-workspaces'
   | 'account-organizations'
+  | 'choose-organization'
   | 'account-login'
   | 'account-payments'
   | 'account-appearance'
@@ -79,6 +83,7 @@ const ACCOUNT_SCREEN_ROUTES: Readonly<Record<string, AccountScreenView>> = {
   [`${ACCOUNT_SETTINGS_DESTINATION.to}/appearance`]: 'account-appearance',
   [ACCOUNT_AVAILABILITY_PATH]: 'account-availability-workspaces',
   [ACCOUNT_WORKSPACE_PICKER.to]: 'account-organizations',
+  [ACCOUNT_CHOOSE_ORGANIZATION_PATH]: 'choose-organization',
   [ACCOUNT_LOGIN_PATH]: 'account-login',
   [ACCOUNT_NOTIFICATIONS_PATH]: 'account-notifications',
   ...Object.fromEntries(ACCOUNT_ACTIVITY_FILTERS.map(({ value, to }) => [to, `activity:${value}` as const])),

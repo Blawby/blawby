@@ -33,6 +33,8 @@ import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
 import { formatPhone } from '~/utils/phone'
 import { getErrorMessage } from '~/utils/errors'
+import { validatedInternalPath } from '~/shared/auth/return-target'
+import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 
@@ -486,6 +488,24 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           icon: website_setup_action.kind === 'resume' ? 'i-lucide-arrow-right' : 'i-lucide-plus',
           symbol: website_setup_action.kind === 'resume' ? 'arrow.right' : 'plus',
           to: `${website_setup_action.to}?${new URLSearchParams({ returnTo: ACCOUNT_WORKSPACE_PICKER.to })}`, native: 'website-onboarding' } } : {}),
+      }
+    } }
+  }
+  if (view === 'choose-organization') {
+    const plan = event.url.searchParams.get('plan')
+    if (plan !== null && !isNewSalePlan(plan)) throw new HTTPError({ statusCode: 400, message: text('unknown_checkout_plan'), data: { code: 'INVALID_QUERY', field: 'plan' } })
+    const redirect = validatedInternalPath(event.url.searchParams.get('redirect'))
+    const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: false })
+    return { queries: workspaces.queries, async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
+      const { organizations } = await workspaces.read(results)
+      return {
+        title: text('choose_an_organization'), lead: text('you_work_on_more_than_one_pick_the_one_to_open'), presentation: dashboardPresentation, fields: [],
+        groups: [{ id: 'organizations', label: '' }], image_size: 48, empty_group: 'organizations', empty_title: text('this_account_belongs_to_no_organization_yet'),
+        empty_illustration: '/images/empty-states/homes.webp', empty_image_size: 112,
+        rows: organizations.map((organization): CatalogRow => ({
+          id: organization.id, group: 'organizations', label: organization.name, image: organization.image_url, image_fit: 'contain', avatar: true,
+          action: { kind: 'enter_organization', label: organization.name, organization_id: organization.id, ...plan ? { plan } : {}, ...redirect ? { redirect } : {} },
+        })),
       }
     } }
   }

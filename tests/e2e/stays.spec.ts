@@ -178,7 +178,11 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   // A price typed before hydration never reaches the form, and Save stays disabled.
   await waitForNuxtHydration(page)
   const nightlyPrice = page.locator('#dashboard-panel-product-price')
-  await nightlyPrice.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
+  // The renderer mounts after Nuxt: a price typed before it does is dropped, so type until the form holds it.
+  await expect(async () => {
+    await nightlyPrice.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
+    await expect(nightlyPrice.getByRole('button', { name: 'Save', exact: true })).toBeEnabled({ timeout: 1_000 })
+  }).toPass()
   const priceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/dashboard/stay-homes/${productId}`)
   await nightlyPrice.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await priceSaved).status()).toBe(200)

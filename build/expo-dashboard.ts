@@ -17,9 +17,15 @@ export function expoDashboard(): Plugin {
       if (!source.startsWith(prefix)) return
       const entryName = source.slice(prefix.length)
       const entry = resolve(root, entryName)
+      // A server render never draws a PDF page, and the Worker parses every byte of its script at startup: pdf.js is in the browser's bundle only.
+      const server = this.environment.config.consumer === 'server'
       const result = await build({
         entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'esm',
         ...(entryName === 'mount.web.tsx' ? { loader: { '.png': 'dataurl' } } : {}),
+        plugins: server ? [{ name: 'no-pdfjs-on-the-server', setup(esbuild) {
+          esbuild.onResolve({ filter: /\/pdfjs$/ }, () => ({ path: 'pdfjs', namespace: 'no-pdfjs' }))
+          esbuild.onLoad({ filter: /.*/, namespace: 'no-pdfjs' }, () => ({ contents: "export const getDocument = () => { throw new Error('pdf.js runs in the browser.') }", loader: 'js' }))
+        } }] : [],
         platform: 'browser', target: 'es2022', jsx: 'automatic',
         conditions: ['browser'], alias: { 'react-native': 'react-native-web' },
         resolveExtensions: ['.web.tsx', '.web.ts', '.web.js', '.tsx', '.ts', '.jsx', '.js', '.json'],

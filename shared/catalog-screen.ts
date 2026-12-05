@@ -251,7 +251,7 @@ const catalogScreenSchema = z.object({
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. */
-    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT']), base: z.record(z.string(), z.unknown()).optional() }),
+    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
@@ -340,6 +340,11 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
   return [...sections.map(pattern), ...(includesProductEditor ? products.map(path => ({
     ...pattern(path), excluded_values: { product_id: CATALOG_NON_PRODUCT_SEGMENTS }, excluded_query_values: { kind: ['stay'] },
   })) : [])]
+}
+
+/** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
+export function listingScreenEndpoint(slug: string, productId: string, screen: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen })
 }
 
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */

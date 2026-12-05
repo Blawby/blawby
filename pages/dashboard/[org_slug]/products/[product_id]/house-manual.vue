@@ -1,26 +1,10 @@
 <template>
-  <DashboardLeafPanel
-    id="product-house-manual"
-    :title="$t('cms.house_manual')"
-    desktop-cancel
-    :saving="p.saving.value"
-    :disabled="!p.arrivalManage.value || !p.arrivalChanged(['house_manual'])"
-    :error="p.loadError.value || p.arrivalError.value || p.saveError.value || ''"
-    @cancel="p.revert"
-    @save="p.saveArrival(['house_manual'])"
-  >
-    <template v-if="p.arrivalDraft.value && !p.arrivalError.value">
-      <UTextarea :model-value="p.arrivalDraft.value.house_manual ?? ''" @update:model-value="p.arrivalDraft.value.house_manual = ($event ?? '') === '' ? null : String($event)" :aria-label="$t('cms.house_manual')" :rows="12" :maxlength="STAY_ARRIVAL_TEXT_LIMITS.house_manual" :disabled="p.saving.value || !p.arrivalManage.value" autofocus class="w-full" />
-      <p class="mt-2 text-sm text-muted">{{ (p.arrivalDraft.value.house_manual ?? '').length }}/{{ STAY_ARRIVAL_TEXT_LIMITS.house_manual }}</p>
-    </template>
-  </DashboardLeafPanel>
+  <CatalogScreenPage id="product-house-manual" :endpoint="screen.endpoint" @saved="screen.saved()" />
 </template>
 
 <script setup lang="ts">
-import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 
 definePageMeta({ layout: 'dashboard' })
-const p = inject(productEditorKey)!
-onBeforeRouteLeave(() => p.revert())
+const screen = useListingScreen('house-manual')
 </script>

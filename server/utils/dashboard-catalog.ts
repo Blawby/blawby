@@ -1,4 +1,5 @@
 import { readWebsiteScreen } from '~/server/utils/website-screen'
+import { readListingScreen } from '~/server/utils/listing-screen'
 import { prepareDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import type { BatchQuery } from '~/server/db'
@@ -86,6 +87,10 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   if (query.view === 'website') {
     if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
     return { document: await readWebsiteScreen(event, slug, query.screen) }
+  }
+  if (query.view === 'listing') {
+    if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
+    return { document: await readListingScreen(event, slug, query.product_id, query.screen) }
   }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query)

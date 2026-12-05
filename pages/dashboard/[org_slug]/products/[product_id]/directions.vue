@@ -1,26 +1,10 @@
 <template>
-  <DashboardLeafPanel
-    id="product-directions"
-    :title="$t('cms.directions')"
-    desktop-cancel
-    :saving="p.saving.value"
-    :disabled="!p.arrivalManage.value || !p.arrivalChanged(['directions'])"
-    :error="p.loadError.value || p.arrivalError.value || p.saveError.value || ''"
-    @cancel="p.revert"
-    @save="p.saveArrival(['directions'])"
-  >
-    <template v-if="p.arrivalDraft.value && !p.arrivalError.value">
-      <UTextarea :model-value="p.arrivalDraft.value.directions ?? ''" @update:model-value="p.arrivalDraft.value.directions = ($event ?? '') === '' ? null : String($event)" :aria-label="$t('cms.directions')" :rows="9" :maxlength="STAY_ARRIVAL_TEXT_LIMITS.directions" :disabled="p.saving.value || !p.arrivalManage.value" autofocus class="w-full" />
-      <p class="mt-2 text-sm text-muted">{{ (p.arrivalDraft.value.directions ?? '').length }}/{{ STAY_ARRIVAL_TEXT_LIMITS.directions }}</p>
-    </template>
-  </DashboardLeafPanel>
+  <CatalogScreenPage id="product-directions" :endpoint="screen.endpoint" @saved="screen.saved()" />
 </template>
 
 <script setup lang="ts">
-import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
-import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
+import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 
 definePageMeta({ layout: 'dashboard' })
-const p = inject(productEditorKey)!
-onBeforeRouteLeave(() => p.revert())
+const screen = useListingScreen('directions')
 </script>

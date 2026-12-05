@@ -192,6 +192,7 @@ export function CatalogForm({ doc, host, ink, saved, go }: { doc: CatalogScreenD
         }
         await host.request(commit.path, commit.method, body)
         await saved()
+        if (commit.return_to) go(commit.return_to, true)
         return
       }
       if (commit.kind === 'save_organization_settings') {

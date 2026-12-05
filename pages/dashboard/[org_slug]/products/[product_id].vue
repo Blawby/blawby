@@ -1,6 +1,6 @@
 <template>
   <GuidedStayHome v-if="guided" />
-  <CatalogScreenPage v-else id="product" index :endpoint="endpoint" />
+  <CatalogScreenPage v-else id="product" index :endpoint="endpoint" :preview="route.params.product_id !== 'new'" />
 </template>
 
 <script setup lang="ts">

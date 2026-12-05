@@ -121,7 +121,7 @@ const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
   kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options']),
-  choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional() })).optional(),
+  choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
   values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
@@ -214,7 +214,7 @@ const catalogScreenSchema = z.object({
     default_start: z.string().optional(), default_end: z.string().optional(),
     weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
-  }).optional(), preview_url: z.string().nullable().optional(), preview_title: z.string().optional(),
+  }).optional(), preview_url: z.string().nullable().optional(), preview_title: z.string().optional(), preview_error: z.string().optional(),
   destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),

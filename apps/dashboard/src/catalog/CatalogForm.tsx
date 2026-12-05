@@ -173,8 +173,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
-  // A radio choice may name the screen it opens: the title and the Save label follow it.
-  const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label)
+  // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
+  const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
   useEffect(() => { retitle?.(chosen?.title) }, [retitle, chosen?.title])
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
   const [baseline, setBaseline] = useState(doc)
@@ -204,7 +204,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
   if (!commit) return null
   const shown = (field: CatalogField) => field.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true
   const toggles = doc.fields.filter(field => field.kind === 'toggle' && shown(field))
-  const fields = doc.fields.filter(field => field.kind !== 'toggle' && shown(field))
+  const fields = doc.fields.filter(field => field.kind !== 'toggle' && shown(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
   const valid = doc.fields.filter(shown).every(field => {
     const text = draft[field.key] ?? ''
     if (field.kind === 'tags') {

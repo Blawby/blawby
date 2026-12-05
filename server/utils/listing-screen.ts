@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
-import { memberAccessPrincipal } from '~/server/utils/member-access'
+import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { stayCheckoutTasks, type StayCheckoutTask, parseStayMapSharing, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes , stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability  } from '~/shared/stay-listing'
@@ -114,7 +114,7 @@ async function composeListingScreen(event: H3Event, slug: string, productId: str
         { value: 'general', label: t('show_general_location') },
         { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }])
     }
-    case 'price/nightly': {
+    case 'price': {
       if (!isCurrencyCode(home.currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(home.currency)
       const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
@@ -395,6 +395,8 @@ async function readPriceScreen(event: H3Event, slug: string, productId: string, 
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  // A home's price is its nightly price, read with the home.
+  if (product.kind === 'stay') return null
   const currency = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization.default_currency
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
   const digits = currencyFractionDigits(currency)
@@ -438,7 +440,7 @@ async function readPriceScreen(event: H3Event, slug: string, productId: string, 
   const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
   const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
   const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
-  const wording = product.variants.length === 1 && product.kind !== 'stay'
+  const wording = product.variants.length === 1
   return {
     title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: `${base}/price`,
@@ -485,6 +487,9 @@ async function readOfferingScreen(event: H3Event, slug: string, productId: strin
   }
   if (screen === 'page') {
     const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+    // The page is website content: a role that cannot read it has no such section.
+    const { env, organization } = await readDashboardMemberResources(event, { slug }, [])
+    if (!await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { content: ['read'] } })) throw new HTTPError({ statusCode: 404, statusMessage: t('page_not_found') })
     const back = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
     if (product.page) return { title: t('page_content'), presentation: dashboardPresentation, fields: [], back_to: back,
       rows: [{ id: 'page', label: product.page.title, summary: t('edit_page_content'), icon: 'i-lucide-file-text', to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}` }] }

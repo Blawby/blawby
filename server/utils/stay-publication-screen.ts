@@ -42,7 +42,7 @@ export async function readStayPublicationScreen(event: H3Event, slug: string, pr
     if (draft) {
       const host = product.stay.assigned_member_id
       return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
-        leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price/nightly`, document: document('price/nightly') }),
+        leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price`, document: document('price') }),
         { id: 'host', label: t('host_profile'), summary: host_profile_published ? t('profile_published') : t('required_to_publish'), icon: host_profile_published ? 'i-lucide-circle-check' : 'i-lucide-circle',
           status: host_profile_published ? 'success' : 'neutral',
           to: host ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(host)}/profile` : `${base}/team`, ...(host ? {} : { document: document('team') }) },

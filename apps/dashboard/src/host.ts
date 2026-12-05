@@ -4,7 +4,7 @@ import type { CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 
 /** What a Vue panel around a catalog screen needs from its document: its title, where it opens, and the photo and translation editors that stay Vue. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'media_edit' | 'logo_edit' | 'localization' | 'header_action' | 'preview_url' | 'preview_title'>
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'media_edit' | 'logo_edit' | 'localization' | 'header_action'>
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'

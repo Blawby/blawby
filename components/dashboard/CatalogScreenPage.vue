@@ -7,7 +7,7 @@
     <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
     <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
     <UAlert v-if="mediaFailure" color="error" variant="soft" :description="mediaFailure" />
-    <CatalogPreviewDialog v-if="screen?.preview_url" :title="screen.preview_title ?? screen.title" :src="screen.preview_url" />
+    <CatalogPreviewDialog v-if="preview && endpoint" :endpoint="endpoint" />
     <DashboardResourceLocalization v-if="screen?.localization" :organization-id="screen.localization.organization_id" :resource-type="screen.localization.resource_type" :row-trigger="screen.localization.row_trigger"
       :resource-id="screen.localization.resource_id" :resource-label="screen.localization.resource_label" :fields="screen.localization.fields" :language-settings-path="screen.localization.settings_path"
       :load-values="screen.localization.resource_type === 'product' ? productLocalization.load : undefined" :save-values="screen.localization.resource_type === 'product' ? productLocalization.save : undefined" />
@@ -36,7 +36,7 @@ import { getErrorMessage } from '~/utils/errors'
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
  * The cover-photo and translation editors a document names are Vue editors, not catalog controls, so they sit under the screen.
  */
-const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown }>()
+const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
 const level = useRouteLevel()

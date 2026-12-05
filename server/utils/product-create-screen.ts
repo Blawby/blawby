@@ -26,7 +26,8 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
   const collectionId = typeof query.collection_id === 'string' ? query.collection_id : null
   const org = encodeURIComponent(organization.id)
   const when = (kinds: readonly string[]) => fixed ? {} : { visible_when: [{ field: 'kind', values: [...kinds] }] }
-  const kindNames = (kind: (typeof PRODUCT_KINDS)[number]) => { const word = kind === 'service' ? 'practice area' : presentationForProduct({ kind }, organization.theme_id).itemLabel.toLowerCase(); return { title: `New ${word}`, save_label: `${t('create')} ${word}` } }
+  const descriptionLabel = (kind: string) => kind === 'experience' ? t('what_you_ll_do') : kind === 'service' ? t('short_description') : t('description')
+  const kindNames = (kind: (typeof PRODUCT_KINDS)[number]) => { const word = kind === 'service' ? 'practice area' : presentationForProduct({ kind }, organization.theme_id).itemLabel.toLowerCase(); return { title: `New ${word}`, save_label: `${t('create')} ${word}`, labels: { description: descriptionLabel(kind), name: kind === 'stay' ? t('listing_title') : t('name') } } }
   const shown = (kind: string) => fixed === null || fixed === kind
   const noun = fixed === 'service' ? 'practice area' : fixed ? presentationForProduct({ kind: fixed }, organization.theme_id).itemLabel.toLowerCase() : t('product').toLowerCase()
   const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
@@ -41,7 +42,7 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
     ] : []),
     { key: 'placement.image_asset_id', label: t('add_a_photo'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload },
     text('name', fixed === 'stay' ? t('listing_title') : t('name'), { max_length: PRODUCT_LIMITS.name }),
-    { key: 'description', label: fixed === 'experience' ? t('what_you_ll_do') : fixed === 'service' ? t('short_description') : t('description'), kind: 'textarea', value: '', optional: true, trim: true, max_length: PRODUCT_LIMITS.description, hint: t('optional') },
+    { key: 'description', label: descriptionLabel(fixed ?? ''), kind: 'textarea', value: '', optional: true, trim: true, max_length: PRODUCT_LIMITS.description, hint: t('optional') },
     ...(shown('stay') ? [
       { key: 'stay.assigned_member_id', label: t('looked_after_by'), kind: 'select', value: '', placeholder: t('choose_a_team_member'), choices: people.map(member => ({ value: member.id, label: member.name })), ...when(['stay']) } satisfies CatalogField,
       { key: 'stay.check_in_time', label: t('check_in_from'), kind: 'time', value: '15:00', optional: true, empty_as_null: true, ...when(['stay']) } satisfies CatalogField,

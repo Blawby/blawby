@@ -12,7 +12,9 @@ import { useSuggestedReplies } from '~/lib/components/workspace/messages/guest-m
 
 const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement; selectCalendarMode?: DashboardHost['selectCalendarMode']; refreshKey?: number }>()
 const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>>; closed: []; changed: []; titled: Parameters<NonNullable<DashboardHost['titled']>> }>()
-const suggestedReplies = useSuggestedReplies(useDashboardOrganization().organizationId)
+const dashboardOrganization = useDashboardOrganization()
+const suggestedReplies = useSuggestedReplies(dashboardOrganization.organizationId)
+const subscription = useOrganizationSubscription()
 const surface = useTemplateRef('surface')
 const app = useNuxtApp()
 const route = useRoute()
@@ -73,6 +75,17 @@ const host: DashboardHost = {
       await calendar.connect({ access_type: 'offline', prompt: 'consent select_account' }, linkedAccountId)
       if (calendar.error.value) throw new Error(calendar.error.value)
     },
+    startCheckout: (plan, service) => {
+      const id = dashboardOrganization.organization.value?.id
+      if (!id) throw new Error('Organization context is unavailable')
+      return subscription.startOrganizationCheckout(id, plan, service)
+    },
+    restoreSubscription: async () => {
+      const id = dashboardOrganization.organization.value?.id
+      if (!id) throw new Error('Organization context is unavailable')
+      await authClient.subscription.restore({ referenceId: id, customerType: 'organization' }, { throw: true })
+    },
+    openBillingPortal: () => subscription.openBillingPortal(),
     switchWorkspace: (organizationId, to) => app.runWithContext(async () => {
       const peer = scopeModel.value?.peers.find(peer => (peer.id ?? null) === organizationId)
       if (!peer) throw new Error('Could not find this workspace.')
@@ -118,6 +131,15 @@ const host: DashboardHost = {
     })
     input.click()
   }),
+  async download(filename, source) {
+    const text = 'text' in source ? source.text : await app.runWithContext(() => applicationFetch(apiPath(source.path, window.location.origin), { validate: (value): value is string => typeof value === 'string' }))
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.click()
+    URL.revokeObjectURL(url)
+  },
   appearance: { read: () => appearance.preference.value, write: value => appearance.setPreference(value) },
   suggestedReplies: { read: () => suggestedReplies.value, write: value => { suggestedReplies.value = value } },
   request(path, method = 'GET', body, signal) {

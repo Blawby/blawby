@@ -1,15 +1,14 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, readStripePayouts, payoutFilters } from '~/server/domain/payments/earnings'
+import { preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, readStripePayouts, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
-import { authorizePayments } from '~/server/domain/payments'
+import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
+import { queryAll, queryFirst } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, withViewer, roleAllows, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, roleAllows, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import type { BatchQuery } from '~/server/db'
-import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
-import { timeRequestPhase } from '~/server/utils/request-metrics'
-import type { EarningsOverview, EarningsPerformance } from '~/shared/earnings-display'
+import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery, paymentsStripe } from '~/server/utils/stripe-connect'
+import type { EarningsOverview } from '~/shared/earnings-display'
 
 export async function readDashboardEarnings(event: H3Event, query: { year?: unknown; month?: unknown; comparison?: unknown }, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
@@ -19,13 +18,6 @@ export async function readDashboardEarnings(event: H3Event, query: { year?: unkn
   const now = new Date()
   const year = Number(query.year ?? now.getUTCFullYear())
   const month = typeof query.month === 'string' ? query.month : now.toISOString().slice(0, 7)
-  const preloaded = event.context.dashboardEarnings as { slug: string; periods: Map<string, EarningsPerformance> } | undefined
-  const answer = preloaded?.slug === slug ? preloaded.periods.get(month) : undefined
-  if (answer && Number(month.slice(0, 4)) === year && (!comparison || answer.comparison)) {
-    const { organization, userId } = await getDashboardContext(event, { organizationSlug: slug })
-    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return answer
-  }
   const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
   const plan = preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, year, month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000)
@@ -43,16 +35,6 @@ export async function readDashboardEarningsOverview(event: H3Event, query: { yea
   const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
   const scope = { sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }
   const plan = preparePaymentPerformance(scope, year, month, { sql: readsPayouts })
-  const preloaded = event.context.dashboardEarnings as { slug: string; periods: Map<string, EarningsPerformance> } | undefined
-  if (preloaded?.slug === slug && preloaded.periods.has(month)) {
-    const { env, organization, userId } = await getDashboardContext(event, { organizationSlug: slug })
-    const principal = { organizationId: organization.id, userId, role: organization.role }
-    await authorizePayments(principal, 'read')
-    const allowed = await roleAllows({ ...principal, permissions: { payments: ['payouts'] } })
-    const account = event.context.dashboardPayoutAccount as { organizationId: string; account: StripeConnectedAccount | null } | undefined
-    if (allowed && account?.organizationId !== organization.id) throw new HTTPError({ statusCode: 500, message: 'Earnings document is missing the Stripe account lookup' })
-    return { presentation: dashboardPresentation, month, performance: preloaded.periods.get(month)!, payouts: allowed ? await readStripePayouts(env, organization.id, account!.account, undefined, {}, false) : null }
-  }
   const payout = stripeConnectedAccountQuery({ sql: `CASE WHEN ${readsPayouts} THEN ${scope.sql} END` })
   const { organization, userId, env, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, payout])
   const principal = { organizationId: organization.id, userId, role: organization.role }
@@ -74,55 +56,12 @@ export async function readDashboardPayoutAccount(event: H3Event) {
   return { ...context, principal, account: stripeConnectedAccountFromRow(context.rows[0]?.results[0]) }
 }
 
-export async function readDashboardPayoutsDocument(event: H3Event, orgSlug: string, query: Record<string, unknown>) {
-  const after = query.after
-  if (after !== undefined && (typeof after !== 'string' || !after)) throw new HTTPError({ statusCode: 400, statusMessage: 'Valid page cursor is required' })
-  const { env, organization, userId } = await getDashboardContext(event, { organizationSlug: orgSlug })
-  const principal = { organizationId: organization.id, userId, role: organization.role }
-  await authorizePayments(principal, 'read')
-  await authorizePayments(principal, 'payouts')
-  const payout = event.context.dashboardPayoutAccount as { organizationId: string; account: StripeConnectedAccount | null } | undefined
-  if (!payout || payout.organizationId !== organization.id) throw new HTTPError({ statusCode: 500, message: 'Earnings document is missing the Stripe account lookup' })
-  return timeRequestPhase(event, 'stripe_payouts', () => readStripePayouts(env, organization.id, payout.account, after, payoutFilters(query)))
-}
-
-export function prepareDashboardEarningsDocument(membership: BatchQuery, months: ReadonlySet<string>, includePayouts: boolean, comparison = false) {
-  const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
-  const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
-  const organization = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 AND ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }
-  const payout = includePayouts ? stripeConnectedAccountQuery({
-    sql: `CASE WHEN ${readsPayouts} THEN ${organization.sql} END`,
-  }) : null
-  const reads = [...months].map(month => {
-    return { month, ...preparePaymentPerformance(organization, Number(month.slice(0, 4)), month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000) }
-  })
-  return {
-    queries: [...reads.flatMap(plan => plan.queries), ...(payout ? [payout] : [])].map(query => withViewer(membership, query)),
-    apply(event: H3Event, rows: D1Result[], organization: { slug: string; id: string }) {
-      let offset = 0
-      const periods = new Map(reads.map(plan => {
-        const values = rows.slice(offset, offset + plan.queries.length)
-        offset += plan.queries.length
-        return [plan.month, plan.read(values, organization.id)]
-      }))
-      if (payout) event.context.dashboardPayoutAccount = { organizationId: organization.id, account: stripeConnectedAccountFromRow(rows[offset]?.results[0]) }
-      event.context.dashboardEarnings = { slug: organization.slug, periods }
-    },
-  }
-}
-
 export async function readDashboardBookingValue(event: H3Event, query: { year?: unknown }, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const year = Number(query.year ?? new Date().getUTCFullYear())
   const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const plan = prepareBookingValueReport({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, year)
-  const cached = event.context.dashboardBookingValue as {slug:string;year:number;value:unknown}|undefined
-  if (cached?.slug === slug && cached.year === year) {
-    const {organization,userId} = await getDashboardContext(event,{organizationSlug:slug})
-    await authorizePayments({organizationId:organization.id,userId,role:organization.role},'read')
-    return cached.value
-  }
   const {organization,userId,rows} = await readDashboardMemberResources(event,{slug},plan.queries)
   await authorizePayments({organizationId:organization.id,userId,role:organization.role},'read')
   return plan.read(rows,organization.id,organization.vertical)
@@ -149,4 +88,60 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
   await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
   return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug),
     locations: locations.read(rows.slice(plan.queries.length), organization.id).locations }
+}
+
+/** The Earnings and Payments reads behind `/api/dashboard/payments` and the screens that show them, by `view`. Returns a Response only for the CSV export. */
+export async function readPaymentsView(event: H3Event, query: Record<string, unknown>): Promise<unknown> {
+ if(query.view==='transactions' && typeof query.payment_id!=='string')return (await readDashboardTransactions(event,query))
+ if(query.view==='booking_value')return (await readDashboardBookingValue(event,query))
+ if(query.view==='overview')return (await readDashboardEarningsOverview(event,query))
+ if(query.view==='performance' && typeof query.payment_id!=='string' && (query.after===undefined || (typeof query.after==='string' && query.after))) return (await readDashboardEarnings(event,query))
+ if(query.view==='payouts'||query.view==='payout'||query.view==='payout_export'){
+  if(query.after!==undefined&&(typeof query.after!=='string'||!query.after))throw new HTTPError({statusCode:400,statusMessage:'Valid page cursor is required'})
+  const filters=payoutFilters(query)
+  const {db,env,principal,account}=await readDashboardPayoutAccount(event)
+  if(query.view==='payout_export')return new Response(await paymentPayoutExport(env,principal,account,filters),{headers:{'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="payouts.csv"','cache-control':'private, no-store'}})
+  if(query.view==='payout'){
+   if(typeof query.payout_id!=='string'||!query.payout_id)throw new HTTPError({statusCode:400,statusMessage:'Payout is required'})
+   return (await paymentPayoutDetail(db,env,principal,account,query.payout_id))
+  }
+  return (await paymentPayouts(env,principal,account,typeof query.after==='string'?query.after:undefined,filters))
+ }
+ const {db,env,organization,userId}=await getDashboardContext(event,{})
+ const principal={organizationId:organization.id,userId,role:organization.role}
+ const now=new Date(),from=typeof query.from==='string'?query.from:new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString(),to=typeof query.to==='string'?query.to:now.toISOString()
+ await authorizePayments(principal,'read')
+ if(query.after!==undefined&&(typeof query.after!=='string'||!query.after))throw new HTTPError({statusCode:400,statusMessage:'Valid page cursor is required'})
+ const after=typeof query.after==='string'?query.after:undefined
+ if(typeof query.payment_id==='string'){
+  if(query.view==='destination')return (await paymentTransactionDestination(db,organization.id,organization.slug,query.payment_id))
+  return (await readPaymentDetails(db,env,organization.id,query.payment_id))
+ }
+
+ if(query.view==='refunds' || query.view==='disputes'){
+  if(query.view==='disputes') await authorizePayments(principal,'disputes')
+  const table=query.view==='refunds'?'payment_refunds':'payment_disputes'
+  const cursor=after?await queryFirst<{id:string;updated_at:string}>(db,`SELECT r.id,r.updated_at FROM ${table} r JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=? AND r.id=?`,[organization.id,after]):null
+  if(after&&!cursor)throw new HTTPError({statusCode:404,statusMessage:'Financial page cursor not found'})
+  const rows=await queryAll<{id:string}>(db,`SELECT r.*,p.currency,p.subject_type,p.subject_id FROM ${table} r JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=?${cursor?' AND (r.updated_at<? OR (r.updated_at=? AND r.id<?))':''} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`,[organization.id,...(cursor?[cursor.updated_at,cursor.updated_at,cursor.id]:[])])
+  return ({rows:rows.slice(0,100),next_cursor:rows.length>100?rows[99]!.id:null,source:'Stripe authenticated projections',refreshed_at:new Date().toISOString()})
+ }
+ // The business's own currency, which is what a period with nothing earned yet is stated in.
+ return ({summary:await paymentSummary(db,principal,from,to),currency:organization.default_currency,...await listPayments(db,principal,{from,to,after})})
+}
+
+/** A refund authorization an owner is asked to approve: the amount, or what Stripe still holds on the charge when it is the full remainder. */
+export async function readRefundAuthorization(event: H3Event, id: unknown) {
+ const {env,db,organization,userId}=await getDashboardContext(event,{})
+ await authorizePayments({organizationId:organization.id,userId,role:organization.role},'refund')
+ if(typeof id!=='string') throw new HTTPError({statusCode:400,statusMessage:'Authorization ID required'})
+ const approval=await queryFirst<{id:string;action:string;amount:number|null;note:string|null;payment_id:string;expires_at:string;currency:string;subject_type:string;subject_id:string|null;stripe_account_id:string;stripe_charge_id:string|null;livemode:number}>(db,`SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,p.stripe_account_id,p.stripe_charge_id,p.livemode FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id WHERE a.id=? AND a.organization_id=? AND a.user_id=? AND a.expires_at>? AND a.consumed_at IS NULL`,[id,organization.id,userId,new Date().toISOString()])
+ if(!approval) throw new HTTPError({statusCode:404,statusMessage:'Refund authorization is unavailable'})
+ const {stripe_account_id,stripe_charge_id,livemode,...row}=approval
+ if(row.amount!==null) return row
+ // A full-remaining refund returns whatever Stripe still holds, read from the charge itself.
+ if(!stripe_charge_id) throw new HTTPError({statusCode:409,statusMessage:'Payment has no captured provider object'})
+ const charge=await paymentsStripe(env,Boolean(livemode)).charges.retrieve(stripe_charge_id,{},{stripeAccount:stripe_account_id})
+ if(charge.currency.toUpperCase()!==row.currency) throw new Error('Stripe charge currency does not match the payment')
+ return {...row,amount:charge.amount-charge.amount_refunded}
 }

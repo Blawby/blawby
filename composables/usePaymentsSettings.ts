@@ -1,21 +1,7 @@
-import { platformText } from '~/shared/platform-locales'
-import type { Plan } from '~/server/utils/billing-plans'
-import type { StripeConnectedAccount, StripeConnectStatus, StripeCapabilityStatus, StripeConnectRequirement } from '~/server/utils/stripe-connect'
-import type { ConnectPayoutMethod } from '~/server/api/dashboard/connect/index.get'
-import { isKnownBillingPlan, isNewSalePlan, type billingPlanActions, type billingServiceScreen } from '~/shared/billing-model'
+import { isKnownBillingPlan, isNewSalePlan, type billingPlanActions } from '~/shared/billing-model'
 import { isCurrencyCode } from '~/shared/currencies'
-import { isUnpaidList } from '~/shared/unpaid'
-import { businessChanged, useDashboardInvalidations } from '~/composables/useDashboardInvalidations'
-import type { PaymentMethodRow } from '~/server/utils/billing-customer'
-import type { HomesQuote } from '~/server/utils/billing'
 
-/**
- * What Payments and Plan and billing read: the plan, the services, the usage billing behind the
- * fees, the connected Stripe account and the saved cards. The index rows and
- * the leaves beside them read the same keys, so one `useAsyncData` record
- * serves both and a leaf's refresh updates the row it came from.
- */
-
+/** The plan Better Auth Stripe keeps and the services on it, as `/api/billing/status` answers them. */
 export interface BillingStatus { can_update: boolean; actions: ReturnType<typeof billingPlanActions>; organization_id: string; plan: string; stripeCustomerId?: string; stripeSubscriptionId?: string; status?: string; periodEnd?: string; cancelAtPeriodEnd?: boolean; billingInterval?: 'month'; subscription_price?: { name: string; amount: number; currency: string; interval: 'month'; meters: string[]; trial: { end: string; missing_payment_method: 'cancel' | 'create_invoice' | 'pause' } | null }; usage: { homes: number }; scheduled_plan?: { plan: string; at: string } | null }
 export const isBillingResponse = (value: unknown): value is { success: true; billing: BillingStatus } =>
   isRecord(value) && value.success === true && isRecord(value.billing) && typeof value.billing.organization_id === 'string' && isKnownBillingPlan(value.billing.plan)
@@ -29,134 +15,8 @@ export const isBillingResponse = (value: unknown): value is { success: true; bil
       && ['cancel', 'create_invoice', 'pause'].includes(String(value.billing.subscription_price.trial.missing_payment_method))))))
   && (value.billing.scheduled_plan === undefined || value.billing.scheduled_plan === null || (isRecord(value.billing.scheduled_plan) && isKnownBillingPlan(value.billing.scheduled_plan.plan) && typeof value.billing.scheduled_plan.at === 'string'))
 
-export async function useOrganizationBilling() {
-  const route = useRoute()
-  const dashboardApi = useDashboardApi()
-  const { data, error, refresh } = await useAsyncData(
-    `dashboard-billing:${String(route.params.org_slug || '')}`,
-    () => dashboardApi('/api/billing/status', { query: { include_price: 'true' }, validate: isBillingResponse }),
-  )
-  return { billing: computed(() => data.value?.billing ?? null), billingError: error, refreshBilling: refresh }
-}
-
-const isUpgradeQuote = (value: unknown): value is NonNullable<HomesQuote['upgrade']> => isRecord(value) && ['billable_homes', 'unit_amount_minor', 'amount_minor'].every(key => Number.isSafeInteger(value[key]) && Number(value[key]) >= 0)
-const isHomesQuote = (value: unknown): value is HomesQuote =>
-  isRecord(value) && isKnownBillingPlan(value.plan) && value.currency === 'USD'
-  && (value.upgrade === null || isUpgradeQuote(value.upgrade))
-  && isRecord(value.homes) && Number.isSafeInteger(value.homes.used) && Number.isSafeInteger(value.homes.drafts) && Number.isSafeInteger(value.homes.included) && Number.isSafeInteger(value.homes.additional_price_minor) && Number.isSafeInteger(value.homes.amount_minor)
-  && (value.homes.limit === null || (Number.isSafeInteger(value.homes.limit) && Number(value.homes.limit) >= 0))
-  && isRecord(value.adding) && Number.isSafeInteger(value.adding.count) && Number.isSafeInteger(value.adding.additional_homes) && Number.isSafeInteger(value.adding.amount_minor) && typeof value.adding.allowed === 'boolean'
-  && isRecord(value.billing) && (value.billing.period_end === null || typeof value.billing.period_end === 'string') && (value.billing.trial_end === null || typeof value.billing.trial_end === 'string') && value.billing.prorated === false
-
 export type Strategy = { item_id: string; amount: number; currency: string; interval: string; since: string }
 export type Services = { managed_ads: { id: string; agreed_at: string } | null; strategy: Strategy | null }
-const isStrategy = (value: unknown): value is Strategy => isRecord(value) && typeof value.item_id === 'string' && Number.isSafeInteger(value.amount) && isCurrencyCode(value.currency) && typeof value.since === 'string'
-type ServicesContract = { success: true; services: Services; requirements?: Partial<Record<'managed_ads' | 'strategy', Record<string, boolean>>>; screen?: ReturnType<typeof billingServiceScreen>; plan_review?: unknown; can_update?: boolean }
-export const isServices = (value: unknown): value is ServicesContract => isRecord(value) && value.success === true && isRecord(value.services) && (value.services.managed_ads === null || (isRecord(value.services.managed_ads) && typeof value.services.managed_ads.agreed_at === 'string')) && (value.services.strategy === null || isStrategy(value.services.strategy))
 
-export async function useOrganizationServices(requirements?: 'managed_ads' | 'strategy') {
-  const route = useRoute()
-  const dashboardApi = useDashboardApi()
-  const { data, error, refresh } = await useAsyncData(`dashboard-services:${String(route.params.org_slug)}:${requirements ?? 'state'}`, () => dashboardApi('/api/dashboard/services', {
-    query: requirements ? { requirements, view: 'screen' } : undefined,
-    validate: (value): value is ServicesContract => {
-      if (!isServices(value)) return false
-      if (!requirements) return true
-      if (!isRecord(value.screen) || typeof value.can_update !== 'boolean' || !('plan_review' in value) || !(value.plan_review === null || isBillingResponse(value.plan_review))) return false
-      const screen = value.screen
-      if (!Array.isArray(screen.requirements) || !screen.requirements.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.label === 'string' && typeof row.met === 'boolean') || typeof screen.can_agree !== 'boolean' || typeof screen.can_end !== 'boolean') return false
-      const next = screen.next_action
-      return next === null || (isRecord(next) && ['connect_google_ads', 'review_plan', 'payment_method'].includes(String(next.id)) && typeof next.label === 'string' && typeof next.detail === 'string' && (next.to === null || typeof next.to === 'string'))
-    },
-  }))
-  // Unknown until read: a failed read shows its error and offers no service action.
-  return { servicesResource: data, services: computed(() => data.value?.services), servicesError: error, refreshServices: refresh }
-}
-
-export type ConnectedAccount = StripeConnectedAccount
-export type PayoutMethod = ConnectPayoutMethod
-
-const CONNECT_STATUSES = new Set<StripeConnectStatus>(['creating', 'creation_failed', 'action_required', 'pending_review', 'restricted', 'ready'])
-const CAPABILITY_STATUSES = new Set<StripeCapabilityStatus>(['active', 'pending', 'restricted', 'unsupported'])
-const isRequirement = (value: unknown): value is StripeConnectRequirement => isRecord(value)
-  && (value.awaiting_action_from === 'stripe' || value.awaiting_action_from === 'user')
-  && (value.deadline_status === 'currently_due' || value.deadline_status === 'eventually_due' || value.deadline_status === 'past_due')
-  && typeof value.description === 'string' && Array.isArray(value.errors) && value.errors.every(error => typeof error === 'string')
-export const isConnectedAccount = (value: unknown): value is ConnectedAccount => isRecord(value)
-  && typeof value.id === 'string' && typeof value.organization_id === 'string'
-  && (value.stripe_account_id === null || typeof value.stripe_account_id === 'string')
-  && (value.country === null || typeof value.country === 'string')
-  && typeof value.livemode === 'boolean'
-  && typeof value.status === 'string' && CONNECT_STATUSES.has(value.status as StripeConnectStatus)
-  && (value.card_payments_status === null || (typeof value.card_payments_status === 'string' && CAPABILITY_STATUSES.has(value.card_payments_status as StripeCapabilityStatus)))
-  && (value.surcharge_basis_points === null || Number.isSafeInteger(value.surcharge_basis_points))
-  && Array.isArray(value.requirements) && value.requirements.every(isRequirement)
-  && (value.stripe_refreshed_at === null || typeof value.stripe_refreshed_at === 'string')
-  && (value.last_error === null || typeof value.last_error === 'string')
-  && typeof value.created_at === 'string' && typeof value.updated_at === 'string'
-const isPayoutMethod = (value: unknown): value is PayoutMethod | null => value === null || (isRecord(value) && (value.bank_name === null || typeof value.bank_name === 'string') && typeof value.last4 === 'string' && typeof value.currency === 'string' && isRecord(value.schedule) && typeof value.schedule.interval === 'string' && Number.isSafeInteger(value.schedule.delay_days))
-export interface AccountResponse { success: true; account: ConnectedAccount | null; payout: PayoutMethod | null }
-const isAccountResponse = (value: unknown): value is AccountResponse =>
-  isRecord(value) && value.success === true && (value.account === null || isConnectedAccount(value.account)) && isPayoutMethod(value.payout)
-
-export function useConnectAccount() {
-  const { t } = useI18n()
-  const route = useRoute()
-  const dashboardApi = useDashboardApi()
-  const { data, error, status, refresh } = useAsyncData(`dashboard-connect:${String(route.params.org_slug)}`, () => dashboardApi<AccountResponse>('/api/dashboard/connect', { validate: isAccountResponse }), { server: false, lazy: true })
-  const pending = computed(() => status.value === 'idle' || status.value === 'pending')
-  const account = computed(() => data.value?.account ?? null)
-  const payout = computed(() => data.value?.payout ?? null)
-  /** Keeps the payout row and replaces the account Stripe just reported. */
-  const setAccount = (next: ConnectedAccount) => {
-    if (!data.value) throw new Error(t('cms_metadata.stay.load_payment_settings_before_updating_the_account'))
-    data.value = { ...data.value, account: next }
-  }
-  return { connect: data, connectError: error, connectPending: pending, refreshConnect: refresh, account, payout, setAccount }
-}
-
-/** Who owes the business (#2079): the Payments row and the Unpaid leaf read one record. */
-export function useUnpaid() {
-  const route = useRoute()
-  const dashboardApi = useDashboardApi()
-  const { data, error, status, refresh } = useAsyncData(`dashboard-unpaid:${String(route.params.org_slug)}`, () => dashboardApi('/api/dashboard/payments/unpaid', { validate: isUnpaidList }), { server: false, lazy: true })
-  // A receipt, a refund or a stay change made elsewhere is read again, as Today is.
-  const realtime = useDashboardInvalidations()
-  watch(realtime.event, (event) => { if (event && businessChanged(event)) void refresh() })
-  return { unpaid: computed(() => data.value?.bookings ?? null), unpaidError: error, unpaidPending: computed(() => status.value === 'idle' || status.value === 'pending') }
-}
-
-/** Stripe's status, in the words the payout rows use. */
-export function connectStatusPresentation(status: StripeConnectStatus | undefined, locale: string): { label: string; description: string } {
-  switch (status) {
-    case 'ready': return { label: platformText(locale, 'cms_metadata.stay.ready'), description: platformText(locale, 'cms_metadata.stay.stripe_has_enabled_card_payments_for_this_business') }
-    case 'action_required': return { label: platformText(locale, 'cms.action_required'), description: platformText(locale, 'cms_metadata.stay.stripe_needs_more_information_from_the_business_before_card_payments_can_be_enabled') }
-    case 'restricted': return { label: platformText(locale, 'cms_metadata.stay.restricted'), description: platformText(locale, 'cms_metadata.stay.stripe_has_restricted_card_payments_open_stripe_onboarding_to_review_the_required_action') }
-    case 'pending_review': return { label: platformText(locale, 'cms_metadata.stay.pending_review'), description: platformText(locale, 'cms_metadata.stay.stripe_is_reviewing_the_submitted_business_information') }
-    case 'creation_failed': return { label: platformText(locale, 'cms_metadata.stay.setup_failed'), description: platformText(locale, 'cms_metadata.stay.stripe_account_setup_did_not_finish_retry_to_continue') }
-    case 'creating': return { label: platformText(locale, 'cms_metadata.stay.setup_started'), description: platformText(locale, 'cms_metadata.stay.the_stripe_account_is_being_created') }
-    default: return { label: platformText(locale, 'cms_metadata.stay.not_started'), description: platformText(locale, 'cms_metadata.stay.set_up_stripe_when_you_re_ready_to_accept_payments_through_your_website') }
-  }
-}
-
-type Methods = { payment_methods: PaymentMethodRow[] }
-const isMethods = (value: unknown): value is Methods => isRecord(value) && Array.isArray(value.payment_methods)
-  && value.payment_methods.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.brand === 'string' && typeof row.last4 === 'string' && Number.isSafeInteger(row.exp_month) && Number.isSafeInteger(row.exp_year) && typeof row.default === 'boolean')
 const BRANDS: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', discover: 'Discover', jcb: 'JCB', unionpay: 'UnionPay', diners: 'Diners' }
 export const cardBrandLabel = (brand: string) => BRANDS[brand] ?? brand
-
-/** One initial Plan and billing read, including every visible summary. */
-export function useOrganizationBillingScreen(organizationId: string) {
-  const api = useDashboardApi()
-  type Screen = { success: true; billing: BillingStatus; plans: Plan[]; homes: HomesQuote; services: Services; payment_methods: PaymentMethodRow[]; owner_name: string }
-  return useAsyncData(`billing-screen:${organizationId}`, () => api('/api/billing/status', {
-    query: { organization_id: organizationId, view: 'screen' },
-    validate: (value): value is Screen => {
-      if (!isRecord(value)) return false
-      const { homes, owner_name, plans } = value
-      return isBillingResponse(value) && isServices(value) && isMethods(value)
-        && isHomesQuote(homes) && typeof owner_name === 'string'
-        && Array.isArray(plans) && validateApiArrayItems<Plan>({ id: 'string', name: 'string', tagline: 'string', highlighted: 'boolean', prices: 'array', features: 'array', limits: 'object', cta: { label: 'string', href: 'string' } })(plans)
-    },
-  }))
-}

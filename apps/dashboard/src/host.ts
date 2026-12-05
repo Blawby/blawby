@@ -41,6 +41,8 @@ export interface DashboardHost {
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
     /** Better Auth's account photo, offered as a member's public photo. */
     image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void>
+    /** Better Auth Stripe's subscription calls for this business: change plan (Stripe checkout), keep a cancelled plan, open Stripe's billing portal. */
+    startCheckout(plan: string, service?: 'managed-ads' | 'strategy'): Promise<void>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void>
     /** Make another workspace the one the reader works in, then open `to`. */
     switchWorkspace(organizationId: string | null, to: string): Promise<void> }
   /** The device clipboard, for copying a link. */
@@ -49,6 +51,8 @@ export interface DashboardHost {
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
   /** The device's file chooser for a text file (a CSV export): its name, size and, when within `maxBytes`, its contents; nothing chosen resolves undefined. */
   pickTextFile?(accept: string, maxBytes: number): Promise<{ name: string; size: number; text: string } | undefined>
+  /** Saves a file on this device: its text, or what the endpoint at `path` answers with. */
+  download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf'): Promise<unknown | undefined>
   /** The reader's appearance preference on this device. */

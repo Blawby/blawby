@@ -3,18 +3,17 @@ import { getDashboardMemberContext, readDashboardMemberResources } from '~/serve
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
-import { parseStayMapSharing, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes , stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability  } from '~/shared/stay-listing'
+import { stayCheckoutTasks, type StayCheckoutTask, parseStayMapSharing, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes , stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability  } from '~/shared/stay-listing'
 import { authorizePayments } from '~/server/domain/payments'
 import { organizationMemberships } from '~/server/domain/memberships'
 import { membershipStateLabels, offeredPrice, MEMBERSHIP_KINDS, billingCadence  } from '~/shared/memberships'
 import { formatCalendarDate } from '~/utils/timezone'
-import { listPhoneCountries } from '~/utils/phone'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { readBookingScreen } from '~/server/utils/booking-screen'
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
-import { STAY_ARRIVAL_TEXT_LIMITS, stayCheckInWindow  } from '~/shared/stay-arrival'
+import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS, stayCheckInWindow  } from '~/shared/stay-arrival'
 import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
@@ -44,13 +43,43 @@ export async function readListingScreen(event: H3Event, slug: string, productId:
     ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key] } satisfies CatalogField)
   const methods = stayCheckInMethods(locale)
   const checkIn = `${base}/check-in-method`
+  const tasks = stayCheckoutTasks(locale)
+  const checkout = `${base}/checkout-instructions`
+  const instructions = home.checkout_instructions
+  const taskRow = (task: StayCheckoutTask, summary: string, to: string): CatalogRow =>
+    ({ id: task, label: tasks[task].label, summary, icon: tasks[task].icon, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
+  if (screen === 'checkout-instructions') {
+    const room = access.manage && instructions.length < Object.keys(tasks).length
+    return { title: t('checkout_instructions'), presentation: dashboardPresentation, fields: [], back_to: base, lead: t('explain_what_s_essential_for_guests_to_do_before_they_leave'),
+      ...(instructions.length ? {} : { empty_title: t('no_checkout_instructions_added_yet_6ad9f6'), empty_illustration: '/images/empty-states/tasks.webp' }),
+      rows: [...instructions.map(entry => taskRow(entry.task, entry.details ?? '', `${checkout}/${entry.task}`)),
+        ...(room ? [{ id: 'add', label: t('add_instructions'), summary: '', icon: 'i-lucide-plus', to: `${checkout}/add`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, 'checkout-instructions/add') } }] : [])] }
+  }
+  if (screen === 'checkout-instructions/add') {
+    const open = (Object.keys(tasks) as StayCheckoutTask[]).filter(task => !instructions.some(entry => entry.task === task))
+    return { title: t('choose_an_instruction'), presentation: dashboardPresentation, fields: [], back_to: checkout, rows: open.map(task => taskRow(task, '', `${checkout}/${task}`)),
+      ...(open.length ? {} : { empty_title: t('all_checkout_instructions_have_been_added'), empty_illustration: '/images/empty-states/tasks.webp' }) }
+  }
+  if (screen.startsWith('checkout-instructions/')) {
+    const task = screen.slice('checkout-instructions/'.length)
+    if (!isStayCheckoutTask(task)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+    const existing = instructions.findIndex(entry => entry.task === task)
+    const index = existing === -1 ? instructions.length : existing
+    const others = instructions.filter(entry => entry.task !== task)
+    return form(tasks[task].label, checkout, [{ key: `checkout_instructions.${index}.details`, label: tasks[task].label, kind: 'textarea', value: instructions[existing]?.details ?? '', max_length: STAY_CHECKOUT_DETAILS_LIMIT,
+      placeholder: t(task === 'additional' ? 'describe_your_request' : 'add_details_optional'), ...(task === 'additional' ? {} : { optional: true, empty_as_null: true }) }],
+    { rows: existing === -1 || !access.manage ? [] : [{ id: 'remove', label: t('remove_instruction'), summary: '', icon: 'i-lucide-trash-2', action: { kind: 'request', label: t('remove_instruction'),
+      requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH', body: { checkout_instructions: others } }],
+      confirm: { title: t('remove_instruction'), detail: tasks[task].label, confirm_label: t('remove_instruction'), cancel_label: t('cancel') } } }] },
+    { checkout_instructions: existing === -1 ? [...instructions, { task }] : instructions })
+  }
   switch (screen) {
     case 'location/address': {
       const address = home.address
       const field = (key: 'address' | 'city' | 'state' | 'zip_code', label: string, required: boolean): CatalogField =>
         ({ key: `address.${key}`, label, kind: 'text', value: address?.[key] ?? '', ...(required ? {} : { optional: true, empty_as_null: true }) })
-      return form(t('address'), `${base}/location`, [field('address', t('street_address'), true), field('city', t('city_or_town'), false), field('state', t('state_or_territory'), false), field('zip_code', t('postal_code'), false),
-        { key: 'address.country', label: t('country'), kind: 'select', value: address?.country ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) }])
+      return form(t('address'), `${base}/location`, [field('address', t('street_address'), true), field('city', t('city_or_town'), true), field('state', t('state_or_territory'), false), field('zip_code', t('postal_code'), false),
+        { key: 'address.country', label: t('country'), kind: 'text', value: address?.country ?? '', max_length: 2, trim: true, placeholder: 'US' }])
     }
     case 'location/sharing':
       return form(t('location_sharing'), `${base}/location`, [{ key: 'stay_map_sharing', label: t('location_sharing'), kind: 'radio', value: home.stay_map_sharing, choices: [
@@ -329,16 +358,35 @@ async function readPriceScreen(event: H3Event, slug: string, productId: string, 
 
 /** What belongs to an offering beyond its settings: the page it has and who has joined it. */
 async function readOfferingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
-  if (screen !== 'members' && screen !== 'page') return null
+  if (screen !== 'members' && screen !== 'page' && screen !== 'shipping') return null
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
+  if (screen === 'shipping') {
+    // How a physical item ships: the times to send it, and the packed parcel each variant ships in, which weight-based rates and customs read.
+    const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+    const unit = (label: string, suffix: string) => `${label} (${suffix})`
+    const parcel = product.variants.flatMap((variant, index): CatalogField[] => {
+      const named = (label: string) => product.variants.length > 1 ? `${variant.name} · ${label}` : label
+      const measure = (key: 'weight_grams' | 'length_mm' | 'width_mm' | 'height_mm', label: string, digits: number): CatalogField =>
+        ({ key: `variants.${index}.${key}`, label: named(label), kind: 'money', value: variant[key] === null ? '' : String(variant[key] / 10 ** digits), optional: true, minor_digits: digits })
+      return [measure('weight_grams', unit(t('packed_weight'), t('kg')), 3), measure('length_mm', unit(`${t('packed_size')} · ${t('length')}`, t('cm')), 1), measure('width_mm', unit(`${t('packed_size')} · ${t('width')}`, t('cm')), 1), measure('height_mm', unit(`${t('packed_size')} · ${t('height')}`, t('cm')), 1),
+        { key: `variants.${index}.country_of_origin`, label: named(t('country_of_origin')), kind: 'text', value: variant.country_of_origin ?? '', optional: true, empty_as_null: true, max_length: 2, trim: true, hint: t('two_letter_code_such_as_th') },
+        { key: `variants.${index}.hs_code`, label: named(t('hs_code')), kind: 'text', value: variant.hs_code ?? '', optional: true, empty_as_null: true, trim: true, hint: t('the_customs_tariff_code_such_as_6913_90') }]
+    })
+    const days = (key: 'processing_days' | 'made_to_order_days', label: string): CatalogField =>
+      ({ key, label: unit(label, t('days')), kind: 'number', value: product[key] === null ? '' : String(product[key]), optional: true, min: 0, max: 365 })
+    return { title: platformText(locale, 'shop.shipping'), presentation: dashboardPresentation, rows: [], fields: [days('processing_days', t('ships_from_stock_in')), days('made_to_order_days', t('made_to_order_in')), ...parcel],
+      lead: t('shipping_times_are_business_days_the_parcel_is_the_packed_box_used'), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
+      commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
+        return_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`, base: { updated_at: product.updated_at, variants: product.variants.map(variant => ({ id: variant.id })) } } }
+  }
   if (screen === 'page') {
     const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
     const back = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
-    if (product.page) return { title: t('page'), presentation: dashboardPresentation, fields: [], back_to: back,
+    if (product.page) return { title: t('page_content'), presentation: dashboardPresentation, fields: [], back_to: back,
       rows: [{ id: 'page', label: product.page.title, summary: t('edit_page_content'), icon: 'i-lucide-file-text', to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}` }] }
     // A service with no page gets one, bound to it in the same write: its name as the first title and its slug under /services/.
-    return { title: t('page'), presentation: dashboardPresentation, rows: [], fields: [], allow_unchanged: true, save_label: t('create_page'), cancel_label: t('cancel'), desktop_cancel: true, empty_title: t('no_page'), empty_illustration: '/images/empty-states/pages.webp',
+    return { title: t('page_content'), presentation: dashboardPresentation, rows: [], fields: [], allow_unchanged: true, save_label: t('create_page'), cancel_label: t('cancel'), desktop_cancel: true, empty_title: t('no_page'), empty_illustration: '/images/empty-states/pages.webp',
       commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/pages`, method: 'POST', return_to: `${back}/page`,
         base: { product_id: product.id, path: `/services/${product.slug}`, title: product.name, page_type: 'recipe', recipe: 'service-detail', blocks: [] } } }
   }

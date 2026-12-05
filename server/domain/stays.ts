@@ -895,7 +895,7 @@ function homeAddress(body: Record<string, unknown>, prefix = ''): Pick<NewStayHo
   }
   const address = named(() => ({
     address: text('address', 200, true)!, city: text('city', 100, true)!, state: text('state', 100, false),
-    country: text('country', 2, true)!, zip_code: text('zip_code', 32, false),
+    country: text('country', 2, true)!.toUpperCase(), zip_code: text('zip_code', 32, false),
   }))
   if (!/^[A-Z]{2}$/.test(address.country)) fail(422, 'INVALID_DETAIL', 'country must be a two-letter ISO country code', `${prefix}country`)
   return address

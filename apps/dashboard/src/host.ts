@@ -34,6 +34,10 @@ export interface DashboardHost {
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>
+    /** Better Auth's admin impersonation of `userId`, then that person's dashboard (the business named, or the default). */
+    /** Better Auth links the provider account, then returns to `returnPath` naming it. */
+    connectIntegration(provider: 'google' | 'facebook' | 'discord' | 'instagram', scopes: readonly string[], params: Record<string, string>, returnPath: string): Promise<void>
+    impersonate(userId: string, organizationId?: string): Promise<void>
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
     /** Better Auth's account photo, offered as a member's public photo. */
     image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void>
@@ -43,6 +47,8 @@ export interface DashboardHost {
   clipboard?: { write(text: string): Promise<void> }
   /** Installing the web app, offered only while the browser can. */
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
+  /** The device's file chooser for a text file (a CSV export): its name, size and, when within `maxBytes`, its contents; nothing chosen resolves undefined. */
+  pickTextFile?(accept: string, maxBytes: number): Promise<{ name: string; size: number; text: string } | undefined>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf'): Promise<unknown | undefined>
   /** The reader's appearance preference on this device. */

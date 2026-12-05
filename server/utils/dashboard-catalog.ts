@@ -1,3 +1,7 @@
+import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
+import { readHostawayScreen } from '~/server/utils/hostaway-screen'
+import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
+import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { readWebsiteScreen } from '~/server/utils/website-screen'
 import { readListingScreen } from '~/server/utils/listing-screen'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
@@ -92,6 +96,20 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   if (query.view === 'website') {
     if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
     return { document: await readWebsiteScreen(event, slug, query.screen) }
+  }
+  if (query.view === 'integrations') return { document: await readIntegrationsListScreen(event, slug, typeof query.plan === 'string' ? query.plan : 'all') }
+  if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
+  if (query.view === 'integration') {
+    if (typeof query.provider !== 'string' || !documentedIntegration(query.provider)) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
+    if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }
+    if (query.provider === 'airbnb') return { document: await readAirbnbScreen(event, slug) }
+    if (query.provider === 'vrbo') return { document: await readVrboScreen(event, slug) }
+    return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.managed === 'true') }
+  }
+  if (query.view === 'platform-accounts') {
+    const offset = Number(query.offset ?? 0)
+    if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })
+    return { document: await readPlatformAccountsScreen(event, slug, offset, typeof query.user === 'string' ? query.user : null) }
   }
   if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
   if (query.view === 'offering_setup') return { document: await readOfferingSetupScreen(event, query) }

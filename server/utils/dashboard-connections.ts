@@ -4,13 +4,18 @@ import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, STARTER_PLAN_ID } from '~/shared/bill
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { vrboEnabled } from '~/server/integrations/channex/hosted-channel'
 import { INTEGRATIONS, type IntegrationKey } from '~/shared/integrations'
-import type { CatalogRow } from '~/shared/catalog-screen'
+import { integrationsListEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { applicationLocale } from '~/server/utils/localization'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { platformText } from '~/shared/platform-locales'
 import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { loadConnectionSummary } from '~/server/utils/organization-settings'
 import { oncePerRequest } from '~/server/utils/request-scope'
 
 const plans = [STARTER_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_PLAN_ID] as const
 const planLabel = (plan: string) => plan === STARTER_PLAN_ID ? 'Free' : plan.charAt(0).toUpperCase() + plan.slice(1)
+/** The lowest plan that includes a capability: the one a locked screen offers. */
+export const planIncluding = (entitlement: string) => plans.find(plan => getPlanEntitlements(plan)[entitlement] === true) ?? BUSINESS_PLAN_ID
 export const connectionGroups = [{ id: 'sync', label: 'Sync' }, { id: 'connection', label: 'Connections' }]
 export const connectionFilters = [{ value: 'all', label: 'All' }, ...plans.map(plan => ({ value: plan, label: planLabel(plan) }))]
 
@@ -43,7 +48,7 @@ export async function connectionRows(
   const rows = INTEGRATIONS().filter(item => (!item.feature || features.includes(item.feature))
     && (item.key !== 'vrbo' || vrboEnabled(env))).map((item): ConnectionRow => {
     const state = target(summary, item.key)
-    const plan = plans.find(plan => !item.entitlement || getPlanEntitlements(plan)[item.entitlement] === true) ?? BUSINESS_PLAN_ID
+    const plan = item.entitlement ? planIncluding(item.entitlement) : STARTER_PLAN_ID
     const locked = item.entitlement && allowed[item.entitlement] !== true
     const status = locked ? undefined
       : item.key === 'google-maps' ? mapped ? 'success' : 'neutral'
@@ -80,4 +85,18 @@ export async function readDashboardConnections(event: H3Event, orgSlug?: string,
   const integrations = preloaded ?? await loadConnectionSummary(db, organization.id)
   const connections = await connectionRows(event, { db, env, organization }, integrations)
   return { success: true as const, settings: { integrations }, connectionFilters, connectionGroups, connections }
+}
+
+/** What the business is connected to, as one list document: the syncs, then the linked accounts, filtered by the plan that includes them. */
+export async function readIntegrationsListScreen(event: H3Event, slug: string, plan: string): Promise<CatalogScreenDocument> {
+  const { connections } = await readDashboardConnections(event, slug)
+  const locale = applicationLocale(event)
+  const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan).map(({ plan: _plan, ...row }) => row)
+  return {
+    title: platformText(locale, 'cms.connections'), presentation: dashboardPresentation, fields: [],
+    intro: { rows: [{ id: 'about', label: platformText(locale, 'cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }] },
+    groups: connectionGroups, rows, auto_open: rows[0]?.to,
+    filters: connectionFilters.map(filter => ({ ...filter, document: { kind: 'catalog_screen' as const, endpoint: integrationsListEndpoint(slug, filter.value) } })),
+    active_filter: plan,
+  }
 }

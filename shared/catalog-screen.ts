@@ -57,6 +57,12 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     confirmation_value: z.literal('DELETE'), cancel_label: z.string(), organization_id: z.string(), return_path: z.string() }),
   z.object({ kind: z.literal('link_login_provider'), label: z.string(), provider: z.enum(['apple', 'google']), return_path: z.string() }),
   z.object({ kind: z.literal('revoke_login_session'), label: z.string(), token: z.string() }),
+  /** Connecting a provider account for an integration: Better Auth links it (`linkSocial`), then returns to `return_path` naming the linked account. */
+  z.object({ kind: z.literal('connect_integration'), label: z.string(), provider: z.enum(['google', 'facebook', 'discord', 'instagram']), scopes: z.array(z.string()), params: z.record(z.string(), z.string()), return_path: z.string().startsWith('/dashboard/') }),
+  /** A Vrbo home authorised in Channex's own page: ask Channex to prepare it, open its page, then read the home's connection again when the host is done. */
+  z.object({ kind: z.literal('channex_setup'), label: z.string(), product_id: z.string(), start_path: z.string().startsWith('/api/'), complete_path: z.string().startsWith('/api/'), done_label: z.string(), preparing: z.string() }),
+  /** Better Auth's admin impersonation: the host holding the session acts as this person, opening their business when one is named. */
+  z.object({ kind: z.literal('impersonate_user'), label: z.string(), user_id: z.string(), organization_id: z.string().optional() }),
   z.object({ kind: z.literal('request_password_reset'), label: z.string(), to: z.literal('/forgot-password'), email: z.string(), notice: z.string() }),
   z.object({ kind: z.literal('reauthenticate'), label: z.string(), return_path: z.string() }),
   z.object({ kind: z.literal('delete_account'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
@@ -281,12 +287,21 @@ const catalogScreenSchema = z.object({
     api_path: z.string(), authorization_path: z.string(), scopes: z.array(z.string()), entitled: z.boolean(),
     labels: z.object({ retry: z.string(), connect: z.string(), disconnect: z.string(), disconnect_confirmation: z.string(), cancel: z.string(),
       billing: z.string(), locked: z.string().optional(), checking: z.string(), bookings: z.string(), disconnecting: z.string(), coverage: z.string(),
-      conflict_detail: z.string(), bookings_detail: z.string() }), billing_to: z.string().optional(), calendar_link: z.string().optional(),
+      conflict_detail: z.string(), bookings_detail: z.string(), failure: z.string().optional() }), billing_to: z.string().optional(), calendar_link: z.string().optional(),
     calendar: z.object({ account_id: z.string(), calendar_id: z.string(), calendar_name: z.string(),
       created_at: z.string(), revision: z.string(), updated_at: z.string(),
       status: z.enum(['active', 'disabled', 'error']), last_error: z.string().nullable() }).passthrough().nullable(),
     connected_through: z.object({ name: z.string(), email: z.string() }).nullable(), cleanup_pending: z.boolean(), coverage: z.object({ members: z.number(), checking: z.number() }).nullable(),
   }).optional(),
+  /** Connect a location to the Google Maps place the host picks: predictions as they type, then the confirmed import. */
+  place_search: z.object({ organization_id: z.string(), location_id: z.string(), autocomplete_path: z.literal('/api/dashboard/google-places/autocomplete'),
+    sync_path: z.literal('/api/integrations/google-places/sync'), label: z.string(), description: z.string(), connecting_label: z.string(), failure: z.string(), initial: z.string() }).optional(),
+  /** The Airbnb sync checklist: connect an account, check the listings that sync, add what Airbnb left out, apply, and follow the background work. Data reads through `api_path`. */
+  airbnb_sync: z.object({ api_path: z.string().startsWith('/api/organizations/'), entitled: z.boolean(), can_manage: z.boolean(), products_to: z.string().startsWith('/dashboard/'),
+    billing_to: z.string().optional(), noun: z.string(), plural: z.string(), labels: z.record(z.string(), z.string()), members_path: z.string().optional() }).optional(),
+  /** Moving stays and blocked dates out of Hostaway: pick the export, match columns and homes, review, import, check the calendars. */
+  hostaway_migration: z.object({ api_path: z.literal('/api/dashboard/stays/migration'), airbnb_to: z.string().startsWith('/dashboard/'), bookings_to: z.string().startsWith('/dashboard/'),
+    instructions_url: z.string().url(), messages: z.record(z.string(), z.string()) }).optional(),
   notification_control: notificationControlSchema.optional(),
   commit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('save_notification_preferences'), path: z.string(), method: z.literal('PATCH'), body: z.object({ category: z.string() }) }),
@@ -418,4 +433,29 @@ export function offeringSetupEndpoint(slug: string, query: Record<string, unknow
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */
 export function websiteScreenEndpoint(slug: string, screen: string) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'website', screen })
+}
+
+/** The platform accounts screen: every account, a page at a time, optionally with the one an onboarding link names. */
+export function platformAccountsEndpoint(slug: string, offset = 0, user?: string | null, organization?: string | null) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'platform-accounts', offset: String(offset), ...user ? { user } : {}, ...organization ? { organization } : {} })
+}
+
+/** One connection leaf (Facebook, Discord, Google Analytics, Search Console, Google Ads, Meta Ads, YouTube): `account` is the linked account just signed in, `managed` the managed-ads choice. */
+export function integrationScreenEndpoint(slug: string, provider: string, account?: string | null, managed?: boolean) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider, ...account ? { account_id: account } : {}, ...managed ? { managed: 'true' } : {} })
+}
+
+/** Google Maps: the list of locations, or one location's leaf (`search` offers a different place). */
+export function googleMapsScreenEndpoint(slug: string, location?: string | null, search?: boolean) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integration', provider: 'google-maps', ...location ? { location } : {}, ...search ? { search: 'true' } : {} })
+}
+
+/** The Hostaway migration screen. */
+export function hostawayMigrationEndpoint(slug: string) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'hostaway-migration' })
+}
+
+/** The Connections list, filtered to one plan (`all` shows every row). */
+export function integrationsListEndpoint(slug: string, plan = 'all') {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'integrations', plan })
 }

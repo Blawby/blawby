@@ -46,6 +46,25 @@ const host: DashboardHost = {
       await navigateTo('/', { replace: true, external: true })
     }),
     linkProvider: async (provider, returnPath) => { await authClient.linkSocial({ provider, callbackURL: returnPath, errorCallbackURL: returnPath }, { throw: true }) },
+    connectIntegration: async (provider, scopes, params, returnPath) => {
+      await authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams: params }, { throw: true })
+    },
+    // With a business named, Better Auth makes it the impersonated session's active organization, which it refuses unless the person belongs to it; refused, the impersonation is stopped rather than left open on some other business.
+    impersonate: async (userId, organizationId) => {
+      await authClient.admin.impersonateUser({ userId }, { throw: true })
+      if (organizationId) {
+        const active = await authClient.organization.setActive({ organizationId })
+        if (active.error || !active.data) {
+          await authClient.admin.stopImpersonating({}, { throw: true })
+          throw new Error(active.error?.message ?? 'This person cannot open that organization.')
+        }
+        await session.value.refetch()
+        await app.runWithContext(() => navigateTo(`/dashboard/${active.data.slug}`))
+        return
+      }
+      await session.value.refetch()
+      await app.runWithContext(() => navigateTo('/dashboard'))
+    },
     revokeSession: async token => { await authClient.revokeSession({ token }, { throw: true }) },
     reauthenticate: returnPath => app.runWithContext(() => reauthenticate(returnPath)),
     navigate: to => app.runWithContext(async () => { await navigateTo(to, { external: /^https?:/.test(to) }) }),
@@ -71,6 +90,19 @@ const host: DashboardHost = {
   },
   clipboard: { write: text => navigator.clipboard.writeText(text) },
   install: { available: () => pwa.canInstall.value, prompt: async () => { await pwa.promptInstall() }, subscribe: fn => watch(pwa.canInstall, fn) },
+  pickTextFile: (accept, maxBytes) => new Promise((resolve, reject) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = accept
+    input.addEventListener('cancel', () => resolve(undefined))
+    input.addEventListener('change', () => {
+      const file = input.files?.[0]
+      if (!file) { resolve(undefined); return }
+      if (file.size > maxBytes) { resolve({ name: file.name, size: file.size, text: '' }); return }
+      file.text().then(text => resolve({ name: file.name, size: file.size, text }), reject)
+    })
+    input.click()
+  }),
   upload: (path, field, maxBytes, accept = 'image') => new Promise((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'

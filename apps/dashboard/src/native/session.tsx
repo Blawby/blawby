@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { authClient } from './auth'
 import { host } from './host'
@@ -27,9 +27,13 @@ export function WorkspaceProvider({ children, failed, loading }: { children: Rea
   const activeOrganizationId = session.data?.session.activeOrganizationId ?? null
   const [workspaces, setWorkspaces] = useState<z.infer<typeof workspacesSchema>>()
   const [error, setError] = useState('')
+  const latest = useRef(0)
   const read = useCallback(async () => {
-    try { setWorkspaces(workspacesSchema.parse(await host.request('/api/account/organizations?view=workspaces'))); setError('') }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
+    const mine = ++latest.current
+    try {
+      const value = workspacesSchema.parse(await host.request('/api/account/organizations?view=workspaces'))
+      if (latest.current === mine) { setWorkspaces(value); setError('') }
+    } catch (cause) { if (latest.current === mine) setError(cause instanceof Error ? cause.message : String(cause)) }
   }, [])
   useEffect(() => { void read() }, [read, activeOrganizationId])
   useEffect(() => host.subscribeRefresh(() => void read()), [read])

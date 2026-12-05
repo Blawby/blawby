@@ -31,15 +31,17 @@ export const host: DashboardHost = {
   async openRoute(action) {
     if (action.presentation === 'external') { await Linking.openURL(action.to); return }
     const workspace = workspaceOf(action.to)
+    const layout = action.document?.kind === 'layout'
+    const today = /^\/dashboard\/[^/?#]+\/?(\?|$)/.test(action.to)
+    if (!layout && !today) throw new Error(`${action.to} is not in the app yet`)
     if (workspace !== undefined) {
       const switched = workspace === null
         ? await authClient.organization.setActive({ organizationId: null })
         : await authClient.organization.setActive({ organizationSlug: workspace })
       if (switched.error) throw new Error(switched.error.message)
     }
-    if (action.document?.kind === 'layout') router.push({ pathname: '/screen', params: { endpoint: action.document.endpoint } })
-    else if (/^\/dashboard\/[^/?#]+\/?(\?|$)/.test(action.to)) router.replace('/')
-    else throw new Error(`${action.to} is not in the app yet`)
+    if (layout) router.push({ pathname: '/screen', params: { endpoint: action.document!.endpoint } })
+    else router.replace('/')
     refreshScreens()
   },
   device: deviceCommand,

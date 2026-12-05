@@ -28,10 +28,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
       ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
         : { borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }) }}>
-    {doc.image_size ? row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'}
-      style={{ width: doc.image_size, height: doc.image_size, borderRadius: row.avatar ? doc.image_size / 2 : 12 }} />
-      : Icon ? <View style={{ width: doc.image_size, height: doc.image_size, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View>
-        : row.avatar ? <View style={{ width: doc.image_size, height: doc.image_size, borderRadius: doc.image_size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.border }}>
+    {doc.image_size || row.avatar ? row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'}
+      style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: row.avatar ? (doc.image_size ?? 40) / 2 : 12 }} />
+      : Icon ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View>
+        : row.avatar ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: (doc.image_size ?? 40) / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.border }}>
           <Text style={{ color: ink.text, fontWeight: '600' }}>{row.label.slice(0, 1).toUpperCase()}</Text></View> : null
       : Icon ? <Icon size={22} color={ink.text} /> : null}
     <View style={{ flex: 1, gap: 2 }}>

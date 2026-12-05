@@ -1,6 +1,6 @@
 import { Linking, Platform } from 'react-native'
 import { router } from 'expo-router'
-import { authClient, apiBaseUrl } from './auth'
+import { authClient, apiBaseUrl, serverFetch } from './auth'
 import { apiPath, type DashboardHost } from '../host'
 import { newRequestId } from '../requestId'
 import { deviceCommand, notificationListeners } from './push'
@@ -15,15 +15,7 @@ function workspaceOf(path: string) {
 }
 
 async function request(path: string, method: string, body: Record<string, unknown> | undefined, signal?: AbortSignal) {
-  const response = await fetch(new URL(apiPath(path, apiBaseUrl), apiBaseUrl), {
-    method, signal, credentials: 'omit',
-    headers: {
-      cookie: authClient.getCookie(), accept: 'application/json', 'accept-language': Intl.DateTimeFormat().resolvedOptions().locale,
-      'x-blawby-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone, 'x-request-id': newRequestId(),
-      ...(body && { 'content-type': 'application/json' }),
-    },
-    ...(body && { body: JSON.stringify(body) }),
-  })
+  const response = await serverFetch(apiPath(path, apiBaseUrl), { method, signal, body, requestId: newRequestId() })
   const text = await response.text()
   const value = text ? JSON.parse(text) as Record<string, unknown> : null
   if (!response.ok) {

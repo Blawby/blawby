@@ -3,17 +3,15 @@ import Constants from 'expo-constants'
 import * as Notifications from 'expo-notifications'
 import * as SecureStore from 'expo-secure-store'
 import type { DeviceCommand, DeviceSnapshot } from '../host'
-import { authClient, apiBaseUrl } from './auth'
+import { serverFetch } from './auth'
 
 const dismissedKey = 'blawby.notifications.dismissed'
 const listeners = new Set<() => void>()
 export const notificationListeners = { subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener) } }
 
 async function deviceRequest(method: 'POST' | 'DELETE', token: string) {
-  const response = await fetch(`${apiBaseUrl}/api/dashboard/devices`, {
-    method, credentials: 'omit',
-    headers: { cookie: authClient.getCookie(), 'content-type': 'application/json' },
-    body: JSON.stringify({ token, ...(method === 'POST' && { environment: Constants.expoConfig?.extra?.pushEnvironment }) }),
+  const response = await serverFetch('/api/dashboard/devices', {
+    method, body: { token, ...(method === 'POST' && { environment: Constants.expoConfig?.extra?.pushEnvironment }) },
   })
   if (!response.ok) throw new Error(`Device registration failed (${response.status})`)
 }

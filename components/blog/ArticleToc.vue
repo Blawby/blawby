@@ -1,11 +1,14 @@
 <template>
-  <nav v-if="headings.length" :aria-label="$t('cms.on_this_page')" :class="collapsible ? 'rounded-xl border border-default p-4 text-sm' : 'sticky top-28 text-sm'">
-    <button v-if="collapsible" type="button" class="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold text-default focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" :aria-expanded="expanded" :aria-controls="listId" @click="expanded = !expanded">
+  <component :is="nativeDisclosure ? 'details' : 'nav'" v-if="headings.length" :aria-label="$t('cms.on_this_page')" :class="collapsible ? 'rounded-xl border border-default p-4 text-sm' : 'sticky top-28 text-sm'">
+    <summary v-if="nativeDisclosure" class="min-h-11 cursor-pointer py-3 font-semibold text-default focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+      {{ $t('cms.on_this_page') }}
+    </summary>
+    <button v-else-if="collapsible" type="button" class="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold text-default focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" :aria-expanded="expanded" :aria-controls="listId" @click="expanded = !expanded">
       {{ $t('cms.on_this_page') }}
       <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span>
     </button>
     <p v-else class="mb-3 font-semibold text-default">{{ $t('cms.on_this_page') }}</p>
-    <ul :id="listId" class="space-y-1" :class="collapsible && !expanded ? 'hidden' : ''">
+    <ul :id="listId" class="space-y-1" :class="collapsible && !nativeDisclosure && !expanded ? 'hidden' : ''">
       <li v-for="heading in headings" :key="heading.id">
         <a
           :href="`#${heading.id}`"
@@ -20,7 +23,7 @@
         </a>
       </li>
     </ul>
-  </nav>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -28,7 +31,8 @@
 // (markdownHeadings in utils/markdown.ts reads them from the same slugger).
 import type { MarkdownHeading } from '~/utils/markdown'
 
-const props = withDefaults(defineProps<{ headings: MarkdownHeading[]; collapsible?: boolean }>(), { collapsible: false })
+const props = withDefaults(defineProps<{ headings: MarkdownHeading[]; collapsible?: boolean; documentOnly?: boolean }>(), { collapsible: false, documentOnly: false })
+const nativeDisclosure = computed(() => props.collapsible && props.documentOnly)
 const expanded = ref(false)
 const listId = useId()
 const headings = computed(() => props.headings)

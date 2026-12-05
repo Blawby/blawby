@@ -32,7 +32,7 @@
               {{ t('site.posts.earlier_update', { organization: organizationName }) }}
               <NuxtLink :to="latestUpdate.path" class="font-medium text-primary underline underline-offset-4">{{ t('site.posts.earlier_update_link', { organization: organizationName }) }}</NuxtLink>.
             </p>
-            <ArticleToc v-if="hasToc" :headings="tocHeadings" collapsible class="mb-8 xl:hidden" />
+            <ArticleToc v-if="hasToc" :headings="tocHeadings" :document-only="isMcpToolReferencePath(route.path)" collapsible class="mb-8 xl:hidden" />
           </template>
         </BlogArticleRenderer>
       </div>
@@ -84,6 +84,7 @@ import { decodeHtmlEntities, headingAnchor, markdownHeadings, type MarkdownHeadi
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
 import { ARTICLE_COLLECTIONS, type ArticleCollection } from '~/utils/article-collections'
+import { isMcpToolReferencePath } from '~/shared/public-locale-routes'
 import { categoryTrail } from '~/composables/usePublishedArticles'
 
 const props = defineProps<{ collection: ArticleCollection }>()

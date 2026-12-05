@@ -241,6 +241,8 @@ const catalogScreenSchema = z.object({
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),
+  /** A screen with nothing to show opens this dashboard path in its place. */
+  redirect_to: z.string().startsWith('/dashboard/').optional(),
   lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(), desktop_cancel: z.literal(true).optional(),
   selection: z.literal('single').optional(), selection_label: z.string().optional(), device_control: z.enum(['notifications', 'member_schedule']).optional(),
   location_hours: z.object({
@@ -273,7 +275,11 @@ const catalogScreenSchema = z.object({
       /** A saved name leaves social cards to regenerate; the form runs that refresh to its end. */
       social_cards: z.object({ path: z.string().startsWith('/api/editor/organizations/'), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() }).optional() }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
-    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(), idempotency_key: z.string().optional() }),
+    z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(), idempotency_key: z.string().optional(),
+      /** The response key naming the dashboard path to open next, for a guide whose server names its next step. */
+      return_key: z.string().optional(),
+      /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
+      exit: z.object({ label: z.string(), base: z.record(z.string(), z.unknown()) }).optional() }),
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
@@ -372,6 +378,13 @@ export function listingScreenEndpoint(slug: string, productId: string, screen: s
 /** The form that creates a product, for the kind, location and collection the catalog named. */
 export function productCreateEndpoint(slug: string, query: Record<string, string | undefined>) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+/** One step of a first-offering guide, for the location, step and way out the URL names. */
+export function offeringSetupEndpoint(slug: string, query: Record<string, unknown>, productId?: unknown) {
+  const text = (value: unknown) => typeof value === 'string' ? value : undefined
+  const scope = { location_id: text(query.location_id), step: text(query.step), return_to: text(query.return_to), product_id: text(productId) }
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'offering_setup', ...Object.fromEntries(Object.entries(scope).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 /** A website settings screen: the list or leaf under Website, read as a catalog document. */

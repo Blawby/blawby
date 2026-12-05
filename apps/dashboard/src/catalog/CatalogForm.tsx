@@ -242,8 +242,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
       await saved()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
-  async function save() {
-    if (!commit || (!dirty && !failure) || !valid || busy) return
+  // A request-sending form is a step the reader answers as shown, so it needs no edit; leaving a guide sends what is filled in.
+  const sends = commit.kind === 'submit_request'
+  async function save(leaving = false) {
+    if (!commit || (!sends && !dirty && !failure) || (!valid && !leaving) || busy) return
     setBusy(true)
     setFailure('')
     try {
@@ -273,11 +275,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
+        if (leaving && commit.exit) Object.assign(body, commit.exit.base)
         const response = await host.request(commit.path, commit.method, body)
         await saved()
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? isRecord(response.product) ? response.product.id : response.id : undefined
-        const to = commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
+        if (commit.return_key && typeof named !== 'string') throw new Error('The server did not name the next screen.')
+        const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return
@@ -369,9 +374,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
+      {commit.kind === 'submit_request' && commit.exit ? <Pressable testID="catalog-exit" accessibilityRole="button" disabled={busy} onPress={() => void save(true)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{commit.exit.label}</Text></Pressable> : null}
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!dirty && !failure) || !valid || busy} disabled={(!dirty && !failure) || !valid || busy} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: (dirty || failure) && valid ? 1 : 0.4 }}>
+      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!sends && !dirty && !failure) || !valid || busy} disabled={(!sends && !dirty && !failure) || !valid || busy} onPress={() => void save()}
+        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: (sends || dirty || failure) && valid ? 1 : 0.4 }}>
         {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{chosen?.save_label ?? doc.save_label}</Text>}</Pressable>
     </View> : null}
   </View>

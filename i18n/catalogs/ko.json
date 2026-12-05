@@ -3119,6 +3119,8 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "숙소에 저장된 위치를 찾지 못했습니다.",
   "cms.the_listing_version_could_not_be_read": "숙소 등록 버전을 확인하지 못했습니다",
   "cms.the_location_could_not_be_loaded": "위치를 불러오지 못했습니다",
+  "cms.log_out_confirmation": "로그아웃하시겠습니까?",
+  "cms.value_1_is_value_2_per_month_change_or_cancel_from_plan_and_billing": "{value_1}은(는) 월 {value_2}입니다. 플랜 및 결제에서 변경하거나 해지하세요.",
   "cms.maintenance_job_created": "유지보수 작업을 만들었습니다",
   "cms.the_maintenance_job_could_not_be_created": "유지보수 작업을 생성하지 못했습니다",
   "cms.the_map_could_not_load": "지도를 불러오지 못했습니다.",

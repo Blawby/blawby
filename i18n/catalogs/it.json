@@ -3119,6 +3119,8 @@
   "cms.the_listing_s_saved_location_could_not_be_found": "Impossibile trovare la sede salvata dell'annuncio.",
   "cms.the_listing_version_could_not_be_read": "Impossibile leggere la versione dell'annuncio",
   "cms.the_location_could_not_be_loaded": "Impossibile caricare la sede",
+  "cms.log_out_confirmation": "Vuoi davvero uscire?",
+  "cms.value_1_is_value_2_per_month_change_or_cancel_from_plan_and_billing": "{value_1} costa {value_2} al mese. Modifica o annulla da Piano e fatturazione.",
   "cms.maintenance_job_created": "Intervento di manutenzione creato",
   "cms.the_maintenance_job_could_not_be_created": "Impossibile creare l'intervento di manutenzione",
   "cms.the_map_could_not_load": "Impossibile caricare la mappa.",

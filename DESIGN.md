@@ -32,6 +32,11 @@ one place the rule is written; other guidance links here.
   Expo screens reach the frozen apps until cutover. It is transitional: do not
   extend it or move a new screen onto it.
 
+The sections below describe screen behavior. Where they name Vue components,
+composables or `.vue` pages, those are the interim implementation of screens not
+yet moved to `apps/dashboard`; change one only to fix it, and delete it when its
+screen moves. Never build a new screen from them.
+
 ## Two axes
 
 Chain is how deep content nests. It is unbounded: an index may open another

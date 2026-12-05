@@ -5,11 +5,12 @@ import { createDashboardRoot } from '@blawby/dashboard/web'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from '@blawby/dashboard/host'
 import { authClient } from '~/lib/auth-client'
+import { MEMBER_BUSY_SCOPES } from '~/shared/member-scheduling'
 import { businessChanged } from '~/composables/useDashboardInvalidations'
 import { useSuggestedReplies } from '~/lib/components/workspace/messages/guest-messaging-client'
 
 const props = defineProps<{ screen: DashboardProps['screen']; documentPath: string; initialDocument?: unknown; mountTarget?: HTMLElement; selectCalendarMode?: DashboardHost['selectCalendarMode']; refreshKey?: number }>()
-const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>>; closed: []; titled: Parameters<NonNullable<DashboardHost['titled']>> }>()
+const emit = defineEmits<{ loaded: Parameters<NonNullable<DashboardHost['loaded']>>; closed: []; changed: []; titled: Parameters<NonNullable<DashboardHost['titled']>> }>()
 const suggestedReplies = useSuggestedReplies(useDashboardOrganization().organizationId)
 const surface = useTemplateRef('surface')
 const app = useNuxtApp()
@@ -22,6 +23,7 @@ const invalidations = useDashboardInvalidations()
 const appearance = usePlatformTheme()
 const { value: colorMode } = appearance
 const { logOut, reauthenticate } = useDashboardMenu()
+const calendar = useIntegrationConnection('google', MEMBER_BUSY_SCOPES)
 
 function snapshot(): DeviceSnapshot {
   return { status: push.status.value, dismissed: push.decided.value, registered: push.removable.value,
@@ -33,9 +35,10 @@ const host: DashboardHost = {
   get selectCalendarMode() { return props.selectCalendarMode },
   loaded: document => emit('loaded', document),
   closed: () => emit('closed'),
+  changed: () => emit('changed'),
   titled: screen => emit('titled', screen),
   account: {
-    signOut: () => app.runWithContext(logOut),
+    signOut: () => app.runWithContext(() => logOut()),
     deleteAccount: password => app.runWithContext(async () => {
       await authClient.deleteUser(password ? { password } : {}, { throw: true })
       await navigateTo('/', { replace: true, external: true })
@@ -43,7 +46,12 @@ const host: DashboardHost = {
     linkProvider: async (provider, returnPath) => { await authClient.linkSocial({ provider, callbackURL: returnPath, errorCallbackURL: returnPath }, { throw: true }) },
     revokeSession: async token => { await authClient.revokeSession({ token }, { throw: true }) },
     reauthenticate: returnPath => app.runWithContext(() => reauthenticate(returnPath)),
-    navigate: to => app.runWithContext(() => navigateTo(to, { external: /^https?:/.test(to) })),
+    navigate: to => app.runWithContext(async () => { await navigateTo(to, { external: /^https?:/.test(to) }) }),
+    image: () => session.value.data?.user?.image ?? null,
+    connectCalendar: async linkedAccountId => {
+      await calendar.connect({ access_type: 'offline', prompt: 'consent select_account' }, linkedAccountId)
+      if (calendar.error.value) throw new Error(calendar.error.value)
+    },
     refreshSession: async () => {
       await session.value.refetch()
       if (session.value.error) throw new Error(session.value.error.message || 'Your session could not be refreshed.')

@@ -24,12 +24,16 @@ export interface DashboardHost {
   /** A form screen closed, saved or not, for a host that opened it over its own page. */
   closed?(): void
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
+  /** A catalog screen saved a change another screen of this host may show. */
+  changed?(): void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: { title: string; lead?: string; auto_open?: string; back_to?: string }): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>
-    reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void> }
+    reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
+    /** Better Auth's account photo, offered as a member's public photo. */
+    image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void> }
   /** The device's photo chooser: the chosen image is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number): Promise<unknown | undefined>
   /** The reader's appearance preference on this device. */

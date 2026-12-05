@@ -6,7 +6,7 @@
 import { $fetch } from 'ofetch'
 import { isValidInstant, isValidTimezone } from '~/utils/timezone'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
-import { type ProductKind } from '~/shared/product-details'
+import type { ProductKind } from '~/shared/product-details'
 import { outsideNotice } from '~/shared/availability-settings'
 import type { GuestBookingReceipt } from '~/server/utils/guest-booking-receipt'
 

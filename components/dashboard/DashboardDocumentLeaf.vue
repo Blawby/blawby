@@ -2,7 +2,6 @@
   <DashboardIndexPanel v-if="index && screen" :id="id" :title="screen.title" :auto-open="screen.auto_open">
     <DashboardScreenDocument :document="screen" :active-item="level.child.value" />
   </DashboardIndexPanel>
-  <MemberScheduleDocument v-else-if="screen?.device_control === 'member_schedule'" :document="screen" :key="path" @saved="saved" />
   <DashboardLeafPanel v-else
     ref="panel"
     :id="id"
@@ -23,7 +22,6 @@
 </template>
 
 <script setup lang="ts">
-import MemberScheduleDocument from '~/components/dashboard/MemberScheduleDocument.vue'
 import DashboardScreenDocument from '~/components/dashboard/DashboardScreenDocument.vue'
 import { isCatalogScreenDocument, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import type { DashboardDocumentLink } from '~/shared/dashboard-presentation'

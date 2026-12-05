@@ -10,6 +10,7 @@ import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { message } from './ink'
 import { RowGroups } from './Rows'
+import { Schedule } from './Schedule'
 import { Settings } from './Settings'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
@@ -28,6 +29,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme }: { host: Da
       if (latest.current === read) { setDoc(parsed); setFailure('') }
     } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
   }, [host, endpoint])
+  const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
   useEffect(() => {
     void reload()
     const stop = host.subscribeRefresh(() => void reload())
@@ -78,8 +80,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme }: { host: Da
       <EmptyState doc={doc} ink={ink} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} valueFor={row => row.device_value === 'appearance' ? row.device_value_labels?.[host.appearance?.read() ?? 'system'] : undefined} press={press} />}
-      <FieldEdits doc={doc} host={host} ink={ink} saved={reload} />
-      <Settings doc={doc} host={host} ink={ink} saved={reload} closed={() => host.closed?.()} />
+      <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
+      {doc.schedule_control && doc.availability_context && <Schedule doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()} />}
+      <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
       {confirmation && <Confirmation key={confirmation.kind} action={confirmation} host={host} ink={ink} cancel={() => setConfirmation(undefined)} />}
     </ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
   </View>

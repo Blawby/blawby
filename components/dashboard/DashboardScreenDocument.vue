@@ -27,12 +27,7 @@
       :image-ratio="document.card_layout.image_ratio" :missing-image-label="document.card_layout.missing_image_label" :missing-image-hint="document.card_layout.missing_image_hint" />
     <p v-else-if="document.search && query.trim() && document.cards?.length" role="status">{{ document.search.empty_label }}</p>
     <DashboardDocumentCards v-if="!document.card_layout && (document.cards?.length || document.install_prompt)" :document="document" />
-    <slot v-if="document.date_grid" name="date-grid" :grid="document.date_grid">
-      <DashboardDateGrid :grid="document.date_grid" />
-    </slot>
-    <DashboardDeviceNotifications v-if="document.notification_control" :control="document.notification_control" />
-    <URadioGroup v-if="document.selection === 'single'" v-model="selectedAppearance"
-      :legend="document.selection_label" :items="appearanceOptions" value-key="value" variant="card" />
+    <slot v-if="document.date_grid" name="date-grid" :grid="document.date_grid" />
     <div v-if="toggleFields.length">
       <SettingRow
         v-for="field in toggleFields"
@@ -61,11 +56,6 @@
           :type="field.kind === 'url' ? 'url' : 'text'" :placeholder="field.placeholder" :disabled="saving || field.disabled" />
       </UFormField>
     </div>
-    <div v-else-if="documentFields.length">
-      <DashboardDocumentField v-for="field in documentFields" :key="field.key" :field="field" :image-size="document.image_size"
-        :open="openField === field.key" @toggle="openField = openField === field.key ? null : field.key"
-        @saved="fieldSaved(field.key)" />
-    </div>
     <DashboardCoverPhotoField v-if="document.media_edit" :organization-id="document.media_edit.organization_id"
       :model-value="document.media_edit.asset_id" :preview-url="document.media_edit.preview_url" :preview-alt="document.media_edit.preview_alt"
       :title="document.media_edit.title" :empty-label="document.media_edit.upload_label"
@@ -79,7 +69,7 @@
     <DashboardEmptyState v-if="empty && !document.intro && !document.cards?.length" :title="document.empty_title"
       :illustration="document.empty_illustration" :size="document.empty_image_size" />
     <EditorNavigationList
-      v-if="groups.length && !document.selection"
+      v-if="groups.length"
       :groups="groups"
       :variant="document.row_style"
       :active-item="activeItem"
@@ -136,38 +126,21 @@
     </footer>
     <section v-if="confirmation" class="space-y-4 rounded-xl border border-default p-4"
       role="group" :aria-label="confirmation.label">
-      <h2 class="font-semibold text-highlighted">{{ confirmation.kind === 'sign_out' ? confirmation.confirmation : confirmation.label }}</h2>
-      <template v-if="confirmation.kind !== 'sign_out'">
-        <p class="text-sm text-muted">{{ confirmation.confirmation }}</p>
-        <UButton v-if="confirmation.kind === 'delete_account' && confirmation.apple_help" :to="confirmation.apple_help.to" :label="confirmation.apple_help.label"
-          variant="link" target="_blank" rel="noopener noreferrer" />
-        <UFormField v-if="confirmation.kind === 'delete_account' && confirmation.requires_password" :label="confirmation.password_label">
-          <UInput v-model="password" type="password" autocomplete="current-password" class="w-full" :disabled="confirming" />
-        </UFormField>
-        <UFormField :label="confirmation.confirmation_label">
-          <UInput v-model="confirmationInput" class="w-full" :disabled="confirming" />
-        </UFormField>
-      </template>
+      <h2 class="font-semibold text-highlighted">{{ confirmation.confirmation }}</h2>
       <UAlert v-if="confirmationError" color="error" :description="confirmationError" />
       <div class="flex flex-wrap gap-3">
         <UButton color="neutral" variant="ghost" :label="confirmation.cancel_label" :disabled="confirming" @click="confirmation = null" />
-        <UButton :color="confirmation.kind === 'sign_out' ? 'primary' : 'error'" :label="confirmation.label"
-          :disabled="!confirmed"
-          :loading="confirming" @click="confirmAction" />
+        <UButton :label="confirmation.label" :loading="confirming" @click="confirmAction" />
       </div>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { oauthErrorMessage } from '~/shared/oauth-error'
-import DashboardDateGrid from './DashboardDateGrid.vue'
 import OrganizationLocationSelector, { type OrganizationLocationSelectorItem } from '~/components/dashboard/OrganizationLocationSelector.vue'
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
-import { authClient } from '~/lib/auth-client'
 import { dashboardThemeStyle } from '~/shared/dashboard-presentation'
 import { activationReviewSchema, type ActivationReview, type CatalogListEdit, type CatalogScreenAction, type CatalogScreenDocument } from '~/shared/catalog-screen'
-import DashboardDeviceNotifications from '~/components/dashboard/DashboardDeviceNotifications.vue'
 import DashboardSurface from '~/components/dashboard/DashboardSurface.vue'
 import DashboardDocumentCards from '~/components/dashboard/DashboardDocumentCards.vue'
 import { writeCatalogListEdit } from '~/composables/catalogListWrite'
@@ -176,9 +149,7 @@ import DashboardDocumentList from '~/components/dashboard/DashboardDocumentList.
 import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
 import DashboardCoverPhotoField from '~/components/dashboard/DashboardCoverPhotoField.vue'
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
-import DashboardDocumentField from '~/components/dashboard/DashboardDocumentField.vue'
 import SettingRow from '~/components/dashboard/SettingRow.vue'
-import { ACCOUNT_NOTIFICATIONS_SCREEN_KEY, ACCOUNT_SETTINGS_SCREEN_KEY } from '~/shared/account-screen'
 
 const props = defineProps<{
   document: CatalogScreenDocument
@@ -198,15 +169,10 @@ const tiles = computed<OrganizationLocationSelectorItem[]>(() => {
       ...(card.badge ? { status: { label: card.badge.label, color: card.badge.tone } } : {}) }
   })
 })
-const { preference: deviceAppearance, setPreference } = usePlatformTheme()
-const appearanceOptions = computed(() => props.document.rows.flatMap(row => row.action?.kind === 'set_device_appearance'
-  ? [{ value: row.action.value, label: row.label, description: row.summary }] : []))
-const selectedAppearance = ref(deviceAppearance.value)
 const linkedFilters = computed(() => props.document.filters?.flatMap(filter => filter.to ? [{ ...filter, to: filter.to }] : []) ?? [])
 const toggleFields = computed(() => props.document.fields.filter(field => field.kind === 'toggle'))
 const catalogForm = computed(() => props.document.commit?.kind === 'save_catalog_fields')
 const documentFields = computed(() => props.document.fields.filter(field => field.kind !== 'toggle'))
-const openField = ref<string | null>(null)
 const draft = ref<Record<string, string>>({})
 const draftLists = ref<Record<string, string[]>>({})
 const baseline = shallowRef(props.document)
@@ -222,14 +188,11 @@ const formValid = computed(() => !catalogForm.value || props.document.fields.eve
     && (!field.max_length || text.length <= field.max_length)
     && (field.kind !== 'url' || !text.trim() || URL.canParse(text.trim()) && new URL(text.trim()).protocol === 'https:')
 }))
-const dirty = computed(() => props.document.selection === 'single'
-  ? selectedAppearance.value !== deviceAppearance.value
-  : baseline.value.fields.some(field => field.kind === 'tags'
-    ? JSON.stringify(draftLists.value[field.key]) !== JSON.stringify(field.values)
-    : draft.value[field.key] !== field.value))
+const dirty = computed(() => baseline.value.fields.some(field => field.kind === 'tags'
+  ? JSON.stringify(draftLists.value[field.key]) !== JSON.stringify(field.values)
+  : draft.value[field.key] !== field.value))
 function reset() {
   baseline.value = props.document
-  selectedAppearance.value = deviceAppearance.value
   draft.value = Object.fromEntries(props.document.fields.map(field => [field.key, field.value]))
   draftLists.value = Object.fromEntries(props.document.fields.flatMap(field => field.kind === 'tags' && field.values ? [[field.key, field.values.slice()]] : []))
 }
@@ -250,7 +213,7 @@ const style = computed(() => ({
 }))
 const route = useRoute()
 const requestOrigin = useRequestURL().origin
-const { logOut, reauthenticate, scopeModel } = useDashboardMenu()
+const { logOut, scopeModel } = useDashboardMenu()
 const catalogConfirmation = useOverlay().create(DashboardConfirmDialog)
 const pendingAction = ref<string | null>(null)
 const copiedLink = ref<string | null>(null)
@@ -273,9 +236,8 @@ const listActionOpen = computed({
 const listTargets = computed(() => listAction.value?.targets?.map(option => ({
   value: option.id, label: option.label, description: option.summary,
 })) ?? [])
-const actionError = ref(typeof route.query.error === 'string' && props.document.rows.some(row => row.action?.kind === 'link_login_provider')
-  ? oauthErrorMessage(route.query.error, route.query.error_description) : '')
-const confirmation = ref<Extract<CatalogScreenAction, { kind: 'sign_out' | 'delete_account' | 'delete_workspace' }> | null>(null)
+const actionError = ref('')
+const confirmation = ref<Extract<CatalogScreenAction, { kind: 'sign_out' }> | null>(null)
 const invitation = ref<Extract<CatalogScreenAction, { kind: 'join_invitation' }> | null>(null)
 const invitationInput = ref('')
 const invitationError = ref('')
@@ -283,14 +245,7 @@ const editing = ref(false)
 const activation = ref<{ action: Extract<CatalogScreenAction, {kind: 'review_home_activation'}>; review: ActivationReview } | null>(null)
 watch(() => props.document, () => { activation.value = null })
 const confirmationError = ref('')
-const confirmationInput = ref('')
-const password = ref('')
 const confirming = ref(false)
-const confirmed = computed(() => {
-  const action = confirmation.value
-  return action?.kind === 'sign_out' || Boolean(action && confirmationInput.value === action.confirmation_value
-    && (action.kind !== 'delete_account' || !action.requires_password || password.value))
-})
 const empty = computed(() => Boolean(props.document.empty_title && !props.document.fields.length && !props.document.issues?.length
   && !props.document.rows.some(row => !props.document.empty_group || row.group === props.document.empty_group)))
 const shown = ref(props.document.page_size ?? Number.POSITIVE_INFINITY)
@@ -305,7 +260,7 @@ const groups = computed<EditorNavigationGroup[]>(() => {
     const items = rows.filter(row => !props.document.groups || row.group === id).map(row => ({
       id: row.id,
       label: row.label,
-      summary: row.device_value === 'appearance' ? row.device_value_labels?.[deviceAppearance.value] : row.summary,
+      summary: row.summary,
       to: editing.value ? row.remove?.to : row.to,
       externalUrl: !editing.value && row.external_url && (/^(?:https:\/\/|tel:)/.test(row.external_url)
         || (URL.canParse(row.external_url) && new URL(row.external_url).origin === requestOrigin)) ? row.external_url : undefined,
@@ -322,19 +277,12 @@ const groups = computed<EditorNavigationGroup[]>(() => {
   })
 })
 
-function fieldSaved(key: string) {
-  if (openField.value === key) openField.value = null
-  emit('saved')
-}
-
 async function act(id: string) {
   const action = [...props.document.rows, ...props.document.toolbar ?? []].find(row => row.id === id)?.action
   if (!action || pendingAction.value || saving.value) return
-  if (action.kind === 'sign_out' || action.kind === 'delete_account' || action.kind === 'delete_workspace') {
+  if (action.kind === 'sign_out') {
     confirmation.value = action
     confirmationError.value = ''
-    confirmationInput.value = ''
-    password.value = ''
     return
   }
   if (action.kind === 'join_invitation') {
@@ -381,14 +329,6 @@ async function act(id: string) {
         activation.value = { action, review: result.review }
         break
       }
-      case 'open_billing_portal': {
-        const { url } = await applicationFetch(action.path, {
-          method: 'POST', body: { return_path: action.return_path },
-          validate: (value): value is { url: string } => isRecord(value) && typeof value.url === 'string' && value.url.startsWith('https://billing.stripe.com/'),
-        })
-        window.location.assign(url)
-        break
-      }
       case 'switch_workspace': {
         const peer = scopeModel.value?.peers.find(peer => (peer.id ?? null) === action.organization_id)
         if (!peer) throw new Error('Could not find this workspace.')
@@ -396,19 +336,6 @@ async function act(id: string) {
         else await navigateTo(action.to)
         break
       }
-      case 'link_login_provider':
-        await authClient.linkSocial({ provider: action.provider, callbackURL: action.return_path, errorCallbackURL: action.return_path }, { throw: true })
-        break
-      case 'revoke_login_session':
-        await authClient.revokeSession({ token: action.token }, { throw: true })
-        emit('saved')
-        break
-      case 'request_password_reset':
-        await navigateTo(action.to)
-        break
-      case 'reauthenticate':
-        await reauthenticate(action.return_path)
-        break
     }
   } catch (error) {
     actionError.value = getErrorMessage(error, 'This action could not be completed.')
@@ -419,19 +346,11 @@ async function act(id: string) {
 
 async function confirmAction() {
   const action = confirmation.value
-  if (!action || confirming.value || !confirmed.value) return
+  if (!action || confirming.value) return
   confirming.value = true
   confirmationError.value = ''
   try {
-    if (action.kind === 'sign_out') await logOut()
-    else if (action.kind === 'delete_workspace') {
-      await authClient.organization.delete({ organizationId: action.organization_id }, { throw: true })
-      await refreshNuxtData([ACCOUNT_SETTINGS_SCREEN_KEY, 'dashboard:account-workspaces'])
-      await navigateTo(action.return_path, { replace: true })
-    } else {
-      await authClient.deleteUser(action.requires_password ? { password: password.value } : {}, { throw: true })
-      await navigateTo('/', { replace: true, external: true })
-    }
+    await logOut()
     confirmation.value = null
   } catch (error) {
     confirmationError.value = getErrorMessage(error, 'This action could not be completed.')
@@ -544,57 +463,43 @@ async function save() {
   saving.value = true
   actionError.value = ''
   try {
-    if (props.document.selection === 'single') {
-      if (!appearanceOptions.value.some(choice => choice.value === selectedAppearance.value)) throw new Error('Choose an available appearance.')
-      setPreference(selectedAppearance.value)
-    } else {
-      const commit = baseline.value.commit
-      if (commit?.kind === 'save_catalog_fields') {
-        const fields = baseline.value.fields.filter(field => !field.disabled).map(field => {
-          if (field.kind === 'tags') {
-            const entries = draftLists.value[field.key] ?? []
-            return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entries }
-          }
-          const text = draft.value[field.key] ?? ''
-          const cleaned = field.trim ? text.trim() : text
-          const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
-          return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
-        })
-        const body: Record<string, unknown> = { ...commit.body }
-        const details = Object.fromEntries(fields.filter(field => field.section === 'details').map(field => [field.key, field.value]))
-        if (Object.keys(details).length) body.details = details
-        for (const field of fields) if (!field.section) body[field.key] = field.value
-        const response = await applicationFetch(commit.path, {
-          method: commit.method, body,
-          validate: (value): value is Record<string, unknown> => isRecord(value) && value.success === true,
-        })
-        const record = response[commit.resource]
-        if (!isRecord(record) || typeof record.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(record.id)
-          || (commit.record_id && record.id !== commit.record_id)) throw new Error('The saved record could not be verified.')
-        const target = commit.readback_row
-        const rows = target ? record[target.collection] : undefined
-        const saved = target ? Array.isArray(rows) && rows.find(row => isRecord(row) && row[target.key] === target.id) : record
-        if (!isRecord(saved) || !fields.every(field => {
-          const values = field.section ? saved[field.section] : saved
-          if (!isRecord(values)) return false
-          const actual = values[field.key] ?? null
-          return Array.isArray(field.value) ? Array.isArray(actual) && JSON.stringify(actual) === JSON.stringify(field.value) : actual === field.value
-        })) throw new Error('The saved changes could not be verified.')
-        await readSavedDocument()
-        emit('saved', commit.return_path_template?.replace('{record_id}', record.id))
-        return
-      }
-      if (commit?.kind !== 'save_notification_preferences' || commit.path !== '/api/user/notification-preferences' || props.document.fields.some(field => field.kind !== 'toggle')) {
-        throw new Error('This screen cannot save its fields.')
-      }
-      await applicationFetch(commit.path, {
-        method: commit.method,
-        body: { ...commit.body, ...Object.fromEntries(props.document.fields.map(field => [field.key, draft.value[field.key] === 'true'])) },
-        validate: (value): value is { preferences: object; labels: object } => isRecord(value) && isRecord(value.preferences) && isRecord(value.labels),
+    const commit = baseline.value.commit
+    if (commit?.kind === 'save_catalog_fields') {
+      const fields = baseline.value.fields.filter(field => !field.disabled).map(field => {
+        if (field.kind === 'tags') {
+          const entries = draftLists.value[field.key] ?? []
+          return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entries }
+        }
+        const text = draft.value[field.key] ?? ''
+        const cleaned = field.trim ? text.trim() : text
+        const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
+        return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : !value && field.empty_as_null ? null : value }
       })
-      await refreshNuxtData([ACCOUNT_SETTINGS_SCREEN_KEY, ACCOUNT_NOTIFICATIONS_SCREEN_KEY])
+      const body: Record<string, unknown> = { ...commit.body }
+      const details = Object.fromEntries(fields.filter(field => field.section === 'details').map(field => [field.key, field.value]))
+      if (Object.keys(details).length) body.details = details
+      for (const field of fields) if (!field.section) body[field.key] = field.value
+      const response = await applicationFetch(commit.path, {
+        method: commit.method, body,
+        validate: (value): value is Record<string, unknown> => isRecord(value) && value.success === true,
+      })
+      const record = response[commit.resource]
+      if (!isRecord(record) || typeof record.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(record.id)
+        || (commit.record_id && record.id !== commit.record_id)) throw new Error('The saved record could not be verified.')
+      const target = commit.readback_row
+      const rows = target ? record[target.collection] : undefined
+      const saved = target ? Array.isArray(rows) && rows.find(row => isRecord(row) && row[target.key] === target.id) : record
+      if (!isRecord(saved) || !fields.every(field => {
+        const values = field.section ? saved[field.section] : saved
+        if (!isRecord(values)) return false
+        const actual = values[field.key] ?? null
+        return Array.isArray(field.value) ? Array.isArray(actual) && JSON.stringify(actual) === JSON.stringify(field.value) : actual === field.value
+      })) throw new Error('The saved changes could not be verified.')
+      await readSavedDocument()
+      emit('saved', commit.return_path_template?.replace('{record_id}', record.id))
+      return
     }
-    emit('saved')
+    throw new Error('This screen cannot save its fields.')
   } catch (cause) {
     actionError.value = getErrorMessage(cause, 'Your changes could not be saved.')
   } finally {

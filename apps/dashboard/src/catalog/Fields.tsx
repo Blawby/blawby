@@ -93,5 +93,5 @@ export function FieldEdits({ doc, host, ink, saved }: { doc: CatalogScreenDocume
   const [open, setOpen] = useState<string>()
   return <View>{doc.fields.flatMap(field => field.edit ? [<FieldEdit key={field.key} field={field} edit={field.edit} host={host} ink={ink} size={doc.image_size}
     open={open === field.key} toggle={() => setOpen(current => current === field.key ? undefined : field.key)}
-    saved={async () => { setOpen(undefined); await saved() }} />] : [])}</View>
+    saved={async () => { setOpen(current => current === field.key ? undefined : current); await saved() }} />] : [])}</View>
 }

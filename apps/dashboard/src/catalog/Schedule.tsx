@@ -136,6 +136,7 @@ function TimeOff({ control, record, ink, put, field, busy, setFailure }: Base & 
   if (!zone || !record?.time_off) return <Text style={{ color: ink.secondary }}>{control.labels.not_set}</Text>
   const list = record.time_off
   function open(index: number | null) {
+    if (busy) return
     const interval = index === null ? undefined : list[index]
     setStart(interval ? local(interval.start) : control.default_start ? local(control.default_start) : '')
     setEnd(interval ? local(interval.end) : control.default_end ? local(control.default_end) : '')
@@ -184,8 +185,7 @@ function GoogleCalendar({ control, context, record, host, ink, route, write, bus
   const commit = async () => {
     if (callbackAccount && linked) {
       if (callbackAccount !== linked) { setFailure(control.labels.different_account ?? ''); return }
-      await clear()
-      return
+      if (enabled === Boolean(record?.calendar_ids.length)) { await clear(); return }
     }
     await write(path, 'POST', { enabled: enabled || Boolean(callbackAccount), account_id: callbackAccount ?? linked })
     if (callbackAccount) await clear()

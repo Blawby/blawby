@@ -406,7 +406,7 @@ test('All Homes edits a night at two homes through one form and one write', asyn
       const response = await page.request.put(`/api/dashboard/stay-homes/${id}/nights`, { data: { ...window, reset: true } })
       expect(response.status(), await response.text()).toBe(200)
     }
-    expect(Object.values(await edited()).map(entry => entry.price_minor)).toEqual(before.map(entry => entry.night.price_minor))
+    expect(await edited()).toEqual(Object.fromEntries(before.map(entry => [entry.id, { price_minor: entry.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }])))
   }
   } finally { await release() }
 })

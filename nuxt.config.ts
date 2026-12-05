@@ -11,6 +11,7 @@ import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleC
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
 import { mountBookingRoutes, nodeAt } from './build/booking-routes'
+import { mountProductScreens } from './build/product-routes'
 import { mountFormQuestionRoutes } from './build/form-question-routes'
 import { isDashboardPath } from './utils/dashboard-path'
 // One source for the entry -> public path map; patch.cjs rewrites the built
@@ -295,6 +296,7 @@ export default defineNuxtConfig({
         children: [{ name: 'dashboard-account-messages-conversation_id', path: conversation.path, file: conversation.file }],
       })
       mountBookingRoutes(pages)
+      mountProductScreens(pages, resolve(import.meta.dirname, 'pages/dashboard/[org_slug]/products/[product_id]/-screen.vue'))
       mountFormQuestionRoutes(pages)
       // Captured here because this is where the resolved route tree exists. The
       // Worker needs it to answer "does anything already claim this path?" — see
@@ -446,10 +448,6 @@ export default defineNuxtConfig({
     },
     {
       path: '~/lib/components/workspace/location',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/onboarding',
       pathPrefix: false,
     },
     {

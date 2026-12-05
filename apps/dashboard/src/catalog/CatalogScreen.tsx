@@ -56,8 +56,11 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
   }, [host, endpoint])
   const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
+  // The document the server rendered is the first read: only a screen opened without one reads on mount.
+  const rendered = useRef(initialDocument !== undefined)
   useEffect(() => {
-    void reload()
+    if (!rendered.current) void reload()
+    rendered.current = false
     const stop = host.subscribeRefresh(() => void reload())
     return () => { latest.current++; stop() }
   }, [host, reload])
@@ -113,6 +116,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
       } else if (isConfirmation(action)) setConfirmation(action)
       else if (action.kind === 'join_invitation') setInvitation(action)
+      else if (action.kind === 'enter_organization') await account().enterOrganization(action.organization_id, { plan: action.plan, redirect: action.redirect })
       else if (action.kind === 'switch_workspace') await account().switchWorkspace(action.organization_id, action.to)
       else if (action.kind === 'review_home_activation') setActivation({ action, review: parseActivationReview(await host.request(action.quote_path)) })
       else if (action.kind === 'catalog_list_edit') {

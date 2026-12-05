@@ -184,9 +184,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
   const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
   const [stepId, setStepId] = useState(doc.active_step ?? doc.steps?.[0]?.id)
+  // The steps the reader came through: Back returns to them, so a step the server skipped is skipped again.
+  const [visited, setVisited] = useState<string[]>([])
   const stepIndex = Math.max(0, doc.steps?.findIndex(entry => entry.id === stepId) ?? 0)
   const step = doc.steps?.[stepIndex]
-  const lastStep = !doc.steps || stepIndex === doc.steps.length - 1
+  const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
+  const lastStep = !doc.steps || stepIndex === doc.steps.length - 1 || finishing
   useEffect(() => { retitle?.(chosen?.title ?? step?.title) }, [retitle, chosen?.title, step?.title])
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
@@ -307,6 +310,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
           if (index < 0) throw new Error(commit.next_failed_label ?? commit.path)
           const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
           if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
+          setVisited(current => [...current, step.id])
           setStepId(doc.steps![index]!.id)
           return
         }
@@ -314,6 +318,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
+        const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
+        if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
         if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
         const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
@@ -415,12 +421,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
     {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
-      {step && stepIndex > 0 ? <Pressable testID="catalog-back" accessibilityRole="button" disabled={busy} onPress={() => { setFailure(''); setStepId(doc.steps![stepIndex - 1]!.id) }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.back_step_label}</Text></Pressable> : null}
-      {commit.kind === 'submit_request' && commit.exit ? <Pressable testID="catalog-exit" accessibilityRole="button" disabled={busy} onPress={() => void save(true)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{commit.exit.label}</Text></Pressable> : null}
+      {step && stepIndex > 0 ? <Pressable testID="catalog-back" accessibilityRole="button" disabled={busy} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? doc.steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.back_step_label}</Text></Pressable> : null}
+      {commit.kind === 'submit_request' && commit.exit ? <Pressable testID="catalog-exit" accessibilityRole="button" disabled={busy} onPress={() => void save(true)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label}</Text></Pressable> : null}
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
       <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!sends && !dirty && !failure) || !valid || busy} disabled={(!sends && !dirty && !failure) || !valid || busy} onPress={() => void save()}
         style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: (sends || dirty || failure) && valid ? 1 : 0.4 }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{chosen?.save_label ?? (step && !lastStep ? step.next_label : undefined) ?? doc.save_label}</Text>}</Pressable>
+        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label}</Text>}</Pressable>
     </View> : null}
   </View>
 }

@@ -176,7 +176,6 @@ type FirstMenuSkipsByDish = Record<string, FirstMenuSkips>
 export interface OnboardingDraftPayload {
   version: 3
   partial?: false
-  timezone_step_visited?: boolean
   first_menu_section_ids?: Record<string, string>
   first_menu_skips?: FirstMenuSkipsByDish
   first_experience_photo_skipped?: string
@@ -554,7 +553,6 @@ export interface OnboardingDraftInput {
   brand_draft?: Record<string, unknown> | null
   products?: unknown
   partial?: boolean
-  timezone_step_visited?: boolean
   paused_step?: OnboardingStepId
 }
 
@@ -615,7 +613,6 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
     special_hours: parseSpecialHours(raw?.special_hours === undefined ? savedPlaceDetails?.special_hours ?? null : raw.special_hours),
   }
   const previousPreview = existing?.preview
-  const timezone_step_visited = input.timezone_step_visited ?? existing?.timezone_step_visited
   const savedSubdomain = existing?.partial && previousPreview && !existingRow?.organization_id
     ? existing.subdomain_answer ?? null
     : existingRow?.subdomain_candidate ?? null
@@ -627,7 +624,6 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
       version: 3,
       partial: true,
       paused_step: input.paused_step,
-      timezone_step_visited,
       source: {
         type: sourceType, placeId, details,
         place: place ? asPlaceSnapshot(place) : null,
@@ -665,7 +661,6 @@ export function normalizeOnboardingDraftInput(input: OnboardingDraftInput, exist
   const subdomain = (typedSubdomain ?? savedSubdomain)?.trim().toLowerCase() || payload.preview.subdomainCandidate
   if (!isOnboardingSubdomain(subdomain)) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a website address using Latin letters, digits or hyphens', data: { missing_fields: ['subdomain'] } })
   payload.preview.subdomainCandidate = subdomain
-  payload.timezone_step_visited = timezone_step_visited
   return { name, vertical, payload, subdomain }
 }
 

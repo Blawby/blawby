@@ -526,7 +526,7 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/inquiry-form`)
       expect(await stored()).toEqual([...before, 'E2E allergies?'])
       await page.getByRole('link', { name: /^E2E allergies\?/ }).click()
-      await page.locator('#dashboard-panel-form-question').getByRole('button', { name: /^Remove question/ }).click()
+      await page.locator('#dashboard-panel-form-question').getByRole('button', { name: 'Remove question', exact: true }).click()
       await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/inquiry-form`)
       expect(await stored()).toEqual(before)
     } finally { await release() }

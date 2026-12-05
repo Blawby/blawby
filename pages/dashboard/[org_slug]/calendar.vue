@@ -6,8 +6,6 @@
       :description="getErrorMessage(screenError || operationalError, $t('cms.calendar_request_failed'))" />
     <DashboardContentLoading v-else :label="$t('cms.loading_calendar')" />
   </UDashboardPanel>
-  <StayNightCalendar v-else-if="matchingOperation?.kind === 'stay' && productId" :key="productId" :product-id="productId"
-    :homes="matchingOperation.homes" :manage="matchingOperation.manage" />
   <CalendarPage v-else-if="matchingOperation?.kind === 'sessions'" :key="matchingOperation.product.id"
     :product="matchingOperation.product" :locations="matchingOperation.locations" :calendar="screen.business_calendar" />
   <DashboardIndexPanel v-else-if="operation?.kind === 'inventory' && operation.mode === 'homes'" id="org-calendar" :title="screen.title" fill owns-header>
@@ -30,20 +28,13 @@ import DashboardIndexPanel from '~/lib/components/workspace/dashboard/DashboardI
 import type { DashboardHost } from '@blawby/dashboard/host'
 import CalendarPage from '~/components/dashboard/CalendarPage.vue'
 import CalendarGrid from '~/components/dashboard/CalendarGrid.vue'
-import StayNightCalendar from '~/components/dashboard/StayNightCalendar.vue'
-import type { StayHome } from '~/server/domain/stays'
 import type { Product } from '~/server/types/products'
 import type { DashboardLocation } from '~/composables/useDashboardOrganization'
 import { getErrorMessage } from '~/utils/errors'
-import { isValidTimezone } from '~/utils/timezone'
 
 definePageMeta({ layout: 'dashboard', tab: 'calendar' })
 
-type Homes = { homes: Pick<StayHome, 'product_id' | 'name' | 'internal_name' | 'timezone'>[]; manage: boolean }
 type Offering = { product: Product; locations: DashboardLocation[] }
-const isHomes = (value: unknown): value is Homes => isRecord(value) && typeof value.manage === 'boolean' && Array.isArray(value.homes)
-  && value.homes.every(home => isRecord(home) && typeof home.product_id === 'string' && typeof home.internal_name === 'string'
-    && typeof home.timezone === 'string' && isValidTimezone(home.timezone))
 const isOffering = (value: unknown): value is Offering => isRecord(value) && isRecord(value.product) && typeof value.product.id === 'string'
   && typeof value.product.name === 'string' && Array.isArray(value.product.locations) &&
   value.product.locations.every(entry => isRecord(entry) && typeof entry.location_id === 'string') &&
@@ -51,7 +42,7 @@ const isOffering = (value: unknown): value is Offering => isRecord(value) && isR
 
 const route = useRoute()
 const api = useDashboardApi()
-const settingsOpen = computed(() => /^\/dashboard\/[^/]+\/calendar\/settings(?:\/|$)/.test(route.path))
+const settingsOpen = computed(() => /^\/dashboard\/[^/]+\/calendar\/(?:settings|nights)(?:\/|$)/.test(route.path))
 const { result: calendarResult, document: resolved, endpoint: screenEndpoint } = useBusinessCalendarDocument(undefined, () => !settingsOpen.value)
 const { pending: pendingScreen, error: screenError } = await calendarResult
 // Keep an admitted inventory or offering mounted as its dates scroll. A scope
@@ -67,7 +58,7 @@ watch(resolved, document => {
 const screen = computed(() => resolved.value ?? (!settingsOpen.value && retained.value?.identity === identity.value ? retained.value.document : undefined))
 const operation = computed(() => screen.value?.business_calendar.operation)
 const productId = computed(() => operation.value?.product_id)
-const productOperation = computed(() => operation.value?.kind === 'sessions' || Boolean(productId.value))
+const productOperation = computed(() => operation.value?.kind === 'sessions')
 
 const { data: operational, pending, error: operationalError } = await useAsyncData(
   () => `calendar-operation:${String(route.params.org_slug)}:${operation.value?.kind ?? ''}:${productId.value ?? ''}`,
@@ -80,11 +71,6 @@ const { data: operational, pending, error: operationalError } = await useAsyncDa
       if (value.product.id !== action.product_id) throw new Error('The offering calendar returned a different offering')
       return { kind: 'sessions' as const, ...value }
     }
-    if (action.product_id) {
-      const value = await api('/api/dashboard/stay-homes', { query: { view: 'calendar' }, validate: isHomes, signal })
-      if (!value.homes.some(home => home.product_id === action.product_id)) throw new Error('The homes calendar did not return the requested home')
-      return { kind: 'stay' as const, ...value }
-    }
     return null
   },
 )
@@ -92,7 +78,6 @@ const { data: operational, pending, error: operationalError } = await useAsyncDa
 const matchingOperation = computed(() => {
   const value = operational.value
   if (value?.kind === 'sessions' && value.product.id === productId.value) return value
-  if (value?.kind === 'stay' && value.homes.some(home => home.product_id === productId.value)) return value
   return null
 })
 

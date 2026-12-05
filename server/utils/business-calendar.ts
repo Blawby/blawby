@@ -176,7 +176,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   ]
   // All Homes is the shared Expo screen and reads its own window from the scope document.
   const bookingOperation = (mode: 'homes' | 'places') => {
-    const query = mode === 'homes' ? new URLSearchParams({ view: 'scope', org: slug })
+    const query = mode === 'homes' ? new URLSearchParams({ view: 'scope', org: slug, ...(product ? { product_id: product.id } : {}) })
       : new URLSearchParams({ org: slug, from: anchor, to: addLocalDays(anchor, 14), unit: 'slot' })
     if (mode === 'homes' && (params.from ?? params.date)) query.set('from', (params.from ?? params.date)!)
     if (params.location_id) query.set('location_id', params.location_id)

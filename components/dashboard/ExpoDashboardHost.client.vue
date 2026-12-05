@@ -214,15 +214,10 @@ const host: DashboardHost = {
     const stop = watch(invalidations.event, event => { if (event && event.type !== 'access.changed' && businessChanged(event)) fn() })
     const stopReconnect = watch(invalidations.reconnectEpoch, epoch => { if (epoch > 0) fn() })
     const stopSignal = watch(() => props.refreshKey, fn)
-    // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
-    let away = document.visibilityState === 'hidden'
-    const leave = () => { away = true }
-    const resume = () => { if (away && document.visibilityState === 'visible') { away = false; fn() } }
-    const visibility = () => { if (document.visibilityState === 'hidden') leave(); else resume() }
-    window.addEventListener('blur', leave)
+    const resume = () => { if (document.visibilityState === 'visible') fn() }
     window.addEventListener('focus', resume)
-    document.addEventListener('visibilitychange', visibility)
-    return () => { stop(); stopReconnect(); stopSignal(); window.removeEventListener('blur', leave); window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', visibility) }
+    document.addEventListener('visibilitychange', resume)
+    return () => { stop(); stopReconnect(); stopSignal(); window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume) }
   },
 }
 onMounted(() => {

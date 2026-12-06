@@ -1,4 +1,4 @@
-import { AppState, Linking, Share } from 'react-native'
+import { AppState, Linking, Platform, Share } from 'react-native'
 import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import { getLocales } from 'expo-localization'
 import * as Notifications from 'expo-notifications'
@@ -70,7 +70,23 @@ async function snapshot(): Promise<DeviceSnapshot> {
   return { status, dismissed: dismissed === 'true', registered: registered !== null }
 }
 
+const FCM_FID = /^[c-f][A-Za-z0-9_-]{21}$/
+
+/** An FCM registration token is `<Firebase installation ID>:<secret>`; extract and validate the installation ID. */
+export function extractFirebaseInstallationId(token: string): string {
+  const fid = token.split(':')[0] ?? ''
+  if (!FCM_FID.test(fid)) throw new Error('Device returned an invalid Firebase installation ID')
+  return fid
+}
+
 async function register() {
+  if (Platform.OS === 'android') {
+    // Android 13+ (API 33+) will not show the notification permission prompt until a channel exists.
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'Blawby',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    })
+  }
   const permission = await Notifications.requestPermissionsAsync()
   if (!permission.granted) return
   const token = await Notifications.getDevicePushTokenAsync()
@@ -82,8 +98,7 @@ async function register() {
     await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { token: token.data }, session_id: await sessionId() } satisfies Registration))
     return
   }
-  // An FCM registration token is `<Firebase installation ID>:<secret>`; the installation ID is what the server addresses the device by.
-  const fid = String(token.data).split(':')[0]!
+  const fid = extractFirebaseInstallationId(String(token.data))
   await api('/api/dashboard/devices', 'POST', { kind: 'fcm', fid })
   await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { kind: 'fcm', fid }, session_id: await sessionId() } satisfies Registration))
 }

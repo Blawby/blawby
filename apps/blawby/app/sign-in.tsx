@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { authClient } from '../src/auth'
@@ -73,46 +73,51 @@ export default function SignIn() {
   const theme = screen.presentation[dark ? 'dark' : 'light']
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
   const accent = { backgroundColor: theme.accent, borderRadius: screen.presentation.corner_radius }
-  return <SafeAreaView style={[styles.page, ink]}>
-    <Text accessibilityRole="header" style={[styles.title, ink]}>{signUp ? screen.create_account : screen.title}</Text>
-    <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
-      onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL: '/' }))}>
-      <Text style={styles.buttonText}>{screen.sign_in_with_google}</Text>
-    </Pressable>
-    {Platform.OS === 'ios' && <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]} onPress={() => void run(apple)}>
-      <Text style={styles.buttonText}>{screen.sign_in_with_apple}</Text>
-    </Pressable>}
-    <Text style={[styles.or, ink]}>{screen.or}</Text>
-    <View style={styles.field}>
-      <Text style={ink}>{screen.email}</Text>
-      <TextInput style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
-        autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" keyboardType="email-address" editable={!busy} />
-    </View>
-    <View style={styles.field}>
-      <Text style={ink}>{screen.password}</Text>
-      <TextInput style={[styles.input, ink]} value={password} onChangeText={setPassword} placeholder="••••••••"
-        secureTextEntry autoComplete="current-password" editable={!busy} />
-    </View>
-    <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
-      onPress={() => void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password }))}>
-      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{signUp ? screen.create_account : screen.sign_in_with_email}</Text>}
-    </Pressable>
-    {!signUp && <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.forgot_password.url)}>
-      <Text style={[styles.link, { color: theme.accent }]}>{screen.forgot_password.label}</Text>
-    </Pressable>}
-    <Slots template={signUp ? screen.have_account : screen.no_account} style={[styles.or, ink]}
-      slots={{ content_1: <Text accessibilityRole="button" style={{ color: theme.accent, fontWeight: '600' }} onPress={() => { setSignUp(!signUp); setError(''); setNotice('') }}>{signUp ? screen.title : screen.sign_up}</Text> }} />
-    <Slots template={screen.terms.notice} style={[styles.or, ink]} slots={{
-      content_1: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.terms.url)}>{screen.terms.terms.label}</Text>,
-      content_2: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.privacy.url)}>{screen.terms.privacy.label}</Text>,
-    }} />
-    {!!notice && <Text accessibilityRole="alert" style={[styles.or, ink]}>{notice}</Text>}
-    {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
+  return <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+    <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        <Text accessibilityRole="header" style={[styles.title, ink]}>{signUp ? screen.create_account : screen.title}</Text>
+        <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
+          onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL: '/' }))}>
+          <Text style={styles.buttonText}>{screen.sign_in_with_google}</Text>
+        </Pressable>
+        {Platform.OS === 'ios' && <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]} onPress={() => void run(apple)}>
+          <Text style={styles.buttonText}>{screen.sign_in_with_apple}</Text>
+        </Pressable>}
+        <Text style={[styles.or, ink]}>{screen.or}</Text>
+        <View style={styles.field}>
+          <Text style={ink}>{screen.email}</Text>
+          <TextInput style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
+            placeholderTextColor={theme.secondary} autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" keyboardType="email-address" editable={!busy} />
+        </View>
+        <View style={styles.field}>
+          <Text style={ink}>{screen.password}</Text>
+          <TextInput style={[styles.input, ink]} value={password} onChangeText={setPassword} placeholder="••••••••"
+            placeholderTextColor={theme.secondary} secureTextEntry autoComplete="current-password" editable={!busy} />
+        </View>
+        <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
+          onPress={() => void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password }))}>
+          {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{signUp ? screen.create_account : screen.sign_in_with_email}</Text>}
+        </Pressable>
+        {!signUp && <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.forgot_password.url)}>
+          <Text style={[styles.link, { color: theme.accent }]}>{screen.forgot_password.label}</Text>
+        </Pressable>}
+        <Slots template={signUp ? screen.have_account : screen.no_account} style={[styles.or, ink]}
+          slots={{ content_1: <Text accessibilityRole="button" style={{ color: theme.accent, fontWeight: '600' }} onPress={() => { setSignUp(!signUp); setError(''); setNotice('') }}>{signUp ? screen.title : screen.sign_up}</Text> }} />
+        <Slots template={screen.terms.notice} style={[styles.or, ink]} slots={{
+          content_1: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.terms.url)}>{screen.terms.terms.label}</Text>,
+          content_2: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.privacy.url)}>{screen.terms.privacy.label}</Text>,
+        }} />
+        {!!notice && <Text accessibilityRole="alert" style={[styles.or, ink]}>{notice}</Text>}
+        {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
+      </ScrollView>
+    </KeyboardAvoidingView>
   </SafeAreaView>
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
+  safe: { flex: 1 },
+  page: { flexGrow: 1, padding: 24, gap: 12, justifyContent: 'center' },
   title: { fontFamily: 'Jost-700', fontSize: 28, marginBottom: 12 },
   field: { gap: 6 },
   input: { borderWidth: 1, borderRadius: 10, padding: 12, fontFamily: 'Poppins-400', fontSize: 16 },

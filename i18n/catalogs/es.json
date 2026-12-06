@@ -698,6 +698,8 @@
   "cms.choose": "Elegir",
   "cms.choose_a_category": "Elegir una categoría",
   "cms.choose_a_category_before_publishing": "Elige una categoría antes de publicar.",
+  "cms.save_your_changes_before_publishing": "Guarda tus cambios antes de publicar.",
+  "cms.delete_page": "Eliminar página",
   "cms.choose_a_check_in_start_time": "Elige una hora de inicio de llegada.",
   "cms.choose_a_checkout_time": "Elige una hora de salida.",
   "cms.choose_a_city": "Elegir una ciudad",

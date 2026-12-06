@@ -738,6 +738,8 @@
   "cms.choose": "選択",
   "cms.choose_a_category": "カテゴリーを選択",
   "cms.choose_a_category_before_publishing": "公開する前にカテゴリーを選択してください。",
+  "cms.save_your_changes_before_publishing": "公開する前に変更を保存してください。",
+  "cms.delete_page": "ページを削除",
   "cms.choose_a_check_in_start_time": "チェックイン開始時刻を選択してください。",
   "cms.choose_a_checkout_time": "チェックアウト時刻を選択してください。",
   "cms.choose_a_city": "都市を選択",

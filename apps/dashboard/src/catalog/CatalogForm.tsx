@@ -175,7 +175,7 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => (field.kind === 'tags' || field.kind === 'photos') && field.values ? [[field.key, field.values.slice()]] : []))
@@ -201,6 +201,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
   const dirtyRef = useRef(false)
   const dirty = baseline.fields.some(field => field.kind === 'tags' ? JSON.stringify(lists[field.key]) !== JSON.stringify(field.values) : draft[field.key] !== field.value)
   dirtyRef.current = dirty
+  useEffect(() => { unsaved?.(dirty) }, [unsaved, dirty])
   useEffect(() => {
     const before = previous.current
     previous.current = doc

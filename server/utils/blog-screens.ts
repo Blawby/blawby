@@ -159,7 +159,7 @@ export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' 
       action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: [{ path: `${api}/order`, method: 'PUT', body: { collection, post_ids: next } }] } }]
   }
   const publishRows: CatalogRow[] = post ? [
-    ...post.status === 'published' ? [] : [{ id: 'publish', group: 'publish', label: t('publish'), summary: t('saving_here_publishes_the_article_now_nothing_is_published_later_on_its'),
+    ...post.status === 'published' ? [] : [{ id: 'publish', group: 'publish', label: t('publish'), summary: t('saving_here_publishes_the_article_now_nothing_is_published_later_on_its'), needs_saved: t('save_your_changes_before_publishing'),
       action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${api}/${encodeURIComponent(postId)}/publish`, method: 'POST' as const, body: { updated_at: post.updated_at } }] } }],
     ...view ? [{ id: 'view', group: 'publish', label: publicUrl ? t('view') : t('preview'), external_url: view }] : [],
     ...reorder(-1), ...reorder(1),

@@ -698,6 +698,8 @@
   "cms.choose": "Auswählen",
   "cms.choose_a_category": "Kategorie auswählen",
   "cms.choose_a_category_before_publishing": "Wählen Sie vor dem Veröffentlichen eine Kategorie aus.",
+  "cms.save_your_changes_before_publishing": "Speichern Sie Ihre Änderungen vor dem Veröffentlichen.",
+  "cms.delete_page": "Seite löschen",
   "cms.choose_a_check_in_start_time": "Wähle eine Startzeit für den Check-in.",
   "cms.choose_a_checkout_time": "Wähle eine Check-out-Zeit.",
   "cms.choose_a_city": "Stadt auswählen",

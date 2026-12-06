@@ -698,6 +698,8 @@
   "cms.choose": "選擇",
   "cms.choose_a_category": "選擇分類",
   "cms.choose_a_category_before_publishing": "發布前請選擇分類。",
+  "cms.save_your_changes_before_publishing": "發布前請先儲存變更。",
+  "cms.delete_page": "刪除頁面",
   "cms.choose_a_check_in_start_time": "請選擇最早入住時間。",
   "cms.choose_a_checkout_time": "請選擇退房時間。",
   "cms.choose_a_city": "選擇城市",

@@ -15,6 +15,7 @@ function columnValue(column: Column, text: string): string | number | null | und
   if (column.kind === 'flag') return typed === '1' ? 1 : 0
   if (!typed) return null
   if (column.kind === 'text') return typed
+  if (column.kind === 'choice') return column.choices?.some(choice => choice.value === typed) ? typed : undefined
   if (column.kind === 'time') return /^([01]\d|2[0-3]):[0-5]\d$/.test(typed) ? typed : undefined
   if (column.kind === 'integer') return /^\d+$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : undefined
   const match = /^(\d+)(?:\.(\d+))?$/.exec(typed)
@@ -65,6 +66,16 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
         <Text style={{ color: ink.text, flex: 1 }}>{column.label}</Text>
         <Switch accessibilityLabel={column.label} disabled={disabled} value={row[column.key] === '1'}
           onValueChange={on => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: on ? '1' : '' } : entry))} />
+      </View> : column.kind === 'choice' ? <View key={column.key} style={{ gap: 4 }}>
+        <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
+        {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}
+        <View accessibilityRole="radiogroup" accessibilityLabel={column.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {(column.choices ?? []).map(choice => { const on = row[column.key] === choice.value
+            return <Pressable key={choice.value} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled}
+              onPress={() => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: choice.value } : entry))}
+              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.text : undefined }}>
+              <Text style={{ color: on ? ink.background : ink.text }}>{choice.label}</Text></Pressable> })}
+        </View>
       </View> : <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
         {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}

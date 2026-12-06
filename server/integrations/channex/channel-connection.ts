@@ -1205,11 +1205,16 @@ export class ChannexConnection {
     // Discounts the host set stay theirs; a home with none takes Airbnb's. Read now, after the photos, so a
     // discount the host saved while they were fetched is the one kept.
     const hostCalendarRules = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules
-    const hostDiscounts = hostCalendarRules?.direct_discounts
-    const discounts = hostDiscounts ?? content.calendar_rules?.direct_discounts
+    const hostDiscounts = hostCalendarRules?.pricing_rules
+    const discounts = hostDiscounts ?? content.calendar_rules?.pricing_rules
     // Gap nights and the last-minute minimum are the host's own rules: Airbnb's listing has none to bring.
-    const hostRules = { ...(discounts ? { direct_discounts: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
-      ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}) }
+    const hostRules = { ...(discounts ? { pricing_rules: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
+      ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}),
+      // Advance notice, availability window and turnover are the host's once set here; until then Airbnb's.
+      ...Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days'] as const).flatMap(field => {
+        const value = hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
+        return value === undefined ? [] : [[field, value]]
+      })) }
     const withDiscounts = (rules: StayCalendarRules | null) => Object.keys(hostRules).length ? { ...rules, ...hostRules } : rules
     const unedited = async <T extends Record<string, unknown>>(values: T): Promise<Partial<T>> => {
       const kept: Partial<T> = {}

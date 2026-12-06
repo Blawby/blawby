@@ -1892,8 +1892,9 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   if (plan.settings === null) return { nights: plan.nights, settings: null }
   if (typeof plan.settings !== 'object' || Array.isArray(plan.settings)) throw invalidPlan
   const settings = plan.settings as Record<string, unknown>
-  if (typeof settings.booking !== 'boolean' || typeof settings.cancellation !== 'boolean' || typeof settings.availability !== 'boolean' || (!settings.booking && !settings.cancellation && !settings.availability)) throw invalidPlan
-  return { nights: plan.nights, settings: { booking: settings.booking, cancellation: settings.cancellation, availability: settings.availability } }
+  const sections = ['booking', 'cancellation', 'availability', 'discounts', 'listing'] as const
+  if (sections.some(section => typeof settings[section] !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
+  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts as boolean, listing: settings.listing as boolean } }
 }
 
 async function replayCatalogWrite(db: DbClient, organizationId: string, dedupeKey: string | null, requestHash: string | null): Promise<{ products: Product[]; metadata: Record<string, unknown> } | null> {

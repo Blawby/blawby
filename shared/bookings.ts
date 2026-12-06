@@ -1,6 +1,5 @@
 import type { StayChannel } from './stay-channels.ts'
 import { platformText } from './platform-locales.ts'
-import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation.ts'
 
 export { STAY_CHANNELS, STAY_CHANNEL_LABELS, STAY_CHANNEL_COLORS, type StayChannel } from './stay-channels.ts'
 
@@ -23,10 +22,38 @@ export const AVAILABILITY_PAGE_DAYS = 31
 /** The dated inventory also shared with the Channex import/push. */
 export const STAY_CALENDAR_DAYS = BOOKING_HORIZON_DAYS
 
-export const STAY_DIRECT_DISCOUNTS = {
-  last_minute_percent: { label: 'Last-minute discount', detail: 'For bookings made 14 days or less before arrival', eligible: (_nights: number, leadDays: number) => leadDays <= 14 },
-  weekly_percent: { label: 'Weekly discount', detail: 'For stays of 7 nights or more', eligible: (nights: number) => nights >= 7 },
-  monthly_percent: { label: 'Monthly discount', detail: `For stays of ${LONG_TERM_STAY_NIGHTS} nights or more`, eligible: (nights: number) => nights >= LONG_TERM_STAY_NIGHTS },
+/**
+ * A home's discounts are Airbnb's own pricing rules (Channex `pricing_settings.default_pricing_rules`): a percent off
+ * for a stay of at least so many nights, an arrival within so many days, or a booking made at least so many days
+ * ahead. They price direct bookings and are sent to the home's Airbnb listing. Only the largest eligible one applies.
+ */
+export const STAY_PRICING_RULE_TYPES = {
+  STAYED_AT_LEAST_X_DAYS: { label: 'Length-of-stay discount', detail: 'For stays of at least this many nights', eligible: (nights: number, _leadDays: number, threshold: number) => nights >= threshold, max: MAX_STAY_NIGHTS, step: 1 },
+  BOOKED_WITHIN_AT_MOST_X_DAYS: { label: 'Last-minute discount', detail: 'For arrivals within this many days of booking', eligible: (_nights: number, leadDays: number, threshold: number) => leadDays <= threshold, max: 28, step: 1 },
+  BOOKED_BEYOND_AT_LEAST_X_DAYS: { label: 'Early-bird discount', detail: 'For bookings made at least this many days before arrival, in months of 30 days', eligible: (_nights: number, leadDays: number, threshold: number) => leadDays >= threshold, max: 1080, step: 30 },
+} as const
+export type StayPricingRuleType = keyof typeof STAY_PRICING_RULE_TYPES
+export const STAY_PRICING_RULE_LABELS = { list: 'Discounts', item: 'Discount {value_1}', add: 'Add discount', type: 'Discount for', threshold: 'Nights or days', percent: 'Percent off' } as const
+export interface StayPricingRule {
+  rule_type: StayPricingRuleType
+  /** Nights for a length of stay; days for a lead time. */
+  threshold_one: number
+  /** Percent off, 1 to 99. */
+  price_change: number
+}
+/** The largest percent off any of a home's pricing rules gives this stay. */
+export function stayPricingDiscount(rules: readonly StayPricingRule[] | undefined, nights: number, leadDays: number): number {
+  return Math.max(0, ...(rules ?? []).map(rule => STAY_PRICING_RULE_TYPES[rule.rule_type].eligible(nights, leadDays, rule.threshold_one) ? rule.price_change : 0))
+}
+
+/** Airbnb's own advance notice, availability window and turnover options (Channex `availability_settings`). */
+export const STAY_BOOKING_LEAD_TIMES = [...Array.from({ length: 25 }, (_, hour) => hour), 48, 72, 168] as const
+export const STAY_AVAILABILITY_WINDOWS = [-1, 0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365] as const
+export const STAY_TURNOVER_DAYS = [0, 1, 2] as const
+export const STAY_LISTING_SETTING_LABELS = {
+  booking_lead_time: { label: 'Advance notice', detail: 'How soon before arrival guests can book on Airbnb', choice: (hours: number) => hours === 0 ? 'Same day' : hours < 24 ? `Same day, until ${hours}:00` : `At least ${hours / 24} day${hours === 24 ? '' : 's'}` },
+  max_days_notice: { label: 'Availability window', detail: 'How far ahead guests can book on Airbnb', choice: (days: number) => days === -1 ? 'All future dates' : days === 0 ? 'Dates unavailable by default' : `${days} days` },
+  turnover_days: { label: 'Preparation time', detail: 'Nights Airbnb keeps free after each stay', choice: (nights: number) => nights === 0 ? 'None' : `${nights} night${nights === 1 ? '' : 's'}` },
 } as const
 
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */
@@ -41,7 +68,13 @@ export interface StayCalendarRules {
   day_of_week_min_nights?: number[]
   /** Airbnb's actual Friday/Saturday nightly amount, in the home's currency minor units. */
   weekend_price_minor?: number
-  direct_discounts?: Partial<Record<keyof typeof STAY_DIRECT_DISCOUNTS, number>>
+  pricing_rules?: StayPricingRule[]
+  /** Airbnb's advance notice in hours: 0 to 24 for the same day or one day, 48, 72 or 168. */
+  booking_lead_time?: number
+  /** How far ahead guests can book, in days; -1 is all future dates. */
+  max_days_notice?: number
+  /** Nights kept free after each stay. */
+  turnover_days?: number
   /** The longest run of free nights between two bookings that takes a stay shorter than the minimum. */
   gap_nights?: number
   /** Arrivals from today through this many days ahead take `last_minute_min_nights`. Set together with it. */
@@ -55,7 +88,7 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   const invalid = (message: string): never => { throw new TypeError(`calendar_rules ${message}`) }
   if (typeof value !== 'object' || Array.isArray(value)) invalid('must be an object or null')
   const rules = value as Record<string, unknown>
-  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', 'direct_discounts', 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key))
+  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', 'pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key))
   if (extra) invalid(`contains an unknown field: ${extra}`)
   const minimum = (night: unknown): night is number => typeof night === 'number' && Number.isInteger(night) && night >= 1 && night <= MAX_STAY_NIGHTS
   const result: StayCalendarRules = {}
@@ -69,17 +102,33 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     if (typeof rules.weekend_price_minor !== 'number' || !Number.isSafeInteger(rules.weekend_price_minor) || rules.weekend_price_minor < 0) invalid('weekend_price_minor must be a nonnegative integer')
     result.weekend_price_minor = rules.weekend_price_minor as number
   }
-  if (rules.direct_discounts !== undefined) {
-    const discounts = rules.direct_discounts
-    if (!discounts || typeof discounts !== 'object' || Array.isArray(discounts)) invalid('direct_discounts must be an object')
-    const entries = Object.entries(discounts as Record<string, unknown>).filter(([, percent]) => percent !== null)
-    for (const [key, percent] of entries) {
-      if (!Object.hasOwn(STAY_DIRECT_DISCOUNTS, key) || typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) {
-        invalid('direct_discounts must use supported discounts from 1 to 99 percent')
-      }
-    }
-    if (entries.length) result.direct_discounts = Object.fromEntries(entries)
+  if (rules.pricing_rules !== undefined && rules.pricing_rules !== null) {
+    const list = rules.pricing_rules
+    if (!Array.isArray(list) || list.length > 20) invalid('pricing_rules must be a list of at most 20 rules')
+    const seen = new Set<string>()
+    result.pricing_rules = (list as unknown[]).map((entry) => {
+      const rule = entry as Record<string, unknown>
+      const type = STAY_PRICING_RULE_TYPES[rule?.rule_type as StayPricingRuleType]
+      if (!rule || typeof rule !== 'object' || !type) invalid(`pricing_rules rule_type must be one of ${Object.keys(STAY_PRICING_RULE_TYPES).join(', ')}`)
+      const threshold = rule.threshold_one, percent = rule.price_change
+      if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > type.max || threshold % type.step !== 0) invalid(`pricing_rules ${String(rule.rule_type)} threshold_one must be a whole number up to ${type.max}${type.step > 1 ? ` in steps of ${type.step}` : ''}`)
+      if (typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) invalid('pricing_rules price_change must be a whole percent off from 1 to 99')
+      const key = `${String(rule.rule_type)}:${String(threshold)}`
+      if (seen.has(key)) invalid(`pricing_rules has two ${String(rule.rule_type)} rules for ${String(threshold)}`)
+      seen.add(key)
+      return { rule_type: rule.rule_type as StayPricingRuleType, threshold_one: threshold as number, price_change: percent as number }
+    })
+    if (!result.pricing_rules.length) delete result.pricing_rules
   }
+  const option = (field: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', allowed: readonly number[]) => {
+    const value = rules[field]
+    if (value === undefined || value === null) return
+    if (typeof value !== 'number' || !allowed.includes(value)) invalid(`${field} must be one of ${allowed.join(', ')}`)
+    result[field] = value as number
+  }
+  option('booking_lead_time', STAY_BOOKING_LEAD_TIMES)
+  option('max_days_notice', STAY_AVAILABILITY_WINDOWS)
+  option('turnover_days', STAY_TURNOVER_DAYS)
   if (rules.gap_nights !== undefined && rules.gap_nights !== null) {
     if (typeof rules.gap_nights !== 'number' || !Number.isInteger(rules.gap_nights) || rules.gap_nights < 1 || rules.gap_nights > STAY_GAP_NIGHTS.max) invalid(`gap_nights must be a whole number from 1 to ${STAY_GAP_NIGHTS.max}`)
     result.gap_nights = rules.gap_nights as number
@@ -95,15 +144,20 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   return Object.keys(result).length ? result : null
 }
 
-/** The rules a channel's own listing carries: direct discounts, gap nights and the last-minute minimum are the host's, set here. */
+/** The rules the channel's nightly calendar defaults carry; pricing rules and listing settings go in their own Airbnb settings. */
 export function stayChannelCalendarRules(rules: StayCalendarRules | null | undefined): StayCalendarRules | null {
-  const { direct_discounts: _discounts, gap_nights: _gap, last_minute_days: _days, last_minute_min_nights: _lastMinimum, ...channelRules } = rules ?? {}
+  const { pricing_rules: _pricing, booking_lead_time: _lead, max_days_notice: _window, turnover_days: _turnover, gap_nights: _gap, last_minute_days: _days, last_minute_min_nights: _lastMinimum, ...channelRules } = rules ?? {}
   return Object.keys(channelRules).length ? channelRules : null
+}
+
+/** The rules the home's Airbnb listing takes as its own settings: discounts, advance notice, availability window, preparation time. */
+export function stayListingRules(rules: StayCalendarRules | null | undefined) {
+  return { pricing_rules: rules?.pricing_rules ?? [], booking_lead_time: rules?.booking_lead_time, max_days_notice: rules?.max_days_notice, turnover_days: rules?.turnover_days }
 }
 
 /** The rules that decide the nights a channel is sent. */
 export function stayPushedCalendarRules(rules: StayCalendarRules | null | undefined): StayCalendarRules | null {
-  const { direct_discounts: _discounts, ...pushed } = rules ?? {}
+  const { pricing_rules: _pricing, booking_lead_time: _lead, max_days_notice: _window, turnover_days: _turnover, ...pushed } = rules ?? {}
   return Object.keys(pushed).length ? pushed : null
 }
 

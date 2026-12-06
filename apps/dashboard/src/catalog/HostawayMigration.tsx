@@ -68,7 +68,8 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   const heading = (value: string) => <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{value}</Text>
   const secondary = (value: string, key?: string) => <Text key={key} style={{ color: ink.secondary }}>{value}</Text>
   const rules = (value: MigrationRules) => [text('minimum_stay_value_1_nights', value.min_nights), value.gap_nights ? text('gap_nights_up_to_value_1', value.gap_nights) : text('gap_nights_off'),
-    text('discounts_value_1_weekly_value_2_monthly', value.weekly_percent ?? 0, value.monthly_percent ?? 0)].join(' · ')
+    text('discounts_value_1_weekly_value_2_monthly', value.weekly_percent ?? 0, value.monthly_percent ?? 0),
+    ...value.booking_lead_time === null ? [] : [`${text('advance_notice')} ${value.booking_lead_time}h`]].join(' · ')
   const listing = (row: MigrationListing) => {
     const ready = row.stays.filter(stay => stay.state === 'ready').length
     const here = row.stays.filter(stay => stay.state === 'existing').length

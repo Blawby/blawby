@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import type { DashboardLevel } from '../../../../shared/dashboard-route'
+import { paneModes, type DashboardLevel } from '../../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost } from '../host'
@@ -21,19 +21,9 @@ const COLUMN = { leaf: 576, reading: 768, record: 504 } as const
 const DOCUMENT_SCREENS = new Set<DashboardLevel['screen']>(['today', 'layout', 'catalog', 'business_calendar'])
 const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 } as const
 
-/**
- * How much is open below each level. Two levels are on screen at once unless the child takes the frame; a conversation's reservation sits beside the
- * thread and the list where the screen is wide enough for three. Anything deeper belongs to a descendant, so the level steps aside.
- */
-function modesOf(levels: readonly DashboardLevel[], wide: boolean): Mode[] {
-  return levels.map((_, at) => {
-    const below = levels.length - 1 - at
-    if (below === 0) return 'index'
-    if (below === 1) return levels[at + 1]!.frame ? 'yield' : 'pair'
-    return below === 2 && wide && levels[at + 2]!.thirdPane ? 'pair' : 'yield'
-  })
-}
 /** A leaf is a sheet over its index below the pane width and a pane beside it from there; the outermost level is always the screen. */
+/** A pane is one screen at one path: two products are two panes of the same name. */
+const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
 const isLeaf = (levels: readonly DashboardLevel[], at: number) => at > 0 && (levels[at]!.index === false || levels[at]!.index === 'when-open' && at === levels.length - 1)
 
 function Round({ ink, label, testID, to, onPress, children }: { ink: Ink; label: string; testID?: string; to?: string; onPress(): void; children: ReactNode }) {
@@ -79,19 +69,20 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
   const report = (cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
+  const key = keyOf(level)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
-    titled: screen => titled(level.id, screen),
+    titled: screen => titled(key, screen),
     loaded: document => {
-      titled(level.id, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true })
+      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true })
       host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
     closed: () => {
       if (current.current.leaf && current.current.exit) host.dismiss(current.current.exit).catch(report)
     },
-    changed: () => { host.changed?.(); changed(level.id) },
-  }), [host, level.id, titled, changed])
+    changed: () => { host.changed?.(); changed(key) },
+  }), [host, key, titled, changed])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
@@ -168,6 +159,10 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
         {DOCUMENT_SCREENS.has(level.screen) || mounted
           ? <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={initialDocument} />
           : <ActivityIndicator />}
+        {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
+        {level.preview && mounted && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
+          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} />
+        </View> : null}
       </View>
     </View>
   </View>
@@ -175,7 +170,7 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
 
 /** A form over the page that opened it: every pane reads again once it closes. */
 function FormOverlay({ level, host, url, colorScheme, changed }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; changed(id: string): void }) {
-  const form = useMemo<DashboardHost>(() => ({ ...host, closed: () => { host.changed?.(); changed(level.id) } }), [host, level.id, changed])
+  const form = useMemo<DashboardHost>(() => ({ ...host, closed: () => { host.changed?.(); changed(keyOf(level)) } }), [host, level.id, level.path, changed])
   return <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
     <Dashboard screen="form" documentPath={level.documentPath} route={url} colorScheme={colorScheme} host={form} />
   </View>
@@ -205,7 +200,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   // A form is drawn over the page that opened it and is no pane of its own.
   const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
   const forms = every.filter(level => level.screen === 'form')
-  const modes = modesOf(levels, bp.wide)
+  const modes = paneModes(levels, bp.wide)
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it; the query rides along, so a calendar is left for the same calendar.
   function upOf(at: number): string | null {
@@ -215,7 +210,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     return path === null ? null : path + search
   }
   // Dismissing a step of a record being made leaves the making, for where its index's own Back goes.
-  const exitOf = (at: number) => at > 0 && heads[levels[at - 1]!.id]?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
+  const exitOf = (at: number) => at > 0 && heads[keyOf(levels[at - 1]!)]?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
   const lastLeaf = end >= 0 && isLeaf(levels, end)
   // Three panes share the width; a pair halves it.
@@ -223,16 +218,16 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   function pane(at: number, sheet: boolean, first: boolean, last: boolean) {
     const level = levels[at]!
     const below = end - at
-    return <Pane key={level.id + ' ' + level.path} level={level} mode={modes[at]!} leaf={isLeaf(levels, at)} sheet={sheet} first={first} last={last}
+    return <Pane key={keyOf(level)} level={level} mode={modes[at]!} leaf={isLeaf(levels, at)} sheet={sheet} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : '50%'} up={upOf(at)} exit={exitOf(at)}
-      held={at < end && isLeaf(levels, at + 1)} head={heads[level.id]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
+      held={at < end && isLeaf(levels, at + 1)} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={initialDocuments?.[level.documentPath]} titled={titled} changed={changed} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
-    {forms.map(level => <FormOverlay key={level.id + ' ' + level.path} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
+    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
   </>
   if (bp.lg) {
     const shown = levels.map((_, at) => at).filter(at => modes[at] !== 'yield')

@@ -1,2 +1,3 @@
 export { Dashboard } from './Dashboard'
-export { DashboardShell, type ShellProps, type ShellWorkspace } from './shell/Shell'
+export { DashboardShell } from './shell/Shell'
+export type { ShellProps, ShellWorkspace } from './host'

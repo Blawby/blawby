@@ -1,19 +1,11 @@
 import React from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
-import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import type { WorkspaceTabsDescription } from './host'
 import { icons } from './icons'
 import { fontStyle } from './fonts'
 import { CircleAlert } from './Glyphs'
 import { useLink } from './catalog/link'
 import { data } from './shell/breakpoints'
-
-/** The part of the server's workspace description the tabs draw (`utils/workspace-description.ts`). */
-export interface WorkspaceTabsDescription {
-  presentation: DashboardPresentation
-  navigation: { height: number; icon_size: number; gap: number; font_family: 'Poppins' | 'Jost'; font_size: number; font_weight: number; selected_font_weight: number
-    badge_size: number; badge_error_size: number; badge_offset_x: number; badge_offset_y: number; border_width: number; label: string; unread_label: string; unread_unavailable_label: string }
-  sections: Array<{ id: string; label: string; icon: string; to: string; indicator?: 'unread_conversations' }>
-}
 
 /** The workspace's bottom tabs, drawn from the sections and sizes the server's workspace description names. Unread that could not be read is marked as such, never shown stale. */
 export function WorkspaceTabs({ workspace, active, unread, colorScheme, select }: {

@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { build } from 'esbuild'
 import type { Plugin } from 'vite'
 
-/** Expo's web entry is a React application embedded in the Vue dashboard shell. */
+/** The Expo dashboard as the web dashboard: its browser entry, and the entry the Worker renders the first paint with. */
 export function expoDashboard(): Plugin {
   const root = resolve(import.meta.dirname, '../apps/dashboard/src')
   const prefix = '\0blawby-expo-dashboard:'
@@ -21,7 +21,7 @@ export function expoDashboard(): Plugin {
       const server = this.environment.config.consumer === 'server'
       const result = await build({
         entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'esm',
-        ...(entryName === 'mount.web.tsx' ? { loader: { '.png': 'dataurl' } } : {}),
+        loader: { '.png': 'dataurl' },
         plugins: server ? [{ name: 'browser-only-libraries', setup(esbuild) {
           esbuild.onResolve({ filter: /\/pdfjs$|^maplibre-gl$/ }, args => ({ path: args.path, namespace: 'browser-only' }))
           esbuild.onLoad({ filter: /.*/, namespace: 'browser-only' }, args => ({ contents: `const run = () => { throw new Error('${args.path} runs in the browser.') }\nexport const getDocument = run\nexport default { Map: run, NavigationControl: run, Marker: run }`, loader: 'js' }))

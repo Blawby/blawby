@@ -19,6 +19,8 @@ import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { oncePerRequest } from '~/server/utils/request-scope'
+import { applicationLocale } from '~/server/utils/localization'
+import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /**
  * Which API reads this dashboard page answers from the documents its SSR batch
@@ -167,6 +169,7 @@ export default defineHandler(event => {
       })
     },
     account: () => oncePerRequest(event, 'dashboard-account', () => readDashboardAccount(event)),
+    personalWorkspace: () => personalWorkspace(applicationLocale(event)),
     context: (orgSlug: string) => oncePerRequest(event, `dashboard-context:${orgSlug}`, async () => {
       setHeader(event, 'cache-control', 'private, no-store')
       return finalizeRequestMetrics(event, 'dashboard-context-ssr', await loadDashboardContext(event, { orgSlug }))

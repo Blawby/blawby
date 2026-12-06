@@ -48,12 +48,3 @@ export const calendarPresentation = calendarPresentationSchema.parse({
   title: 'All homes', settings_label: 'Calendar settings', row_height: 48, home_column_width: 188,
   day_column_width: 64, day_header_height: 40, filter_control_height: 44, theme: dashboardPresentation,
 })
-
-/** Map the server palettes to the web dashboard's semantic color tokens. */
-export function dashboardThemeStyle(presentation: DashboardPresentation) {
-  return Object.fromEntries((['light', 'dark'] as const).flatMap(mode => {
-    const palette = presentation[mode]
-    return Object.entries({ background: palette.background, card: palette.card, text: palette.text, secondary: palette.secondary, border: palette.border, accent: palette.accent })
-      .map(([key, value]) => [`--dashboard-${key}-${mode}`, value])
-  }))
-}

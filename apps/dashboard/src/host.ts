@@ -2,6 +2,8 @@ import type { DeviceNotificationState } from '../../../shared/device-notificatio
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
+import type { DashboardLevel } from '../../../shared/dashboard-route'
+import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'header_action' | 'palette'> & { owns_header?: boolean }
@@ -97,4 +99,47 @@ export function apiPath(path: string, origin: string) {
     throw new Error('Invalid dashboard API destination')
   }
   return url.pathname + url.search
+}
+
+/** The part of the server's workspace description the tabs draw (`utils/workspace-description.ts`). */
+export interface WorkspaceTabsDescription {
+  presentation: DashboardPresentation
+  navigation: { height: number; icon_size: number; gap: number; font_family: 'Poppins' | 'Jost'; font_size: number; font_weight: number; selected_font_weight: number
+    badge_size: number; badge_error_size: number; badge_offset_x: number; badge_offset_y: number; border_width: number; label: string; unread_label: string; unread_unavailable_label: string }
+  sections: Array<{ id: string; label: string; icon: string; to: string; indicator?: 'unread_conversations' }>
+}
+
+/** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
+export interface ShellWorkspace extends WorkspaceTabsDescription {
+  chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string }
+  sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
+}
+export interface ShellProps {
+  host: DashboardHost
+  /** The dashboard URL on screen, with its query. */
+  url: string
+  /** The URL's chain of panes (`resolveDashboardLevels`). */
+  levels: readonly DashboardLevel[]
+  /** The workspace the reader is in: a business's, or their own. Absent until it is known. */
+  workspace?: ShellWorkspace
+  /** The reader is in their own workspace, not a business's. */
+  personal: boolean
+  /** False while which workspace the reader is in is still being read: the shell is drawn without its tabs until then. */
+  scopeKnown?: boolean
+  /** The reader, for the account link. */
+  account?: { name: string; image: string | null }
+  /** A conversation has something unread; `unavailable` when that could not be read. */
+  unread?: boolean | 'unavailable'
+  /** The person an administrator is signed in as. */
+  impersonating?: string
+  /** A background read of the shell failed while what it had is still on screen. */
+  notice?: { title: string; retry(): void }
+  /** The shell could not be read at all. */
+  failure?: { title: string; message: string; detail?: string; image: string; retry_label: string; retry(): void }
+  /** A refused change of workspace stays on screen: the session did not move. */
+  alert?: { message: string; dismiss(): void }
+  colorScheme?: 'light' | 'dark'
+  /** The documents the server read for the first paint, by their path. */
+  initialDocuments?: Readonly<Record<string, unknown>>
 }

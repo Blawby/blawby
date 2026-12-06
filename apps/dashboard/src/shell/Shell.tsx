@@ -1,48 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
-import type { DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
-import type { DashboardHost } from '../host'
+import type { DashboardHost, ShellProps } from '../host'
 import { CircleAlert, Menu, Search, X } from '../Glyphs'
 import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
-import { WorkspaceTabs, type WorkspaceTabsDescription } from '../WorkspaceTabs'
+import { WorkspaceTabs } from '../WorkspaceTabs'
 import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
-
-/** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
-export interface ShellWorkspace extends WorkspaceTabsDescription {
-  chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
-    retry_label: string; impersonating_label: string; stop_impersonating_label: string }
-  sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
-}
-export interface ShellProps {
-  host: DashboardHost
-  /** The dashboard URL on screen, with its query. */
-  url: string
-  /** The URL's chain of panes (`resolveDashboardLevels`). */
-  levels: readonly DashboardLevel[]
-  /** The workspace the reader is in: a business's, or their own. Absent until it is known. */
-  workspace?: ShellWorkspace
-  /** The reader is in their own workspace, not a business's. */
-  personal: boolean
-  /** The reader, for the account link. */
-  account?: { name: string; image: string | null }
-  /** A conversation has something unread; `unavailable` when that could not be read. */
-  unread?: boolean | 'unavailable'
-  /** The person an administrator is signed in as. */
-  impersonating?: string
-  /** A background read of the shell failed while what it had is still on screen. */
-  notice?: { title: string; retry(): void }
-  /** The shell could not be read at all. */
-  failure?: { title: string; message: string; detail?: string; image: string; retry_label: string; retry(): void }
-  /** A refused change of workspace stays on screen: the session did not move. */
-  alert?: { message: string; dismiss(): void }
-  colorScheme?: 'light' | 'dark'
-  /** The documents the server read for the first paint, by their path. */
-  initialDocuments?: Readonly<Record<string, unknown>>
-}
 
 function Avatar({ name, image, size, ink }: { name: string; image: string | null; size: number; ink: Ink }) {
   return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
@@ -55,7 +21,7 @@ function Avatar({ name, image, size, ink }: { name: string; image: string | null
  * URL's panes, the Menu beside them, search, and what the shell has to say about the session. Everything it draws comes from the server's workspace
  * description and the documents the panes read.
  */
-export function DashboardShell({ host, url, levels, workspace, personal, account, unread, impersonating, notice, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+export function DashboardShell({ host, url, levels, workspace, personal, scopeKnown, account, unread, impersonating, notice, failure, alert, colorScheme, initialDocuments }: ShellProps) {
   const bp = useBreakpoints()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -70,7 +36,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, account
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
   // A flow that creates an organization has no tabs.
-  const tabs = !workspace || levels.some(level => level.tabs === false) ? [] : workspace.sections
+  const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(cause instanceof Error ? cause.message : String(cause))) }

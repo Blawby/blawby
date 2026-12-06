@@ -1,6 +1,7 @@
 import type { FetchOptions } from 'ofetch'
 import type { MaybeRefOrGetter } from 'vue'
 import { $fetch } from 'ofetch'
+import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 
 type DashboardFetchOptions<T> = Omit<FetchOptions<'json'>, 'method'> & {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -127,10 +128,8 @@ export async function dashboardFetch<T>(
 
 export function useDashboardRouteScope(route: MaybeRefOrGetter<ReturnType<typeof useRoute>> = useRoute()) {
   return computed<DashboardRequestScope | null>(() => {
-    const params = toValue(route).params
-    const orgSlug = typeof params.org_slug === 'string' ? params.org_slug : null
-    if (!orgSlug) return null
-    return { orgSlug }
+    const orgSlug = dashboardOrganizationSlug(toValue(route).path)
+    return orgSlug ? { orgSlug } : null
   })
 }
 
@@ -157,8 +156,8 @@ export async function applicationFetch<T>(
       return value
     }
   }
-  const orgSlug = import.meta.server ? useRoute().params.org_slug : undefined
-  if (typeof orgSlug === 'string') {
+  const orgSlug = import.meta.server ? dashboardOrganizationSlug(useRoute().path) : null
+  if (orgSlug) {
     const document = readDashboardDocument(orgSlug, request, options)
     if (document) return await document
   }

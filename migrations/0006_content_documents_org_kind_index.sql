@@ -1,2 +1,0 @@
-DROP INDEX `content_documents_org_kind_status_idx`;--> statement-breakpoint
-CREATE INDEX `content_documents_org_kind_status_idx` ON `content_documents` (`organization_id`,`kind`,`row_role`,`status`,`sort_order`);

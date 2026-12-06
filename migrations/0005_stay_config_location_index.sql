@@ -1,1 +1,0 @@
-CREATE INDEX `product_stay_configs_org_location_idx` ON `product_stay_configs` (`organization_id`,`location_id`);

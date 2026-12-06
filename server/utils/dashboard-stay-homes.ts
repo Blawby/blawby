@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -15,7 +16,7 @@ import { prepareStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 
 // The places to stay this caller may see, with their stay rules and base price.
 export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, calendar = false) {
-  const plan = prepareDashboardStayHomes(calendar)
+  const plan = prepareDashboardStayHomes(calendar, applicationLocale(event))
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
@@ -23,11 +24,11 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   return plan.read(rows, organization, { env, userId })
 }
 
-export function prepareDashboardStayHomes(calendar = false) {
+export function prepareDashboardStayHomes(calendar = false, locale = 'en') {
   const homes = prepareStayHomesDocument(null)
   const draft = prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member })
   const connection = calendar ? prepareChannexStatus({ sql: BATCH_VIEWER.organization }) : null
-  const capabilities = calendar ? prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }) : null
+  const capabilities = calendar ? prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, locale) : null
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   return { queries: [...homes.queries, ...calendar ? [...connection!.queries, capabilities!.query] : [draft.query, plan.query]], async read(rows: D1Result[], organization: DashboardOrganizationRow, context?: { env: CloudflareEnv; userId: string }) {
     const manage = await roleAllows({ ...organization, permissions: { operations: ['update'] } })

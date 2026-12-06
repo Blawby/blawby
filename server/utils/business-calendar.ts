@@ -4,7 +4,7 @@ import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { calendarPresentation, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours, WEEKDAYS } from '~/shared/reservation-hours'
@@ -18,7 +18,7 @@ import { getVerticalCopy } from '~/utils/vertical-copy'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
 import { prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardMemberResources } from './dashboard-context'
-import { prepareCalendarCapabilities } from './dashboard-context-service'
+import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
 import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
 import { listScheduleSessions } from './availability'
@@ -120,7 +120,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   const agenda = !params.product_id && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? first, to: day ?? last, organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds,
   }, null, {}) : null
-  const calendar = prepareCalendarCapabilities({ query: member.organization, params: [] }, { sql: member.user })
+  const calendar = prepareCalendarCapabilities({ query: member.organization, params: [] }, { sql: member.user }, locale)
   const operations = !day && requestedView === 'availability' && !params.product_id ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
     locationId: params.location_id,
@@ -208,7 +208,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),
             empty: text('nothing_scheduled'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places') },
           step: { previous: root({ from: addLocalDays(anchor, -7), date: undefined, month: addLocalDays(anchor, -7).slice(0, 7) }).to, next: root({ from: addLocalDays(anchor, 7), date: undefined, month: addLocalDays(anchor, 7).slice(0, 7) }).to, today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
-          edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: calendarPresentation } } : {}) }
+          edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: localizedCalendarPresentation(locale) } } : {}) }
     : undefined
   const locationFilter: NonNullable<BusinessCalendarScreen['location_filter']> = {
     label: text(organization.vertical === 'service' ? 'office' : 'location'), value: selected,

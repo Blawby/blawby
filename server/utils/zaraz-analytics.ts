@@ -576,7 +576,7 @@ function configureHostRoutedGa4(config: ZarazConfig, tenants: ZarazAnalyticsTena
     common = routedTool(templateKey ?? sharedKey, base)
   }
   for (const [key, tool] of Object.entries(config.tools)) {
-    if (isGa4Tool(tool) && owned(key)) delete config.tools[key]
+    if (isGa4Tool(tool) && owned(key)) Reflect.deleteProperty(config.tools, key)
   }
   if (common) {
     config.historyChange = false
@@ -595,7 +595,7 @@ function configureHostRoutedGa4(config: ZarazConfig, tenants: ZarazAnalyticsTena
     }
   }
   for (const key of obsoleteTriggers) {
-    if (!retainedTriggers.has(key)) delete config.triggers[key]
+    if (!retainedTriggers.has(key)) Reflect.deleteProperty(config.triggers, key)
   }
   return removed
 }

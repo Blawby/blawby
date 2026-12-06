@@ -21,7 +21,7 @@ import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS, stayCheckInWindow  } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -332,11 +332,12 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
         number('stay.calendar_rules.gap_nights', STAY_GAP_NIGHTS.label, stay.calendar_rules?.gap_nights ?? null, 1, STAY_GAP_NIGHTS.max, { optional: true, hint: STAY_GAP_NIGHTS.detail }),
         number('stay.calendar_rules.last_minute_days', STAY_LAST_MINUTE.days_label, stay.calendar_rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days, { optional: true, hint: STAY_LAST_MINUTE.detail }),
         number('stay.calendar_rules.last_minute_min_nights', STAY_LAST_MINUTE.label, stay.calendar_rules?.last_minute_min_nights ?? null, 1, MAX_STAY_NIGHTS, { optional: true }),
-        ...(([['booking_lead_time', STAY_BOOKING_LEAD_TIMES], ['max_days_notice', STAY_AVAILABILITY_WINDOWS], ['turnover_days', STAY_TURNOVER_DAYS]] as const).map(([field, values]): CatalogField => ({
+        // The choices Airbnb's own listing editor offers, and the home's value when it holds another one Airbnb takes.
+        ...(([['booking_lead_time', [0, 24, 48, 72, 168]], ['max_days_notice', [-1, 90, 180, 270, 365, 0]], ['turnover_days', STAY_TURNOVER_DAYS]] as const).map(([field, offered]): CatalogField => ({
           // A choice's body carries the number Airbnb takes; the base keeps the other calendar rules.
           key: `stay.calendar_rules.${field}`, label: STAY_LISTING_SETTING_LABELS[field].label, hint: STAY_LISTING_SETTING_LABELS[field].detail, kind: 'select', optional: true,
           value: stay.calendar_rules?.[field] === undefined ? '' : String(stay.calendar_rules[field]),
-          choices: values.map(value => ({ value: String(value), label: STAY_LISTING_SETTING_LABELS[field].choice(value), body: { [field]: value } })) })))],
+          choices: [...offered, ...(stay.calendar_rules?.[field] === undefined || (offered as readonly number[]).includes(stay.calendar_rules[field]) ? [] : [stay.calendar_rules[field]])].map(value => ({ value: String(value), label: STAY_LISTING_SETTING_LABELS[field].choice(value), body: { [field]: value } })) })))],
       stay.calendar_rules ? { stay: { calendar_rules: stay.calendar_rules } } : {},
         { lead: t('set_the_listing_s_default_minimum_stay'), rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), icon: 'i-lucide-calendar-days', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] })
     case 'rooms':

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:89761e639b597e0be7348f9119b8aad962d98ae27965f191c50db937d2f90962",
-  "documentationFingerprint": "sha256:12fd99b86a4fdf7a4c81cfba634e84473d2c914f9ff97ab9b49a32cf51d93f32",
+  "fingerprint": "sha256:5be94d0ce165ab58298df42d8afb87b02957a29269d56ddbfc24b2050e8d64cb",
+  "documentationFingerprint": "sha256:c39dd93294fe806302a6423c03a39af5128ba4c4fc01bc23867b8aec556d239d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -22158,6 +22158,65 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "bidding": {
+            "description": "Search campaign bidding strategy. Defaults to MAXIMIZE_CLICKS. MAXIMIZE_CONVERSIONS uses no target CPA.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "MAXIMIZE_CLICKS",
+                      "MAXIMIZE_CONVERSIONS"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "cpc_bid_ceiling_micros": {
+                    "description": "Required maximum CPC in account currency micros.",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "location": {
+                    "enum": [
+                      "ANYWHERE_ON_PAGE",
+                      "TOP_OF_PAGE",
+                      "ABSOLUTE_TOP_OF_PAGE"
+                    ],
+                    "type": "string"
+                  },
+                  "location_fraction_micros": {
+                    "description": "Target share in micros, for example 750000 for 75%.",
+                    "maximum": 1000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "enum": [
+                      "TARGET_IMPRESSION_SHARE"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "location",
+                  "location_fraction_micros",
+                  "cpc_bid_ceiling_micros"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "contains_eu_political_advertising": {
             "description": "Campaign-specific advertiser declaration, if supplied. When omitted, Blawby uses an applicable account-wide No or lets Google evaluate the supplied targeting.",
             "type": "boolean"

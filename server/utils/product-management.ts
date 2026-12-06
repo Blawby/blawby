@@ -56,21 +56,8 @@ export function stayWeekendPriceSql(home: string) {
     WHERE v.organization_id = ${home}.organization_id AND v.product_id = ${home}.product_id AND pr.weekend = 1)`
 }
 
-/**
- * A home saved before discounts became Airbnb's pricing rules stores them as `direct_discounts`; they read as the
- * same percent off: last-minute within 14 days, weekly from 7 nights, monthly from 28. Saving the home stores the
- * rules. Rows are rewritten once this reader is live, because the Worker it replaces refuses `pricing_rules`.
- */
-function storedCalendarRules(value: unknown): unknown {
-  if (value === null) return null
-  const { direct_discounts: discounts, ...rules } = JSON.parse(String(value)) as Record<string, unknown> & { direct_discounts?: { last_minute_percent?: number; weekly_percent?: number; monthly_percent?: number } | null }
-  if (discounts === undefined) return rules
-  const stored = [['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, discounts?.last_minute_percent], ['STAYED_AT_LEAST_X_DAYS', 7, discounts?.weekly_percent], ['STAYED_AT_LEAST_X_DAYS', 28, discounts?.monthly_percent]] as const
-  return { ...rules, pricing_rules: stored.flatMap(([rule_type, threshold_one, price_change]) => price_change === undefined ? [] : [{ rule_type, threshold_one, price_change }]) }
-}
-
 export function readStayCalendarRules(value: unknown, weekendPrice: unknown) {
-  const rules = parseStayCalendarRules(storedCalendarRules(value))
+  const rules = parseStayCalendarRules(value === null ? null : JSON.parse(String(value)))
   return weekendPrice === null ? rules : parseStayCalendarRules({ ...rules, weekend_price_minor: weekendPrice })
 }
 

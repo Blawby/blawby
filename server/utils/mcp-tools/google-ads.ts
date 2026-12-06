@@ -36,7 +36,6 @@ import {
 } from '~/server/utils/google-ads'
 
 import { getCampaignBiddingSettings, getCampaignDeliveryDiagnostics, getConversionTrackingHealth, listConversionActions, queryGoogleAdsChangeHistory } from '~/server/utils/google-ads-diagnostics'
-import { GOOGLE_ADS_EXPERIMENT_TOOLS, handleGoogleAdsExperimentTools } from './google-ads-experiments'
 import { calendarDateSchema } from '~/utils/timezone'
 
 const string = { type: 'string' }
@@ -150,7 +149,6 @@ function reportRange(args: Record<string, unknown>, required: boolean): { startD
 
 export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   ...googleAdsDiagnosticsTools,
-  ...GOOGLE_ADS_EXPERIMENT_TOOLS,
   organizationTool({
     name: 'list_google_ads_campaigns',
     description: 'List up to 100 campaigns in the connected Google Ads account, most spend first, with status, daily budget, spend, impressions, clicks and conversions. With start_date and end_date the metrics cover those days in the account time zone and include campaigns removed since; without them they are all-time for campaigns not removed. Reading is free with the connection.',
@@ -741,16 +739,6 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     const campaignId = requiredString(args, 'campaign_id')
     const [campaign, account] = await Promise.all([getGoogleAdsCampaignDetail(accessToken, developerToken, customerId, campaignId), getGoogleAdsCustomer(accessToken, developerToken, customerId)])
     return { ...campaign, currency: account.currencyCode }
-  }
-
-  if (GOOGLE_ADS_EXPERIMENT_TOOLS.some(tool => tool.name === toolName)) {
-    const connection = await resolveGoogleAdsCredentials(ctx)
-    return handleGoogleAdsExperimentTools(ctx, connection, created => recordGoogleAdsMutationEvent(ctx, {
-      customerId: connection.customerId, eventType: 'google_ads.experiment_created',
-      entityType: 'google_ads_experiment', entityId: created.experiment_id,
-      afterState: { name: created.name, status: created.status, start_date: created.start_date, end_date: created.end_date, arms: created.arms },
-      requestId: created.provider_request_id, resourceNames: [created.resource_name, ...created.arms.map(arm => arm.resource_name)],
-    }))
   }
 
   if (googleAdsDiagnosticsTools.some(tool => tool.name === toolName)) {

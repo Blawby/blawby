@@ -30,7 +30,7 @@ async function submit() {
   emailError.value = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ? '' : t('cms.please_enter_a_valid_email_address')
   passwordError.value = validatePassword(password.value)
   if (emailError.value || passwordError.value) return
-  const result = await run(() => authClient.signUp.email({ email: normalizedEmail, password: password.value, name: normalizedEmail.split('@')[0] || 'User', callbackURL: props.callbackUrl }), 'Sign up failed. Please try again.') as { error?: { message?: string } & Record<string, unknown> } | null
+  const result = await run(() => authClient.signUp.email({ email: normalizedEmail, password: password.value, name: normalizedEmail.split('@')[0]!, callbackURL: props.callbackUrl }), 'Sign up failed. Please try again.') as { error?: { message?: string } & Record<string, unknown> } | null
   if (result?.error) error.value = result.error.message || t('cms.sign_up_failed_please_try_again')
   else if (result) emit('success', normalizedEmail)
 }

@@ -360,7 +360,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const photos = activity.read(activityResults).activities.flatMap(item => (
           item.image_url && (item.kind === 'payment' || item.status === 'cancelled' || !activityUpcoming(item, now)) ? [item.image_url] : []
         ))
-        return { title: platformText(locale, 'cms_metadata.workspace.menu'), presentation: dashboardPresentation, fields: [], rows, card_image_size: 48, install_prompt: menuInstallPrompt(locale), palette: searchPalette(locale),
+        return { title: platformText(locale, 'cms_metadata.workspace.menu'), presentation: dashboardPresentation, fields: [], rows, card_image_size: 48, install_prompt: menuInstallPrompt(locale), palette: searchPalette(locale, undefined, [accountScreenReference(ACCOUNT_SETTINGS_DESTINATION.to)!.endpoint]),
           cards: [
             { id: 'past-activity', label: text('past_activity'), summary: text('visits_and_purchases'), to: ACCOUNT_ACTIVITY_PATH,
               icon: 'i-lucide-history', symbol: 'clock.arrow.circlepath', screen: true, image: '/images/empty-states/collections.webp', image_fit: 'contain', photos, native: 'account-activity' },

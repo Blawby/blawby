@@ -17,8 +17,8 @@ import { ACCOUNT_SETTINGS_DESTINATION } from '~/shared/account-screen'
 // help, docs, log out — is on the account profile page or in the menu slideover,
 // so an avatar that opens a menu that only relinks to those was a layer of
 // indirection with nothing of its own to say.
-const session = authClient.useSession()
-const sessionData = computed(() => session.value.data)
+// Better Auth's Nuxt form reads the session during SSR, so the first paint already names the reader.
+const { data: sessionData } = await authClient.useSession(useFetch)
 const renderedUser = computed(() => sessionData.value?.user ?? null)
-const displayName = computed(() => renderedUser.value?.name || renderedUser.value?.email || 'User')
+const displayName = computed(() => renderedUser.value?.name || renderedUser.value?.email || '')
 </script>

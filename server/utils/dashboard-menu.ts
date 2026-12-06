@@ -35,10 +35,11 @@ export function menuInstallPrompt(locale: string) {
 const SEARCH_GROUPS = { product: 'Catalog', collection: 'Catalog', location: 'Locations', qa: 'Q&A', post: 'Posts', page: 'Pages', blog: 'Articles', thread: 'Messages', member: 'Team', media: 'Media', doc: 'Guides', faq: 'Help answers' }
 
 /** The search palette a Menu document opens: the business's records when it names one, and always the Menu's own rows. */
-export function searchPalette(locale: string, organizationSlug?: string): NonNullable<CatalogScreenDocument['palette']> {
+export function searchPalette(locale: string, organizationSlug?: string, documents?: string[]): NonNullable<CatalogScreenDocument['palette']> {
   return {
     title: platformText(locale, 'cms.search'), placeholder: platformText(locale, 'cms.search_733626'),
     ...(organizationSlug ? { results_path: `/api/dashboard/search?org=${encodeURIComponent(organizationSlug)}` } : {}),
+    ...(documents ? { documents } : {}),
     empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value}' }), failure_label: platformText(locale, 'cms.search_could_not_be_completed'), close_label: platformText(locale, 'cms.close'),
     groups: SEARCH_GROUPS, fallback_group: 'Results',
   }

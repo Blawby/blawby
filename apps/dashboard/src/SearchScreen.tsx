@@ -12,6 +12,7 @@ const message = (cause: unknown) => cause instanceof Error ? cause.message : Str
 /** The search palette: the business's records from the server as the reader types, then the Menu's rows that match. */
 export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps) {
   const [doc, setDoc] = useState<CatalogScreenDocument>()
+  const [more, setMore] = useState<CatalogScreenDocument[]>([])
   const [term, setTerm] = useState('')
   const [results, setResults] = useState<Result[]>([])
   const [loading, setLoading] = useState(false)
@@ -25,6 +26,12 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
     return () => { current = false }
   }, [host, documentPath])
   const palette = doc?.palette
+  useEffect(() => {
+    let current = true
+    Promise.all((palette?.documents ?? []).map(path => host.request(path).then(value => catalogScreenDocumentSchema.parse(value)))).then(
+      value => { if (current) setMore(value) }, cause => { if (current) setFailure(message(cause)) })
+    return () => { current = false }
+  }, [host, palette])
   useEffect(() => {
     const query = term.trim()
     const request = ++latest.current
@@ -47,10 +54,11 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
       byLabel.set(label, [...byLabel.get(label) ?? [], { id: result.id, label: result.title, detail: result.snippet === result.title ? undefined : result.snippet, to: result.path }])
     }
     const query = term.trim().toLowerCase()
-    const menu = (doc?.rows ?? []).filter(row => row.to && (!query || `${row.label} ${row.summary ?? ''}`.toLowerCase().includes(query)))
+    const matching = (screen: CatalogScreenDocument) => screen.rows.filter(row => row.to && (!query || `${row.label} ${row.summary ?? ''}`.toLowerCase().includes(query)))
       .map((row): Entry => ({ id: row.id, label: row.label, detail: row.summary, to: row.to! }))
-    return [...byLabel.entries(), ...(menu.length ? [[doc!.title, menu] as const] : [])]
-  }, [palette, results, doc, term])
+    const menus = [doc!, ...more].map(screen => [screen.title, matching(screen)] as const).filter(([, entries]) => entries.length)
+    return [...byLabel.entries(), ...menus]
+  }, [palette, results, doc, more, term])
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const close = () => host.closed?.()
   async function open(entry: Entry) {

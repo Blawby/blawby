@@ -32,6 +32,9 @@ export const STAY_DIRECT_DISCOUNTS = {
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */
 export const STAY_GAP_NIGHTS = { label: 'Gap nights', detail: 'Free nights between two bookings, up to this many, can be booked for less than the minimum stay', max: 60 } as const
 
+/** Arrivals within `last_minute_days` of today take `last_minute_min_nights`, when it is shorter than the night's minimum. */
+export const STAY_LAST_MINUTE = { label: 'Last-minute minimum', days_label: 'Last-minute window (days)', detail: 'Arrivals within this many days of today can book this shorter minimum stay', max_days: 60 } as const
+
 /** Optional listing rules actually supplied by its host or imported channel. */
 export interface StayCalendarRules {
   /** Monday first. Airbnb's -1 explicitly leaves that weekday to the listing default. */
@@ -41,6 +44,9 @@ export interface StayCalendarRules {
   direct_discounts?: Partial<Record<keyof typeof STAY_DIRECT_DISCOUNTS, number>>
   /** The longest run of free nights between two bookings that takes a stay shorter than the minimum. */
   gap_nights?: number
+  /** Arrivals from today through this many days ahead take `last_minute_min_nights`. Set together with it. */
+  last_minute_days?: number
+  last_minute_min_nights?: number
 }
 
 /** Validate the one persisted listing-policy representation at every write/read boundary. */
@@ -49,7 +55,7 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   const invalid = (message: string): never => { throw new TypeError(`calendar_rules ${message}`) }
   if (typeof value !== 'object' || Array.isArray(value)) invalid('must be an object or null')
   const rules = value as Record<string, unknown>
-  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', 'direct_discounts', 'gap_nights'].includes(key))
+  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', 'direct_discounts', 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key))
   if (extra) invalid(`contains an unknown field: ${extra}`)
   const minimum = (night: unknown): night is number => typeof night === 'number' && Number.isInteger(night) && night >= 1 && night <= MAX_STAY_NIGHTS
   const result: StayCalendarRules = {}
@@ -78,12 +84,20 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     if (typeof rules.gap_nights !== 'number' || !Number.isInteger(rules.gap_nights) || rules.gap_nights < 1 || rules.gap_nights > STAY_GAP_NIGHTS.max) invalid(`gap_nights must be a whole number from 1 to ${STAY_GAP_NIGHTS.max}`)
     result.gap_nights = rules.gap_nights as number
   }
+  const days = rules.last_minute_days ?? null, lastMinimum = rules.last_minute_min_nights ?? null
+  if ((days === null) !== (lastMinimum === null)) invalid('last_minute_days and last_minute_min_nights are set together')
+  if (days !== null) {
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < 0 || days > STAY_LAST_MINUTE.max_days) invalid(`last_minute_days must be a whole number from 0 to ${STAY_LAST_MINUTE.max_days}`)
+    if (!minimum(lastMinimum)) invalid(`last_minute_min_nights must be a whole number from 1 to ${MAX_STAY_NIGHTS}`)
+    result.last_minute_days = days as number
+    result.last_minute_min_nights = lastMinimum as number
+  }
   return Object.keys(result).length ? result : null
 }
 
-/** The rules a channel's own listing carries: discounts for direct bookings and gap nights are the host's, set here. */
+/** The rules a channel's own listing carries: direct discounts, gap nights and the last-minute minimum are the host's, set here. */
 export function stayChannelCalendarRules(rules: StayCalendarRules | null | undefined): StayCalendarRules | null {
-  const { direct_discounts: _discounts, gap_nights: _gap, ...channelRules } = rules ?? {}
+  const { direct_discounts: _discounts, gap_nights: _gap, last_minute_days: _days, last_minute_min_nights: _lastMinimum, ...channelRules } = rules ?? {}
   return Object.keys(channelRules).length ? channelRules : null
 }
 

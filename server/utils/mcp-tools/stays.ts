@@ -12,7 +12,7 @@ import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { createStayPhotoRoom, deleteSessionPayment, deleteStayPayment, moveStayPhotos, recordSessionPayment, readHomeCalendar, recordStayPayment, removeStayPhotoRoom, setStayNights, stayAccessFor, updateStayHomeAccessibility, updateStayPhotoRoom, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayHome, type StayDetail } from '~/server/domain/stays'
-import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS, STAY_GAP_NIGHTS, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
 const nullableText = { type: ['string', 'null'] }
@@ -25,6 +25,8 @@ export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], descriptio
   direct_discounts: { type: 'object', additionalProperties: false, description: 'Direct website bookings only. Only the largest eligible percentage applies.',
     properties: Object.fromEntries(Object.entries(STAY_DIRECT_DISCOUNTS).map(([key, { detail }]) => [key, { type: 'integer', minimum: 1, maximum: 99, description: detail }])) },
   gap_nights: { type: ['integer', 'null'], minimum: 1, maximum: STAY_GAP_NIGHTS.max, description: `${STAY_GAP_NIGHTS.detail}. A minimum set on a night itself stays. Sent to connected channels. Null turns it off.` },
+  last_minute_days: { type: ['integer', 'null'], minimum: 0, maximum: STAY_LAST_MINUTE.max_days, description: `${STAY_LAST_MINUTE.detail}: 0 is today only, 1 today and tomorrow. Set with last_minute_min_nights; null both to turn it off.` },
+  last_minute_min_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS, description: 'The minimum stay for arrivals within last_minute_days. A minimum set on a night itself stays. Sent to connected channels.' },
 }, additionalProperties: false }
 const productId = { type: 'string', minLength: 1, description: 'The place to stay: a product of kind stay, from list_products.' }
 const stayId = { type: 'string', minLength: 1, description: 'Stay ID: booking_id from list_product_bookings.' }

@@ -12,7 +12,8 @@ const panel = `
   const root = document.querySelector('#panel').attachShadow({ mode: 'open' })
   const shared = location.pathname === '/shared'
   const names = shared ? ['Blawby GA4'] : ['A', 'B', 'C', 'D'].map(n => 'Tenant GA4 (' + n + ')')
-  root.innerHTML = '<h1>Zaraz Debugger</h1><select></select><main></main>'
+  const heading = window.opener ? '' : '<h1>Zaraz Debugger</h1>'
+  root.innerHTML = heading + '<select></select><main></main>'
   for (const name of names) root.querySelector('select').add(new Option(name))
   addEventListener('message', ({ origin, data }) => {
     if (origin !== location.origin || !data?.event) return
@@ -107,7 +108,7 @@ for (const [mode, placement] of [['preview', 'iframe'], ['published', 'iframe'],
       },
     }
     const result = await audit(client, host, expected, 'fixture-only', mode, 'blwqa_12345_1_qa')
-    expect(result).toMatchObject({ mode, page_views: 1, engagements: 1, collector_requests_checked: 3 })
+    expect(result).toMatchObject({ mode, evidence: 'debugger', page_views: 1, engagements: 1, collector_requests_checked: 3 })
     expect(contexts).toHaveLength(1)
     expect(external).toEqual([])
   })
@@ -183,3 +184,75 @@ test('records redacted provider receipts when the debugger uses a closed shadow 
     expect(lines.join('\n')).not.toContain(privateValue)
   }
 })
+
+function nestedReceipt(url, eventName) {
+  if (eventName === 'page_view') return '<a data-url="' + url.replaceAll('&', '&amp;') + '">Request</a>'
+  if (eventName === 'user_engagement') return encodeURIComponent(url)
+  return JSON.stringify({ network: url }).replaceAll('/', '\\/').replaceAll('&', '\\u0026')
+}
+
+for (const scenario of ['valid', 'foreign', 'client echo', 'duplicate call']) {
+  test(`cross-checks closed debugger labels against nested provider records: ${scenario}`, async ({ browser }) => {
+    test.setTimeout(60_000)
+    const marker = 'blwqa_12345_1_qa'
+    const events = []
+    const client = {
+      async newContext() {
+        const context = await browser.newContext()
+        await context.route('**/*', async route => {
+          const request = route.request()
+          const url = new URL(request.url())
+          if (url.origin !== origin) throw new Error('fixture reached an unexpected origin')
+          if (url.pathname === '/cdn-cgi/zaraz/t' && request.method() === 'POST') {
+            const { en, dl, echo } = request.postDataJSON()
+            events.push(en)
+            const packet = new URL('https://www.google-analytics.com/g/collect')
+            const tid = scenario === 'foreign' && en === 'page_view' ? 'G-FOREIGN' : stream
+            packet.search = new URLSearchParams({ en, dl, tid }).toString()
+            const encoded = nestedReceipt(scenario === 'client echo' ? echo : packet.href, en)
+            const count = scenario === 'duplicate call' && en === 'page_view' ? 2 : 1
+            await route.fulfill({ json: { calls: count, timeline: [encoded, { copy: encoded }] } })
+            return
+          }
+          const isScript = url.pathname === '/site.js'
+          const body = isScript
+            ? `const panel=document.createElement('div')
+              document.body.append(panel)
+              const root=panel.attachShadow({mode:'closed'})
+              root.innerHTML='<select><option>Blawby GA4</option></select>'
+              window.zaraz = {
+                preview() { location.reload() },
+                async track(name, props) {
+                  const en=name === 'blawby_native_pageview' ? 'page_view' : name
+                  const data={ name, en, dl:props.page_location }
+                  if (${scenario === 'client echo'}) {
+                    const echo=new URL('https://www.google-analytics.com/g/collect')
+                    echo.search=new URLSearchParams({ ...data, tid:'${stream}' }).toString()
+                    data.echo=echo.href
+                  }
+                  const r=await fetch('/cdn-cgi/zaraz/t',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+                  const {calls}=await r.json()
+                  for(let i=0;i<calls;i++){
+                    const button=document.createElement('button')
+                    button.setAttribute('aria-label','Server-side network request: Blawby GA4')
+                    root.append(button)
+                  }
+                }
+              }`
+            : '<body><script src="/site.js"></script></body>'
+          await route.fulfill({ body, contentType: isScript ? 'application/javascript' : 'text/html',
+            headers: { 'Content-Security-Policy': csp + "; connect-src 'self'" } })
+        })
+        return context
+      },
+    }
+    const run = audit(client, host, expected, 'fixture-only', 'preview', marker)
+    if (scenario === 'valid') {
+      await expect(run).resolves.toMatchObject({ mode: 'preview', evidence: 'provider_responses_and_accessibility',
+        page_views: 1, engagements: 1, collector_requests_checked: 3 })
+    } else {
+      await expect(run).rejects.toThrow()
+    }
+    expect(events).toEqual([marker, 'page_view', 'user_engagement'])
+  })
+}

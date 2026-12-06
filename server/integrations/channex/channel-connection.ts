@@ -1202,8 +1202,10 @@ export class ChannexConnection {
     // A field the host changed since Airbnb's value was last written here keeps the host's value: only a
     // field still holding what the last run wrote, or one never written, takes Airbnb's.
     const current: Record<string, unknown> = { ...home, calendar_rules: stayChannelCalendarRules(home.calendar_rules), ...(await getProduct(this.db, this.organizationId, mapping.product_id)).details }
-    // Discounts the host set stay theirs; a home with none takes Airbnb's.
-    const discounts = home.calendar_rules?.direct_discounts ?? content.calendar_rules?.direct_discounts
+    // Discounts the host set stay theirs; a home with none takes Airbnb's. Read now, after the photos, so a
+    // discount the host saved while they were fetched is the one kept.
+    const hostDiscounts = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules?.direct_discounts
+    const discounts = hostDiscounts ?? content.calendar_rules?.direct_discounts
     const withDiscounts = (rules: StayCalendarRules | null) => discounts ? { ...rules, direct_discounts: discounts } : rules
     const unedited = async <T extends Record<string, unknown>>(values: T): Promise<Partial<T>> => {
       const kept: Partial<T> = {}
@@ -1219,7 +1221,7 @@ export class ChannexConnection {
       return kept
     }
     const homeWrite = await unedited(body)
-    if (!('calendar_rules' in homeWrite) && discounts && !home.calendar_rules?.direct_discounts) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
+    if (!('calendar_rules' in homeWrite) && discounts && !hostDiscounts) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
     if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, stayImport)

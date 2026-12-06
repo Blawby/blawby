@@ -85,7 +85,7 @@ export function renderMarkdownToHtml(markdown: string, blockIndex?: number, link
   // is not the instance the heading renderer above was bound to, so it has no parser to call.
   const tokens = marked.lexer(markdown, options);
   if (linkPath) marked.walkTokens(tokens, token => { if (token.type === "link") token.href = linkPath(token.href); });
-  const rendered = marked.parser(tokens, options) as string;
+  const rendered = marked.parser(tokens, { ...marked.defaults, ...options }) as string;
   return blockIndex === undefined ? rendered : rendered.replace(/(<h[23] id="[^"]+)(")/g, `$1-${blockIndex}$2`);
 }
 

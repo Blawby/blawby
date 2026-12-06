@@ -19,36 +19,25 @@ function check(ok, message) {
   if (!ok) throw new CheckFailure(message)
 }
 
-async function routingVersion() {
+async function readDebugKey() {
   const configFile = await readFile(new URL('../wrangler.toml', import.meta.url), 'utf8')
   const zone = configFile.match(/^CF_PLATFORM_ZONE_ID\s*=\s*"([0-9a-f]{32})"/m)?.[1]
   const token = process.env.BLAWBY_ZARAZ_RUNTIME_API_TOKEN
   delete process.env.BLAWBY_ZARAZ_RUNTIME_API_TOKEN
   check(zone && token, 'Zaraz production configuration unavailable')
-  const get = async endpoint => {
-    const response = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/settings/zaraz/${endpoint}`, {
-      headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(wait),
-    })
-    check(response.ok, `Zaraz ${endpoint} read returned HTTP ${response.status}`)
-    const payload = await response.json()
-    // /export returns the published Configuration directly. /config returns
-    // the current workspace Configuration in Cloudflare's regular API envelope.
-    check(payload.success !== false, `Zaraz ${endpoint} read failed`)
-    const config = payload.result ?? payload
-    check(config.tools && typeof config.debugKey === 'string' && config.debugKey.length > 0, 'invalid Zaraz configuration')
-    return config
+  const response = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/settings/zaraz/config`, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    redirect: 'error', signal: AbortSignal.timeout(wait),
+  })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok || !payload?.success) {
+    const codes = Array.isArray(payload?.errors)
+      ? payload.errors.map(entry => entry?.code).filter(Number.isSafeInteger).join(',') : ''
+    throw new CheckFailure(`Zaraz config read returned HTTP ${response.status}${codes ? ` (codes ${codes})` : ''}`)
   }
-  const enabledGa = config => Object.entries(config.tools)
-    .filter(([, tool]) => tool.component === 'google-analytics_v4' && tool.enabled)
-  const shared = tools => tools.length === 1 && tools[0][0] === 'blawby-ga4' && tools[0][1].name === 'Blawby GA4'
-  const published = await get('export')
-  const senders = enabledGa(published)
-  if (shared(senders)) return { key: published.debugKey, mode: 'published' }
-  check(senders.length === Object.keys(sites).length && senders.every(([, tool]) => /^Tenant GA4 \(/.test(tool.name)),
-    'published configuration has an unexpected GA4 topology')
-  const draft = await get('config')
-  check(shared(enabledGa(draft)), 'the unpublished configuration does not contain one shared GA4 sender')
-  return { key: draft.debugKey, mode: 'preview' }
+  const key = payload.result?.debugKey
+  check(typeof key === 'string' && key.length > 0, `Zaraz config has no debug key (HTTP ${response.status})`)
+  return key
 }
 
 // The debugger includes URLs and visitor/session identifiers. Keep the original
@@ -173,42 +162,58 @@ function inspect(requests, host, fingerprint, qaLocation) {
   return { pageViews, engagements, collectors }
 }
 
-async function audit(browser, host, fingerprint, key, mode = 'preview') {
+async function openVersion(context, host, key, method) {
   const origin = `https://${host}`
   const qaLocation = new URL(origin)
   qaLocation.searchParams.set('blawby_zaraz_qa', randomUUID())
-  const context = await browser.newContext()
-  let stage = 'opening the public site'
-  try {
-    const page = await context.newPage()
-    page.setDefaultTimeout(wait)
-    // This is an isolated, consenting QA visitor. Do not alter browser automation
-    // signals, click ads or generate native business/conversion records.
-    const response = await page.goto(qaLocation.href, { waitUntil: 'domcontentloaded' })
-    check(response && response.headers()['cf-mitigated'] !== 'challenge', 'site returned a Cloudflare challenge')
-    check(response.ok(), `site returned HTTP ${response.status()}`)
-    check(new URL(page.url()).origin === origin, 'site redirected off the verified origin')
-    stage = 'loading the Cloudflare preview helper'
-    const method = mode === 'preview' ? 'preview' : 'debug'
-    await page.waitForFunction(method => typeof window.zaraz?.[method] === 'function', method)
-    stage = 'accepting analytics in the QA session'
-    await page.waitForFunction(() => typeof window.zaraz?.consent?.set === 'function')
-    await timeout(page.evaluate(() => window.zaraz.consent.set({ kc_analytics: true })))
-    stage = `activating the ${mode} debugger`
-    const readiness = mode === 'preview' ? page.waitForEvent('domcontentloaded', { timeout: wait }) : Promise.resolve()
-    await Promise.all([readiness, page.evaluate(({ origin, key, method }) => {
-      if (location.origin !== origin) throw new Error('origin changed')
-      window.zaraz[method](key)
-    }, { origin, key, method }).catch(error => {
-      if (!/execution context was destroyed/i.test(error.message)) throw error
-    })])
-    const frame = await locateDebugger(page)
-    check(new URL(page.url()).origin === origin, 'preview left the verified origin')
-    check(await frame.getByRole('option', { name: 'Blawby GA4', exact: true }).count() === 1,
-      'preview does not contain the shared sender')
-    check(await frame.getByRole('option', { name: /^Tenant GA4 \(/ }).count() === 0,
-      'preview contains legacy senders')
+  const page = await context.newPage()
+  page.setDefaultTimeout(wait)
+  const response = await page.goto(qaLocation.href, { waitUntil: 'domcontentloaded' })
+  check(response && response.headers()['cf-mitigated'] !== 'challenge', 'site returned a Cloudflare challenge')
+  check(response.ok(), `site returned HTTP ${response.status()}`)
+  check(new URL(page.url()).origin === origin, 'site redirected off the verified origin')
+  await page.waitForFunction(method => typeof window.zaraz?.[method] === 'function', method)
+  await page.waitForFunction(() => typeof window.zaraz?.consent?.set === 'function')
+  await timeout(page.evaluate(() => window.zaraz.consent.set({ kc_analytics: true })))
+  const readiness = method === 'preview' ? page.waitForEvent('domcontentloaded', { timeout: wait }) : Promise.resolve()
+  await Promise.all([readiness, page.evaluate(({ origin, key, method }) => {
+    if (location.origin !== origin) throw new Error('origin changed')
+    window.zaraz[method](key)
+  }, { origin, key, method }).catch(error => {
+    if (!/execution context was destroyed/i.test(error.message)) throw error
+  })])
+  const frame = await locateDebugger(page)
+  check(new URL(page.url()).origin === origin, 'debugger left the verified origin')
+  const shared = frame.getByRole('option', { name: 'Blawby GA4', exact: true })
+  const legacy = frame.getByRole('option', { name: /^Tenant GA4 \(/ })
+  const deadline = Date.now() + wait
+  do {
+    const [one, previous] = await Promise.all([shared.count(), legacy.count()])
+    if ((one === 1 && previous === 0) || (one === 0 && previous === Object.keys(sites).length)) {
+      return { page, frame, qaLocation, shared: one === 1 }
+    }
+    await delay(150)
+  } while (Date.now() < deadline)
+  throw new CheckFailure('debugger showed an unexpected GA4 sender configuration')
+}
 
+async function audit(browser, host, fingerprint, key) {
+  let context = await browser.newContext()
+  let stage = 'reading the published debugger'
+  try {
+    // Each origin reports its currently published sender names. If still on the
+    // old configuration, isolate the subsequent preview from any published logs.
+    let version = await openVersion(context, host, key, 'debug')
+    let mode = 'published'
+    if (!version.shared) {
+      await context.close()
+      context = await browser.newContext()
+      mode = 'preview'
+      stage = 'opening the unpublished debugger'
+      version = await openVersion(context, host, key, 'preview')
+      check(version.shared, 'the preview still contains legacy GA4 senders')
+    }
+    const { page, frame, qaLocation } = version
     // Production intentionally suppresses ordinary automated visits. Exercise the
     // configured Zaraz triggers explicitly, with a unique QA location, in preview.
     check(new URL(page.url()).searchParams.get('blawby_zaraz_qa') === qaLocation.searchParams.get('blawby_zaraz_qa'),
@@ -243,7 +248,7 @@ async function audit(browser, host, fingerprint, key, mode = 'preview') {
         previousCount = requests.length
       }
       if (pageViews === 1 && engagements === 1 && Date.now() - stableSince >= 2500) {
-        return { page_views: pageViews, engagements, collector_requests_checked: collectors, explicit_preview_events: 2 - baseline.pageViews - baseline.engagements }
+        return { mode, page_views: pageViews, engagements, collector_requests_checked: collectors, explicit_preview_events: 2 - baseline.pageViews - baseline.engagements }
       }
       await delay(400)
     } while (Date.now() < deadline)
@@ -256,17 +261,17 @@ async function audit(browser, host, fingerprint, key, mode = 'preview') {
 }
 
 async function main() {
-  const { key, mode } = await routingVersion()
+  const key = await readDebugKey()
   const browserEnv = Object.fromEntries(['HOME', 'PATH', 'LANG', 'TMPDIR', 'LD_LIBRARY_PATH']
     .filter(name => process.env[name]).map(name => [name, process.env[name]]))
   const browser = await chromium.launch({ env: browserEnv })
   try {
     for (const [host, fingerprint] of Object.entries(sites)) {
       try {
-        const counts = await audit(browser, host, fingerprint, key, mode)
-        console.log(JSON.stringify({ host, mode, result: 'passed', ...counts }))
+        const counts = await audit(browser, host, fingerprint, key)
+        console.log(JSON.stringify({ host, result: 'passed', ...counts }))
       } catch (error) {
-        console.error(JSON.stringify({ host, mode, result: 'failed', reason: error instanceof CheckFailure ? error.message : 'browser operation failed' }))
+        console.error(JSON.stringify({ host, result: 'failed', reason: error instanceof CheckFailure ? error.message : 'browser operation failed' }))
         process.exitCode = 1
       }
     }

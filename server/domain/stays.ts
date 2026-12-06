@@ -1818,7 +1818,7 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     // Before the new nights are queued: a sync Channex did not take leaves them unsent, so the wake's retry asks again.
     if (added.length) {
       try {
-        await syncAirbnbListing(db, env, organizationId, home.product_id, home.calendar_rules)
+        await syncAirbnbListing(db, env, organizationId, home.product_id)
       } catch (cause) {
         syncFailures.push(cause)
         continue
@@ -1945,7 +1945,7 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
     const airbnb = changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
       ? await activeAirbnbMappings(db, access.organizationId, product.id) : []
     if (airbnb.length && changes.settings && (changes.settings.discounts || changes.settings.listing)) {
-      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, changes.settings!.discounts)))).find(result => result?.state === 'needs_review') ?? null
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, { discountsRemoved: changes.settings!.discounts, resend: false })))).find(result => result?.state === 'needs_review') ?? null
       if (pushed?.state === 'needs_review' || (!changes.nights && !changes.settings.booking && !changes.settings.cancellation)) return pushed
     }
     if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation)) {

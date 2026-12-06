@@ -233,8 +233,8 @@ class FakeChannex {
     const listingSetting = /^\/channels\/chan-1\/mappings\/[^/]+\/(pricing_settings|availability_settings)$/.exec(path)
     if (listingSetting) {
       const kind = listingSetting[1]!
-      if (method === 'PUT') this.listingSettings.set(kind, (JSON.parse(String(init.body)) as Record<string, Record<string, unknown>>)[kind]!)
-      return json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(kind) ?? (kind === 'pricing_settings'
+      if (method === 'PUT') this.listingSettings.set(path, (JSON.parse(String(init.body)) as Record<string, Record<string, unknown>>)[kind]!)
+      return json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? (kind === 'pricing_settings'
         ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: 0, standard_fees: [], default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
         : this.availabilityRules) } })
     }

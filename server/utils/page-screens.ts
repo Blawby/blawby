@@ -213,7 +213,7 @@ const readSection: Reader = async (event, slug) => {
   }
   const preview = creating ? null : previewOf(editor, page)
   return { title: definition.label, presentation: dashboardPresentation, back_to: base, fields,
-    ...preview ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true) } : {},
+    ...creating ? {} : { preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true) },
     groups: [...lists.map(([name, field]) => ({ id: name, label: field.label })), { id: 'view', label: '' }, { id: 'order', label: '' }],
     rows: [...recordRows, ...move(-1), ...move(1),
       ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: `${recordBase}?editMode=preview&previewViewport=desktop` }] : [],

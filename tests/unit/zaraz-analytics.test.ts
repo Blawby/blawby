@@ -204,7 +204,11 @@ test('the shared zone has one GA4 listener and a hostname-specific destination f
   assert.equal(reconcileZarazAnalyticsConfig(config, linkedSites).removedAnalyticsTools, 2)
   assert.deepEqual(Object.keys(config.tools).filter(key => config.tools[key]!.component === 'google-analytics_v4'), ['blawby-ga4'])
   const shared = config.tools['blawby-ga4']!
-  assert.match(String(shared.settings.tid), /"alpha\.example":"G-ALPHA","beta\.example":"G-BETA","www\.alpha\.example":"G-ALPHA"/)
+  const ref = '{{ variable.blawbyGa4Destination }}'
+  assert.equal(shared.settings.tid, ref)
+  const routingVariable = () => config.variables?.blawbyGa4Destination as { name: string; type: string; value: string }
+  assert.equal(routingVariable().type, 'string')
+  assert.match(routingVariable().value, /"alpha\.example":"G-ALPHA","beta\.example":"G-BETA","www\.alpha\.example":"G-ALPHA"/)
   assert.deepEqual({ ...shared.settings, tid: alpha.settings.tid }, alpha.settings)
   assert.equal(shared.defaultPurpose, alpha.defaultPurpose)
   assert.deepEqual(shared.defaultFields, alpha.defaultFields)
@@ -214,16 +218,59 @@ test('the shared zone has one GA4 listener and a hostname-specific destination f
   assert.deepEqual(shared.actions.AllPageviews!.firingTriggers, ['blawby-ga4'])
   assert.deepEqual(shared.actions.AllTracks!.firingTriggers, ['blawby-ga4-tracks'])
   assert.deepEqual(shared.blockingTriggers, ['blawby-ga4-other-hosts'])
-  const [rule] = config.triggers['blawby-ga4-other-hosts']!.loadRules as Array<{ op: string; value: string }>
+  const [rule] = config.triggers['blawby-ga4-other-hosts']!.loadRules as Array<{ match: string; op: string; value: string }>
+  assert.equal(rule!.match, ref)
   assert.equal(rule!.op, 'NOT_MATCH_REGEX')
   const allowed = new RegExp(rule!.value)
-  assert.equal(allowed.test('www.alpha.example'), true)
-  assert.equal(allowed.test('unknown.alpha.example'), false)
+  assert.equal(allowed.test('G-ALPHA'), true)
+  assert.equal(allowed.test(''), false)
   assert.equal(reconcileZarazAnalyticsConfig(config, { ...linkedSites, tenants: [...linkedSites.tenants].reverse() }).updated, false)
   reconcileZarazAnalyticsConfig(config, { ...linkedSites, tenants: [linkedSites.tenants[1]!] })
-  assert.match(String(config.tools['blawby-ga4']!.settings.tid), /\{"beta\.example":"G-BETA"\}/)
+  assert.match(routingVariable().value, /\{"beta\.example":"G-BETA"\}/)
   assert.equal(reconcileZarazAnalyticsConfig(config, { ...linkedSites, tenants: [] }).removedAnalyticsTools, 1)
   assert.equal(config.tools['blawby-ga4'], undefined)
+  assert.equal(reconcileZarazAnalyticsConfig(config, linkedSites).updated, true)
+  assert.match(routingVariable().value, /"alpha\.example":"G-ALPHA"/)
+})
+
+test('all shared GA4 triggers use bounded variable comparisons even with many long hostname aliases', () => {
+  const config = existingSenders()
+  const tenants = linkedSites.tenants.map(tenant => ({ ...tenant, hostnames: [
+    ...tenant.hostnames, ...Array.from({ length: 10 }, (_, n) => `subdomain-${n}.lengthy-alias.${tenant.organizationId}.example`),
+  ] }))
+  reconcileZarazAnalyticsConfig(config, { ...linkedSites, tenants })
+  const ref = config.tools['blawby-ga4']!.settings.tid
+  for (const key of ['blawby-ga4', 'blawby-ga4-tracks', 'blawby-ga4-other-hosts']) {
+    const rules = config.triggers[key]!.loadRules as Array<{ match: string; op: string; value: string }>
+    assert.ok(rules.every(rule => rule.match.length <= 128 && rule.value.length <= 128))
+    const destinationRule = rules.find(rule => rule.match === ref)
+    assert.equal(destinationRule?.value, '^G-[A-Z0-9]+$')
+    assert.equal(destinationRule?.op, key.endsWith('other-hosts') ? 'NOT_MATCH_REGEX' : 'MATCH_REGEX')
+  }
+  const variable = config.variables!.blawbyGa4Destination as { value: string }
+  for (const tenant of tenants) for (const host of tenant.hostnames) assert.ok(variable.value.includes(JSON.stringify(host)))
+})
+
+test('adopts the configured String Variable ID and leaves unrelated variables intact', () => {
+  const config = existingSenders()
+  const reference = existingSenders()
+  reconcileZarazAnalyticsConfig(reference, linkedSites)
+  const definition = reference.variables!.blawbyGa4Destination
+  config.variables = { abc123: definition, unrelated: { name: 'My variable', type: 'string', value: 'keep' } }
+  const unrelated = structuredClone(config.variables.unrelated)
+  const conflicts = structuredClone(config)
+  conflicts.variables!.abc123 = { name: 'GA4 destination for hostname', type: 'string', value: 'manual' }
+  assert.throws(() => reconcileZarazAnalyticsConfig(conflicts, linkedSites), /conflicting Zaraz/)
+  const duplicate = structuredClone(config)
+  duplicate.variables!.other = definition
+  assert.throws(() => reconcileZarazAnalyticsConfig(duplicate, linkedSites), /Multiple Zaraz/)
+  reconcileZarazAnalyticsConfig(config, linkedSites)
+  assert.equal(config.tools['blawby-ga4']!.settings.tid, '{{ variable.abc123 }}')
+  assert.deepEqual(config.variables.unrelated, unrelated)
+  const edited = structuredClone(config)
+  edited.variables!.abc123 = { name: 'GA4 destination for hostname', type: 'string', value: 'hand-edited' }
+  assert.throws(() => reconcileZarazAnalyticsConfig(edited, linkedSites), /conflicting Zaraz/)
+  assert.equal(reconcileZarazAnalyticsConfig(config, linkedSites).updated, false)
 })
 
 test('the shared zone refuses conflicting ownership, vendor settings, field overrides and unmanaged GA4 senders', () => {

@@ -354,7 +354,19 @@ export async function getGoogleAdsCampaignDetail(
   }
 }
 
+export const GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS = ['ANYWHERE_ON_PAGE', 'TOP_OF_PAGE', 'ABSOLUTE_TOP_OF_PAGE'] as const
+
+export type SearchCampaignBidding =
+  | { type: 'MAXIMIZE_CLICKS' | 'MAXIMIZE_CONVERSIONS' }
+  | {
+      type: 'TARGET_IMPRESSION_SHARE'
+      location: typeof GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS[number]
+      location_fraction_micros: number
+      cpc_bid_ceiling_micros: number
+    }
+
 export interface CreateSearchCampaignInput {
+  bidding?: SearchCampaignBidding
   name: string
   dailyBudgetAmountMicros: number
   targetUrl: string
@@ -362,8 +374,8 @@ export interface CreateSearchCampaignInput {
   headlines: string[]
   descriptions: string[]
   status?: 'ENABLED' | 'PAUSED'
-  /** The advertiser's EU political advertising self-declaration, which Google requires on every new campaign. */
-  containsEuPoliticalAdvertising: boolean
+  locationIds?: string[]
+  containsEuPoliticalAdvertising?: boolean
 }
 
 export interface CreateCampaignResult {
@@ -434,10 +446,46 @@ export function validateResponsiveSearchAdCopy(input: {
   }
 }
 
+function validateSearchCampaignBidding(bidding: SearchCampaignBidding | undefined): void {
+  if (bidding === undefined) return
+  if (!bidding || typeof bidding !== 'object' || Array.isArray(bidding)) {
+    throw new HTTPError({ statusCode: 400, message: 'bidding must be an object containing a supported strategy type' })
+  }
+  if (bidding.type === 'MAXIMIZE_CLICKS' || bidding.type === 'MAXIMIZE_CONVERSIONS') {
+    if (Object.keys(bidding).length !== 1) throw new HTTPError({ statusCode: 400, message: `${bidding.type} only accepts type` })
+    return
+  }
+  if (bidding.type !== 'TARGET_IMPRESSION_SHARE') throw new HTTPError({ statusCode: 400, message: 'Unsupported Search campaign bidding strategy' })
+  if (Object.keys(bidding).some(key => !['type', 'location', 'location_fraction_micros', 'cpc_bid_ceiling_micros'].includes(key))) {
+    throw new HTTPError({ statusCode: 400, message: 'Unexpected TARGET_IMPRESSION_SHARE bidding field' })
+  }
+  if (!GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS.includes(bidding.location)) throw new HTTPError({ statusCode: 400, message: 'Invalid target impression share location' })
+  if (!Number.isSafeInteger(bidding.location_fraction_micros) || bidding.location_fraction_micros < 1 || bidding.location_fraction_micros > 1000000) {
+    throw new HTTPError({ statusCode: 400, message: 'location_fraction_micros must be an integer from 1 to 1000000' })
+  }
+  if (!Number.isSafeInteger(bidding.cpc_bid_ceiling_micros) || bidding.cpc_bid_ceiling_micros < 1) {
+    throw new HTTPError({ statusCode: 400, message: 'cpc_bid_ceiling_micros must be a positive safe integer in account currency micros' })
+  }
+}
+
+function searchCampaignBiddingFields(bidding?: SearchCampaignBidding) {
+  if (bidding?.type === 'MAXIMIZE_CONVERSIONS') return { maximizeConversions: {} }
+  if (bidding?.type === 'TARGET_IMPRESSION_SHARE') {
+    return { targetImpressionShare: {
+      location: bidding.location,
+      locationFractionMicros: String(bidding.location_fraction_micros),
+      cpcBidCeilingMicros: String(bidding.cpc_bid_ceiling_micros),
+    } }
+  }
+  return { targetSpend: {} }
+}
+
 export function validateGoogleAdsSearchCampaign(input: CreateSearchCampaignInput): void {
+  validateSearchCampaignBidding(input.bidding)
   if (!input.name.trim()) throw new HTTPError({ statusCode: 400, message: 'Campaign name is required' })
   if (!Number.isSafeInteger(input.dailyBudgetAmountMicros) || input.dailyBudgetAmountMicros < 1000000) throw new HTTPError({ statusCode: 400, message: 'dailyBudgetAmountMicros must be an integer of at least 1000000' })
-  if (typeof input.containsEuPoliticalAdvertising !== 'boolean') throw new HTTPError({ statusCode: 400, message: 'The advertiser must declare whether the campaign contains EU political advertising' })
+  if (input.containsEuPoliticalAdvertising !== undefined && typeof input.containsEuPoliticalAdvertising !== 'boolean') throw new HTTPError({ statusCode: 400, message: 'containsEuPoliticalAdvertising must be a boolean' })
+  if (input.locationIds !== undefined && (!Array.isArray(input.locationIds) || input.locationIds.some(id => typeof id !== 'string' || !/^\d+$/u.test(id)))) throw new HTTPError({ statusCode: 400, message: 'locationIds must contain numeric Google geo target IDs' })
   if (input.status !== undefined && input.status !== 'ENABLED' && input.status !== 'PAUSED') throw new HTTPError({ statusCode: 400, message: 'Campaign status must be ENABLED or PAUSED' })
   validateResponsiveSearchAdCopy({ finalUrl: input.targetUrl, headlines: input.headlines, descriptions: input.descriptions })
   validateKeywordsInput(input.keywords)
@@ -483,7 +531,9 @@ export async function createGoogleAdsSearchCampaign(
           status: input.status ?? 'PAUSED',
           advertisingChannelType: 'SEARCH',
           campaignBudget: `customers/${cid}/campaignBudgets/${tempBudgetId}`,
-          containsEuPoliticalAdvertising: input.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+          ...(input.containsEuPoliticalAdvertising === undefined ? {} : {
+            containsEuPoliticalAdvertising: input.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+          }),
           // Google Search only: Google refused Search Partners on create (CANNOT_TARGET_SEARCH_NETWORK).
           networkSettings: {
             targetGoogleSearch: true,
@@ -491,7 +541,7 @@ export async function createGoogleAdsSearchCampaign(
             targetContentNetwork: false,
             targetPartnerSearchNetwork: false,
           },
-          targetSpend: {},
+          ...searchCampaignBiddingFields(input.bidding),
         },
       },
     },
@@ -508,6 +558,15 @@ export async function createGoogleAdsSearchCampaign(
       },
     },
   ]
+
+  for (const id of new Set(input.locationIds)) {
+    mutateOperations.push({
+      campaignCriterionOperation: { create: {
+        campaign: `customers/${cid}/campaigns/${tempCampaignId}`,
+        location: { geoTargetConstant: `geoTargetConstants/${id}` },
+      } },
+    })
+  }
 
   // 4. Keywords
   for (const kw of input.keywords) {
@@ -542,7 +601,7 @@ export async function createGoogleAdsSearchCampaign(
     },
   })
 
-  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cid}/googleAds:mutate`, {
+  const response = await fetch(`https://googleads.googleapis.com/v26/customers/${cid}/googleAds:mutate`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ mutateOperations }),
@@ -665,15 +724,15 @@ export async function searchGoogleAdsRows<T>(connection: GoogleAdsConnection, qu
   return data.results ?? []
 }
 
-export async function getGoogleAdsCustomer(accessToken: string, developerToken: string | undefined, customerId: string): Promise<{ descriptiveName: string; currencyCode: string; timeZone: string; is_manager: boolean }> {
+export async function getGoogleAdsCustomer(accessToken: string, developerToken: string | undefined, customerId: string): Promise<{ descriptiveName: string; currencyCode: string; timeZone: string; is_manager: boolean; containsEuPoliticalAdvertising?: string }> {
   const cid = cleanCustomerId(customerId)
   const [row] = await searchGoogleAdsRows<{
-    customer?: { descriptiveName?: string; currencyCode?: string; timeZone?: string; manager?: boolean }
-  }>({ accessToken, developerToken, customerId }, 'SELECT customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager FROM customer LIMIT 1', 'Google Ads API error')
+    customer?: { descriptiveName?: string; currencyCode?: string; timeZone?: string; manager?: boolean; containsEuPoliticalAdvertising?: string }
+  }>({ accessToken, developerToken, customerId }, 'SELECT customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.contains_eu_political_advertising FROM customer LIMIT 1', 'Google Ads API error')
   const customer = row?.customer
   if (!customer?.currencyCode) throw new Error(`Google Ads did not describe customer ${cid}`)
   if (!isValidTimezone(customer.timeZone)) throw new Error(`Google Ads did not provide a valid reporting timezone for customer ${cid}`)
-  return { descriptiveName: customer.descriptiveName ?? '', currencyCode: customer.currencyCode, timeZone: customer.timeZone, is_manager: customer.manager === true }
+  return { descriptiveName: customer.descriptiveName ?? '', currencyCode: customer.currencyCode, timeZone: customer.timeZone, is_manager: customer.manager === true, containsEuPoliticalAdvertising: customer.containsEuPoliticalAdvertising }
 }
 
 /** Query aggregated Google Ads performance for date range */

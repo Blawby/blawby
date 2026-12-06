@@ -205,6 +205,7 @@ async function readCareersScreen(event: H3Event, slug: string, leaf: ContentLeaf
       { key: 'job.slug', label: t('url_slug'), hint: t('your_public_listing_will_be_at_value_1', { value_1: careerJobPath(job?.slug || 'job-title') }), kind: 'text', value: job?.slug ?? '', trim: true, max_length: CAREER_JOB_SLUG_MAX_LENGTH },
       { key: 'job.summary', label: t('summary'), kind: 'textarea', value: job?.summary ?? '', trim: true, optional: true, empty_as_null: true, max_length: 500 },
       { key: 'job.location', label: t('location'), kind: 'text', value: job?.location ?? '', trim: true, optional: true, empty_as_null: true, max_length: 200 },
+      { key: 'job.applicant_country', label: t('applicant_country'), hint: t('applicant_country_hint'), kind: 'text', value: job?.applicant_country ?? '', trim: true, optional: true, empty_as_null: true, max_length: 100 },
       { key: 'job.employment_type', label: t('employment_type'), kind: 'select', value: job?.employment_type ?? 'full_time', choices: choices(employment) },
       { key: 'job.workplace_type', label: t('workplace'), kind: 'select', value: job?.workplace_type ?? 'on_site', choices: choices(workplace) },
       { key: 'job.description', label: t('job_description'), kind: 'textarea', value: job?.description ?? '', trim: true, max_length: 30000 },

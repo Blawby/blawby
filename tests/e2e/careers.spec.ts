@@ -94,6 +94,33 @@ test('a published seeded Careers role accepts a role-linked application in the e
     await loginAs(owner.request, baseURL, 'user-e2e-ncls-owner')
     await openTenantPage(page, `${seededSiteURL('legal')}/careers/${job.slug}`, seededSiteHeaders('legal'))
     await expect(page.getByRole('heading', { name: job.title, exact: true })).toBeVisible()
+    await expect(page.getByText(/Remote · United States/)).toBeVisible()
+    const detailSchema = await page.locator('script[type="application/ld+json"]').evaluateAll(scripts =>
+      scripts.flatMap(script => {
+        const parsed = JSON.parse(script.textContent ?? '{}') as { '@graph'?: Array<Record<string, unknown>> }
+        return parsed['@graph'] ?? [parsed as Record<string, unknown>]
+      }),
+    )
+    const jobPosting = detailSchema.find(node => node['@type'] === 'JobPosting')
+    expect(jobPosting).toMatchObject({
+      title: job.title,
+      description: 'Represent clients and support the legal team.',
+      datePosted: expect.any(String),
+      employmentType: 'FULL_TIME',
+      hiringOrganization: { '@id': expect.stringMatching(/#organization$/) },
+      jobLocationType: 'TELECOMMUTE',
+      applicantLocationRequirements: { '@type': 'Country', name: 'United States' },
+      mainEntityOfPage: { '@id': expect.stringMatching(/#webpage$/) },
+    })
+    await openTenantPage(page, `${seededSiteURL('legal')}/careers`, seededSiteHeaders('legal'))
+    const indexSchema = await page.locator('script[type="application/ld+json"]').evaluateAll(scripts =>
+      scripts.flatMap(script => {
+        const parsed = JSON.parse(script.textContent ?? '{}') as { '@graph'?: Array<Record<string, unknown>> }
+        return parsed['@graph'] ?? [parsed as Record<string, unknown>]
+      }),
+    )
+    expect(indexSchema.some(node => node['@type'] === 'JobPosting')).toBe(false)
+    await openTenantPage(page, `${seededSiteURL('legal')}/careers/${job.slug}`, seededSiteHeaders('legal'))
 
     const malformedApplication = await page.evaluate(async () => {
       const response = await fetch('/api/public/contact', {

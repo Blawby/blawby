@@ -1653,7 +1653,9 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
     const nights: Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>> = []
     const today = pushByNight?.size ? homeToday(home.timezone) : null
     const reach = home.calendar_rules?.gap_nights
-    const firstNight = reach ? homeToday(home.timezone) : ''
+    const lastMinute = home.calendar_rules?.last_minute_days === undefined ? null
+      : { through: addLocalDays(homeToday(home.timezone), home.calendar_rules.last_minute_days), nights: home.calendar_rules.last_minute_min_nights! }
+    const firstNight = reach || lastMinute ? homeToday(home.timezone) : ''
     const free = (date: string) => date >= firstNight && !bookingByNight.has(`${home.product_id} ${date}`) && Number(overrideByNight.get(`${home.product_id} ${date}`)?.closed ?? 0) !== 1
     /** The free nights around this one, when a booking, a block or today ends them on both sides within the home's reach. */
     const gap = (night: string): number | null => {
@@ -1678,6 +1680,8 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
         const length = gap(night)
         if (length !== null && length < policy.min_stay_arrival) policy.min_stay_arrival = 1
       }
+      // So does one an arrival this soon takes, when the home's last-minute minimum is shorter.
+      if (lastMinute && row?.min_stay_arrival == null && night >= firstNight && night <= lastMinute.through && lastMinute.nights < policy.min_stay_arrival) policy.min_stay_arrival = lastMinute.nights
       const push = pushByNight?.get(key)
       const minimumDiffers = push && today !== null && night >= today
         && typeof push.sent_minimum === 'number' && push.sent_minimum !== policy.min_stay_arrival
@@ -2053,25 +2057,13 @@ async function stayPolicy(db: DbClient, organizationId: string, productId: strin
 export interface HostawayStaySource {
   source: 'hostaway'
   source_id: string
-  row: Record<string, string>
-  fingerprint: string
-  channel?: StayChannel
-  channel_booking_id?: string | null
+  channel: StayChannel
+  channel_booking_id: string | null
 }
 
 async function publishBookingNights(env: StayMutationEnv, organizationId: string, stay: StayDetail, taskIds: string[], quiet = false): Promise<StayDetail> {
   await publishStayChange(env, organizationId, stay, [[stay.check_in_date, stay.check_out_date]], true, taskIds, quiet)
   return stay
-}
-
-/** Retry the visibility/delivery of a committed migration using the stay as the host now has it, without restoring stale CSV fields. */
-export async function resumeImportedStay(db: DbClient, env: StayMutationEnv, access: StayAccess, stayId: string): Promise<StayDetail> {
-  requireManager(access)
-  const stay = await getStay(db, access, stayId)
-  const receipt = await queryFirst(db, `SELECT id FROM activity_entries WHERE organization_id = ? AND event_name = 'stay.created'
-    AND json_extract(payload_json, '$.entityId') = ? AND json_extract(payload_json, '$.metadata.imported.source') = 'hostaway'`, [access.organizationId, stayId])
-  if (!receipt) fail(422, 'STAY_NOT_IMPORTED', 'This stay has no Hostaway import receipt', 'booking_id')
-  return publishBookingNights(env, access.organizationId, stay, [], true)
 }
 
 export type StayCreationHome = TurnoverHome & Pick<StayHome, 'max_guests' | 'cancellation_policy' | 'long_term_cancellation_policy'>
@@ -2106,7 +2098,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const key = typeof input.idempotency_key === 'string' ? input.idempotency_key.trim() : ''
   if (!key || key.length > 200) fail(422, 'INVALID_STAY_FIELD', 'idempotency_key must be 1 to 200 characters', 'idempotency_key')
   const imported = options && 'imported' in options ? options.imported : undefined
-  if (imported && (imported.source !== 'hostaway' || !imported.source_id || key !== `hostaway:${imported.source_id}` || !imported.fingerprint)) fail(422, 'INVALID_STAY_FIELD', 'An imported stay needs its source reservation, fingerprint and matching idempotency key', 'imported')
+  if (imported && (imported.source !== 'hostaway' || !imported.source_id || key !== `hostaway:${imported.source_id}`)) fail(422, 'INVALID_STAY_FIELD', 'An imported stay needs its source reservation and matching idempotency key', 'imported')
   const channel = imported?.channel ?? 'direct'
   const channelBookingId = imported?.channel_booking_id ?? null
   if (!STAY_CHANNELS.includes(channel) || (channel !== 'direct' && !channelBookingId)) fail(422, 'INVALID_STAY_FIELD', 'An imported channel booking needs its actual channel confirmation reference', 'channel_booking_id')

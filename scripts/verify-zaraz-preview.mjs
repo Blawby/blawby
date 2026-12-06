@@ -19,19 +19,36 @@ function check(ok, message) {
   if (!ok) throw new CheckFailure(message)
 }
 
-async function previewKey() {
+async function routingVersion() {
   const configFile = await readFile(new URL('../wrangler.toml', import.meta.url), 'utf8')
   const zone = configFile.match(/^CF_PLATFORM_ZONE_ID\s*=\s*"([0-9a-f]{32})"/m)?.[1]
   const token = process.env.BLAWBY_ZARAZ_RUNTIME_API_TOKEN
   delete process.env.BLAWBY_ZARAZ_RUNTIME_API_TOKEN
   check(zone && token, 'Zaraz production configuration unavailable')
-  const response = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/settings/zaraz/config`, {
-    headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(wait),
-  })
-  check(response.ok, `Zaraz config read returned HTTP ${response.status}`)
-  const { result, success } = await response.json()
-  check(success && typeof result?.debugKey === 'string' && result.debugKey.length > 0, 'Zaraz preview key unavailable')
-  return result.debugKey
+  const get = async endpoint => {
+    const response = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/settings/zaraz/${endpoint}`, {
+      headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(wait),
+    })
+    check(response.ok, `Zaraz ${endpoint} read returned HTTP ${response.status}`)
+    const payload = await response.json()
+    // /export returns the published Configuration directly. /config returns
+    // the current workspace Configuration in Cloudflare's regular API envelope.
+    check(payload.success !== false, `Zaraz ${endpoint} read failed`)
+    const config = payload.result ?? payload
+    check(config.tools && typeof config.debugKey === 'string' && config.debugKey.length > 0, 'invalid Zaraz configuration')
+    return config
+  }
+  const enabledGa = config => Object.entries(config.tools)
+    .filter(([, tool]) => tool.component === 'google-analytics_v4' && tool.enabled)
+  const shared = tools => tools.length === 1 && tools[0][0] === 'blawby-ga4' && tools[0][1].name === 'Blawby GA4'
+  const published = await get('export')
+  const senders = enabledGa(published)
+  if (shared(senders)) return { key: published.debugKey, mode: 'published' }
+  check(senders.length === Object.keys(sites).length && senders.every(([, tool]) => /^Tenant GA4 \(/.test(tool.name)),
+    'published configuration has an unexpected GA4 topology')
+  const draft = await get('config')
+  check(shared(enabledGa(draft)), 'the unpublished configuration does not contain one shared GA4 sender')
+  return { key: draft.debugKey, mode: 'preview' }
 }
 
 // The debugger includes URLs and visitor/session identifiers. Keep the original
@@ -156,7 +173,7 @@ function inspect(requests, host, fingerprint, qaLocation) {
   return { pageViews, engagements, collectors }
 }
 
-async function audit(browser, host, fingerprint, key) {
+async function audit(browser, host, fingerprint, key, mode = 'preview') {
   const origin = `https://${host}`
   const qaLocation = new URL(origin)
   qaLocation.searchParams.set('blawby_zaraz_qa', randomUUID())
@@ -167,19 +184,22 @@ async function audit(browser, host, fingerprint, key) {
     page.setDefaultTimeout(wait)
     // This is an isolated, consenting QA visitor. Do not alter browser automation
     // signals, click ads or generate native business/conversion records.
-    await page.goto(qaLocation.href, { waitUntil: 'domcontentloaded' })
+    const response = await page.goto(qaLocation.href, { waitUntil: 'domcontentloaded' })
+    check(response && response.headers()['cf-mitigated'] !== 'challenge', 'site returned a Cloudflare challenge')
+    check(response.ok(), `site returned HTTP ${response.status()}`)
     check(new URL(page.url()).origin === origin, 'site redirected off the verified origin')
     stage = 'loading the Cloudflare preview helper'
-    await page.waitForFunction(() => typeof window.zaraz?.preview === 'function')
+    const method = mode === 'preview' ? 'preview' : 'debug'
+    await page.waitForFunction(method => typeof window.zaraz?.[method] === 'function', method)
     stage = 'accepting analytics in the QA session'
     await page.waitForFunction(() => typeof window.zaraz?.consent?.set === 'function')
     await timeout(page.evaluate(() => window.zaraz.consent.set({ kc_analytics: true })))
-    stage = 'activating the unpublished preview'
-    const reloaded = page.waitForEvent('domcontentloaded', { timeout: wait })
-    await Promise.all([reloaded, page.evaluate(({ origin, key }) => {
+    stage = `activating the ${mode} debugger`
+    const readiness = mode === 'preview' ? page.waitForEvent('domcontentloaded', { timeout: wait }) : Promise.resolve()
+    await Promise.all([readiness, page.evaluate(({ origin, key, method }) => {
       if (location.origin !== origin) throw new Error('origin changed')
-      window.zaraz.preview(key)
-    }, { origin, key }).catch(error => {
+      window.zaraz[method](key)
+    }, { origin, key, method }).catch(error => {
       if (!/execution context was destroyed/i.test(error.message)) throw error
     })])
     const frame = await locateDebugger(page)
@@ -236,17 +256,17 @@ async function audit(browser, host, fingerprint, key) {
 }
 
 async function main() {
-  const key = await previewKey()
+  const { key, mode } = await routingVersion()
   const browserEnv = Object.fromEntries(['HOME', 'PATH', 'LANG', 'TMPDIR', 'LD_LIBRARY_PATH']
     .filter(name => process.env[name]).map(name => [name, process.env[name]]))
   const browser = await chromium.launch({ env: browserEnv })
   try {
     for (const [host, fingerprint] of Object.entries(sites)) {
       try {
-        const counts = await audit(browser, host, fingerprint, key)
-        console.log(JSON.stringify({ host, result: 'passed', ...counts }))
+        const counts = await audit(browser, host, fingerprint, key, mode)
+        console.log(JSON.stringify({ host, mode, result: 'passed', ...counts }))
       } catch (error) {
-        console.error(JSON.stringify({ host, result: 'failed', reason: error instanceof CheckFailure ? error.message : 'browser operation failed' }))
+        console.error(JSON.stringify({ host, mode, result: 'failed', reason: error instanceof CheckFailure ? error.message : 'browser operation failed' }))
         process.exitCode = 1
       }
     }

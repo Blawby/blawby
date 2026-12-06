@@ -6,10 +6,8 @@
  */
 export type CurrencyCode = string
 
-const ISO_CURRENCIES: ReadonlySet<string> = new Set(Intl.supportedValuesOf('currency'))
-
 export function isCurrencyCode(value: unknown): value is CurrencyCode {
-  return typeof value === 'string' && ISO_CURRENCIES.has(value)
+  return typeof value === 'string' && /^[A-Z]{3}$/.test(value)
 }
 
 // Stripe's minor units for API amounts: https://docs.stripe.com/currencies#zero-decimal
@@ -30,7 +28,7 @@ let currencyOptions: Array<{ label: string; value: CurrencyCode }> | undefined
 export function currencyChoices(): Array<{ label: string; value: CurrencyCode }> {
   if (currencyOptions) return currencyOptions
   const names = new Intl.DisplayNames(['en'], { type: 'currency' })
-  currencyOptions = [...ISO_CURRENCIES]
+  currencyOptions = Intl.supportedValuesOf('currency')
     .map(code => ({ label: `${names.of(code)} (${code})`, value: code }))
     .sort((a, b) => a.label.localeCompare(b.label, 'en'))
   return currencyOptions

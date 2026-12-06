@@ -178,14 +178,14 @@ function resolveScreen(url: string): DashboardRoute | undefined {
   const target = new URL(url, 'https://dashboard.local')
   const [, scope, ...segments] = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   if (!scope || target.pathname.split('/')[1] !== 'dashboard') return undefined
-  const rest = segments.join('/')
+  const rest = '/' + segments.join('/')
   const context: RouteContext = {
     params: {}, query: Object.fromEntries(target.searchParams), path: target.pathname.replace(/\/+$/, ''), fullPath: target.pathname.replace(/\/+$/, '') + target.search,
   }
   if (scope === 'account') {
-    if (!rest) return { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }
-    if (rest === 'messages') return { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }
-    const thread = /^messages\/([^/]+)$/.exec(rest)
+    if (rest === '/') return { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }
+    if (rest === '/messages') return { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }
+    const thread = /^\/messages\/([^/]+)$/.exec(rest)
     if (thread) return { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }
     const found = match(tables.account, rest)
     const screen = found?.entry.screen
@@ -193,7 +193,7 @@ function resolveScreen(url: string): DashboardRoute | undefined {
     return route && screen?.meta?.tab ? { ...route, tab: String(screen.meta.tab) } : route
   }
   const slug = decodeURIComponent(scope)
-  const products = /^products\/([^/]+)(?:\/(.*))?$/.exec(rest)
+  const products = /^\/products\/([^/]+)(?:(\/.*))?$/.exec(rest)
   if (products && !['menu', 'first-menu', 'first-experience'].includes(products[1]!)) return product(context, slug, decodeURIComponent(products[1]!), products[2] ?? '')
   // A static segment beats a parameter, so `calendar/nights` is not `calendar/:day` and `messages/new` is not a conversation.
   const found = match(organization, rest)

@@ -17,13 +17,15 @@ export function expoDashboard(): Plugin {
       if (!source.startsWith(prefix)) return
       const entryName = source.slice(prefix.length)
       const entry = resolve(root, entryName)
-      // A server render never draws a PDF page or a map, and the Worker parses every byte of its script at startup: pdf.js and maplibre are in the browser's bundle only.
+      // A server render never draws a PDF page or a map, and the Worker parses every byte of its script at startup: pdf.js and maplibre are in the browser's
+      // bundle only, and the locale catalogs are the server's own copy, not a second one inside this bundle.
       const server = this.environment.config.consumer === 'server'
       const result = await build({
         entryPoints: [entry], bundle: true, write: false, metafile: true, format: 'esm',
         loader: { '.png': 'dataurl' },
         plugins: server ? [{ name: 'browser-only-libraries', setup(esbuild) {
           esbuild.onResolve({ filter: /\/pdfjs$|^maplibre-gl$/ }, args => ({ path: args.path, namespace: 'browser-only' }))
+          esbuild.onResolve({ filter: /\/platform-locales$/ }, () => ({ path: '~/shared/platform-locales', external: true }))
           esbuild.onLoad({ filter: /.*/, namespace: 'browser-only' }, args => ({ contents: `const run = () => { throw new Error('${args.path} runs in the browser.') }\nexport const getDocument = run\nexport default { Map: run, NavigationControl: run, Marker: run }`, loader: 'js' }))
         } }] : [],
         platform: 'browser', target: 'es2022', jsx: 'automatic',

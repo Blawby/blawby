@@ -11,6 +11,12 @@ const sites = {
   'www.northcarolinalegalservices.org': '45ba6738fe327287749d1f102f1167cadec5532967901f008aa8c124d2508a62',
   'www.paulchrisluke.com': '21c54b48fa6fd47e2d247d12d4335fa429768c6970756a530401654d36bd3d38',
 }
+const siteCodes = {
+  'blawby.com': 'bl',
+  'cedar-legal.blawby.com': 'cl',
+  'www.northcarolinalegalservices.org': 'nc',
+  'www.paulchrisluke.com': 'pc',
+}
 const wait = 30_000
 
 class CheckFailure extends Error {}
@@ -188,7 +194,7 @@ function inspect(requests, host, fingerprint, qaLocation) {
   return { pageViews, engagements, collectors }
 }
 
-async function openVersion(context, host, key, method, phase) {
+async function openVersion(context, host, key, method, phase, mode, canary) {
   const origin = `https://${host}`
   const qaLocation = new URL(origin)
   qaLocation.searchParams.set('blawby_zaraz_qa', randomUUID())
@@ -229,6 +235,25 @@ async function openVersion(context, host, key, method, phase) {
       if (!transientNavigation(error)) throw error
     })])
   }
+  check(new URL(page.url()).origin === origin, 'mode activation left the verified origin')
+  step('waiting for the public event API')
+  const trackDeadline = Date.now() + wait
+  let trackReady = false
+  do {
+    try {
+      trackReady = await page.evaluate(() => typeof window.zaraz?.track === 'function')
+    } catch (error) {
+      if (!transientNavigation(error)) throw error
+    }
+    if (!trackReady) await delay(150)
+  } while (!trackReady && Date.now() < trackDeadline)
+  check(trackReady, 'Cloudflare event API did not become available')
+  step('submitting the GA4 Realtime marker')
+  await timeout(page.evaluate(async ({ origin, canary }) => {
+    if (location.origin !== origin) throw new Error('origin changed')
+    await window.zaraz.track(canary, { page_location: location.href, blawby_qa: 'zaraz_routing' })
+  }, { origin, canary }))
+  console.log(JSON.stringify({ host, mode, canary, submitted: true }))
   step('locating the Cloudflare debugger')
   const frame = await locateDebugger(page)
   check(new URL(page.url()).origin === origin, 'debugger left the verified origin')
@@ -246,23 +271,16 @@ async function openVersion(context, host, key, method, phase) {
   throw new CheckFailure('debugger showed an unexpected GA4 sender configuration')
 }
 
-async function audit(browser, host, fingerprint, key) {
-  let context = await browser.newContext()
-  let stage = 'reading the published debugger'
+export async function audit(browser, host, fingerprint, key, mode, canary) {
+  check(mode === 'preview' || mode === 'published', 'unknown verification mode')
+  check(/^blwqa_\d{1,16}_\d{1,4}_[a-z]{2}$/.test(canary), 'invalid Realtime marker')
+  const context = await browser.newContext()
+  const method = mode === 'preview' ? 'preview' : 'debug'
+  let stage = 'opening the chosen debugger'
   try {
-    // Each origin reports its currently published sender names. If still on the
-    // old configuration, isolate the subsequent preview from any published logs.
     const phase = action => { stage = action }
-    let version = await openVersion(context, host, key, 'debug', phase)
-    let mode = 'published'
-    if (!version.shared) {
-      await context.close()
-      context = await browser.newContext()
-      mode = 'preview'
-      stage = 'opening the unpublished debugger'
-      version = await openVersion(context, host, key, 'preview', phase)
-      check(version.shared, 'the preview still contains legacy GA4 senders')
-    }
+    const version = await openVersion(context, host, key, method, phase, mode, canary)
+    check(version.shared, `the ${mode} configuration still contains legacy GA4 senders`)
     const { page, frame, qaLocation } = version
     // Production intentionally suppresses ordinary automated visits. Exercise the
     // configured Zaraz triggers explicitly, with a unique QA location, in preview.
@@ -312,6 +330,11 @@ async function audit(browser, host, fingerprint, key) {
 }
 
 async function main() {
+  const mode = process.env.BLAWBY_ZARAZ_MODE || 'preview'
+  check(mode === 'preview' || mode === 'published', 'unknown verification mode')
+  const run = process.env.GITHUB_RUN_ID
+  const attempt = process.env.GITHUB_RUN_ATTEMPT
+  check(/^\d{1,16}$/.test(run) && /^\d{1,4}$/.test(attempt), 'GitHub Actions run identity unavailable')
   const key = await readDebugKey()
   const browserEnv = Object.fromEntries(['HOME', 'PATH', 'LANG', 'TMPDIR', 'LD_LIBRARY_PATH']
     .filter(name => process.env[name]).map(name => [name, process.env[name]]))
@@ -319,10 +342,11 @@ async function main() {
   try {
     for (const [host, fingerprint] of Object.entries(sites)) {
       try {
-        const counts = await audit(browser, host, fingerprint, key)
+        const canary = `blwqa_${run}_${attempt}_${siteCodes[host]}`
+        const counts = await audit(browser, host, fingerprint, key, mode, canary)
         console.log(JSON.stringify({ host, result: 'passed', ...counts }))
       } catch (error) {
-        console.error(JSON.stringify({ host, result: 'failed', reason: error instanceof CheckFailure ? error.message : 'browser operation failed' }))
+        console.error(JSON.stringify({ host, mode, result: 'failed', reason: error instanceof CheckFailure ? error.message : 'browser operation failed' }))
         process.exitCode = 1
       }
     }
@@ -331,7 +355,9 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(error instanceof CheckFailure ? error.message : 'Preview verifier could not complete')
-  process.exitCode = 1
-})
+if (import.meta.main) {
+  main().catch(error => {
+    console.error(error instanceof CheckFailure ? error.message : 'Preview verifier could not complete')
+    process.exitCode = 1
+  })
+}

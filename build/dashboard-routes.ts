@@ -20,6 +20,8 @@ export interface DashboardScreen {
   with?: Readonly<Record<string, string>>
   component?: 'booking' | 'layout' | 'agreement-sign' | 'invite' | 'insights'
   index?: true
+  /** The screen's document carries a `preview`: the guest page opens over it while the route says `editMode=preview`. */
+  preview?: true
   /** Stripe sends the owner back with the outcome in the address: it is read once, tracked, and the address cleaned. */
   checkoutReturn?: true
   column?: 'reading' | 'record' | 'leaf'
@@ -142,8 +144,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('careers/new', 'career-job-editor', 'career', { with: { job_id: 'new' } }),
   content('newsletter', 'newsletter', 'newsletter', { index: true }),
   content('pages', 'organization-pages', 'pages', { index: true, blank: true }),
-  content('pages/:page_id', 'organization-page', 'page', { index: true, take: ['page_id'] }),
-  content('pages/:page_id/sections/:block_id', 'organization-page-section', 'section', { index: true, take: ['page_id', 'block_id', '?type'] }),
+  content('pages/:page_id', 'organization-page', 'page', { index: true, preview: true, take: ['page_id'] }),
+  content('pages/:page_id/sections/:block_id', 'organization-page-section', 'section', { index: true, preview: true, take: ['page_id', 'block_id', '?type'] }),
   content('pages/:page_id/sections/:block_id/:collection/:record_index', 'organization-page-record', 'record', { take: ['page_id', 'block_id', 'collection', 'record_index'] }),
   content('posts', 'organization-posts', 'posts', { index: true, take: ['?location_id', '?status', '?cursor'] }),
   content('posts/:post_id', 'post-editor', 'post', { take: ['post_id', '?location_id'] }),

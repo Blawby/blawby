@@ -56,6 +56,18 @@ export const STAY_LISTING_SETTING_LABELS = {
   turnover_days: { label: 'Preparation time', detail: 'Nights Airbnb keeps free after each stay', choice: (nights: number) => nights === 0 ? 'None' : `${nights} night${nights === 1 ? '' : 's'}` },
 } as const
 
+/** The fees Airbnb adds to a booking from the listing's own settings (Channex `pricing_settings.standard_fees`). */
+export const STAY_STANDARD_FEE_TYPES = {
+  PASS_THROUGH_CLEANING_FEE: 'Cleaning fee',
+  PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 'Cleaning fee for stays of one or two nights',
+  PASS_THROUGH_PET_FEE: 'Pet fee',
+} as const
+export type StayStandardFeeType = keyof typeof STAY_STANDARD_FEE_TYPES
+/** Airbnb takes an extra-guest price of 0 (none) or 5 to 300, in whole units of the listing's currency. */
+export const STAY_EXTRA_PERSON_PRICE = { min: 5, max: 300 } as const
+/** The home's settings that are its Airbnb listing's own, sent whole on every sync. */
+export const STAY_LISTING_SETTING_FIELDS = ['pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time', 'guests_included', 'price_per_extra_person', 'standard_fees'] as const
+
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */
 export const STAY_GAP_NIGHTS = { label: 'Gap nights', detail: 'Free nights between two bookings, up to this many, can be booked for less than the minimum stay', max: 60 } as const
 
@@ -75,6 +87,16 @@ export interface StayCalendarRules {
   max_days_notice?: number
   /** Nights kept free after each stay. */
   turnover_days?: number
+  /** The longest stay Airbnb takes. */
+  default_max_nights?: number
+  /** Whether Airbnb takes a request to book for an arrival sooner than the advance notice. */
+  allow_rtb_below_booking_lead_time?: boolean
+  /** Guests the nightly price covers on Airbnb; each guest beyond pays `price_per_extra_person` a night. */
+  guests_included?: number
+  /** Whole units of the listing's currency, as Airbnb takes it; 0 charges nothing. */
+  price_per_extra_person?: number
+  /** Airbnb's fees per booking, in whole units of the listing's currency; 0 charges nothing. */
+  standard_fees?: Partial<Record<StayStandardFeeType, number>>
   /** The longest run of free nights between two bookings that takes a stay shorter than the minimum. */
   gap_nights?: number
   /** Arrivals from today through this many days ahead take `last_minute_min_nights`. Set together with it. */
@@ -88,7 +110,7 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   const invalid = (message: string): never => { throw new TypeError(`calendar_rules ${message}`) }
   if (typeof value !== 'object' || Array.isArray(value)) invalid('must be an object or null')
   const rules = value as Record<string, unknown>
-  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', 'pricing_rules', 'booking_lead_time', 'max_days_notice', 'turnover_days', 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key))
+  const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', ...STAY_LISTING_SETTING_FIELDS, 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key as never))
   if (extra) invalid(`contains an unknown field: ${extra}`)
   const minimum = (night: unknown): night is number => typeof night === 'number' && Number.isInteger(night) && night >= 1 && night <= MAX_STAY_NIGHTS
   const result: StayCalendarRules = {}
@@ -128,6 +150,34 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   option('booking_lead_time', STAY_BOOKING_LEAD_TIMES)
   option('max_days_notice', STAY_AVAILABILITY_WINDOWS)
   option('turnover_days', STAY_TURNOVER_DAYS)
+  const whole = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+  if (rules.default_max_nights !== undefined && rules.default_max_nights !== null) {
+    if (!minimum(rules.default_max_nights)) invalid(`default_max_nights must be a whole number from 1 to ${MAX_STAY_NIGHTS}`)
+    result.default_max_nights = rules.default_max_nights as number
+  }
+  if (rules.allow_rtb_below_booking_lead_time !== undefined && rules.allow_rtb_below_booking_lead_time !== null) {
+    if (typeof rules.allow_rtb_below_booking_lead_time !== 'boolean') invalid('allow_rtb_below_booking_lead_time must be true or false')
+    result.allow_rtb_below_booking_lead_time = rules.allow_rtb_below_booking_lead_time as boolean
+  }
+  if (rules.guests_included !== undefined && rules.guests_included !== null) {
+    if (!whole(rules.guests_included, 1, 99)) invalid('guests_included must be a whole number from 1 to 99')
+    result.guests_included = rules.guests_included as number
+  }
+  if (rules.price_per_extra_person !== undefined && rules.price_per_extra_person !== null) {
+    const price = rules.price_per_extra_person
+    if (price !== 0 && !whole(price, STAY_EXTRA_PERSON_PRICE.min, STAY_EXTRA_PERSON_PRICE.max)) invalid(`price_per_extra_person must be 0 or a whole number from ${STAY_EXTRA_PERSON_PRICE.min} to ${STAY_EXTRA_PERSON_PRICE.max}`)
+    result.price_per_extra_person = price as number
+  }
+  if (rules.standard_fees !== undefined && rules.standard_fees !== null) {
+    const fees = rules.standard_fees
+    if (typeof fees !== 'object' || Array.isArray(fees)) invalid('standard_fees must be an object')
+    const entries = Object.entries(fees as Record<string, unknown>).filter(([, amount]) => amount !== null && amount !== undefined)
+    for (const [type, amount] of entries) {
+      if (!Object.hasOwn(STAY_STANDARD_FEE_TYPES, type)) invalid(`standard_fees has an unknown fee: ${type}`)
+      if (!whole(amount, 0, 100_000)) invalid(`standard_fees ${type} must be a whole number from 0 to 100000`)
+    }
+    if (entries.length) result.standard_fees = Object.fromEntries(entries) as StayCalendarRules['standard_fees']
+  }
   if (rules.gap_nights !== undefined && rules.gap_nights !== null) {
     if (typeof rules.gap_nights !== 'number' || !Number.isInteger(rules.gap_nights) || rules.gap_nights < 1 || rules.gap_nights > STAY_GAP_NIGHTS.max) invalid(`gap_nights must be a whole number from 1 to ${STAY_GAP_NIGHTS.max}`)
     result.gap_nights = rules.gap_nights as number
@@ -143,20 +193,22 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   return Object.keys(result).length ? result : null
 }
 
-/** The rules the channel's nightly calendar defaults carry; pricing rules and listing settings go in their own Airbnb settings. */
+const withoutListingSettings = (rules: StayCalendarRules | null | undefined): StayCalendarRules => Object.fromEntries(Object.entries(rules ?? {}).filter(([field]) => !(STAY_LISTING_SETTING_FIELDS as readonly string[]).includes(field)))
+
+/** The rules the channel's nightly calendar defaults carry; the listing's own settings go in its Airbnb settings. */
 export function stayChannelCalendarRules(rules: StayCalendarRules | null | undefined): StayCalendarRules | null {
-  const { pricing_rules: _pricing, booking_lead_time: _lead, max_days_notice: _window, turnover_days: _turnover, gap_nights: _gap, last_minute_days: _days, last_minute_min_nights: _lastMinimum, ...channelRules } = rules ?? {}
+  const { gap_nights: _gap, last_minute_days: _days, last_minute_min_nights: _lastMinimum, ...channelRules } = withoutListingSettings(rules)
   return Object.keys(channelRules).length ? channelRules : null
 }
 
-/** The rules the home's Airbnb listing takes as its own settings: discounts, advance notice, availability window, preparation time. */
-export function stayListingRules(rules: StayCalendarRules | null | undefined) {
-  return { pricing_rules: rules?.pricing_rules ?? [], booking_lead_time: rules?.booking_lead_time, max_days_notice: rules?.max_days_notice, turnover_days: rules?.turnover_days }
+/** The rules the home's Airbnb listing takes as its own settings: discounts, advance notice, availability window, preparation time, longest stay, fees and guests. */
+export function stayListingRules(rules: StayCalendarRules | null | undefined): Pick<StayCalendarRules, typeof STAY_LISTING_SETTING_FIELDS[number]> {
+  return Object.fromEntries(STAY_LISTING_SETTING_FIELDS.flatMap(field => rules?.[field] === undefined ? [] : [[field, rules[field]]]))
 }
 
 /** The rules that decide the nights a channel is sent. */
 export function stayPushedCalendarRules(rules: StayCalendarRules | null | undefined): StayCalendarRules | null {
-  const { pricing_rules: _pricing, booking_lead_time: _lead, max_days_notice: _window, turnover_days: _turnover, ...pushed } = rules ?? {}
+  const pushed = withoutListingSettings(rules)
   return Object.keys(pushed).length ? pushed : null
 }
 

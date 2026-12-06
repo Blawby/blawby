@@ -1169,14 +1169,8 @@ const stayPricingRules = () => {
   const previous = product.value?.stay?.calendar_rules
   const weekend = form.weekend_price_major.trim()
   return parseStayCalendarRules({
-    day_of_week_min_nights: previous?.day_of_week_min_nights,
-    gap_nights: previous?.gap_nights,
-    last_minute_days: previous?.last_minute_days,
-    last_minute_min_nights: previous?.last_minute_min_nights,
+    ...previous,
     weekend_price_minor: weekend ? majorAmountToMinor(weekend, currency) : undefined,
-    booking_lead_time: previous?.booking_lead_time,
-    max_days_notice: previous?.max_days_notice,
-    turnover_days: previous?.turnover_days,
     pricing_rules: editorPricingRules(form.direct_discounts, previous?.pricing_rules),
   })
 }

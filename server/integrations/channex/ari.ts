@@ -556,14 +556,16 @@ export async function activeAirbnbMappings(db: DbClient, organizationId: string,
  * settings are sent whole, so one changed on Airbnb itself is the home's again. A home with no Airbnb listing has
  * nothing to send; a listing Channex no longer maps is the home's nights needing review.
  */
-export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<void> {
+export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, booking: () => Promise<Record<string, unknown>>): Promise<void> {
   const mappings = await activeAirbnbMappings(db, organizationId, productId)
   const results = await Promise.allSettled(mappings.map(async (mapping) => {
     await channexRequest(env, `/meta/airbnb/${encodeURIComponent(mapping.channel_id)}/full_sync_listing`, 'POST', { listing_id: mapping.listing_id })
-    // Read after the calendar is sent, so a save made meanwhile is what goes out. Channex's settings are its own copy,
+    // Read after the calendar is sent, so a save made meanwhile is what goes out; `booking` reads the home's hours and house rules then too. Channex's settings are its own copy,
     // not Airbnb's, so they are sent whether or not they match.
     const stored = await queryFirst<{ calendar_rules: string | null }>(db, 'SELECT calendar_rules FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [organizationId, productId])
-    const pushed = await pushAirbnbListingRules(env, mapping, parseStayCalendarRules(stored?.calendar_rules ? JSON.parse(stored.calendar_rules) : null), { discountsRemoved: false, resend: true })
+    // Hours and house rules first: Airbnb takes a pet fee only on a listing that allows pets.
+    const sent = await pushAirbnbBookingSettings(env, mapping, await booking())
+    const pushed = sent?.state === 'needs_review' ? sent : await pushAirbnbListingRules(env, mapping, parseStayCalendarRules(stored?.calendar_rules ? JSON.parse(stored.calendar_rules) : null), { discountsRemoved: false, resend: true })
     if (pushed.state === 'needs_review') throw new ChannexError(pushed.detail ?? MAPPING_MISSING, 404)
   }))
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
@@ -625,8 +627,8 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
 }
 
 /**
- * Push the changed check-in, checkout, house rules or cancellation settings
- * for a connected Airbnb home. The mapped rate plan carries dated stay rules.
+ * Send a connected home's check-in, checkout, house rules or cancellation settings to its Airbnb listing. The listing
+ * is read first and nothing is sent when Airbnb already has them. The mapped rate plan carries dated stay rules.
  */
 export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], booking: Record<string, unknown>): Promise<ChannelPush | null> {
   if (!Object.keys(booking).length) return null
@@ -637,6 +639,9 @@ export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<Re
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its settings were not sent to Airbnb' }
   const kept = await keptBookingSettings(env, row.channel_id, row.listing_id)
   const controls = booking.guest_controls
+  const has = (current: unknown, value: unknown): boolean => value !== null && typeof value === 'object'
+    ? Object.entries(value).every(([key, part]) => has(object(current ?? {}, 'Booking settings')[key], part)) : current === value
+  if (has(kept.current, booking)) return { state: 'pushed', detail: null }
   await channexRequest(env, `${path}/execute/update_booking_setting`, 'PUT', { channel_rate_plan_id: listing.id, data: {
     ...booking, instant_booking_allowed_category: kept.instantBooking, listing_expectations_for_guests: kept.expectations,
     ...(controls === undefined ? {} : { guest_controls: { ...kept.guestControls, ...object(controls, 'guest_controls') } }),

@@ -25,6 +25,8 @@ export interface RouteContext {
   query: Readonly<Record<string, string | undefined>>
   path: string
   fullPath: string
+  /** The business's id, which the product editor's endpoints are addressed by; the slug names the business everywhere else. */
+  organizationId?: string
 }
 
 const named = (template: string, params: RouteContext['params']) => template.replace(/:(\w+)/g, (_, name: string) => String(params[name]))
@@ -122,20 +124,26 @@ const SPECIAL = ([
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 
+const editorOrganization = (id: string | undefined) => {
+  if (!id) throw new Error('The product editor is addressed by the business id, which this route was resolved without')
+  return id
+}
+
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
 function product(context: RouteContext, slug: string, productId: string, rest: string): DashboardRoute | undefined {
+  const organizationId = context.organizationId
   if (productId === 'new' && !rest) {
     const kind = context.query.kind
     if (kind === 'stay' && context.query.setup === 'guided') return catalog(stayHomeSetupEndpoint(slug), slug)
     return catalog(productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id }), slug)
   }
-  if (!rest) return catalog(catalogProductDocument(slug, productId, context.query.location_id ?? null).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug)
+  if (!rest) return catalog(catalogProductDocument(editorOrganization(organizationId), productId, context.query.location_id ?? null).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug)
   const found = match(tables.products, rest)
   if (!found) return undefined
   const screen = found.entry
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
-  if (screen.field) return catalog(catalogProductDocument(slug, productId, context.query.location_id ?? null, document).endpoint, slug)
+  if (screen.field) return catalog(catalogProductDocument(editorOrganization(organizationId), productId, context.query.location_id ?? null, document).endpoint, slug)
   return catalog(listingScreenEndpoint(slug, productId, document), slug)
 }
 
@@ -166,21 +174,21 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
  * The one resolver of a dashboard URL to the screen the Expo renderer draws and the document it reads: web and the native apps share it,
  * so a route the dashboard reaches is a route the app reaches. Returns undefined for a URL that is no dashboard screen.
  */
-export function resolveDashboardRoute(url: string): DashboardRoute | undefined {
-  const route = resolveScreen(url)
+export function resolveDashboardRoute(url: string, organizationId?: string): DashboardRoute | undefined {
+  const route = resolveScreen(url, organizationId)
   if (!route) return undefined
   const first = new URL(url, 'https://dashboard.local').pathname.split('/')[3] ?? ''
   const tab = route.tab ?? (route.org === null ? ({ messages: 'messages', calendar: 'calendar' } as Record<string, string>)[first] : ({ '': 'today', messages: 'messages', calendar: 'calendar', products: 'catalog' } as Record<string, string>)[first])
   return tab ? { ...route, tab } : route
 }
 
-function resolveScreen(url: string): DashboardRoute | undefined {
+function resolveScreen(url: string, organizationId?: string): DashboardRoute | undefined {
   const target = new URL(url, 'https://dashboard.local')
   const [, scope, ...segments] = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   if (!scope || target.pathname.split('/')[1] !== 'dashboard') return undefined
   const rest = '/' + segments.join('/')
   const context: RouteContext = {
-    params: {}, query: Object.fromEntries(target.searchParams), path: target.pathname.replace(/\/+$/, ''), fullPath: target.pathname.replace(/\/+$/, '') + target.search,
+    params: {}, query: Object.fromEntries(target.searchParams), path: target.pathname.replace(/\/+$/, ''), fullPath: target.pathname.replace(/\/+$/, '') + target.search, organizationId,
   }
   if (scope === 'account') {
     if (rest === '/') return { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }

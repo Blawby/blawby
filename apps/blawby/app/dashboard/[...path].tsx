@@ -17,12 +17,15 @@ export default function DashboardRoute() {
   const [unread, setUnread] = useState(false)
   const query = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
+  const scope = pathname.split('/')[2]
+  const { workspace, organizationId, ready, error } = useWorkspace(scope === 'account' ? null : scope ?? null)
   const resolved = useMemo(() => {
-    try { return resolveDashboardRoute(url) ?? new Error(`Blawby has no screen for ${pathname}`) } catch (cause) { return cause as Error }
-  }, [url, pathname])
+    if (!ready && !error) return undefined
+    try { return resolveDashboardRoute(url, organizationId) ?? new Error(`Blawby has no screen for ${pathname}`) } catch (cause) { return cause as Error }
+  }, [url, pathname, organizationId, ready, error])
   const route = resolved instanceof Error ? undefined : resolved
-  const host = useMemo(() => ({ ...createHost({ org: route?.org ?? null, path: pathname, query }), loaded: (document: { has_unread?: boolean }) => setUnread(Boolean(document.has_unread)) }), [url])
-  const { workspace, error } = useWorkspace(route?.org)
+  const host = useMemo(() => ({ ...createHost({ org: route?.org ?? null, path: pathname, query }), loaded: (document: { has_unread?: boolean }) => setUnread(Boolean(document.has_unread)) }), [url, route?.org])
+  if (!resolved) return error ? <Text accessibilityRole="alert">{error}</Text> : null
   if (!route) return <Text accessibilityRole="alert">{(resolved as Error).message}</Text>
   const calendar = route.tab === 'calendar' && route.org !== null && /^\/dashboard\/[^/]+\/calendar$/.test(pathname)
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[scheme].background }}>

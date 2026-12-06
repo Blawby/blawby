@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { authClient } from '../src/auth'
@@ -10,6 +10,18 @@ interface SignInScreen {
   presentation: DashboardPresentation
   title: string; email: string; email_placeholder: string; password: string
   sign_in_with_email: string; sign_in_with_google: string; sign_in_with_apple: string; or: string; failed: string
+  create_account: string; sign_up: string; sign_up_failed: string; verify_email: string; no_account: string; have_account: string
+  forgot_password: Linked
+  terms: { notice: string; terms: Linked; privacy: Linked }
+}
+interface Linked { label: string; url: string }
+
+/** A server sentence with `{content_1}`-style slots, drawn with each slot as the element given for it. */
+function Slots({ template, slots, style }: { template: string; slots: Record<string, React.ReactNode>; style?: object }) {
+  return <Text style={style}>{template.split(/(\{content_\d+\})/).map((part, index) => {
+    const slot = /^\{(content_\d+)\}$/.exec(part)?.[1]
+    return slot ? <React.Fragment key={index}>{slots[slot]}</React.Fragment> : part
+  })}</Text>
 }
 
 export default function SignIn() {
@@ -17,6 +29,8 @@ export default function SignIn() {
   const [screen, setScreen] = useState<SignInScreen>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [signUp, setSignUp] = useState(false)
+  const [notice, setNotice] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   function load() {
@@ -28,11 +42,12 @@ export default function SignIn() {
   async function run(operation: () => Promise<{ error?: { message?: string } | null } | undefined>) {
     setBusy(true)
     setError('')
+    setNotice('')
     try {
       const result = await operation()
-      if (result?.error) setError(screen!.failed)
+      if (result?.error) setError(signUp ? screen!.sign_up_failed : screen!.failed)
     } catch {
-      setError(screen!.failed)
+      setError(signUp ? screen!.sign_up_failed : screen!.failed)
     } finally {
       setBusy(false)
     }
@@ -47,12 +62,19 @@ export default function SignIn() {
     } })
   }
 
+  /** Better Auth's email sign-up; the account signs in once its email is verified. */
+  async function register() {
+    const result = await authClient.signUp.email({ email: email.trim(), password, name: email.trim().split('@')[0]! })
+    if (!result.error && !result.data?.token) setNotice(screen!.verify_email)
+    return result
+  }
+
   if (!screen) return <SafeAreaView style={styles.page}>{error ? <Pressable accessibilityRole="button" onPress={load}><Text accessibilityRole="alert" style={styles.error}>{error}</Text></Pressable> : <ActivityIndicator />}</SafeAreaView>
   const theme = screen.presentation[dark ? 'dark' : 'light']
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
   const accent = { backgroundColor: theme.accent, borderRadius: screen.presentation.corner_radius }
   return <SafeAreaView style={[styles.page, ink]}>
-    <Text accessibilityRole="header" style={[styles.title, ink]}>{screen.title}</Text>
+    <Text accessibilityRole="header" style={[styles.title, ink]}>{signUp ? screen.create_account : screen.title}</Text>
     <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
       onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL: '/' }))}>
       <Text style={styles.buttonText}>{screen.sign_in_with_google}</Text>
@@ -72,9 +94,19 @@ export default function SignIn() {
         secureTextEntry autoComplete="current-password" editable={!busy} />
     </View>
     <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
-      onPress={() => void run(() => authClient.signIn.email({ email: email.trim(), password }))}>
-      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{screen.sign_in_with_email}</Text>}
+      onPress={() => void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password }))}>
+      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{signUp ? screen.create_account : screen.sign_in_with_email}</Text>}
     </Pressable>
+    {!signUp && <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.forgot_password.url)}>
+      <Text style={[styles.link, { color: theme.accent }]}>{screen.forgot_password.label}</Text>
+    </Pressable>}
+    <Slots template={signUp ? screen.have_account : screen.no_account} style={[styles.or, ink]}
+      slots={{ content_1: <Text accessibilityRole="button" style={{ color: theme.accent, fontWeight: '600' }} onPress={() => { setSignUp(!signUp); setError(''); setNotice('') }}>{signUp ? screen.title : screen.sign_up}</Text> }} />
+    <Slots template={screen.terms.notice} style={[styles.or, ink]} slots={{
+      content_1: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.terms.url)}>{screen.terms.terms.label}</Text>,
+      content_2: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.privacy.url)}>{screen.terms.privacy.label}</Text>,
+    }} />
+    {!!notice && <Text accessibilityRole="alert" style={[styles.or, ink]}>{notice}</Text>}
     {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
   </SafeAreaView>
 }
@@ -88,4 +120,5 @@ const styles = StyleSheet.create({
   buttonText: { color: '#fff', fontFamily: 'Poppins-600', fontSize: 16 },
   or: { textAlign: 'center', fontFamily: 'Poppins-400' },
   error: { fontFamily: 'Poppins-400' },
+  link: { textAlign: 'center', fontFamily: 'Poppins-600' },
 })

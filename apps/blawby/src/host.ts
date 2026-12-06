@@ -1,4 +1,4 @@
-import { AppState, Linking, Platform, Share } from 'react-native'
+import { AppState, Linking, Share } from 'react-native'
 import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import { getLocales } from 'expo-localization'
 import * as Notifications from 'expo-notifications'
@@ -8,7 +8,6 @@ import * as ImagePicker from 'expo-image-picker'
 import * as WebBrowser from 'expo-web-browser'
 import { router, type Href } from 'expo-router'
 import { apiPath, type DashboardHost, type DeviceSnapshot, type PickedPhoto } from '@blawby/dashboard/host'
-import { resolveDashboardRoute } from '../../../shared/dashboard-route'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
 import { apiBaseUrl, authClient } from './auth'
@@ -45,7 +44,8 @@ export const api = (path: string, method = 'GET', body?: Record<string, unknown>
 
 const devices = new Set<() => void>()
 
-interface Registration { token: string; session_id: string }
+/** What names this device to the push endpoint: an APNs token, or a Firebase installation ID. */
+interface Registration { device: { token: string } | { kind: 'fcm'; fid: string }; session_id: string }
 
 async function sessionId() {
   const { data, error } = await authClient.getSession()
@@ -74,18 +74,24 @@ async function register() {
   const permission = await Notifications.requestPermissionsAsync()
   if (!permission.granted) return
   const token = await Notifications.getDevicePushTokenAsync()
-  if (token.type !== 'ios') throw new Error(`${Platform.OS} notifications register through Firebase in the Android push step of #2296`)
-  // The provisioning profile's aps-environment decides which APNs gateway accepts this token;
-  // the simulator has no profile and registers with the sandbox.
-  const environment = await getIosPushNotificationServiceEnvironmentAsync() === 'production' ? 'production' : 'sandbox'
-  await api('/api/dashboard/devices', 'POST', { token: token.data, environment })
-  await SecureStore.setItemAsync(registeredKey, JSON.stringify({ token: token.data, session_id: await sessionId() } satisfies Registration))
+  if (token.type === 'ios') {
+    // The provisioning profile's aps-environment decides which APNs gateway accepts this token;
+    // the simulator has no profile and registers with the sandbox.
+    const environment = await getIosPushNotificationServiceEnvironmentAsync() === 'production' ? 'production' : 'sandbox'
+    await api('/api/dashboard/devices', 'POST', { token: token.data, environment })
+    await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { token: token.data }, session_id: await sessionId() } satisfies Registration))
+    return
+  }
+  // An FCM registration token is `<Firebase installation ID>:<secret>`; the installation ID is what the server addresses the device by.
+  const fid = String(token.data).split(':')[0]!
+  await api('/api/dashboard/devices', 'POST', { kind: 'fcm', fid })
+  await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { kind: 'fcm', fid }, session_id: await sessionId() } satisfies Registration))
 }
 
 async function unregister() {
   const registered = await registration()
   if (!registered) return
-  await api('/api/dashboard/devices', 'DELETE', { token: registered.token })
+  await api('/api/dashboard/devices', 'DELETE', registered.device)
   await SecureStore.deleteItemAsync(registeredKey)
 }
 
@@ -114,7 +120,6 @@ const part = (file: Picked) => ({ uri: file.uri, name: file.name, type: file.typ
 /** The host of one dashboard route: the shared device and account adapters, and the navigation that route's screen asks for. */
 export function createHost(context: { org: string | null; path: string; query: Record<string, string> }): DashboardHost {
   const open = (to: string, replace = false) => {
-    if (!resolveDashboardRoute(to)) throw new Error(`The Blawby app has no screen for ${to}`)
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
   }
@@ -236,6 +241,10 @@ export function createHost(context: { org: string | null; path: string; query: R
         router.replace(`/dashboard/${encodeURIComponent(active.data.slug)}` as Href)
       },
       reauthenticate: async () => { await authClient.signOut(undefined, { throw: true }) },
+      authorize: async (url, redirect) => {
+        const result = await WebBrowser.openAuthSessionAsync(url, redirect, { preferEphemeralSession: true })
+        return result.type === 'success' ? result.url : undefined
+      },
       navigate: async to => {
         if (/^https?:/.test(to)) await WebBrowser.openBrowserAsync(to)
         else open(to)

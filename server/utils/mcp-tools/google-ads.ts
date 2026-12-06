@@ -300,11 +300,11 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'create_google_ads_search_campaign',
-    description: 'Create a paused Google Ads Search campaign with one ad group and responsive search ad from the supplied keywords, copy, destination and daily budget. The campaign cannot serve ads until separately enabled. Each call creates a new campaign.',
+    description: 'Create a Google Ads Search campaign with one ad group and responsive search ad. Set status to ENABLED to launch with the supplied daily budget, or PAUSED to create a draft. Each call creates a new campaign.',
     domain: 'google_ads',
     minimumRole: 'admin',
     requiredEntitlement: 'google_ads_management',
-    required: ['name', 'daily_budget_micros', 'target_url', 'keywords', 'headlines', 'descriptions', 'contains_eu_political_advertising'],
+    required: ['name', 'daily_budget_micros', 'target_url', 'keywords', 'headlines', 'descriptions'],
     inputSchema: {
       name: {
         type: 'string',
@@ -349,16 +349,23 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
         uniqueItems: true,
         description: 'Descriptions for Responsive Search Ad (2 to 4, max 90 chars each).',
       },
+      status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Initial campaign status. Defaults to PAUSED.' },
+      location_ids: {
+        type: 'array',
+        items: { type: 'string', pattern: '^[0-9]+$' },
+        uniqueItems: true,
+        description: 'Google geo target IDs to include at launch. Use the advertiser’s requested locations.',
+      },
       contains_eu_political_advertising: {
         type: 'boolean',
-        description: 'Whether the campaign contains EU political advertising. Google requires this self-declaration on every new campaign; ask the user rather than assuming.',
+        description: 'Campaign-specific advertiser declaration, if supplied. When omitted, Blawby uses an applicable account-wide No or lets Google evaluate the supplied targeting.',
       },
     },
     outputSchema: {
       type: 'object',
       properties: {
         campaign_id: { type: 'string' },
-        status: { const: 'PAUSED' },
+        status: { type: 'string', enum: ['ENABLED', 'PAUSED'] },
       },
       required: ['campaign_id', 'status'],
     },
@@ -735,15 +742,16 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     const { db, organizationId, userId } = ctx.organization
     const creating = toolName === 'create_google_ads_search_campaign'
     const campaignId = creating ? null : requiredString(args, 'campaign_id')
-    const status = creating ? 'PAUSED' : optionalString(args, 'status') as 'ENABLED' | 'PAUSED' | null
+    const status = (optionalString(args, 'status') ?? (creating ? 'PAUSED' : null)) as 'ENABLED' | 'PAUSED' | null
     const budgetId = creating ? null : optionalString(args, 'budget_id')
     const dailyBudget = args.daily_budget_micros === undefined ? null : Number(args.daily_budget_micros)
     const creation: CreateSearchCampaignInput | null = creating ? {
       name: requiredString(args, 'name'), dailyBudgetAmountMicros: Number(args.daily_budget_micros),
       targetUrl: requiredString(args, 'target_url'),
       keywords: ((args.keywords as Array<{ text: string; match_type?: 'EXACT' | 'PHRASE' | 'BROAD' }>) ?? []).map(keyword => ({ text: keyword.text, matchType: keyword.match_type ?? 'PHRASE' })),
-      headlines: (args.headlines as string[]) ?? [], descriptions: (args.descriptions as string[]) ?? [], status: 'PAUSED',
-      containsEuPoliticalAdvertising: requiredBoolean(args, 'contains_eu_political_advertising'),
+      headlines: (args.headlines as string[]) ?? [], descriptions: (args.descriptions as string[]) ?? [], status: status ?? undefined,
+      locationIds: args.location_ids as string[] | undefined,
+      containsEuPoliticalAdvertising: args.contains_eu_political_advertising === undefined ? undefined : requiredBoolean(args, 'contains_eu_political_advertising'),
     } : null
     const update: UpdateGoogleAdsCampaignInput | null = creating ? null : {
       campaignId: campaignId!, status: status ?? undefined, budgetId: budgetId ?? undefined, dailyBudgetAmountMicros: dailyBudget ?? undefined,
@@ -753,6 +761,9 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     else validateGoogleAdsCampaignUpdate(update!)
     const { accessToken, developerToken, customerId } = await resolveGoogleAdsCredentials(ctx)
     const account = await getGoogleAdsCustomer(accessToken, developerToken, customerId)
+    if (creation && creation.containsEuPoliticalAdvertising === undefined && account.containsEuPoliticalAdvertising === 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING') {
+      creation.containsEuPoliticalAdvertising = false
+    }
     const before = campaignId ? await getGoogleAdsCampaignDetail(accessToken, developerToken, customerId, campaignId) : null
     if (budgetId && before?.budgetId !== budgetId) throw new HTTPError({ statusCode: 400, message: 'The budget does not belong to this campaign.' })
     const beforeState = before ? {

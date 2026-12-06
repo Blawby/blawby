@@ -19,6 +19,28 @@ function check(ok, message) {
   if (!ok) throw new CheckFailure(message)
 }
 
+// Never echo Playwright's raw errors: they can include URLs, arguments or DOM.
+function browserFailure(error) {
+  const message = String(error?.message || '')
+  const name = ['Error', 'TypeError', 'TimeoutError', 'RangeError', 'SyntaxError', 'TargetClosedError']
+    .includes(error?.name) ? error.name : 'Error'
+  const networkCode = message.match(/net::(ERR_(?:CERT_[A-Z_]+|NAME_NOT_RESOLVED|CONNECTION_(?:CLOSED|RESET|REFUSED|TIMED_OUT)|HTTP2_PROTOCOL_ERROR|ABORTED|TIMED_OUT|FAILED))\b/)
+  if (networkCode) return `${name}, ${networkCode[1]}`
+  const categories = [
+    [/content security policy|unsafe-eval|refused to evaluate/i, 'content security policy'],
+    [/context was destroyed|navigation|navigating/i, 'navigation'],
+    [/frame.*detach|detached.*frame/i, 'detached frame'],
+    [/target.*closed|page.*closed|context.*closed/i, 'closed browser target'],
+    [/timeout|timed out/i, 'timeout'],
+    [/strict mode violation/i, 'ambiguous locator'],
+    [/is not a function|cannot read properties/i, 'unavailable browser API'],
+    [/cookie/i, 'cookie operation'],
+  ]
+  return `${name}, ${categories.find(([pattern]) => pattern.test(message))?.[1] || 'browser operation'}`
+}
+
+const transientNavigation = error => /execution context was destroyed|frame (?:was|has been|got) detached/i.test(error.message)
+
 async function readDebugKey() {
   const configFile = await readFile(new URL('../wrangler.toml', import.meta.url), 'utf8')
   const zone = configFile.match(/^CF_PLATFORM_ZONE_ID\s*=\s*"([0-9a-f]{32})"/m)?.[1]
@@ -132,7 +154,11 @@ async function locateDebugger(page) {
   const deadline = Date.now() + wait
   while (Date.now() < deadline) {
     for (const frame of page.frames()) {
-      if (await frame.getByRole('heading', { name: 'Zaraz Debugger', exact: true }).count()) return frame
+      try {
+        if (!frame.isDetached() && await frame.getByRole('heading', { name: 'Zaraz Debugger', exact: true }).count()) return frame
+      } catch (error) {
+        if (!transientNavigation(error)) throw error
+      }
     }
     await delay(250)
   }
@@ -162,28 +188,51 @@ function inspect(requests, host, fingerprint, qaLocation) {
   return { pageViews, engagements, collectors }
 }
 
-async function openVersion(context, host, key, method) {
+async function openVersion(context, host, key, method, phase) {
   const origin = `https://${host}`
   const qaLocation = new URL(origin)
   qaLocation.searchParams.set('blawby_zaraz_qa', randomUUID())
+  const step = label => phase(`${method}: ${label}`)
+  step('installing host-only QA cookies')
+  const cookies = [{ name: 'kc_analytics_consent', value: encodeURIComponent(JSON.stringify({ kc_analytics: true })) }]
+  // Cloudflare documents setting zarazDebug directly as the alternative to
+  // zaraz.debug(). Installing it before navigation enables the published trace
+  // on the first response. Preview still uses the documented preview helper.
+  if (method === 'debug') cookies.push({ name: 'zarazDebug', value: key })
+  await context.addCookies(cookies.map(cookie => ({ ...cookie, url: origin + '/', sameSite: 'Lax', secure: true })))
+  step('opening a clean page')
   const page = await context.newPage()
   page.setDefaultTimeout(wait)
+  step('navigating to the public site')
   const response = await page.goto(qaLocation.href, { waitUntil: 'domcontentloaded' })
   check(response && response.headers()['cf-mitigated'] !== 'challenge', 'site returned a Cloudflare challenge')
   check(response.ok(), `site returned HTTP ${response.status()}`)
   check(new URL(page.url()).origin === origin, 'site redirected off the verified origin')
-  await page.waitForFunction(method => typeof window.zaraz?.[method] === 'function', method)
-  await page.waitForFunction(() => typeof window.zaraz?.consent?.set === 'function')
-  await timeout(page.evaluate(() => window.zaraz.consent.set({ kc_analytics: true })))
-  const readiness = method === 'preview' ? page.waitForEvent('domcontentloaded', { timeout: wait }) : Promise.resolve()
-  await Promise.all([readiness, page.evaluate(({ origin, key, method }) => {
-    if (location.origin !== origin) throw new Error('origin changed')
-    window.zaraz[method](key)
-  }, { origin, key, method }).catch(error => {
-    if (!/execution context was destroyed/i.test(error.message)) throw error
-  })])
+  if (method === 'preview') {
+    step('waiting for the preview helper')
+    const deadline = Date.now() + wait
+    let ready = false
+    do {
+      try {
+        ready = await page.evaluate(() => typeof window.zaraz?.preview === 'function')
+      } catch (error) {
+        if (!transientNavigation(error)) throw error
+      }
+      if (!ready) await delay(150)
+    } while (!ready && Date.now() < deadline)
+    check(ready, 'Cloudflare preview helper did not become available')
+    step('activating preview and waiting for reload')
+    await Promise.all([page.waitForEvent('domcontentloaded', { timeout: wait }), page.evaluate(({ origin, key }) => {
+      if (location.origin !== origin) throw new Error('origin changed')
+      window.zaraz.preview(key)
+    }, { origin, key }).catch(error => {
+      if (!transientNavigation(error)) throw error
+    })])
+  }
+  step('locating the Cloudflare debugger')
   const frame = await locateDebugger(page)
   check(new URL(page.url()).origin === origin, 'debugger left the verified origin')
+  step('reading the sender options')
   const shared = frame.getByRole('option', { name: 'Blawby GA4', exact: true })
   const legacy = frame.getByRole('option', { name: /^Tenant GA4 \(/ })
   const deadline = Date.now() + wait
@@ -203,14 +252,15 @@ async function audit(browser, host, fingerprint, key) {
   try {
     // Each origin reports its currently published sender names. If still on the
     // old configuration, isolate the subsequent preview from any published logs.
-    let version = await openVersion(context, host, key, 'debug')
+    const phase = action => { stage = action }
+    let version = await openVersion(context, host, key, 'debug', phase)
     let mode = 'published'
     if (!version.shared) {
       await context.close()
       context = await browser.newContext()
       mode = 'preview'
       stage = 'opening the unpublished debugger'
-      version = await openVersion(context, host, key, 'preview')
+      version = await openVersion(context, host, key, 'preview', phase)
       check(version.shared, 'the preview still contains legacy GA4 senders')
     }
     const { page, frame, qaLocation } = version
@@ -220,6 +270,7 @@ async function audit(browser, host, fingerprint, key) {
       'preview did not retain the QA location')
     const location = new URL(page.url())
     const labels = frame.getByText(/^Server-side network request:/)
+    stage = 'reading the initial debugger packets'
     await delay(2000)
     const existing = await labels.count() ? await readPackets(frame) : []
     const baseline = inspect(existing, host, fingerprint, location)
@@ -254,7 +305,7 @@ async function audit(browser, host, fingerprint, key) {
     } while (Date.now() < deadline)
     throw new CheckFailure(`expected one labeled page view and engagement, saw ${pageViews} and ${engagements}`)
   } catch (error) {
-    throw new CheckFailure(error instanceof CheckFailure ? error.message : `failed while ${stage}`)
+    throw new CheckFailure(error instanceof CheckFailure ? `${stage}: ${error.message}` : `${stage}: ${browserFailure(error)}`)
   } finally {
     await context.close()
   }

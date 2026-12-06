@@ -1791,6 +1791,8 @@
   "cms.url_slug": "URL-Kürzel",
   "cms.your_public_listing_will_be_at_value_1": "Deine öffentliche Anzeige ist unter {value_1} erreichbar.",
   "cms.employment_type": "Beschäftigungsart",
+  "cms.applicant_country": "Zulässiges Bewerberland",
+  "cms.applicant_country_hint": "Geben Sie bei Remote-Stellen das Land an, in dem Bewerber arbeiten dürfen. Vor Veröffentlichung einer Remote-Stelle erforderlich.",
   "cms.workplace": "Arbeitsort",
   "cms.full_time": "Vollzeit",
   "cms.part_time": "Teilzeit",

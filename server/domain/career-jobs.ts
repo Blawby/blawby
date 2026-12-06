@@ -21,7 +21,7 @@ function text(value: unknown, field: string, maximum: number, required = false):
 function parseJobInput(input: unknown): CareerJobInput {
   if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('job must be an object')
   const value = input as Record<string, unknown>
-  const unknown = Object.keys(value).find(key => !['slug', 'title', 'summary', 'location', 'employment_type', 'workplace_type', 'description'].includes(key))
+  const unknown = Object.keys(value).find(key => !['slug', 'title', 'summary', 'location', 'applicant_country', 'employment_type', 'workplace_type', 'description'].includes(key))
   if (unknown) invalid(`job.${unknown} is not a job field`)
 
   const slug = text(value.slug, 'job.slug', CAREER_JOB_SLUG_MAX_LENGTH, true)!
@@ -36,6 +36,7 @@ function parseJobInput(input: unknown): CareerJobInput {
     title: text(value.title, 'job.title', 150, true)!,
     summary: text(value.summary, 'job.summary', 500),
     location: text(value.location, 'job.location', 200),
+    applicant_country: text(value.applicant_country, 'job.applicant_country', 100),
     employment_type: employmentType as CareerEmploymentType,
     workplace_type: workplaceType as CareerWorkplaceType,
     description: text(value.description, 'job.description', 30_000, true)!,
@@ -58,7 +59,7 @@ async function assertCareerPathAvailable(db: DbClient, organizationId: string, s
 }
 
 export function listCareerJobs(db: DbClient, organizationId: string, options: { publicOnly?: boolean } = {}): Promise<CareerJob[]> {
-  return queryAll<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, employment_type, workplace_type, description,
+  return queryAll<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description,
       status, published_at, closed_at, created_at, updated_at
     FROM career_jobs
     WHERE organization_id = ?${options.publicOnly ? " AND status = 'published'" : ''}
@@ -66,13 +67,13 @@ export function listCareerJobs(db: DbClient, organizationId: string, options: { 
 }
 
 export function getCareerJob(db: DbClient, input: { organizationId: string; jobId: string }): Promise<CareerJob | null> {
-  return queryFirst<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, employment_type, workplace_type, description,
+  return queryFirst<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description,
       status, published_at, closed_at, created_at, updated_at
     FROM career_jobs WHERE organization_id = ? AND id = ? LIMIT 1`, [input.organizationId, input.jobId])
 }
 
 export function getPublishedCareerJob(db: DbClient, input: { organizationId: string; slug: string }): Promise<CareerJob | null> {
-  return queryFirst<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, employment_type, workplace_type, description,
+  return queryFirst<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description,
       status, published_at, closed_at, created_at, updated_at
     FROM career_jobs WHERE organization_id = ? AND slug = ? AND status = 'published' LIMIT 1`, [input.organizationId, input.slug])
 }
@@ -84,9 +85,9 @@ export async function createCareerJob(db: DbClient, input: { organizationId: str
   const now = new Date().toISOString()
   try {
     await execute(db, `INSERT INTO career_jobs
-      (id, organization_id, slug, title, summary, location, employment_type, workplace_type, description, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
-    [id, input.organizationId, job.slug, job.title, job.summary, job.location, job.employment_type, job.workplace_type, job.description, now, now])
+      (id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+    [id, input.organizationId, job.slug, job.title, job.summary, job.location, job.applicant_country, job.employment_type, job.workplace_type, job.description, now, now])
   } catch (error) {
     if (/UNIQUE constraint failed: career_jobs\.organization_id, career_jobs\.slug/.test(String(error))) {
       conflict(`A job already uses the slug "${job.slug}"`)
@@ -108,13 +109,16 @@ export async function updateCareerJob(db: DbClient, input: {
   const current = await getCareerJob(db, { organizationId: input.organizationId, jobId: input.jobId })
   if (!current) throw new HTTPError({ statusCode: 404, statusMessage: 'Job not found' })
   if (current.updated_at !== input.updatedAt) conflict('This job changed since it was read; reload before saving')
+  if (current.status === 'published' && job.workplace_type === 'remote' && !job.applicant_country) {
+    invalid('job.applicant_country is required for a published remote listing')
+  }
   await assertCareerPathAvailable(db, input.organizationId, job.slug, input.jobId)
   const now = new Date().toISOString()
   try {
-    const result = await execute(db, `UPDATE career_jobs SET slug = ?, title = ?, summary = ?, location = ?, employment_type = ?, workplace_type = ?,
+    const result = await execute(db, `UPDATE career_jobs SET slug = ?, title = ?, summary = ?, location = ?, applicant_country = ?, employment_type = ?, workplace_type = ?,
         description = ?, updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
       WHERE organization_id = ? AND id = ? AND updated_at = ?`,
-    [job.slug, job.title, job.summary, job.location, job.employment_type, job.workplace_type, job.description, now, now, input.organizationId, input.jobId, input.updatedAt])
+    [job.slug, job.title, job.summary, job.location, job.applicant_country, job.employment_type, job.workplace_type, job.description, now, now, input.organizationId, input.jobId, input.updatedAt])
     if (result.meta.changes !== 1) conflict('This job changed while it was being saved')
   } catch (error) {
     if (error instanceof HTTPError) throw error
@@ -140,6 +144,9 @@ export async function setCareerJobStatus(db: DbClient, input: {
   if (current.updated_at !== input.updatedAt) conflict('This job changed since it was read; reload before changing its status')
   if (input.status === current.status) return current
   if (input.status === 'closed' && current.status !== 'published') conflict('Only a published job can be closed')
+  if (input.status === 'published' && current.workplace_type === 'remote' && !current.applicant_country) {
+    invalid('job.applicant_country is required for a remote listing')
+  }
   if (input.status === 'published') await assertCareerPathAvailable(db, input.organizationId, current.slug, input.jobId)
 
   const now = new Date().toISOString()

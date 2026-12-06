@@ -1791,6 +1791,8 @@
   "cms.url_slug": "URL 别名",
   "cms.your_public_listing_will_be_at_value_1": "您的公开职位页面将位于 {value_1}。",
   "cms.employment_type": "工作类型",
+  "cms.applicant_country": "申请人可工作的国家",
+  "cms.applicant_country_hint": "对于远程职位，请填写申请人可工作的国家。发布远程职位前必须填写。",
   "cms.workplace": "工作地点类型",
   "cms.full_time": "全职",
   "cms.part_time": "兼职",

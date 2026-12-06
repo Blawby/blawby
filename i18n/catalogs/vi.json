@@ -1831,6 +1831,8 @@
   "cms.url_slug": "Slug URL",
   "cms.your_public_listing_will_be_at_value_1": "Tin tuyển dụng công khai sẽ ở địa chỉ {value_1}.",
   "cms.employment_type": "Loại hình công việc",
+  "cms.applicant_country": "Quốc gia ứng viên được phép làm việc",
+  "cms.applicant_country_hint": "Với vị trí làm việc từ xa, hãy nhập quốc gia nơi ứng viên có thể làm việc. Bắt buộc trước khi đăng tin tuyển dụng từ xa.",
   "cms.workplace": "Nơi làm việc",
   "cms.full_time": "Toàn thời gian",
   "cms.part_time": "Bán thời gian",

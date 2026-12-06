@@ -1791,6 +1791,8 @@
   "cms.url_slug": "URL 슬러그",
   "cms.your_public_listing_will_be_at_value_1": "공개 공고 주소는 {value_1}입니다.",
   "cms.employment_type": "고용 형태",
+  "cms.applicant_country": "지원자가 근무할 수 있는 국가",
+  "cms.applicant_country_hint": "원격 근무 직무의 경우 지원자가 근무할 수 있는 국가를 입력하세요. 원격 채용 공고를 게시하기 전에 필요합니다.",
   "cms.workplace": "근무 형태",
   "cms.full_time": "정규직",
   "cms.part_time": "시간제",

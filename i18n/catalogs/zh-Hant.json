@@ -1791,6 +1791,8 @@
   "cms.url_slug": "URL 別名",
   "cms.your_public_listing_will_be_at_value_1": "您的公開職缺頁面將位於 {value_1}。",
   "cms.employment_type": "雇用類型",
+  "cms.applicant_country": "應徵者可工作的國家",
+  "cms.applicant_country_hint": "遠端職位請填寫應徵者可工作的國家。發布遠端職缺前必須填寫。",
   "cms.workplace": "工作地點類型",
   "cms.full_time": "全職",
   "cms.part_time": "兼職",

@@ -1831,6 +1831,8 @@
   "cms.url_slug": "สลักของ URL",
   "cms.your_public_listing_will_be_at_value_1": "ประกาศสาธารณะของคุณจะอยู่ที่ {value_1}",
   "cms.employment_type": "ประเภทการจ้างงาน",
+  "cms.applicant_country": "ประเทศที่ผู้สมัครสามารถทำงานได้",
+  "cms.applicant_country_hint": "สำหรับตำแหน่งทางไกล ให้ระบุประเทศที่ผู้สมัครสามารถทำงานได้ ต้องระบุก่อนเผยแพร่ประกาศรับสมัครงานทางไกล",
   "cms.workplace": "สถานที่ทำงาน",
   "cms.full_time": "เต็มเวลา",
   "cms.part_time": "พาร์ทไทม์",

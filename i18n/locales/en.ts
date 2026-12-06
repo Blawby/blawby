@@ -4717,6 +4717,8 @@ export default {
     "url_slug": "URL slug",
     "your_public_listing_will_be_at_value_1": "Your public listing will be at {value_1}.",
     "employment_type": "Employment type",
+    "applicant_country": "Eligible applicant country",
+    "applicant_country_hint": "For remote roles, enter the country where applicants may work. Required before publishing a remote listing.",
     "job_description": "Job description",
     "create_a_clear_role_listing_applicants_will_contact_your_team_through_the_existing_inbox": "Create a clear role listing. Applicants will contact your team through the existing inbox.",
     "close_listing": "Close listing",

@@ -1791,6 +1791,8 @@
   "cms.url_slug": "Slug de la URL",
   "cms.your_public_listing_will_be_at_value_1": "Tu oferta pública estará en {value_1}.",
   "cms.employment_type": "Tipo de empleo",
+  "cms.applicant_country": "País donde pueden trabajar los candidatos",
+  "cms.applicant_country_hint": "Para puestos remotos, indica el país donde pueden trabajar los candidatos. Es obligatorio antes de publicar una oferta remota.",
   "cms.workplace": "Lugar de trabajo",
   "cms.full_time": "Tiempo completo",
   "cms.part_time": "Tiempo parcial",

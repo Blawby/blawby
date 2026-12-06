@@ -12,6 +12,7 @@ const jobFields = {
   title: { type: 'string', minLength: 1, maxLength: 150 },
   summary: { type: 'string', maxLength: 500 },
   location: { type: 'string', maxLength: 200 },
+  applicant_country: { type: 'string', maxLength: 100, description: 'For remote roles, the country where applicants may work (for example, United States). Required before publishing a remote listing.' },
   employment_type: { type: 'string', enum: ['full_time', 'part_time', 'contract', 'temporary', 'internship'] },
   workplace_type: { type: 'string', enum: ['on_site', 'hybrid', 'remote'] },
   description: { type: 'string', minLength: 1, maxLength: 30000 },
@@ -21,12 +22,12 @@ const outputJobSchema = {
   type: 'object',
   properties: {
     id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
-    summary: { type: ['string', 'null'] }, location: { type: ['string', 'null'] },
+    summary: { type: ['string', 'null'] }, location: { type: ['string', 'null'] }, applicant_country: { type: ['string', 'null'] },
     employment_type: { type: 'string' }, workplace_type: { type: 'string' }, description: { type: 'string' },
     status: { type: 'string', enum: ['draft', 'published', 'closed'] }, published_at: { type: ['string', 'null'] },
     closed_at: { type: ['string', 'null'] }, created_at: { type: 'string' }, updated_at: { type: 'string' },
   },
-  required: ['id', 'slug', 'title', 'summary', 'location', 'employment_type', 'workplace_type', 'description', 'status', 'published_at', 'closed_at', 'created_at', 'updated_at'],
+  required: ['id', 'slug', 'title', 'summary', 'location', 'applicant_country', 'employment_type', 'workplace_type', 'description', 'status', 'published_at', 'closed_at', 'created_at', 'updated_at'],
 }
 
 export const CAREERS_TOOLS: McpToolDefinition[] = [

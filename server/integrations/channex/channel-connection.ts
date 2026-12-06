@@ -1230,7 +1230,9 @@ export class ChannexConnection {
       return kept
     }
     const homeWrite = await unedited(body)
-    if (!('calendar_rules' in homeWrite) && discounts && !hostDiscounts) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
+    // A listing setting Airbnb gives that the home does not hold yet is saved even when the channel's own rules did not change.
+    const listingRules = hostRules as StayCalendarRules
+    if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => listingRules[field] !== undefined && hostCalendarRules?.[field] === undefined)) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
     if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, stayImport)

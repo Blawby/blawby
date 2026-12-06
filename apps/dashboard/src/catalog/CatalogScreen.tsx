@@ -32,7 +32,9 @@ import { Thread } from './Thread'
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown }) {
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, read }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+  /** Each document the screen shows, for a screen composed around it. */
+  read?(document: CatalogScreenDocument): void }) {
   const [raw, setDoc] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
   const [failure, setFailure] = useState('')
   const [retitled, setRetitled] = useState<string | undefined>()
@@ -62,6 +64,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       if (latest.current === read) { setDoc(parsed); setFailure(''); setActivation(undefined) }
     } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
   }, [host, endpoint])
+  useEffect(() => { if (raw) read?.(raw) }, [raw, read])
   const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
   // The document the server rendered is the first read: only a screen opened without one reads on mount.
   const rendered = useRef(initialDocument !== undefined)
@@ -76,7 +79,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { setRetitled(undefined) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc?.title, doc?.lead, doc?.auto_open, doc?.back_to, doc?.create_open, doc?.header_action, doc?.palette])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)

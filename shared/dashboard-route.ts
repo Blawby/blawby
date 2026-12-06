@@ -12,7 +12,7 @@ import {
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {
-  screen: 'today' | 'layout' | 'catalog' | 'form' | 'insights' | 'agreement_sign' | 'agreement_prepare'
+  screen: 'today' | 'layout' | 'catalog' | 'business_calendar' | 'form' | 'insights' | 'agreement_sign' | 'agreement_prepare'
   documentPath: string
   /** The workspace tab the screen belongs to, by the `id` of the section the server's workspace description names; none when it lights no tab. */
   tab?: string
@@ -89,6 +89,10 @@ export interface LevelFlags {
   frame?: true
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
   thirdPane?: true
+  /** A flow with no tabs: one that creates the organization the tabs would belong to. */
+  tabs?: false
+  /** The level opens its document's default child on arrival only, not again once the reader has been in one. */
+  autoOpenOnce?: true
   /** The destination root's exit: `menu`, or a path under the scope. */
   back?: string
   tab?: string
@@ -112,7 +116,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, Omit<LevelFlags, 'id'>>> = {
   'messages/automatic': { index: true },
   'messages/scheduled': { index: true },
   'messages/automatic/:template_id': { index: true },
-  'messages/:conversation_id': { index: true, tab: 'messages' },
+  'messages/:conversation_id': { index: true, tab: 'messages', autoOpenOnce: true },
   calendar: { index: true, tab: 'calendar' },
   'calendar/:day': { index: true, column: 'leaf' },
   'calendar/nights': { index: false, frame: true },
@@ -145,7 +149,7 @@ const SPECIAL = ([
     ? layout(automaticMessageReader(slug, context.params.template_id!, context.query.product_id).document.endpoint, slug)
     : { screen: 'form', org: slug, documentPath: automaticMessageFormReference(slug, context.params.template_id!, context.query.product_id).endpoint }],
   ['messages/:conversation_id', (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)],
-  ['calendar', (context, slug) => catalog(businessCalendarLink(slug, context.query).document.endpoint, slug)],
+  ['calendar', (context, slug) => ({ ...catalog(businessCalendarLink(slug, context.query).document.endpoint, slug), screen: 'business_calendar' })],
   ['calendar/:day', (context, slug) => catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug)],
   ['calendar/nights', (context, slug) => catalog('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
   ['calendar/dates', (context, slug) => catalog('/api/dashboard/stay-homes/dates?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
@@ -205,8 +209,8 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
-  const { tab, back, dashboardFrame, thirdPane } = entry.meta ?? {}
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...thirdPane && { thirdPane: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
+  const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {

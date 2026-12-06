@@ -13,6 +13,7 @@ export function renderScreen(screen: Exclude<DashboardProps['screen'], 'all_home
     embeddingOrigin: origin,
     request: interactive,
     openRoute: interactive,
+    dismiss: interactive,
     device: interactive,
     subscribeRefresh: () => () => {},
     subscribeDevice: () => () => {},

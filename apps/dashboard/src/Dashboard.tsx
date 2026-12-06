@@ -2,6 +2,7 @@ import React from 'react'
 import type { DashboardProps } from './host'
 import { Screen } from './Screen'
 import { AllHomesScreen, PlacesScreen } from './calendar'
+import { BusinessCalendarScreen } from './calendar/BusinessCalendarScreen'
 import { DocumentForm } from './DocumentForm'
 import { CatalogScreen } from './catalog/CatalogScreen'
 import { InsightsScreen } from './insights/InsightsScreen'
@@ -16,6 +17,7 @@ const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashb
 export function Dashboard(props: DashboardProps) {
   if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
   if (props.screen === 'places') return <PlacesScreen host={props.host} documentPath={props.documentPath} colorScheme={props.colorScheme} />
+  if (props.screen === 'business_calendar') return <BusinessCalendarScreen {...props} />
   if (props.screen === 'insights') return <InsightsScreen {...props} />
   if (props.screen === 'search') return <SearchScreen key={props.documentPath} {...props} />
   if (props.screen === 'preview') return <PreviewScreen {...props} />
@@ -27,4 +29,3 @@ export function Dashboard(props: DashboardProps) {
     close={async path => { await props.host.openRoute({ to: path ?? (props.route ?? '').split('?')[0]!.replace(/\/[^/]+$/, ''), presentation: 'page', replace: true }); props.host.closed?.() }} />
   return props.screen === 'today' ? <Screen key={props.documentPath} {...props} /> : <Screen {...props} />
 }
-export { WorkspaceTabs, type WorkspaceTabsDescription } from './WorkspaceTabs'

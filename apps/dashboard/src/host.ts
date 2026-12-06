@@ -3,8 +3,8 @@ import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dash
 import type { CatalogItinerary, CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 
-/** What a Vue panel around a catalog screen needs from its document: its title, where it opens, and the photo and translation editors that stay Vue. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'header_action' | 'palette'>
+/** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'header_action' | 'palette'> & { owns_header?: boolean }
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
@@ -20,14 +20,16 @@ export interface DashboardHost {
   embeddingOrigin?: string
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
+  /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
+  dismiss(to: string): Promise<void>
   selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>
-  /** Each document the screen shows, for a host that titles its panel, opens the first row or badges unread. */
   /** A form screen closed, saved or not, for a host that opened it over its own page. */
   closed?(): void
   /** Prints or saves an itinerary as a PDF, where the device can. */
   printItinerary?(itinerary: CatalogItinerary): void
+  /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
   /** A catalog screen saved a change another screen of this host may show. */
   changed?(): void
@@ -40,6 +42,8 @@ export interface DashboardHost {
     /** Better Auth links the provider account, then returns to `returnPath` naming it. */
     connectIntegration(provider: 'google' | 'facebook' | 'discord' | 'instagram', scopes: readonly string[], params: Record<string, string>, returnPath: string): Promise<void>
     impersonate(userId: string, organizationId?: string): Promise<void>
+    /** Better Auth ends the impersonation and the administrator's own session returns. */
+    stopImpersonating(): Promise<void>
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
     /** A provider's sign-in page in the device's authentication session, resolved with the URL it returned to `redirect`; undefined when the person dismissed it. A host without it sends the person to the web page. */
     authorize?(url: string, redirect: string): Promise<string | undefined>
@@ -80,7 +84,7 @@ export interface PickedPdf { name: string; bytes: Uint8Array }
 /** `preview` is a URL the device can draw; `file` is the device's own handle, handed back to `post`. */
 export interface PickedPhoto { name: string; preview: string; file: unknown }
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
+  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'business_calendar' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

@@ -1169,6 +1169,7 @@ const stayPricingRules = () => {
   const weekend = form.weekend_price_major.trim()
   return parseStayCalendarRules({
     day_of_week_min_nights: previous?.day_of_week_min_nights,
+    gap_nights: previous?.gap_nights,
     weekend_price_minor: weekend ? majorAmountToMinor(weekend, currency) : undefined,
     direct_discounts: Object.fromEntries(Object.keys(STAY_DIRECT_DISCOUNTS)
       .map(key => [key, form.direct_discounts[key as keyof typeof STAY_DIRECT_DISCOUNTS]])

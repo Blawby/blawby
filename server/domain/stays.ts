@@ -14,7 +14,7 @@ import { mergedHomeTurnovers, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHom
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_DIRECT_DISCOUNTS, stayChannelCalendarRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_DIRECT_DISCOUNTS, STAY_GAP_NIGHTS, stayPushedCalendarRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -1030,7 +1030,7 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
     if (price !== null) patch.variants = [{ id: variant.id, prices: [base ? { id: base.id, unit_amount: price } : { unit_amount: price, location_id: home.location_id }] }]
     else if (base) patch.variants = [{ id: variant.id, prices_mode: 'replace', prices: variant.prices.filter(other => other.id !== base.id).map(other => ({ id: other.id })) }]
   }
-  const pushes = pricing || ('min_nights' in body && nights !== home.min_nights) || ('calendar_rules' in body && JSON.stringify(stayChannelCalendarRules(stay.calendar_rules)) !== JSON.stringify(stayChannelCalendarRules(home.calendar_rules)))
+  const pushes = pricing || ('min_nights' in body && nights !== home.min_nights) || ('calendar_rules' in body && JSON.stringify(stayPushedCalendarRules(stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(home.calendar_rules)))
   // Clearing an already absent base price still asks for channel completion,
   // but creates no product pricing patch for updateProduct to preflight.
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
@@ -1594,6 +1594,9 @@ async function homeNights(db: DbClient, organizationId: string, home: StayHomeCo
   return (await homesNights(db, organizationId, [home], from, to))[0]!
 }
 
+/** How far past a night a booking or block can be and still make it part of a gap. */
+const GAP_REACH = STAY_GAP_NIGHTS.max + 1
+
 /**
  * The statements that read the nights of [from, to) at the homes `products`
  * selects: overrides, occupied nights and, when asked,
@@ -1601,10 +1604,12 @@ async function homeNights(db: DbClient, organizationId: string, home: StayHomeCo
  */
 function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from: string, to: string, channel: boolean, checkInventory = true): BatchQuery[] {
   const org = organization.query, ids = products.query
+  // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
+  const around = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
   const overrides = {
     query: `SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.source,
       ${STAY_NIGHT_PRICE_SQL} AS price_minor FROM product_nights n WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`,
-    params: [...organization.params!, ...products.params!, from, to],
+    params: [...organization.params!, ...products.params!, ...around],
   }
   if (!checkInventory) return [overrides]
   return [overrides, {
@@ -1612,7 +1617,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
       WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?
       ORDER BY b.created_at DESC, b.id DESC`,
-    params: [...organization.params!, ...products.params!, from, to],
+    params: [...organization.params!, ...products.params!, ...around],
   }, ...(channel ? [{
     query: `SELECT push.product_id, push.date, push.state, push.detail,
         CASE WHEN mapping.enabled = 1 AND push.state = 'pushed'
@@ -1645,6 +1650,18 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
   return homes.map((home) => {
     const nights: Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>> = []
     const today = pushByNight?.size ? homeToday(home.timezone) : null
+    const reach = home.calendar_rules?.gap_nights
+    const firstNight = reach ? homeToday(home.timezone) : ''
+    const free = (date: string) => date >= firstNight && !bookingByNight.has(`${home.product_id} ${date}`) && Number(overrideByNight.get(`${home.product_id} ${date}`)?.closed ?? 0) !== 1
+    /** The free nights around this one, when a booking, a block or today ends them on both sides within the home's reach. */
+    const gap = (night: string): number | null => {
+      let length = 1
+      for (const step of [-1, 1]) {
+        let other = addLocalDays(night, step)
+        for (; free(other); other = addLocalDays(other, step)) if (++length > reach!) return null
+      }
+      return length
+    }
     for (const night of dates) {
       const key = `${home.product_id} ${night}`
       const row = overrideByNight.get(key)
@@ -1654,6 +1671,11 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
         price_minor: row?.price_minor == null ? null : Number(row.price_minor),
         min_stay_arrival: row?.min_stay_arrival == null ? null : Number(row.min_stay_arrival),
       })
+      // A minimum the host set on the night itself stays; otherwise a gap too short for the minimum takes any stay that fits.
+      if (reach && row?.min_stay_arrival == null && free(night)) {
+        const length = gap(night)
+        if (length !== null && length < policy.min_stay_arrival) policy.min_stay_arrival = 1
+      }
       const push = pushByNight?.get(key)
       const minimumDiffers = push && today !== null && night >= today
         && typeof push.sent_minimum === 'number' && push.sent_minimum !== policy.min_stay_arrival
@@ -1831,7 +1853,7 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
       || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key]),
     cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
     availability: (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
-      || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayChannelCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayChannelCalendarRules(previous.stay?.calendar_rules))),
+      || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules))),
   }
   return sections.booking || sections.cancellation || sections.availability ? sections : null
 }

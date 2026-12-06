@@ -26,6 +26,7 @@ import {
   getGoogleAdsCustomer,
   getGoogleAdsReport,
   GOOGLE_ADS_REPORTS,
+  GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS,
   type GoogleAdsReport,
   type KeywordSpec,
   validateGoogleAdsSearchCampaign,
@@ -35,6 +36,7 @@ import {
 } from '~/server/utils/google-ads'
 
 import { getCampaignBiddingSettings, getCampaignDeliveryDiagnostics, getConversionTrackingHealth, listConversionActions, queryGoogleAdsChangeHistory } from '~/server/utils/google-ads-diagnostics'
+import { GOOGLE_ADS_EXPERIMENT_TOOLS, handleGoogleAdsExperimentTools } from './google-ads-experiments'
 import { calendarDateSchema } from '~/utils/timezone'
 
 const string = { type: 'string' }
@@ -148,6 +150,7 @@ function reportRange(args: Record<string, unknown>, required: boolean): { startD
 
 export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
   ...googleAdsDiagnosticsTools,
+  ...GOOGLE_ADS_EXPERIMENT_TOOLS,
   organizationTool({
     name: 'list_google_ads_campaigns',
     description: 'List up to 100 campaigns in the connected Google Ads account, most spend first, with status, daily budget, spend, impressions, clicks and conversions. With start_date and end_date the metrics cover those days in the account time zone and include campaigns removed since; without them they are all-time for campaigns not removed. Reading is free with the connection.',
@@ -350,6 +353,18 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
         description: 'Descriptions for Responsive Search Ad (2 to 4, max 90 chars each).',
       },
       status: { type: 'string', enum: ['ENABLED', 'PAUSED'], description: 'Initial campaign status. Defaults to PAUSED.' },
+      bidding: {
+        description: 'Search campaign bidding strategy. Defaults to MAXIMIZE_CLICKS. MAXIMIZE_CONVERSIONS uses no target CPA.',
+        oneOf: [
+          object({ type: { type: 'string', enum: ['MAXIMIZE_CLICKS', 'MAXIMIZE_CONVERSIONS'] } }),
+          object({
+            type: { type: 'string', enum: ['TARGET_IMPRESSION_SHARE'] },
+            location: { type: 'string', enum: [...GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS] },
+            location_fraction_micros: { type: 'integer', minimum: 1, maximum: 1000000, description: 'Target share in micros, for example 750000 for 75%.' },
+            cpc_bid_ceiling_micros: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Required maximum CPC in account currency micros.' },
+          }),
+        ],
+      },
       location_ids: {
         type: 'array',
         items: { type: 'string', pattern: '^[0-9]+$' },
@@ -728,6 +743,16 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     return { ...campaign, currency: account.currencyCode }
   }
 
+  if (GOOGLE_ADS_EXPERIMENT_TOOLS.some(tool => tool.name === toolName)) {
+    const connection = await resolveGoogleAdsCredentials(ctx)
+    return handleGoogleAdsExperimentTools(ctx, connection, created => recordGoogleAdsMutationEvent(ctx, {
+      customerId: connection.customerId, eventType: 'google_ads.experiment_created',
+      entityType: 'google_ads_experiment', entityId: created.experiment_id,
+      afterState: { name: created.name, status: created.status, start_date: created.start_date, end_date: created.end_date, arms: created.arms },
+      requestId: created.provider_request_id, resourceNames: [created.resource_name, ...created.arms.map(arm => arm.resource_name)],
+    }))
+  }
+
   if (googleAdsDiagnosticsTools.some(tool => tool.name === toolName)) {
     const connection = await resolveGoogleAdsCredentials(ctx)
     if (toolName === 'list_conversion_actions') return listConversionActions(connection)
@@ -750,6 +775,7 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
       targetUrl: requiredString(args, 'target_url'),
       keywords: ((args.keywords as Array<{ text: string; match_type?: 'EXACT' | 'PHRASE' | 'BROAD' }>) ?? []).map(keyword => ({ text: keyword.text, matchType: keyword.match_type ?? 'PHRASE' })),
       headlines: (args.headlines as string[]) ?? [], descriptions: (args.descriptions as string[]) ?? [], status: status ?? undefined,
+      bidding: args.bidding as CreateSearchCampaignInput['bidding'],
       locationIds: args.location_ids as string[] | undefined,
       containsEuPoliticalAdvertising: args.contains_eu_political_advertising === undefined ? undefined : requiredBoolean(args, 'contains_eu_political_advertising'),
     } : null
@@ -773,6 +799,7 @@ export async function handleGoogleAdsTools(ctx: McpExecutorContext): Promise<unk
     const requestedState = creating ? {
       name: requiredString(args, 'name'), status, daily_budget_micros: dailyBudget,
       target_url: requiredString(args, 'target_url'), currency: account.currencyCode,
+      bidding: creation?.bidding ?? { type: 'MAXIMIZE_CLICKS' },
     } : {
       ...beforeState,
       ...status ? { status } : {},

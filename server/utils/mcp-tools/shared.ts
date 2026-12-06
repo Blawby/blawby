@@ -900,6 +900,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_google_ads_campaigns: R,
   get_google_ads_campaign: R,
   query_google_ads_report: R,
+  get_google_ads_campaign_mix_experiment: R,
+  create_google_ads_campaign_mix_experiment: { ...D, openWorldHint: true },
   query_google_ads_change_history: R,
   get_campaign_delivery_diagnostics: R,
   get_campaign_bidding_settings: R,
@@ -1007,4 +1009,3 @@ export function withToolAnnotations(definition: RawMcpToolDefinition): McpToolDe
     annotations: { title, ...annotations },
   }
 }
-

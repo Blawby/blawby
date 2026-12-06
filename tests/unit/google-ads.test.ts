@@ -18,6 +18,7 @@ import {
   updateGoogleAdsResponsiveSearchAd,
   upsertGoogleAdsCampaignSitelinks,
   getGoogleAdsPerformanceSummary,
+  type CreateSearchCampaignInput,
 } from '../../server/utils/google-ads.ts'
 
 test('listGoogleAdsAccounts queries accessible customers and retrieves descriptive names', async (t) => {
@@ -132,6 +133,7 @@ test('creating a search campaign submits its budget, targeting and copy atomical
     assert.equal(campaign.name, 'New Blog Post Campaign')
     assert.equal(campaign.status, 'PAUSED')
     assert.equal(campaign.advertisingChannelType, 'SEARCH')
+    assert.deepEqual(campaign.targetSpend, {})
     assert.equal(campaign.containsEuPoliticalAdvertising, 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING')
     assert.deepEqual(campaign.networkSettings, { targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false })
     assert.equal(campaign.campaignBudget, budget.resourceName)
@@ -227,6 +229,61 @@ for (const [scenario, declaration, expectedValue] of [
     assert.equal(result.adResourceName, `${customer}/adGroupAds/3~4`)
   })
 }
+
+test('each Search campaign bidding strategy serializes exactly one Google bidding field', async (t) => {
+  const campaignInput: CreateSearchCampaignInput = {
+    name: 'Guides', dailyBudgetAmountMicros: 1_000_000, targetUrl: 'https://example.com/guides',
+    keywords: [], headlines: ['Guide One', 'Guide Two', 'Guide Three'],
+    descriptions: ['Explore the guides.', 'Read the guide.'],
+  }
+  const strategies = [
+    [{ type: 'MAXIMIZE_CLICKS' }, { targetSpend: {} }],
+    [{ type: 'MAXIMIZE_CONVERSIONS' }, { maximizeConversions: {} }],
+    [{
+      type: 'TARGET_IMPRESSION_SHARE', location: 'TOP_OF_PAGE',
+      location_fraction_micros: 750_000, cpc_bid_ceiling_micros: 4_000_000,
+    }, { targetImpressionShare: { location: 'TOP_OF_PAGE', locationFractionMicros: '750000', cpcBidCeilingMicros: '4000000' } }],
+  ] as const
+  const submitted: Array<Record<string, unknown>> = []
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { mutateOperations } = JSON.parse(String(init?.body))
+    const campaign = mutateOperations[1].campaignOperation.create
+    submitted.push(Object.fromEntries(Object.entries(campaign).filter(([key]) =>
+      ['targetSpend', 'maximizeConversions', 'targetImpressionShare'].includes(key))))
+    const prefix = 'customers/123'
+    return Response.json({ mutateOperationResponses: [
+      { campaignBudgetResult: { resourceName: prefix + '/campaignBudgets/1' } },
+      { campaignResult: { resourceName: prefix + '/campaigns/2' } },
+      { adGroupResult: { resourceName: prefix + '/adGroups/3' } },
+      { adGroupAdResult: { resourceName: prefix + '/adGroupAds/3~4' } },
+    ] })
+  })
+  for (const [bidding] of strategies) {
+    await createGoogleAdsSearchCampaign('token', 'dev', '123', { ...campaignInput, bidding })
+  }
+  assert.deepEqual(submitted, strategies.map(([, expected]) => expected))
+})
+
+test('invalid bidding fields are rejected before any Google Ads write', async (t) => {
+  const provider = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected fetch') })
+  const share = {
+    type: 'TARGET_IMPRESSION_SHARE', location: 'ANYWHERE_ON_PAGE',
+    location_fraction_micros: 1_000_000, cpc_bid_ceiling_micros: 1,
+  }
+  for (const invalid of [
+    null, { type: 'UNKNOWN' }, { type: 'MAXIMIZE_CONVERSIONS', target_cpa_micros: 1 },
+    { ...share, location: 'UNKNOWN' }, { ...share, location_fraction_micros: 1_000_001 },
+    { ...share, cpc_bid_ceiling_micros: 0 }, { type: 'TARGET_IMPRESSION_SHARE' },
+  ]) {
+    await assert.rejects(createGoogleAdsSearchCampaign('token', 'dev', '123', {
+      name: 'Guides', dailyBudgetAmountMicros: 1_000_000, targetUrl: 'https://example.com/guides',
+      keywords: [], headlines: ['Guide One', 'Guide Two', 'Guide Three'],
+      descriptions: ['Explore the guides.', 'Read the guide.'],
+      bidding: invalid as CreateSearchCampaignInput['bidding'],
+    }), /bidding|strategy|impression share|location_fraction_micros|cpc_bid_ceiling_micros|only accepts/i)
+  }
+  assert.equal(provider.mock.callCount(), 0)
+})
 
 test('creating a search campaign reports Google’s missing-declaration error when no declaration is supplied', async (t) => {
   t.mock.method(globalThis, 'fetch', async (input, init) => {

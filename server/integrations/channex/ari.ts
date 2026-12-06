@@ -402,7 +402,7 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
     const pending = new Set(current.map(row => row.date))
     const minimums = new Map((await read(from, to)).map(night => [night.date, night.min_stay_arrival]))
     const moved = (await queryAll<OutboxRow>(db, `SELECT date, state, detail, sent_json, updated_at FROM channel_night_pushes
-      WHERE product_id = ? AND provider = 'channex' AND state = 'pushed' AND sent_json IS NOT NULL AND date >= ? AND date < ?`, [home.product_id, from, to]))
+      WHERE product_id = ? AND provider = 'channex' AND state <> 'pending' AND sent_json IS NOT NULL AND date >= ? AND date < ?`, [home.product_id, from, to]))
       .filter(row => !pending.has(row.date) && sentValues(row).min_stay_arrival !== minimums.get(row.date)).map(row => row.date)
     if (moved.length) {
       const queued = pendingChannelNightsQuery(organizationId, home.product_id, moved, new Date().toISOString())

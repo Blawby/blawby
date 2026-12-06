@@ -735,6 +735,8 @@
   "cms.choose": "เลือก",
   "cms.choose_a_category": "เลือกหมวดหมู่",
   "cms.choose_a_category_before_publishing": "เลือกหมวดหมู่ก่อนเผยแพร่",
+  "cms.save_your_changes_before_publishing": "บันทึกการเปลี่ยนแปลงก่อนเผยแพร่",
+  "cms.delete_page": "ลบหน้า",
   "cms.choose_a_check_in_start_time": "เลือกเวลาเริ่มเช็คอิน",
   "cms.choose_a_checkout_time": "เลือกเวลาเช็คเอาท์",
   "cms.choose_a_city": "เลือกเมือง",

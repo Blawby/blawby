@@ -5005,6 +5005,8 @@ export default {
     "confirm_this_draft_before_editing": "Confirm this draft before editing",
     "the_last_save_has_not_been_confirmed_retry_save_draft_to_recover": "The last save has not been confirmed. Retry Save draft to recover the same article.",
     "choose_a_category_before_publishing": "Choose a category before publishing.",
+    "save_your_changes_before_publishing": "Save your changes before publishing.",
+    "delete_page": "Delete page",
     "manage_categories_opens_in_a_new_tab": "Manage categories (opens in a new tab)",
     "manage_categories_content_1": "Manage categories {content_1}",
     "content_1_add_a_cover_photo": "{content_1} Add a cover photo",

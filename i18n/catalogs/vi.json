@@ -735,6 +735,8 @@
   "cms.choose": "Chọn",
   "cms.choose_a_category": "Chọn danh mục",
   "cms.choose_a_category_before_publishing": "Chọn danh mục trước khi xuất bản.",
+  "cms.save_your_changes_before_publishing": "Lưu thay đổi trước khi xuất bản.",
+  "cms.delete_page": "Xóa trang",
   "cms.choose_a_check_in_start_time": "Chọn giờ bắt đầu nhận phòng.",
   "cms.choose_a_checkout_time": "Chọn giờ trả phòng.",
   "cms.choose_a_city": "Chọn thành phố",

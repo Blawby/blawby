@@ -89,7 +89,8 @@
     </template>
   </UDashboardPanel>
 
-  <NuxtPage />
+  <!-- Every screen is one component, so Nuxt's key (the first matched record that renders it) is this panel's own record for any child: the open child is the key. -->
+  <NuxtPage :page-key="level.child.value ?? undefined" />
 </template>
 
 <script setup lang="ts">

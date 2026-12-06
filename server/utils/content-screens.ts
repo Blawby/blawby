@@ -24,7 +24,7 @@ import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, typ
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { formatTimestamp } from '~/utils/timezone'
 import type { QaRow } from '~/utils/organization-qa'
 
 const GENERAL = 'general'
@@ -245,7 +245,7 @@ async function readCategoriesScreen(event: H3Event, slug: string, leaf: ContentL
       empty_title: t('no_categories_yet'), empty_illustration: '/images/empty-states/collections.webp',
       header_action: { id: 'add', label: t('add_a_category'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'category', { category_id: 'new' }) },
       rows: categories.map((row): CatalogRow => ({ id: row.id, group: 'main', label: `${'\u2003'.repeat(depth(row.parent_id))}${row.name}`,
-        ...(row.updated_at ? { summary: t('updated_value_1', { value_1: formatCalendarDate(row.updated_at, locale, { month: 'short', day: 'numeric', year: 'numeric' }) }) } : {}),
+        ...(row.updated_at ? { summary: t('updated_value_1', { value_1: formatTimestamp(row.updated_at, locale, 'UTC', { month: 'short', day: 'numeric', year: 'numeric' }) }) } : {}),
         ...link(`${base}/${encodeURIComponent(row.id)}${tail}`, 'category', { category_id: row.id }) })) }
   }
 

@@ -164,8 +164,8 @@ const { trackDashboardVisited, setUserId } = useAnalytics()
 const impersonationError = ref<string | null>(null)
 const stoppingImpersonation = ref(false)
 const dashboardSearchOpen = ref(false)
-// The Menu document the palette searches: the organization's, or the account's.
-const searchDocument = computed(() => personal.value || !scopeOrganization.value
+// The Menu document the palette searches: the workspace the reader is in — account screens are the personal one, even inside an organization's shell.
+const searchDocument = computed(() => personal.value || !scopeOrganization.value || route.path.startsWith('/dashboard/account')
   ? '/api/account/screen?' + new URLSearchParams({ path: ACCOUNT_MENU_PATH })
   : '/api/dashboard/menu?' + new URLSearchParams({ org: scopeOrganization.value.slug, view: 'screen' }))
 function openDashboardSearch() {

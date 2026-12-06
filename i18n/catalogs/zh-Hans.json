@@ -695,6 +695,8 @@
   "cms.choose": "选择",
   "cms.choose_a_category": "选择分类",
   "cms.choose_a_category_before_publishing": "发布前请选择分类。",
+  "cms.save_your_changes_before_publishing": "发布前请先保存更改。",
+  "cms.delete_page": "删除页面",
   "cms.choose_a_check_in_start_time": "请选择最早入住时间。",
   "cms.choose_a_checkout_time": "请选择退房时间。",
   "cms.choose_a_city": "选择城市",

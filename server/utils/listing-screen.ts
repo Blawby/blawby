@@ -21,7 +21,7 @@ import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS, stayCheckInWindow  } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS, STAY_GAP_NIGHTS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -126,7 +126,7 @@ async function composeListingScreen(event: H3Event, slug: string, productId: str
         ...(Object.entries(STAY_DIRECT_DISCOUNTS) as Array<[keyof typeof STAY_DIRECT_DISCOUNTS, (typeof STAY_DIRECT_DISCOUNTS)[keyof typeof STAY_DIRECT_DISCOUNTS]]>).map(([key, discount]): CatalogField =>
           ({ key: `calendar_rules.direct_discounts.${key}`, label: discount.label, kind: 'number', value: String(rules?.direct_discounts?.[key] ?? ''), optional: true, min: 1, max: 99, hint: discount.detail })),
       ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
-      rules?.day_of_week_min_nights ? { calendar_rules: { day_of_week_min_nights: rules.day_of_week_min_nights } } : undefined)
+      rules?.day_of_week_min_nights || rules?.gap_nights ? { calendar_rules: { ...(rules.day_of_week_min_nights ? { day_of_week_min_nights: rules.day_of_week_min_nights } : {}), ...(rules.gap_nights ? { gap_nights: rules.gap_nights } : {}) } } : undefined)
     }
     case 'wifi':
       return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text')])
@@ -320,7 +320,10 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240 }], {}, { lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
     case 'availability':
-      return form(t('availability'), base, [number('stay.min_nights', t('default_minimum_nights'), stay.min_nights, 1, MAX_STAY_NIGHTS, { hint: t('date_specific_minimums_take_precedence_over_this_default') })], {},
+      // The other calendar rules ride in the write, so saving gap nights keeps them.
+      return form(t('availability'), base, [number('stay.min_nights', t('default_minimum_nights'), stay.min_nights, 1, MAX_STAY_NIGHTS, { hint: t('date_specific_minimums_take_precedence_over_this_default') }),
+        number('stay.calendar_rules.gap_nights', STAY_GAP_NIGHTS.label, stay.calendar_rules?.gap_nights ?? null, 1, STAY_GAP_NIGHTS.max, { optional: true, hint: STAY_GAP_NIGHTS.detail })],
+      stay.calendar_rules ? { stay: { calendar_rules: stay.calendar_rules } } : {},
         { lead: t('set_the_listing_s_default_minimum_stay'), rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), icon: 'i-lucide-calendar-days', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] })
     case 'rooms':
       return form(t('rooms_and_beds'), base, [number('stay.bedrooms', t('bedrooms'), stay.bedrooms, 0, 50, { optional: true }), number('stay.beds', t('beds'), stay.beds, 0, 1000, { optional: true }),

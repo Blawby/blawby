@@ -380,8 +380,8 @@ const catalogScreenSchema = z.object({
   /** The Airbnb sync checklist: connect an account, check the listings that sync, add what Airbnb left out, apply, and follow the background work. Data reads through `api_path`. */
   airbnb_sync: z.object({ api_path: z.string().startsWith('/api/organizations/'), entitled: z.boolean(), can_manage: z.boolean(), products_to: z.string().startsWith('/dashboard/'),
     billing_to: z.string().optional(), noun: z.string(), plural: z.string(), labels: z.record(z.string(), z.string()), members_path: z.string().optional() }).optional(),
-  /** Moving stays and blocked dates out of Hostaway: pick the export, match columns and homes, review, import, check the calendars. */
-  hostaway_migration: z.object({ api_path: z.literal('/api/dashboard/stays/migration'), airbnb_to: z.string().startsWith('/dashboard/'), bookings_to: z.string().startsWith('/dashboard/'),
+  /** Moving from Hostaway: read the account with its API secret, match listings to homes, move their rules, blocked dates and stays, check Airbnb. */
+  hostaway_migration: z.object({ api_path: z.literal('/api/dashboard/stays/migration'), airbnb_to: z.string().startsWith('/dashboard/'),
     instructions_url: z.string().url(), messages: z.record(z.string(), z.string()) }).optional(),
   notification_control: notificationControlSchema.optional(),
   commit: z.discriminatedUnion('kind', [

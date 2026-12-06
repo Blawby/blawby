@@ -187,12 +187,55 @@ test('creating a search campaign submits its budget, targeting and copy atomical
   })
 })
 
-test('creating a search campaign reports a provider rejection instead of returning a campaign receipt', async (t) => {
+for (const [scenario, declaration, expectedValue] of [
+  ['omits an unanswered declaration', {}, undefined],
+  ['preserves an explicit positive declaration', { containsEuPoliticalAdvertising: true }, 'CONTAINS_EU_POLITICAL_ADVERTISING'],
+] as const) {
+  test(`creating an enabled, location-targeted campaign ${scenario}`, async (t) => {
+    const customer = 'customers/3317427925'
+    const providerFetch = t.mock.method(globalThis, 'fetch', async (input, init) => {
+      assert.equal(String(input), `https://googleads.googleapis.com/v26/${customer}/googleAds:mutate`)
+      const { mutateOperations, partialFailure } = JSON.parse(String(init?.body))
+      assert.notEqual(partialFailure, true)
+      const campaign = mutateOperations[1].campaignOperation.create
+      assert.equal(campaign.status, 'ENABLED')
+      assert.equal(Object.hasOwn(campaign, 'containsEuPoliticalAdvertising'), expectedValue !== undefined)
+      assert.equal(campaign.containsEuPoliticalAdvertising, expectedValue)
+      assert.deepEqual(mutateOperations[3].campaignCriterionOperation.create, {
+        campaign: campaign.resourceName,
+        location: { geoTargetConstant: 'geoTargetConstants/21160' },
+      })
+      assert.ok(mutateOperations[4].adGroupAdOperation.create)
+      return Response.json({ mutateOperationResponses: [
+        { campaignBudgetResult: { resourceName: `${customer}/campaignBudgets/1` } },
+        { campaignResult: { resourceName: `${customer}/campaigns/2` } },
+        { adGroupResult: { resourceName: `${customer}/adGroups/3` } },
+        { campaignCriterionResult: { resourceName: `${customer}/campaignCriteria/2~21160` } },
+        { adGroupAdResult: { resourceName: `${customer}/adGroupAds/3~4` } },
+      ] })
+    })
+
+    const result = await createGoogleAdsSearchCampaign('token', 'developer', '3317427925', {
+      name: 'North Carolina search', dailyBudgetAmountMicros: 1000000, status: 'ENABLED',
+      locationIds: ['21160'], targetUrl: 'https://example.com/guide', keywords: [],
+      headlines: ['Read the guide', 'North Carolina guide', 'View the steps'],
+      descriptions: ['Read the complete guide.', 'See the steps for North Carolina.'],
+      ...declaration,
+    })
+    assert.equal(providerFetch.mock.callCount(), 1)
+    assert.equal(result.status, 'ENABLED')
+    assert.equal(result.adResourceName, `${customer}/adGroupAds/3~4`)
+  })
+}
+
+test('creating a search campaign reports Google’s missing-declaration error when no declaration is supplied', async (t) => {
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.origin, 'https://googleads.googleapis.com')
     assert.match(url.pathname, /^\/v\d+\/customers\/3317427925\/googleAds:mutate$/)
     assert.equal(init?.method, 'POST')
+    const { mutateOperations } = JSON.parse(String(init?.body))
+    assert.equal(Object.hasOwn(mutateOperations[1].campaignOperation.create, 'containsEuPoliticalAdvertising'), false)
     return Response.json({ error: { code: 400, message: 'Request contains an invalid argument.', details: [{ errors: [{ errorCode: { fieldError: 'REQUIRED' }, message: 'The required field was not present.', location: { fieldPathElements: [{ fieldName: 'mutate_operations', index: 1 }, { fieldName: 'campaign_operation' }, { fieldName: 'create' }, { fieldName: 'contains_eu_political_advertising' }] } }] }] } }, { status: 400 })
   })
 
@@ -203,7 +246,6 @@ test('creating a search campaign reports a provider rejection instead of returni
     keywords: [{ text: 'krabi tours', matchType: 'PHRASE' }],
     headlines: ['Discover Krabi', 'Authentic Tours', 'Book Online Now'],
     descriptions: ['Explore breathtaking islands with local experts.', 'Personalized tours with guaranteed quality.'],
-    containsEuPoliticalAdvertising: false,
   }), { message: 'Google Ads campaign creation failed: REQUIRED: The required field was not present. (mutate_operations[1].campaign_operation.create.contains_eu_political_advertising)' })
 })
 

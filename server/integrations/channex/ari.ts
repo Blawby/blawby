@@ -556,15 +556,15 @@ export async function activeAirbnbMappings(db: DbClient, organizationId: string,
  * settings are sent whole, so one changed on Airbnb itself is the home's again. A home with no Airbnb listing has
  * nothing to send; a listing Channex no longer maps is the home's nights needing review.
  */
-export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, booking: Record<string, unknown>): Promise<void> {
+export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, booking: () => Promise<Record<string, unknown>>): Promise<void> {
   const mappings = await activeAirbnbMappings(db, organizationId, productId)
   const results = await Promise.allSettled(mappings.map(async (mapping) => {
     await channexRequest(env, `/meta/airbnb/${encodeURIComponent(mapping.channel_id)}/full_sync_listing`, 'POST', { listing_id: mapping.listing_id })
-    // Read after the calendar is sent, so a save made meanwhile is what goes out. Channex's settings are its own copy,
+    // Read after the calendar is sent, so a save made meanwhile is what goes out; `booking` reads the home's hours and house rules then too. Channex's settings are its own copy,
     // not Airbnb's, so they are sent whether or not they match.
     const stored = await queryFirst<{ calendar_rules: string | null }>(db, 'SELECT calendar_rules FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [organizationId, productId])
     // Hours and house rules first: Airbnb takes a pet fee only on a listing that allows pets.
-    const sent = await pushAirbnbBookingSettings(env, mapping, booking)
+    const sent = await pushAirbnbBookingSettings(env, mapping, await booking())
     const pushed = sent?.state === 'needs_review' ? sent : await pushAirbnbListingRules(env, mapping, parseStayCalendarRules(stored?.calendar_rules ? JSON.parse(stored.calendar_rules) : null), { discountsRemoved: false, resend: true })
     if (pushed.state === 'needs_review') throw new ChannexError(pushed.detail ?? MAPPING_MISSING, 404)
   }))

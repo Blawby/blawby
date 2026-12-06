@@ -160,7 +160,7 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
           ? <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={initialDocument} />
           : <ActivityIndicator />}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
-        {level.preview && mounted && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
+        {level.preview && mode === 'index' && mounted && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} />
         </View> : null}
       </View>

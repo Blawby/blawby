@@ -163,11 +163,11 @@ function dashboardContextKey(scope: DashboardRequestScope | null) {
 }
 
 /**
- * The context request for one organization, keyed by it. The dashboard-context
- * route middleware is the only caller: it awaits this before a navigation into
- * an organization's dashboard completes, so the screen being left stays up
- * until the new organization's context has answered, and nothing in the new
- * scope ever renders with the previous organization's context or none.
+ * The context request for one organization, keyed by it. The dashboard page's
+ * middleware awaits this before a navigation into an organization's dashboard
+ * completes, so the screen being left stays up until the new organization's
+ * context has answered, and nothing in the new scope ever renders with the
+ * previous organization's context or none.
  */
 export function useDashboardContext(scope: DashboardRequestScope) {
   const { $appLocale: locale } = useNuxtApp()
@@ -187,7 +187,7 @@ export function useDashboardContext(scope: DashboardRequestScope) {
 }
 
 /**
- * Reads the context the middleware already fetched for the route's
+ * Reads the context the page's middleware already fetched for the route's
  * organization. Starts no request, registers no async data and holds no state
  * of its own, so mounting a hundred consumers costs nothing.
  */
@@ -245,17 +245,4 @@ export function useDashboardOrganization() {
     /** Re-runs the context request. For an explicit reload after a mutation. */
     refresh: () => refreshNuxtData(contextKey.value),
   }
-}
-
-/**
- * The tenant id, or a thrown error when the context has not loaded. Synchronous
- * so a composable that reads it keeps the component's context for what it sets
- * up next: an await here left the location editor's watchers bound to nothing.
- */
-export function useDashboardOrganizationId(): string {
-  const dashboard = useDashboardOrganization()
-  if (!dashboard.state.value) throw createError({ statusCode: 503, message: 'Dashboard context not loaded' })
-  const organizationId = dashboard.organizationId.value
-  if (!organizationId) throw createError({ statusCode: 404, message: 'Organization not found' })
-  return organizationId
 }

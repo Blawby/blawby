@@ -6,7 +6,7 @@ import { accountCalendarLink } from '~/shared/account-calendar'
 import { inboxScreenLink } from '~/shared/inbox-screen'
 import { workspaceMenuLink } from '~/shared/dashboard-menu'
 import { catalogFilterLink } from '~/shared/catalog-screen'
-import { ACCOUNT_MENU_PATH, accountScreenReference } from '~/shared/account-screen'
+import { ACCOUNT_MENU_PATH, ACCOUNT_SETTINGS_DESTINATION, accountScreenReference } from '~/shared/account-screen'
 import { rolesAllowing } from '~/utils/organization-access'
 import { platformText } from '~/shared/platform-locales'
 import { getVerticalLabel } from '~/utils/vertical-copy'
@@ -48,11 +48,20 @@ function navigation(locale: string): WorkspaceDescription['navigation'] {
   }
 }
 
+function chrome(locale: string): WorkspaceDescription['chrome'] {
+  return {
+    wordmark: platformText(locale, 'cms.blawby'), home_label: platformText(locale, 'cms.blawby_dashboard'), back_label: platformText(locale, 'cms.back'),
+    close_label: platformText(locale, 'cms.close'), search_label: platformText(locale, 'cms.search'), retry_label: platformText(locale, 'cms.try_again'),
+    account_label: platformText(locale, 'cms.account_value_1', { value_1: '{name}' }), account_to: ACCOUNT_SETTINGS_DESTINATION.to, account_menu: accountMenu!.endpoint, mark: '/platform/blawby.svg',
+    impersonating_label: platformText(locale, 'cms.impersonating_content_1', { content_1: '{name}' }), stop_impersonating_label: platformText(locale, 'cms.stop_impersonating'),
+  }
+}
+
 const accountMenu = accountScreenReference(ACCOUNT_MENU_PATH)
 if (!accountMenu) throw new Error('The account Menu requires a screen document')
 
 export function personalWorkspace(locale = 'en'): WorkspaceDescription {
-  return { label: platformText(locale, 'cms.personal'), presentation: dashboardPresentation, navigation: navigation(locale),
+  return { label: platformText(locale, 'cms.personal'), presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale),
   sections: [
     section('today', personalAgendaFilters(locale)[0]!, locale),
     section('calendar', accountCalendarLink(), locale),
@@ -64,7 +73,7 @@ export function personalWorkspace(locale = 'en'): WorkspaceDescription {
 export function describeWorkspace(organization: { slug: string; vertical: string | null; role: string }, locale = 'en'): WorkspaceDescription {
   const slug = organization.slug
   return {
-    label: getVerticalLabel(organization.vertical, locale), presentation: dashboardPresentation, navigation: navigation(locale),
+    label: getVerticalLabel(organization.vertical, locale), presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale),
     sections: [
       section('today', workspaceAgendaFilters(slug, locale)[0]!, locale),
       section('calendar', businessCalendarLink(slug), locale),

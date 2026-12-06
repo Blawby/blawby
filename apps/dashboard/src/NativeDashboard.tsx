@@ -57,6 +57,7 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
     async openRoute(action) { await rpc('openRoute', { action }) },
+    async dismiss(to) { await rpc('openRoute', { action: { to, presentation: 'page', replace: true } }) },
     selectCalendarMode: calendarModeSelection ? async (mode, date) => { await rpc('selectCalendarMode', { mode, date }) } : undefined,
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },
     subscribeRefresh(fn) { refresh.add(fn); return () => refresh.delete(fn) },

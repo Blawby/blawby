@@ -1,12 +1,9 @@
 <template>
-  <component :is="wrapper">
-    <!-- Save enables from UForm's dirty fields. A select marks its field on
-         change and again on a debounced input; with the 300ms default a Save
-         inside that window was re-dirtied after the submit cleared it. -->
-    <UTheme :props="{ form: { validateOnInputDelay: 0 } }">
-      <DashboardShell>
-        <slot />
-      </DashboardShell>
+  <UApp portal="#dashboard-overlays" :locale="uiLocale">
+    <div class="platform-theme" data-surface="dashboard">
+      <!-- Above the shell, with its theme: where a dialog of this page renders. -->
+      <div id="dashboard-overlays" class="relative z-50" />
+      <slot />
       <!-- Offline, one bar and one state stand in for every screen's own failure, as Bumble's offline mode does. -->
       <template v-if="offline">
         <div class="fixed inset-x-0 top-0 z-[100] bg-neutral-900 py-3 text-center text-sm font-semibold text-white" role="status" data-testid="offline-bar">{{ $t('cms.offline.status') }}</div>
@@ -16,34 +13,14 @@
           <p class="max-w-sm text-muted">{{ $t('cms.offline.description') }}</p>
         </div>
       </template>
-    </UTheme>
-  </component>
+    </div>
+  </UApp>
 </template>
 
 <script setup lang="ts">
-import { ClientOnly } from '#components'
-import { accountScreenView } from '~/shared/account-screen'
-import { dashboardProductId, rendersProductCreation, rendersCatalogMenu, rendersDashboardCalendar, rendersWebsiteDocument } from '~/utils/dashboard-document'
 import '~/assets/css/dashboard.css'
 
-const nuxt = useNuxtApp()
-const route = useRoute()
-function rendersDashboardRoute() {
-  if (accountScreenView(route.path)) return true
-  const slug = route.params.org_slug
-  if (typeof slug !== 'string') return false
-  const panel = route.path.slice(`/dashboard/${slug}`.length)
-  return rendersDashboardCalendar(route.path, route.query)
-    || rendersCatalogMenu(panel)
-    || rendersProductCreation(panel, route.query)
-    || Boolean(dashboardProductId(panel))
-    || rendersWebsiteDocument(panel, route.query)
-    || /^\/dashboard\/[^/]+(?:\/(?:bookings\/[^/]+|locations(?:\/.*)?|products|earnings(?:\/(?:performance|payouts))?|integrations(?:\/google-calendar)?))?\/?$/.test(route.path)
-}
-const { locale } = useI18n()
-// Keep the shell mounted when navigating from a private dashboard document.
-const document = useState('dashboard:server-document', () => (import.meta.server || nuxt.isHydrating) && rendersDashboardRoute())
-const wrapper = document.value ? 'div' : ClientOnly
+const { locale, uiLocale } = useI18n()
 // The browser's own online state; back online, every screen reads again rather than keeping the failure it met offline.
 const offline = ref(false)
 if (import.meta.client) {

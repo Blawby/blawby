@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import type { WorkspaceTabsDescription } from '@blawby/dashboard/native'
+import type { ShellWorkspace } from '@blawby/dashboard/native'
 import { api } from './host'
 
-interface Workspaces { personal_workspace: WorkspaceTabsDescription; organizations: Array<{ id: string; slug: string; workspace: WorkspaceTabsDescription }> }
+interface Workspaces { personal_workspace: ShellWorkspace; organizations: Array<{ id: string; slug: string; workspace: ShellWorkspace }> }
 
 let read: Promise<Workspaces> | undefined
 
-/** The tabs of the workspace a route belongs to (a business by its slug, or the person's own), as the server describes them. */
+/** The workspace a route belongs to (a business by its slug, or the person's own), as the server describes them. */
 export function useWorkspace(org: string | null) {
   const [workspaces, setWorkspaces] = useState<Workspaces>()
   const [error, setError] = useState('')

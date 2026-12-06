@@ -16,7 +16,7 @@ import { localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
-/** The panes on screen, left to right, by the id each DashboardIndexPanel/LeafPanel is given. */
+/** The panes on screen, left to right, by the id of the level each one draws. */
 async function visiblePanes(page: Page): Promise<string[]> {
   return page.locator('[id^="dashboard-panel-"]').evaluateAll(elements => elements
     .filter(element => element.getBoundingClientRect().width > 0)

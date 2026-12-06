@@ -2,14 +2,10 @@ import type { DashboardInvalidationConnection } from '~/composables/useDashboard
 import { useInboxUnread, usePersonalInboxUnread } from '~/lib/components/workspace/messages/inbox-unread'
 import { unreadMailboxesSchema, type UnreadMailboxes } from '~/shared/inbox-screen'
 import { authClient } from '~/lib/auth-client'
-
-export function refreshConversationUnread() {
-  useState('dashboard-unread-refresh', () => 0).value += 1
-}
+import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 
 /** The Messages dot: whether the reader's Current mailbox holds an unread conversation, read with the inbox's own list. */
-export function useConversationUnread(connection?: DashboardInvalidationConnection) {
-  const { organization } = useDashboardMenu()
+export function useConversationUnread(realtime: DashboardInvalidationConnection, organization: Readonly<Ref<{ id: string } | null>>) {
   const { state: context } = useDashboardOrganization()
   let initialContext = useNuxtApp().isHydrating ? context.value : null
   const session = authClient.useSession()
@@ -17,12 +13,11 @@ export function useConversationUnread(connection?: DashboardInvalidationConnecti
   const orgId = computed(() => organization.value?.id)
   const inbox = useInboxUnread(orgId)
   const route = useRoute()
-  const realtime = connection ?? useDashboardInvalidations()
   const personal = usePersonalInboxUnread()
   const error = shallowRef<unknown>(null)
   const personalMessages = computed(() => /^\/dashboard\/account\/messages(?:\/|$)/.test(route.path))
   const unread = computed(() => (orgId.value && !personalMessages.value ? inbox.value : personal.value) ?? false)
-  const inboxRoute = computed(() => personalMessages.value || (typeof route.params.org_slug === 'string' && route.path.split('/')[3] === 'messages'))
+  const inboxRoute = computed(() => personalMessages.value || (dashboardOrganizationSlug(route.path) !== null && route.path.split('/')[3] === 'messages'))
   let revision = 0
   let queued = false
   let active = false
@@ -88,6 +83,5 @@ export function useConversationUnread(connection?: DashboardInvalidationConnecti
   }, { flush: 'sync' })
   watch(realtime.reconnectEpoch, epoch => { if (epoch > readConnectionEpoch) void refresh() })
   watch(realtime.accessEnded, () => { revision++; personal.value = null }, { flush: 'sync' })
-  watch(useState('dashboard-unread-refresh', () => 0), () => void refresh())
   return { unread, refresh, error, unavailable: computed(() => Boolean(error.value) || realtime.status.value === 'failed') }
 }

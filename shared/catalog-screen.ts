@@ -195,10 +195,11 @@ const catalogFieldSchema = z.object({
   }).optional(),
   /**
    * A repeating record's value is a JSON array of rows, each an object of the typed text of its columns (and the row's `id`, kept so a save names the record it edits).
-   * On save a `money` column is minor units, a `scaled` one is the text times `scale` rounded to a whole number, an `integer` one a number, a `time` one an HH:MM clock time and a `flag` one a switch sent as 1 or 0; an empty optional column is null and a row with every column empty is dropped.
+   * On save a `choice` column is one of its `choices` values, a `money` column is minor units, a `scaled` one is the text times `scale` rounded to a whole number, an `integer` one a number, a `time` one an HH:MM clock time and a `flag` one a switch sent as 1 or 0; an empty optional column is null and a row with every column empty is dropped.
    */
   records: z.object({
-    columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.string().optional(), kind: z.enum(['text', 'time', 'flag', 'money', 'scaled', 'integer']), minor_digits: z.number().int().min(0).max(4).optional(),
+    columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.string().optional(), kind: z.enum(['text', 'choice', 'time', 'flag', 'money', 'scaled', 'integer']), minor_digits: z.number().int().min(0).max(4).optional(),
+      choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
       scale: z.number().int().positive().optional(), suffix: z.string().optional(), optional: z.boolean().optional() })).min(1),
     /** Each row's legend and its remove control, with `{value_1}` the row's number. */
     item_label: z.string(), remove_label: z.string(), add_label: z.string(),

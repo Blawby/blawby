@@ -5,7 +5,7 @@ import { hostawayAccount, readHostawayCredentials, type HostawayCalendarDay, typ
 import { addLocalDays } from '~/shared/calendar-date'
 import { bookingDay } from '~/server/domain/requests'
 import { currencyFractionDigits } from '~/shared/currencies'
-import { STAY_CALENDAR_DAYS, STAY_GAP_NIGHTS, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { STAY_BOOKING_LEAD_TIMES, STAY_CALENDAR_DAYS, STAY_GAP_NIGHTS, parseStayCalendarRules, type StayCalendarRules, type StayPricingRule } from '~/shared/bookings'
 import type { StayChannel } from '~/shared/stay-channels'
 import type { MigrationListing, MigrationPreview, MigrationRange, MigrationRules, MigrationStay, MigrationVerification } from '~/shared/stay-migration'
 
@@ -52,8 +52,10 @@ function percent(factor: number | string | null): number | null {
 }
 /** Hostaway's API does not share its gap-nights setting, so the host copies it; until then the home keeps its own. */
 function rulesOf(listing: HostawayListing, gap: number | null | undefined, home: StayHome | null): MigrationRules {
+  const lead = listing.airbnbBookingLeadTime
   return { min_nights: listing.minNights, gap_nights: gap === undefined ? home?.calendar_rules?.gap_nights ?? null : gap,
-    weekly_percent: percent(listing.weeklyDiscount), monthly_percent: percent(listing.monthlyDiscount) }
+    weekly_percent: percent(listing.weeklyDiscount), monthly_percent: percent(listing.monthlyDiscount),
+    booking_lead_time: typeof lead === 'number' && (STAY_BOOKING_LEAD_TIMES as readonly number[]).includes(lead) ? lead : home?.calendar_rules?.booking_lead_time ?? null }
 }
 /** A minimum Hostaway shows on a day between two bookings may be its own gap adjustment, so only days outside such a gap are the host's. */
 function hostMinimums(days: HostawayCalendarDay[], minNights: number) {
@@ -85,16 +87,21 @@ function gapChoice(value: unknown): number | null | undefined {
   if (value === undefined) return undefined
   return fail(422, 'MIGRATION_GAP_NIGHTS', `Gap nights must be a whole number from 1 to ${STAY_GAP_NIGHTS.max}, or empty for off`)
 }
+/** Hostaway's weekly and monthly discounts are Airbnb's length-of-stay rules for 7 and 28 nights. */
+const WEEK = 7, MONTH = 28
+const stayed = (home: StayHome, nights: number) => home.calendar_rules?.pricing_rules?.find(rule => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === nights)?.price_change ?? null
 function currentRules(home: StayHome): MigrationRules {
-  return { min_nights: home.min_nights, gap_nights: home.calendar_rules?.gap_nights ?? null,
-    weekly_percent: home.calendar_rules?.direct_discounts?.weekly_percent ?? null, monthly_percent: home.calendar_rules?.direct_discounts?.monthly_percent ?? null }
+  return { min_nights: home.min_nights, gap_nights: home.calendar_rules?.gap_nights ?? null, weekly_percent: stayed(home, WEEK), monthly_percent: stayed(home, MONTH),
+    booking_lead_time: home.calendar_rules?.booking_lead_time ?? null }
 }
-/** The home's calendar rules with the Hostaway listing's gap nights and discounts; its other rules stay. */
+/** The home's calendar rules with the Hostaway listing's gap nights, weekly and monthly discounts and advance notice; its other rules stay. */
 function calendarRules(home: StayHome, rules: MigrationRules): StayCalendarRules | null {
-  const { gap_nights: _gap, direct_discounts, ...kept } = home.calendar_rules ?? {}
-  const discounts = { ...direct_discounts, weekly_percent: rules.weekly_percent ?? undefined, monthly_percent: rules.monthly_percent ?? undefined }
-  return parseStayCalendarRules({ ...kept, ...(rules.gap_nights ? { gap_nights: rules.gap_nights } : {}),
-    ...(Object.values(discounts).some(Boolean) ? { direct_discounts: Object.fromEntries(Object.entries(discounts).filter(([, value]) => value)) } : {}) })
+  const { gap_nights: _gap, booking_lead_time: _lead, pricing_rules, ...kept } = home.calendar_rules ?? {}
+  const others = (pricing_rules ?? []).filter(rule => !(rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && (rule.threshold_one === WEEK || rule.threshold_one === MONTH)))
+  const hostaway: StayPricingRule[] = ([[WEEK, rules.weekly_percent], [MONTH, rules.monthly_percent]] as const).flatMap(([nights, percent]) => percent ? [{ rule_type: 'STAYED_AT_LEAST_X_DAYS' as const, threshold_one: nights, price_change: percent }] : [])
+  const discounts = [...others, ...hostaway]
+  return parseStayCalendarRules({ ...kept, ...(rules.gap_nights ? { gap_nights: rules.gap_nights } : {}), ...(rules.booking_lead_time !== null ? { booking_lead_time: rules.booking_lead_time } : {}),
+    ...(discounts.length ? { pricing_rules: discounts } : {}) })
 }
 const sameRules = (a: StayCalendarRules | null, b: StayCalendarRules | null) => JSON.stringify(parseStayCalendarRules(a)) === JSON.stringify(parseStayCalendarRules(b))
 function airbnbId(listing: HostawayListing): string | null {

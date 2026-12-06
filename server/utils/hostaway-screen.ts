@@ -9,6 +9,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** Every catalog message the Hostaway migration says; counts and names reach the client as markers it replaces. */
 const MIGRATION_MESSAGES = [
+  'cms.advance_notice',
   'cms.keep_this_home_s_minimum_stay_gap_nights_and_discounts',
   'cms.the_listings_you_chose_are_in_blawby',
   'cms.gap_nights_in_hostaway_empty_if_off',

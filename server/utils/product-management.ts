@@ -57,8 +57,21 @@ export function stayWeekendPriceSql(home: string) {
     WHERE v.organization_id = ${home}.organization_id AND v.product_id = ${home}.product_id AND pr.weekend = 1)`
 }
 
+/**
+ * A home saved before discounts became Airbnb's pricing rules stores them as `direct_discounts`; they read as the
+ * same percent off: last-minute within 14 days, weekly from 7 nights, monthly from 28. Saving the home stores the
+ * rules. Rows are rewritten once this reader is live, because the Worker it replaces refuses `pricing_rules`.
+ */
+function storedCalendarRules(value: unknown): unknown {
+  if (value === null) return null
+  const { direct_discounts: discounts, ...rules } = JSON.parse(String(value)) as Record<string, unknown> & { direct_discounts?: { last_minute_percent?: number; weekly_percent?: number; monthly_percent?: number } | null }
+  if (discounts === undefined) return rules
+  const stored = [['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, discounts?.last_minute_percent], ['STAYED_AT_LEAST_X_DAYS', 7, discounts?.weekly_percent], ['STAYED_AT_LEAST_X_DAYS', 28, discounts?.monthly_percent]] as const
+  return { ...rules, pricing_rules: stored.flatMap(([rule_type, threshold_one, price_change]) => price_change === undefined ? [] : [{ rule_type, threshold_one, price_change }]) }
+}
+
 export function readStayCalendarRules(value: unknown, weekendPrice: unknown) {
-  const rules = parseStayCalendarRules(value === null ? null : JSON.parse(String(value)))
+  const rules = parseStayCalendarRules(storedCalendarRules(value))
   return weekendPrice === null ? rules : parseStayCalendarRules({ ...rules, weekend_price_minor: weekendPrice })
 }
 
@@ -1892,8 +1905,10 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   if (plan.settings === null) return { nights: plan.nights, settings: null }
   if (typeof plan.settings !== 'object' || Array.isArray(plan.settings)) throw invalidPlan
   const settings = plan.settings as Record<string, unknown>
-  if (typeof settings.booking !== 'boolean' || typeof settings.cancellation !== 'boolean' || typeof settings.availability !== 'boolean' || (!settings.booking && !settings.cancellation && !settings.availability)) throw invalidPlan
-  return { nights: plan.nights, settings: { booking: settings.booking, cancellation: settings.cancellation, availability: settings.availability } }
+  // A plan saved before a home's discounts and listing settings were sent names neither.
+  const sections = ['booking', 'cancellation', 'availability', 'discounts', 'listing'] as const
+  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
+  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing: settings.listing === true } }
 }
 
 async function replayCatalogWrite(db: DbClient, organizationId: string, dedupeKey: string | null, requestHash: string | null): Promise<{ products: Product[]; metadata: Record<string, unknown> } | null> {

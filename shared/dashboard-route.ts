@@ -12,7 +12,7 @@ import {
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {
-  screen: 'today' | 'layout' | 'catalog' | 'form' | 'insights' | 'agreement_sign'
+  screen: 'today' | 'layout' | 'catalog' | 'form' | 'insights' | 'agreement_sign' | 'preview'
   documentPath: string
   /** The workspace tab the screen belongs to, by the `id` of the section the server's workspace description names; none when it lights no tab. */
   tab?: string
@@ -175,9 +175,12 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
  * so a route the dashboard reaches is a route the app reaches. Returns undefined for a URL that is no dashboard screen.
  */
 export function resolveDashboardRoute(url: string, organizationId?: string): DashboardRoute | undefined {
-  const route = resolveScreen(url, organizationId)
-  if (!route) return undefined
-  const first = new URL(url, 'https://dashboard.local').pathname.split('/')[3] ?? ''
+  const target = new URL(url, 'https://dashboard.local')
+  const found = resolveScreen(url, organizationId)
+  if (!found) return undefined
+  // A catalog screen in its preview mode is the guest page its document names, drawn full screen.
+  const route: DashboardRoute = found.screen === 'catalog' && target.searchParams.get('editMode') === 'preview' ? { ...found, screen: 'preview' } : found
+  const first = target.pathname.split('/')[3] ?? ''
   const tab = route.tab ?? (route.org === null ? ({ messages: 'messages', calendar: 'calendar' } as Record<string, string>)[first] : ({ '': 'today', messages: 'messages', calendar: 'calendar', products: 'catalog' } as Record<string, string>)[first])
   return tab ? { ...route, tab } : route
 }

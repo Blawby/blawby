@@ -8,7 +8,6 @@ import * as ImagePicker from 'expo-image-picker'
 import * as WebBrowser from 'expo-web-browser'
 import { router, type Href } from 'expo-router'
 import { apiPath, type DashboardHost, type DeviceSnapshot, type PickedPhoto } from '@blawby/dashboard/host'
-import { resolveDashboardRoute } from '../../../shared/dashboard-route'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
 import { apiBaseUrl, authClient } from './auth'
@@ -121,7 +120,6 @@ const part = (file: Picked) => ({ uri: file.uri, name: file.name, type: file.typ
 /** The host of one dashboard route: the shared device and account adapters, and the navigation that route's screen asks for. */
 export function createHost(context: { org: string | null; path: string; query: Record<string, string> }): DashboardHost {
   const open = (to: string, replace = false) => {
-    if (!resolveDashboardRoute(to)) throw new Error(`The Blawby app has no screen for ${to}`)
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
   }

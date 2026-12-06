@@ -146,7 +146,7 @@ function googleAdsHeaders(accessToken: string, developerToken?: string): Record<
   return headers
 }
 
-export function cleanCustomerId(customerId: string): string {
+function cleanCustomerId(customerId: string): string {
   return customerId.replace(/\D/g, '')
 }
 
@@ -713,8 +713,8 @@ export type GoogleAdsConnection = {
   customerId: string
 }
 
-export async function searchGoogleAdsRows<T>(connection: GoogleAdsConnection, query: string, label: string, apiVersion: 'v25' | 'v26' = 'v25'): Promise<T[]> {
-  const response = await fetch(`https://googleads.googleapis.com/${apiVersion}/customers/${cleanCustomerId(connection.customerId)}/googleAds:search`, {
+export async function searchGoogleAdsRows<T>(connection: GoogleAdsConnection, query: string, label: string): Promise<T[]> {
+  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cleanCustomerId(connection.customerId)}/googleAds:search`, {
     method: 'POST',
     headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
     body: JSON.stringify({ query }),
@@ -922,8 +922,6 @@ type MutateOperationResponse = {
   assetResult?: { resourceName: string }
   campaignAssetResult?: { resourceName: string }
   conversionActionResult?: { resourceName: string }
-  experimentResult?: { resourceName: string }
-  experimentArmResult?: { resourceName: string }
 }
 
 function receiptResourceName(response: MutateOperationResponse): string | undefined {
@@ -936,22 +934,19 @@ function receiptResourceName(response: MutateOperationResponse): string | undefi
     ?? response.assetResult?.resourceName
     ?? response.campaignAssetResult?.resourceName
     ?? response.conversionActionResult?.resourceName
-    ?? response.experimentResult?.resourceName
-    ?? response.experimentArmResult?.resourceName
     ?? response.campaignBudgetResult?.resourceName
     ?? response.campaignResult?.resourceName
   )
 }
 
 /** Sends an atomic `googleAds:mutate` batch and verifies every operation produced a receipt. */
-export async function mutateGoogleAds(
+async function mutateGoogleAds(
   connection: GoogleAdsConnection,
   mutateOperations: Array<Record<string, unknown>>,
   label: string,
-  apiVersion: 'v25' | 'v26' = 'v25',
 ): Promise<{ resourceNames: string[]; responses: MutateOperationResponse[]; requestId: string | null }> {
   const cid = cleanCustomerId(connection.customerId)
-  const response = await fetch(`https://googleads.googleapis.com/${apiVersion}/customers/${cid}/googleAds:mutate`, {
+  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cid}/googleAds:mutate`, {
     method: 'POST',
     headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
     body: JSON.stringify({ mutateOperations }),

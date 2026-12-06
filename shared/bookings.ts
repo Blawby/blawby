@@ -51,7 +51,7 @@ export const STAY_BOOKING_LEAD_TIMES = [...Array.from({ length: 25 }, (_, hour) 
 export const STAY_AVAILABILITY_WINDOWS = [-1, 0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365] as const
 export const STAY_TURNOVER_DAYS = [0, 1, 2] as const
 export const STAY_LISTING_SETTING_LABELS = {
-  booking_lead_time: { label: 'Advance notice', detail: 'How soon before arrival guests can book on Airbnb', choice: (hours: number) => hours === 0 ? 'Same day' : hours < 24 ? `Same day, until ${hours}:00` : `At least ${hours / 24} day${hours === 24 ? '' : 's'}` },
+  booking_lead_time: { label: 'Advance notice', detail: 'How soon before arrival guests can book on Airbnb', choice: (hours: number) => hours === 0 ? 'Same day' : hours < 24 ? `At least ${hours} hour${hours === 1 ? '' : 's'}` : `At least ${hours / 24} day${hours === 24 ? '' : 's'}` },
   max_days_notice: { label: 'Availability window', detail: 'How far ahead guests can book on Airbnb', choice: (days: number) => days === -1 ? 'All future dates' : days === 0 ? 'Dates unavailable by default' : `${days} days` },
   turnover_days: { label: 'Preparation time', detail: 'Nights Airbnb keeps free after each stay', choice: (nights: number) => nights === 0 ? 'None' : `${nights} night${nights === 1 ? '' : 's'}` },
 } as const
@@ -108,8 +108,8 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     const seen = new Set<string>()
     result.pricing_rules = (list as unknown[]).map((entry) => {
       const rule = entry as Record<string, unknown>
-      const type = STAY_PRICING_RULE_TYPES[rule?.rule_type as StayPricingRuleType]
-      if (!rule || typeof rule !== 'object' || !type) invalid(`pricing_rules rule_type must be one of ${Object.keys(STAY_PRICING_RULE_TYPES).join(', ')}`)
+      const type = typeof rule?.rule_type === 'string' && Object.hasOwn(STAY_PRICING_RULE_TYPES, rule.rule_type) ? STAY_PRICING_RULE_TYPES[rule.rule_type as StayPricingRuleType] : undefined
+      if (!type) return invalid(`pricing_rules rule_type must be one of ${Object.keys(STAY_PRICING_RULE_TYPES).join(', ')}`)
       const threshold = rule.threshold_one, percent = rule.price_change
       if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > type.max || threshold % type.step !== 0) invalid(`pricing_rules ${String(rule.rule_type)} threshold_one must be a whole number up to ${type.max}${type.step > 1 ? ` in steps of ${type.step}` : ''}`)
       if (typeof percent !== 'number' || !Number.isInteger(percent) || percent < 1 || percent > 99) invalid('pricing_rules price_change must be a whole percent off from 1 to 99')

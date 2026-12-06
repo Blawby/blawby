@@ -13,4 +13,4 @@ SET `calendar_rules` = json_set(json_remove(`calendar_rules`, '$.direct_discount
     WHERE json_extract(`calendar_rules`, '$.direct_discounts.monthly_percent') IS NOT NULL
   )
 ))
-WHERE json_extract(`calendar_rules`, '$.direct_discounts') IS NOT NULL;
+WHERE json_type(`calendar_rules`, '$.direct_discounts') IS NOT NULL;

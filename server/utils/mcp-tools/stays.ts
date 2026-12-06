@@ -24,7 +24,7 @@ export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], descriptio
   weekend_price_minor: minor,
   pricing_rules: { type: ['array', 'null'], maxItems: 20, description: `The home's discounts, as Airbnb's pricing rules: they price direct bookings and are sent to the home's Airbnb listing. Only the largest eligible one applies. ${Object.entries(STAY_PRICING_RULE_TYPES).map(([type, rule]) => `${type}: ${rule.detail}, up to ${rule.max}.`).join(' ')} Null removes them all.`,
     items: { type: 'object', additionalProperties: false, required: ['rule_type', 'threshold_one', 'price_change'], properties: {
-      rule_type: { type: 'string', enum: Object.keys(STAY_PRICING_RULE_TYPES) }, threshold_one: { type: 'integer', minimum: 0, maximum: 1080, description: 'Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.' },
+      rule_type: { type: 'string', enum: Object.keys(STAY_PRICING_RULE_TYPES) }, threshold_one: { type: 'integer', minimum: 0, maximum: MAX_STAY_NIGHTS, description: 'Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.' },
       price_change: { type: 'integer', minimum: 1, maximum: 99, description: 'Percent off.' } } } },
   booking_lead_time: { type: ['integer', 'null'], enum: [...STAY_BOOKING_LEAD_TIMES, null], description: "Airbnb's advance notice in hours: 0 to 24, 48, 72 or 168. Sent to the home's Airbnb listing." },
   max_days_notice: { type: ['integer', 'null'], enum: [...STAY_AVAILABILITY_WINDOWS, null], description: 'How many days ahead guests can book on Airbnb; -1 is all future dates. Sent to the home\'s Airbnb listing.' },

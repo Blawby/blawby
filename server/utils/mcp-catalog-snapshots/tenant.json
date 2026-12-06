@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:878ab08ef0a9c14a47e46075a2506f35a104cd14f3ec2c8489d5312c522fa18a",
-  "documentationFingerprint": "sha256:c9f4c14804960af6e9786d183760f48a2d1ebd8a7c24cda19eb95681716557de",
+  "fingerprint": "sha256:6191b1517ee1917e71010480cff7383bc0faf2503162fb50d2997ac00f5d8ab4",
+  "documentationFingerprint": "sha256:fa48f2ab50127979775131db85107439eed8a5098e5f2c047cf9c6369ab65ffe",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -10157,7 +10157,7 @@
                               },
                               "threshold_one": {
                                 "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                                "maximum": 1080,
+                                "maximum": 1125,
                                 "minimum": 0,
                                 "type": "integer"
                               }
@@ -12355,7 +12355,7 @@
                               },
                               "threshold_one": {
                                 "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                                "maximum": 1080,
+                                "maximum": 1125,
                                 "minimum": 0,
                                 "type": "integer"
                               }
@@ -29324,7 +29324,7 @@
                         },
                         "threshold_one": {
                           "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                          "maximum": 1080,
+                          "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -31511,7 +31511,7 @@
                             },
                             "threshold_one": {
                               "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                              "maximum": 1080,
+                              "maximum": 1125,
                               "minimum": 0,
                               "type": "integer"
                             }
@@ -60766,7 +60766,7 @@
                             },
                             "threshold_one": {
                               "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                              "maximum": 1080,
+                              "maximum": 1125,
                               "minimum": 0,
                               "type": "integer"
                             }
@@ -73600,7 +73600,7 @@
                         },
                         "threshold_one": {
                           "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                          "maximum": 1080,
+                          "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -97757,7 +97757,7 @@
                               },
                               "threshold_one": {
                                 "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                                "maximum": 1080,
+                                "maximum": 1125,
                                 "minimum": 0,
                                 "type": "integer"
                               }
@@ -99996,7 +99996,7 @@
                               },
                               "threshold_one": {
                                 "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                                "maximum": 1080,
+                                "maximum": 1125,
                                 "minimum": 0,
                                 "type": "integer"
                               }
@@ -117426,7 +117426,7 @@
                         },
                         "threshold_one": {
                           "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                          "maximum": 1080,
+                          "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -133621,7 +133621,7 @@
                         },
                         "threshold_one": {
                           "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                          "maximum": 1080,
+                          "maximum": 1125,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -135960,7 +135960,7 @@
                             },
                             "threshold_one": {
                               "description": "Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.",
-                              "maximum": 1080,
+                              "maximum": 1125,
                               "minimum": 0,
                               "type": "integer"
                             }
@@ -146864,18 +146864,18 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_location_products and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use set_collection_products or reorder_collections only when the user requests a complete new order. For other products, use create_product for new entries or update_product for partial edits. Use reconcile_products only when the user requests complete replacement of the supplied entries. Ask for missing prices or booking facts. Use get_product and list_location_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:c519dad4060d5fc4316703de962c50a1f34206417d72dc9123b9c820f1d068f0",
-        "get_product": "sha256:e56ef0f75ee6a744880ac5cd9293293a0124309bb09d3701d6a6f1bb914afd2e",
+        "create_product": "sha256:cc0a06b309d74d88b240f04787f279eb941c1a09e80b3b93b6753445886bd8ca",
+        "get_product": "sha256:c7f3c78414e878a334346df3276ceaa8784f200b67ce7b58e086aa8051eed120",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
         "list_location_products": "sha256:1daa691e9f5ee49957b2c73141c5fc3bced3d5a4fbba3322d2112befef4ccc53",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_organizations": "sha256:dc1b45423396a800e47e6ca24661305ab670a033738f7ceecc6e8e021ddd3ca9",
-        "reconcile_products": "sha256:170ef018d281c166f323cc213efc7d6e2022d59cf30ed8d77c996a206f229159",
+        "reconcile_products": "sha256:be7cd1a9a6ff27794f552c85afc0dc60d32888509c08dc78c39061fbdafe8b87",
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:9895d0dd08298629b8461defe76796714575c16fe12930b03a4938f37090404a"
+        "update_product": "sha256:3e8dd5987becf11fd24a1edcb87795c29b3cafbf944888993aa7f8e649e48d23"
       }
     },
     {
@@ -146919,8 +146919,8 @@
       },
       "toolContracts": {
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
-        "create_product": "sha256:c519dad4060d5fc4316703de962c50a1f34206417d72dc9123b9c820f1d068f0",
-        "get_product": "sha256:e56ef0f75ee6a744880ac5cd9293293a0124309bb09d3701d6a6f1bb914afd2e",
+        "create_product": "sha256:cc0a06b309d74d88b240f04787f279eb941c1a09e80b3b93b6753445886bd8ca",
+        "get_product": "sha256:c7f3c78414e878a334346df3276ceaa8784f200b67ce7b58e086aa8051eed120",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
@@ -146987,7 +146987,7 @@
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:e56ef0f75ee6a744880ac5cd9293293a0124309bb09d3701d6a6f1bb914afd2e",
+        "get_product": "sha256:c7f3c78414e878a334346df3276ceaa8784f200b67ce7b58e086aa8051eed120",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:581349b04a2ee323a26d5feecc121e0e401a5929f98c1e57f3ed1f2eaf80a7f0",
@@ -147003,7 +147003,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:c519dad4060d5fc4316703de962c50a1f34206417d72dc9123b9c820f1d068f0",
+        "create_product": "sha256:cc0a06b309d74d88b240f04787f279eb941c1a09e80b3b93b6753445886bd8ca",
         "get_organization": "sha256:be4891efa8ad393a88869138bf2dacb5a66a3af6005298cfbd261f378cb6c1aa",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_website_draft": "sha256:554f9864f2ddc0d2e95c76d6fb84236893dddba9dcfc978b0ae11f8db403911e",
@@ -147029,14 +147029,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:e56ef0f75ee6a744880ac5cd9293293a0124309bb09d3701d6a6f1bb914afd2e",
+        "get_product": "sha256:c7f3c78414e878a334346df3276ceaa8784f200b67ce7b58e086aa8051eed120",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:4e62e20e1df99062c81b1fee74b2d0c9c8fa6aa9451a48702bf19e059374b5b3",
-        "update_product": "sha256:9895d0dd08298629b8461defe76796714575c16fe12930b03a4938f37090404a"
+        "update_product": "sha256:3e8dd5987becf11fd24a1edcb87795c29b3cafbf944888993aa7f8e649e48d23"
       }
     },
     {
@@ -147055,7 +147055,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_product": "sha256:9895d0dd08298629b8461defe76796714575c16fe12930b03a4938f37090404a",
+        "update_product": "sha256:3e8dd5987becf11fd24a1edcb87795c29b3cafbf944888993aa7f8e649e48d23",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -147071,14 +147071,14 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:8d705d1cdd0500a52acd22156d48437aaf6db7d17b2cccc7933fb793b1b2980d",
-        "get_product": "sha256:e56ef0f75ee6a744880ac5cd9293293a0124309bb09d3701d6a6f1bb914afd2e",
+        "get_product": "sha256:c7f3c78414e878a334346df3276ceaa8784f200b67ce7b58e086aa8051eed120",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
-        "update_product": "sha256:9895d0dd08298629b8461defe76796714575c16fe12930b03a4938f37090404a"
+        "update_product": "sha256:3e8dd5987becf11fd24a1edcb87795c29b3cafbf944888993aa7f8e649e48d23"
       }
     }
   ]

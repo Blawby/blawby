@@ -1892,9 +1892,10 @@ function readProductChannelCompletion(value: unknown, product: Pick<Product, 'id
   if (plan.settings === null) return { nights: plan.nights, settings: null }
   if (typeof plan.settings !== 'object' || Array.isArray(plan.settings)) throw invalidPlan
   const settings = plan.settings as Record<string, unknown>
+  // A plan saved before a home's discounts and listing settings were sent names neither.
   const sections = ['booking', 'cancellation', 'availability', 'discounts', 'listing'] as const
-  if (sections.some(section => typeof settings[section] !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
-  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts as boolean, listing: settings.listing as boolean } }
+  if (sections.some(section => typeof (settings[section] ?? false) !== 'boolean') || sections.every(section => !settings[section])) throw invalidPlan
+  return { nights: plan.nights, settings: { booking: settings.booking as boolean, cancellation: settings.cancellation as boolean, availability: settings.availability as boolean, discounts: settings.discounts === true, listing: settings.listing === true } }
 }
 
 async function replayCatalogWrite(db: DbClient, organizationId: string, dedupeKey: string | null, requestHash: string | null): Promise<{ products: Product[]; metadata: Record<string, unknown> } | null> {

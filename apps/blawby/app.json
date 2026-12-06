@@ -2,7 +2,10 @@
   "expo": {
     "name": "Blawby",
     "slug": "blawby",
-    "scheme": "blawby",
+    "scheme": [
+      "blawby",
+      "krabiclaw"
+    ],
     "version": "2.0.0",
     "userInterfaceStyle": "automatic",
     "ios": {

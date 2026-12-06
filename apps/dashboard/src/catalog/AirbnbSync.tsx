@@ -109,6 +109,13 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   useEffect(() => host.subscribeRefresh(() => { if (pending) follow(0) }), [host, pending, follow])
 
   // Returning from Airbnb: the sign-in names the token and channel to complete.
+  const complete = async (success: string | null, token: string | null, channelId: string | null) => {
+    if (success !== 'true' || !token || !channelId) throw new Error(text('airbnb_declined'))
+    const done = await host.request(`${api}/complete`, 'POST', { token, channel_id: channelId })
+    if (!isRecord(done) || done.connected !== true) throw new Error(text('airbnb_declined'))
+    await read()
+    await saved()
+  }
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const success = query.get('success'), token = query.get('token'), channelId = query.get('channel_id')
   useEffect(() => {
@@ -116,11 +123,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     finishing.current = true
     void run(async () => {
       await host.openRoute({ to: path, presentation: 'page', replace: true })
-      if (success !== 'true' || !token || !channelId) throw new Error(text('airbnb_declined'))
-      const done = await host.request(`${api}/complete`, 'POST', { token, channel_id: channelId })
-      if (!isRecord(done) || done.connected !== true) throw new Error(text('airbnb_declined'))
-      await read()
-      await saved()
+      await complete(success, token, channelId)
     })
   }, [control, success, token, channelId])
 
@@ -179,9 +182,15 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     setFullSync({ id: listing.id, note: String(result.channel_push.detail ?? result.channel_push.state ?? '') })
   })
   const connect = () => run(async () => {
-    const started = await host.request(`${api}/start?client=web`, 'POST')
+    const authorize = host.account!.authorize
+    const started = await host.request(`${api}/start${authorize ? '' : '?client=web'}`, 'POST')
     if (!isRecord(started) || typeof started.authorization_url !== 'string') throw new Error(text('airbnb_declined'))
-    await host.account!.navigate(started.authorization_url)
+    if (!authorize) return host.account!.navigate(started.authorization_url)
+    // The app's own callback, where Blawby sends an app-started sign-in.
+    const returned = await authorize(started.authorization_url, 'krabiclaw://airbnb/callback')
+    if (!returned) return
+    const result = new URL(returned).searchParams
+    await complete(result.get('success'), result.get('token'), result.get('channel_id'))
   })
   const disconnect = (account: Account & { channel_id: string }) => run(async () => {
     const result = await host.request(`${api}/disconnect`, 'POST', { channel_id: account.channel_id, retry: Boolean(account.disconnect_error) })

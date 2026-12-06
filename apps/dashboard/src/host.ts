@@ -41,6 +41,8 @@ export interface DashboardHost {
     connectIntegration(provider: 'google' | 'facebook' | 'discord' | 'instagram', scopes: readonly string[], params: Record<string, string>, returnPath: string): Promise<void>
     impersonate(userId: string, organizationId?: string): Promise<void>
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
+    /** A provider's sign-in page in the device's authentication session, resolved with the URL it returned to `redirect`; undefined when the person dismissed it. A host without it sends the person to the web page. */
+    authorize?(url: string, redirect: string): Promise<string | undefined>
     /** Better Auth's account photo, offered as a member's public photo. */
     image(): string | null; connectCalendar(linkedAccountId?: string): Promise<void>
     /** Make another workspace the one the reader works in, then open `to`. */

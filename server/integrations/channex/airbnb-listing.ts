@@ -207,8 +207,10 @@ function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRule
   for (const entry of pricingRules) {
     const rule = object(entry, 'Listing pricing rule')
     const key = AIRBNB_DISCOUNTS[`${rule.rule_type}:${rule.threshold_one}`]
-    // A rule that raises the price, or changes it by an amount, is not a discount.
-    if (key && rule.price_change_type === 'PERCENT' && typeof rule.price_change === 'number' && rule.price_change < 0) discounts[key] = -rule.price_change
+    // A rule that raises the price, or changes it by an amount, is not a discount. A home's discount is a whole
+    // percent from 1 to 99, so Airbnb's is rounded to one.
+    const percent = key && rule.price_change_type === 'PERCENT' && typeof rule.price_change === 'number' ? Math.round(-rule.price_change) : 0
+    if (key && percent >= 1 && percent <= 99) discounts[key] = percent
   }
   if (Object.keys(discounts).length) rules.direct_discounts = discounts
   try { return parseStayCalendarRules(Object.keys(rules).length ? rules : null) } catch (error) {

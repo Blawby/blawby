@@ -609,7 +609,8 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     if (!Array.isArray(listed)) throw new ChannexDataError('Airbnb standard_fees must be a list')
     const fees = Object.entries(held.standard_fees ?? {})
     const next = {
-      ...(price.base_price_minor === null ? {} : { default_daily_price: listingPrice(price.base_price_minor), weekend_price: rules?.weekend_price_minor === undefined ? null : listingPrice(rules.weekend_price_minor) }),
+      // Airbnb drops a weekend price sent as 0 and keeps one sent as null; it then gives none as null.
+      ...(price.base_price_minor === null ? {} : { default_daily_price: listingPrice(price.base_price_minor), weekend_price: rules?.weekend_price_minor === undefined ? 0 : listingPrice(rules.weekend_price_minor) }),
       // Channex takes and gives a discount here as a positive percent off.
       ...(sendDiscounts ? { default_pricing_rules: (held.pricing_rules ?? []).map(({ rule_type, threshold_one, price_change }) => ({ rule_type, threshold_one, price_change })) } : {}),
       ...(held.guests_included === undefined ? {} : { guests_included: held.guests_included }),
@@ -623,7 +624,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     const same = (field: string, value: unknown) => field === 'default_pricing_rules'
       ? JSON.stringify((Array.isArray(pricing[field]) ? pricing[field] : []).map(rule => [object(rule, 'Pricing rule').rule_type, object(rule, 'Pricing rule').threshold_one, object(rule, 'Pricing rule').price_change]).sort()) === JSON.stringify((value as Array<Record<string, unknown>>).map(rule => [rule.rule_type, rule.threshold_one, rule.price_change]).sort())
       : field === 'standard_fees' ? fees.every(([type, amount]) => listed.map(fee => object(fee, 'Standard fee')).some(fee => fee.fee_type === type && fee.amount === amount && Object.entries(AIRBNB_FEE_BASIS).every(([key, basis]) => fee[key] === basis)))
-        : pricing[field] === value
+        : field === 'weekend_price' ? (pricing[field] ?? 0) === value : pricing[field] === value
     if (resend || !Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))

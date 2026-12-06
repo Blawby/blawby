@@ -15,7 +15,7 @@ function columnValue(column: Column, text: string): string | number | null | und
   if (column.kind === 'flag') return typed === '1' ? 1 : 0
   if (!typed) return null
   if (column.kind === 'text') return typed
-  if (column.kind === 'choice') return column.choices?.some(choice => choice.value === text) ? text : undefined
+  if (column.kind === 'choice') return column.choices?.some(choice => choice.value === typed) ? typed : undefined
   if (column.kind === 'time') return /^([01]\d|2[0-3]):[0-5]\d$/.test(typed) ? typed : undefined
   if (column.kind === 'integer') return /^\d+$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : undefined
   const match = /^(\d+)(?:\.(\d+))?$/.exec(typed)

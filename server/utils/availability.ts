@@ -13,7 +13,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
 import { outsideNotice } from '~/shared/availability-settings'
 import { HTTPError } from 'nitro'
-import { requireOrganizationProduct } from '~/server/utils/product-management'
+import { readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import {
@@ -21,7 +21,6 @@ import {
   CAPACITY_CONSUMING_SQL,
   PRODUCT_SESSION_STATUSES,
   occurrenceKey,
-  parseStayCalendarRules,
   BOOKING_HORIZON_DAYS,
   type StayCalendarRules,
   type ProductSessionStatus,
@@ -207,7 +206,7 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
     accessibility_contact_required: Number(row.accessibility_contact_required) === 1,
     prepayment_refundable: row.prepayment_refundable === null ? null : Number(row.prepayment_refundable) === 1,
     min_nights: row.min_nights === null ? null : Number(row.min_nights),
-    calendar_rules: parseStayCalendarRules(row.calendar_rules === null ? null : JSON.parse(row.calendar_rules)),
+    calendar_rules: readStayCalendarRules(row.calendar_rules, null),
     questions, questions_revision: formQuestionsRevision(questions),
   }
 }

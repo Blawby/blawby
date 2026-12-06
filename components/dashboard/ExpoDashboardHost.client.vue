@@ -91,17 +91,6 @@ const host: DashboardHost = {
       await calendar.connect({ access_type: 'offline', prompt: 'consent select_account' }, linkedAccountId)
       if (calendar.error.value) throw new Error(calendar.error.value)
     },
-    startCheckout: (plan, service) => {
-      const id = dashboardOrganization.organization.value?.id
-      if (!id) throw new Error('Organization context is unavailable')
-      return subscription.startOrganizationCheckout(id, plan, service)
-    },
-    restoreSubscription: async () => {
-      const id = dashboardOrganization.organization.value?.id
-      if (!id) throw new Error('Organization context is unavailable')
-      await authClient.subscription.restore({ referenceId: id, customerType: 'organization' }, { throw: true })
-    },
-    openBillingPortal: () => subscription.openBillingPortal(),
     switchWorkspace: (organizationId, to) => app.runWithContext(async () => {
       const peer = scopeModel.value?.peers.find(peer => (peer.id ?? null) === organizationId)
       if (!peer) throw new Error('Could not find this workspace.')
@@ -121,6 +110,19 @@ const host: DashboardHost = {
       await authClient.organization.delete({ organizationId }, { throw: true })
       await refreshNuxtData('dashboard:account-workspaces')
     }),
+  },
+  billing: {
+      startCheckout: (plan, service) => {
+        const id = dashboardOrganization.organization.value?.id
+        if (!id) throw new Error('Organization context is unavailable')
+        return subscription.startOrganizationCheckout(id, plan, service)
+      },
+      restoreSubscription: async () => {
+        const id = dashboardOrganization.organization.value?.id
+        if (!id) throw new Error('Organization context is unavailable')
+        await authClient.subscription.restore({ referenceId: id, customerType: 'organization' }, { throw: true })
+      },
+      openBillingPortal: () => subscription.openBillingPortal(),
   },
   clipboard: { write: text => navigator.clipboard.writeText(text) },
   install: { available: () => pwa.canInstall.value, prompt: async () => { await pwa.promptInstall() }, subscribe: fn => watch(pwa.canInstall, fn) },

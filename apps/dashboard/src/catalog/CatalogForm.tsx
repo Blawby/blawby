@@ -266,8 +266,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle }: { 
     setFailure('')
     try {
       if (commit.kind === 'start_checkout') {
-        if (!host.account) throw new Error('This host cannot change the account.')
-        await host.account.startCheckout(draft.plan ?? '', commit.service)
+        if (!host.billing) throw new Error('This host cannot change billing.')
+        await host.billing.startCheckout(draft.plan ?? '', commit.service)
         return
       }
       const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {

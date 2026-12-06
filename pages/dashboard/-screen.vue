@@ -21,6 +21,7 @@
 <script setup lang="ts">
 import { matchedRouteKey } from 'vue-router'
 import type { DashboardScreen } from '~/build/dashboard-routes'
+import { screenEndpoint } from '~/shared/dashboard-route'
 import BookingScreen from '~/components/dashboard/BookingScreen.vue'
 import CatalogScreenPage from '~/components/dashboard/CatalogScreenPage.vue'
 import DashboardLayoutPage from '~/components/dashboard/DashboardLayoutPage.vue'
@@ -69,25 +70,9 @@ if (screen.checkoutReturn) {
 // The team beside the invitation was read before it; every catalog screen reads again once the form closes.
 const revision = useState('catalog-screen-revision', () => 0)
 if (screen.component === 'invite') onBeforeUnmount(() => { revision.value++ })
-const endpoint = computed(() => {
-  const taken = Object.fromEntries((screen.take ?? []).flatMap((key): Array<[string, string]> => {
-    if (key === '?*') return Object.entries(queries.value)
-    if (key.startsWith('?')) return queries.value[key.slice(1)] === undefined ? [] : [[key.slice(1), queries.value[key.slice(1)]!]]
-    const [name, param = name] = key.split('=') as [string, string?]
-    if (param === '@path') return [[name, route.path]]
-    if (param === '@fullpath') return [[name, route.fullPath]]
-    return route.params[param] === undefined ? [] : [[name, String(route.params[param])]]
-  }))
-  const query = new URLSearchParams({ ...screen.with, ...taken })
-  if (screen.endpoint) return query.size ? `${screen.endpoint}?${query}` : screen.endpoint
-  // An account screen reads its own path, not the open child's: a parent pane is mounted beside it.
-  if (screen.scope === 'account' && !screen.view) {
-    const own = `/dashboard/account/${named(screen.path)}`
-    return '/api/account/screen?' + new URLSearchParams({ path: own, ...typeof route.query.calendar_return === 'string' && own.startsWith('/dashboard/account/profile/calendar/') ? { calendar_return: route.query.calendar_return } : {} })
-  }
-  if (!screen.view) return undefined
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: orgSlug!, document: 'true', view: screen.view, ...screen.leaf ? { leaf: leaf.value } : {}, ...screen.screen ? { screen: screen.screen } : {}, ...Object.fromEntries(query) })
-})
+const endpoint = computed(() => screenEndpoint(screen, orgSlug ?? null, {
+  params: route.params as Record<string, string | undefined>, query: queries.value, path: route.path, fullPath: route.fullPath,
+}))
 
 definePageMeta({
   layout: 'dashboard',

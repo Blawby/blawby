@@ -1,5 +1,6 @@
 import { createAuthClient } from 'better-auth/react'
-import { organizationClient } from 'better-auth/client/plugins'
+import { adminClient, organizationClient } from 'better-auth/client/plugins'
+import { stripeClient } from '@better-auth/stripe/client'
 import { expoClient } from '@better-auth/expo/client'
 import * as SecureStore from 'expo-secure-store'
 
@@ -9,5 +10,5 @@ export const apiBaseUrl: string = configured
 
 export const authClient = createAuthClient({
   baseURL: apiBaseUrl,
-  plugins: [expoClient({ scheme: 'blawby', storagePrefix: 'blawby', storage: SecureStore }), organizationClient()],
+  plugins: [expoClient({ scheme: 'blawby', storagePrefix: 'blawby', storage: SecureStore }), organizationClient(), adminClient(), stripeClient({ subscription: true })],
 })

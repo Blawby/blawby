@@ -99,6 +99,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const timer = setInterval(() => void reload(), refreshSeconds * 1000)
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
+  const billing = () => { if (!host.billing) throw new Error('This host cannot change billing.'); return host.billing }
   const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
@@ -152,9 +153,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const to = action.return_to
         const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
         if (!announce(response, () => void act(leave))) await leave()
-      } else if (action.kind === 'start_checkout') await account().startCheckout(action.plan, action.service)
-      else if (action.kind === 'restore_subscription') { await account().restoreSubscription(); await reload() }
-      else if (action.kind === 'open_stripe_billing_portal') await account().openBillingPortal()
+      } else if (action.kind === 'start_checkout') await billing().startCheckout(action.plan, action.service)
+      else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
+      else if (action.kind === 'open_stripe_billing_portal') await billing().openBillingPortal()
       else if (action.kind === 'download') {
         if (!host.download || action.text === undefined && !action.path) throw new Error('This device cannot save the file.')
         await host.download(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })

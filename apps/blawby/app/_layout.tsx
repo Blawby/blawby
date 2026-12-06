@@ -21,8 +21,7 @@ export default function Layout() {
   return <Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="dashboard/[org]/index" />
-      <Stack.Screen name="dashboard/[org]/calendar" />
+      <Stack.Screen name="dashboard/[...path]" />
     </Stack.Protected>
     <Stack.Protected guard={!signedIn}>
       <Stack.Screen name="sign-in" />

@@ -224,7 +224,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
   const toggles = doc.fields.filter(field => field.kind === 'toggle' && here(field))
   const fields = doc.fields.filter(field => field.kind !== 'toggle' && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
-  const valid = doc.fields.filter(here).every(field => {
+  // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
+  const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
+  const valid = checkoutReady && doc.fields.filter(here).every(field => {
     const text = draft[field.key] ?? ''
     if (field.kind === 'tags' || field.kind === 'photos') {
       const values = lists[field.key] ?? []
@@ -267,8 +269,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setFailure('')
     try {
       if (commit.kind === 'start_checkout') {
-        if (!host.account) throw new Error('This host cannot change the account.')
-        await host.account.startCheckout(draft.plan ?? '', commit.service)
+        if (!host.billing || !draft.plan) return
+        await host.billing.startCheckout(draft.plan, commit.service)
         return
       }
       const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {

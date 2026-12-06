@@ -27,3 +27,4 @@ export function Dashboard(props: DashboardProps) {
     close={async path => { await props.host.openRoute({ to: path ?? (props.route ?? '').split('?')[0]!.replace(/\/[^/]+$/, ''), presentation: 'page', replace: true }); props.host.closed?.() }} />
   return props.screen === 'today' ? <Screen key={props.documentPath} {...props} /> : <Screen {...props} />
 }
+export { WorkspaceTabs, type WorkspaceTabsDescription } from './WorkspaceTabs'

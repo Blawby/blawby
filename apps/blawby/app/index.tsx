@@ -1,9 +1,5 @@
-import React from 'react'
-import { useLocalSearchParams } from 'expo-router'
-import { Screen } from '../src/Screen'
+import { Redirect } from 'expo-router'
 
-export default function AccountToday() {
-  const { range } = useLocalSearchParams<{ range?: string }>()
-  const query = new URLSearchParams({ document: 'true', range: range === 'upcoming' ? 'upcoming' : 'today' })
-  return <Screen screen="today" documentPath={`/api/account/today?${query}`} route="/dashboard/account" />
+export default function Index() {
+  return <Redirect href="/dashboard/account" />
 }

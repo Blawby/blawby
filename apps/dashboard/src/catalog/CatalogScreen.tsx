@@ -100,6 +100,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const timer = setInterval(() => void reload(), refreshSeconds * 1000)
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
+  // A host without billing is not offered billing: the row is not drawn, so no dead button.
+  const BILLING_ACTIONS = ['start_checkout', 'restore_subscription', 'open_stripe_billing_portal']
+  const offered = (action: { kind: string } | undefined) => host.billing !== undefined || !action || !BILLING_ACTIONS.includes(action.kind)
+  const billing = () => host.billing!
   const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
@@ -111,11 +115,11 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   }
   // A screen's own first step (a plan chosen on the pricing page) runs once, when it first opens.
   const autoRan = useRef(false)
-  useEffect(() => { if (doc?.auto_action && !autoRan.current) { autoRan.current = true; void press({ id: 'auto', label: doc.auto_action.label, action: doc.auto_action }) } })
+  useEffect(() => { if (doc?.auto_action && offered(doc.auto_action) && !autoRan.current) { autoRan.current = true; void press({ id: 'auto', label: doc.auto_action.label, action: doc.auto_action }) } })
   const pinned = new Set(doc?.groups?.filter(group => group.pinned).map(group => group.id))
-  const paged = doc?.rows.filter(row => !row.group || !pinned.has(row.group)) ?? []
+  const paged = doc?.rows.filter(row => offered(row.action) && (!row.group || !pinned.has(row.group))) ?? []
   const showing = new Set(paged.slice(0, shown).map(row => row.id))
-  const visible = (row: CatalogRow) => showing.has(row.id) || Boolean(row.group && pinned.has(row.group))
+  const visible = (row: CatalogRow) => offered(row.action) && (showing.has(row.id) || Boolean(row.group && pinned.has(row.group)))
   function press(row: CatalogRow) {
     const action = row.action
     return act(async () => {
@@ -153,9 +157,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const to = action.return_to
         const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
         if (!announce(response, () => void act(leave))) await leave()
-      } else if (action.kind === 'start_checkout') await account().startCheckout(action.plan, action.service)
-      else if (action.kind === 'restore_subscription') { await account().restoreSubscription(); await reload() }
-      else if (action.kind === 'open_stripe_billing_portal') await account().openBillingPortal()
+      } else if (action.kind === 'start_checkout') await billing().startCheckout(action.plan, action.service)
+      else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
+      else if (action.kind === 'open_stripe_billing_portal') await billing().openBillingPortal()
       else if (action.kind === 'download') {
         if (!host.download || action.text === undefined && !action.path) throw new Error('This device cannot save the file.')
         await host.download(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })

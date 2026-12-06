@@ -212,6 +212,13 @@ export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloud
     getAuthSession(event, env, { forwardCookies: event.url.pathname.startsWith('/dashboard/'), document })))
 }
 
+/** The signed-in reader as the dashboard's first paint names them. */
+export async function readDashboardAccount(event: H3Event) {
+  const { session } = await dashboardSessionContext(event)
+  const { name, email, image } = session.user
+  return { name, email, image: image ?? null }
+}
+
 async function dashboardSessionContext(event: H3Event) {
   const env = cloudflareEnv(event)
   const db = env.DB

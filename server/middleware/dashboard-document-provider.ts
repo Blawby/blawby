@@ -4,7 +4,7 @@ import { readAccountScreen, readAccountScreens } from '~/server/utils/account-sc
 import { parseHomesAdding } from '~/server/utils/billing'
 import { stayAccessFor } from '~/server/domain/stays'
 import { memberAccessPrincipal, assertRoleAllows, assertOrganizationWideAccess } from '~/server/utils/member-access'
-import { getDashboardMemberContext, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
+import { getDashboardMemberContext, readDashboardAccount, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
 import { readDashboardAgenda } from '~/server/utils/dashboard-agenda-reader'
 import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
@@ -166,6 +166,7 @@ export default defineHandler(event => {
         }
       })
     },
+    account: () => oncePerRequest(event, 'dashboard-account', () => readDashboardAccount(event)),
     context: (orgSlug: string) => oncePerRequest(event, `dashboard-context:${orgSlug}`, async () => {
       setHeader(event, 'cache-control', 'private, no-store')
       return finalizeRequestMetrics(event, 'dashboard-context-ssr', await loadDashboardContext(event, { orgSlug }))

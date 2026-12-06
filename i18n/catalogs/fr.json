@@ -1791,6 +1791,8 @@
   "cms.url_slug": "Slug de l’URL",
   "cms.your_public_listing_will_be_at_value_1": "Votre offre publique sera à l’adresse {value_1}.",
   "cms.employment_type": "Type de contrat",
+  "cms.applicant_country": "Pays autorisé pour les candidats",
+  "cms.applicant_country_hint": "Pour les postes à distance, indiquez le pays où les candidats peuvent travailler. Obligatoire avant de publier une offre à distance.",
   "cms.workplace": "Lieu de travail",
   "cms.full_time": "Temps plein",
   "cms.part_time": "Temps partiel",

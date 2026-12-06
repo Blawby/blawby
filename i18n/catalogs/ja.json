@@ -1831,6 +1831,8 @@
   "cms.url_slug": "URLスラッグ",
   "cms.your_public_listing_will_be_at_value_1": "公開ページのアドレスは {value_1} です。",
   "cms.employment_type": "雇用形態",
+  "cms.applicant_country": "応募者が勤務できる国",
+  "cms.applicant_country_hint": "リモート職の場合、応募者が勤務できる国を入力してください。リモート求人の公開前に必須です。",
   "cms.workplace": "勤務形態",
   "cms.full_time": "フルタイム",
   "cms.part_time": "パートタイム",

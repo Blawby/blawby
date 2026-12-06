@@ -31,6 +31,7 @@ export interface CareerJob {
   title: string
   summary: string | null
   location: string | null
+  applicant_country: string | null
   employment_type: CareerEmploymentType
   workplace_type: CareerWorkplaceType
   description: string
@@ -46,9 +47,10 @@ export interface CareerJobInput {
   title: string
   summary?: string | null
   location?: string | null
+  applicant_country?: string | null
   employment_type: CareerEmploymentType
   workplace_type: CareerWorkplaceType
   description: string
 }
 
-export type PublicCareerJob = Pick<CareerJob, 'slug' | 'title' | 'summary' | 'location' | 'employment_type' | 'workplace_type' | 'description' | 'published_at' | 'updated_at'>
+export type PublicCareerJob = Pick<CareerJob, 'slug' | 'title' | 'summary' | 'location' | 'applicant_country' | 'employment_type' | 'workplace_type' | 'description' | 'published_at' | 'updated_at'>

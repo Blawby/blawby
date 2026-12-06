@@ -395,6 +395,21 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
   if (!due.length) return { next: null }
   const from = today(home.timezone)
   const current = due.filter(row => row.date >= from)
+  const reach = home.calendar_rules?.gap_nights
+  if (reach && current.length) {
+    // A booking, a block or a day passing changes the minimum of the free nights beside it, which nothing queued.
+    const to = addLocalDays(current.at(-1)!.date, reach + 1)
+    const pending = new Set(current.map(row => row.date))
+    const minimums = new Map((await read(from, to)).map(night => [night.date, night.min_stay_arrival]))
+    const moved = (await queryAll<OutboxRow>(db, `SELECT date, state, detail, sent_json, updated_at FROM channel_night_pushes
+      WHERE product_id = ? AND provider = 'channex' AND state = 'pushed' AND sent_json IS NOT NULL AND date >= ? AND date < ?`, [home.product_id, from, to]))
+      .filter(row => !pending.has(row.date) && sentValues(row).min_stay_arrival !== minimums.get(row.date)).map(row => row.date)
+    if (moved.length) {
+      const queued = pendingChannelNightsQuery(organizationId, home.product_id, moved, new Date().toISOString())
+      await execute(db, queued.query, queued.params)
+      return deliver(db, env, organizationId, home, mapping, read)
+    }
+  }
   const defaults = current.filter(row => row.detail?.startsWith(DEFAULTS_PENDING))
   let defaultsFailure: { error: ChannexError; retryAt: number } | null = null
   if (defaults.length) {

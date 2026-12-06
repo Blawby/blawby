@@ -9,6 +9,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { router, type Href } from 'expo-router'
 import { apiPath, type DashboardHost, type DeviceSnapshot, type PickedPhoto } from '@blawby/dashboard/host'
 import { resolveDashboardRoute } from '../../../shared/dashboard-route'
+import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
 import { apiBaseUrl, authClient } from './auth'
 
@@ -116,6 +117,17 @@ export function createHost(context: { org: string | null; path: string; query: R
     if (!resolveDashboardRoute(to)) throw new Error(`The Blawby app has no screen for ${to}`)
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
+  }
+  const organizationId = async () => {
+    if (!context.org) throw new Error('Organization context is unavailable')
+    return (await authClient.organization.getFullOrganization({ query: { organizationSlug: context.org } }, { throw: true })).id
+  }
+  /** Stripe's hosted page in an auth session, which ends when Stripe returns to the app's scheme; a plan change Better Auth applied without Stripe returns at once. */
+  const hosted = async (url: string | null | undefined) => {
+    if (!url) throw new Error('Blawby returned no billing destination.')
+    if (url.startsWith('blawby://')) return
+    if (!url.startsWith('https://')) throw new Error('Blawby returned an invalid billing destination.')
+    await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/return')
   }
   const callback = context.path + (Object.keys(context.query).length ? '?' + new URLSearchParams(context.query) : '')
   const link = (provider: string, scopes: readonly string[], additionalParams: Record<string, string> | undefined, returnPath: string, loginHint?: string) =>
@@ -236,6 +248,33 @@ export function createHost(context: { org: string | null; path: string; query: R
       enterOrganization: async (organizationId, target) => {
         const active = await authClient.organization.setActive({ organizationId }, { throw: true })
         open(target.redirect ?? `/dashboard/${encodeURIComponent(active.slug)}`)
+      },
+    },
+    billing: {
+      // Better Auth Stripe, as the released iOS app uses it: the hosted page opens in an auth session that returns to blawby://billing/<outcome>.
+      async startCheckout(plan) {
+        const referenceId = await organizationId()
+        const current = (await authClient.subscription.list({ query: { referenceId, customerType: 'organization' } }, { throw: true }))
+          .find(subscription => subscription.status === 'active' || subscription.status === 'trialing')
+        const action = classifyStripePlanChange(current?.plan, plan, Boolean(current))
+        if (!action) throw new Error('The selected plan is already active')
+        const back = (outcome: string) => `blawby://billing/${outcome}`
+        if (action === 'downgrade' && plan === 'free') {
+          if (!current) throw new Error('No active subscription to cancel')
+          await hosted((await authClient.subscription.cancel({ referenceId, subscriptionId: current.id, customerType: 'organization', returnUrl: back('return'), disableRedirect: true }, { throw: true })).url)
+          return
+        }
+        const result = await authClient.subscription.upgrade({
+          plan, referenceId, customerType: 'organization', ...current && { subscriptionId: current.id }, ...action === 'downgrade' && { scheduleAtPeriodEnd: true },
+          successUrl: back('success'), cancelUrl: back('cancel'), returnUrl: back('return'), disableRedirect: true,
+        }, { throw: true })
+        await hosted(result.url)
+      },
+      async restoreSubscription() {
+        await authClient.subscription.restore({ referenceId: await organizationId(), customerType: 'organization' }, { throw: true })
+      },
+      async openBillingPortal() {
+        await hosted((await authClient.subscription.billingPortal({ referenceId: await organizationId(), customerType: 'organization', returnUrl: 'blawby://billing/return', disableRedirect: true }, { throw: true })).url)
       },
     },
     subscribeRefresh(fn) {

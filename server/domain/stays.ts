@@ -1818,9 +1818,11 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     // Before the new nights are queued: a sync Channex did not take leaves them unsent, so the wake's retry asks again.
     if (added.length) {
       try {
-        const settings = airbnbListingSettings(home, (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
-        if ('refusal' in settings) throw new Error(settings.refusal)
-        await syncAirbnbListing(db, env, organizationId, home.product_id, settings.booking)
+        await syncAirbnbListing(db, env, organizationId, home.product_id, async () => {
+          const settings = airbnbListingSettings(await readStayHome(db, { organizationId, actorId: 'system', manage: true }, home.product_id), (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
+          if ('refusal' in settings) throw new Error(settings.refusal)
+          return settings.booking
+        })
       } catch (cause) {
         syncFailures.push(cause)
         continue

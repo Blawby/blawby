@@ -746,6 +746,19 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0 } })
     assert.deepEqual(channex.listingWrites, [])
+    // The listing's fees, guests, longest stay and request-to-book rule are the home's too.
+    await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
+      standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } } })
+    const sent = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))
+    assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
+      standard_fees: [{ fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 75 }, { fee_type: 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE', amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false, amount: 30 }] } })
+    assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: -1, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, seasonal_min_nights: [] } })
+    // The home is the source: a setting changed on Airbnb itself is the home's again at the next save of anything.
+    const availabilityPath = channex.listingWrites.find(write => write.path.endsWith('availability_settings'))!.path
+    channex.listingSettings.set(availabilityPath, { ...channex.listingSettings.get(availabilityPath)!, booking_lead_time: 24 })
+    channex.listingWrites = []
+    await updateStayHome(env, db, manager, connected, { min_nights: 3 })
+    assert.deepEqual(channex.listingWrites.map(write => [write.path, (write.body.availability_settings as Record<string, unknown>).booking_lead_time]), [[availabilityPath, 0]])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

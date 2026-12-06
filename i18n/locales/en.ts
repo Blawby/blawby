@@ -2869,6 +2869,8 @@ export default {
     "bank_transfer": "Bank transfer",
     "other": "Other",
     "migrate_from_hostaway": "Migrate from Hostaway",
+    "gap_nights_in_hostaway_empty_if_off": "Gap nights in Hostaway (empty if off)",
+    "hostaway_does_not_share_gap_nights_copy_the_number_from_this_listing": "Hostaway doesn't share gap nights. Copy the number from this listing's minimum-night settings in Hostaway.",
     "move_your_hostaway_rules_blocked_dates_and_stays_onto_your_blawby_homes": "Move each Hostaway listing's minimum stay, gap nights, discounts, blocked dates and stays onto your Blawby homes.",
     "in_hostaway_open_settings_hostaway_api_and_create_an_api_secret": "In Hostaway, open Settings → Hostaway API and create an API secret. Blawby uses it only while this page is open and does not keep it.",
     "open_hostaway_api_settings": "Open Hostaway API settings",

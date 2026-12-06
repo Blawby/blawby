@@ -14,6 +14,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   const [account, setAccount] = useState('')
   const [secret, setSecret] = useState('')
   const [homes, setHomes] = useState<Record<string, string>>({})
+  const [gaps, setGaps] = useState<Record<string, string>>({})
   const [preview, setPreview] = useState<MigrationPreview | null>(null)
   const [verification, setVerification] = useState<MigrationVerification | null>(null)
   const [busy, setBusy] = useState(false)
@@ -23,7 +24,8 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   if (!control) return null
   const text = (key: string, a?: string | number, b?: string | number, c?: string | number) =>
     (control.messages[`cms.${key}`] ?? '').replaceAll('§1§', String(a ?? '')).replaceAll('§2§', String(b ?? '')).replaceAll('§3§', String(c ?? ''))
-  const body = (choices = homes) => ({ account_id: account, client_secret: secret, homes: choices })
+  const body = (choices = homes) => ({ account_id: account, client_secret: secret, homes: choices,
+    gap_nights: Object.fromEntries(Object.entries(gaps).map(([id, value]) => [id, value.trim() ? Number(value) : null])) })
   const run = async (work: () => Promise<void>) => {
     setBusy(true); setFailure('')
     try { await work() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
@@ -77,6 +79,11 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
         {(preview?.homes ?? []).map(home => <Picker.Item key={home.product_id} label={home.name} value={home.product_id} />)}
       </Picker>
       {row.matched_by_airbnb ? secondary(text('matched_by_its_airbnb_listing')) : null}
+      {row.product_id ? <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{text('gap_nights_in_hostaway_empty_if_off')}</Text>
+        <TextInput accessibilityLabel={text('gap_nights_in_hostaway_empty_if_off')} keyboardType="number-pad" editable={!busy} value={gaps[row.listing_id] ?? (row.rules.gap_nights ? String(row.rules.gap_nights) : '')}
+          onChangeText={value => setGaps({ ...gaps, [row.listing_id]: value.replace(/[^0-9]/g, '') })} onEndEditing={() => void read()} onBlur={() => void read()}
+          style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12, maxWidth: 120 }} />
+        {secondary(text('hostaway_does_not_share_gap_nights_copy_the_number_from_this_listing'))}</View> : null}
       {secondary(`${text('from_hostaway')}: ${rules(row.rules)}`)}
       {row.current ? secondary(`${text('now_in_blawby')}: ${rules(row.current)}`) : null}
       {row.product_id ? secondary(text('value_1_dated_minimums_and_value_2_blocked_date_ranges_to_add', row.minimums.length, row.blocks.length)) : null}

@@ -2021,6 +2021,8 @@
   "cms.messaging_settings": "메시지 설정",
   "cms.method": "결제 수단",
   "cms.migrate_from_hostaway": "Hostaway에서 이전",
+  "cms.gap_nights_in_hostaway_empty_if_off": "Hostaway의 갭 나이트 (꺼져 있으면 비워 두기)",
+  "cms.hostaway_does_not_share_gap_nights_copy_the_number_from_this_listing": "Hostaway는 갭 나이트를 공유하지 않습니다. Hostaway에서 이 숙소의 최소 숙박 설정에 있는 숫자를 복사하세요.",
   "cms.move_your_hostaway_rules_blocked_dates_and_stays_onto_your_blawby_homes": "각 Hostaway 숙소의 최소 숙박일, 갭 나이트, 할인, 차단된 날짜와 숙박을 Blawby 숙소로 옮깁니다.",
   "cms.in_hostaway_open_settings_hostaway_api_and_create_an_api_secret": "Hostaway에서 설정 → Hostaway API를 열고 API 시크릿을 만드세요. Blawby는 이 페이지가 열려 있는 동안에만 사용하며 저장하지 않습니다.",
   "cms.open_hostaway_api_settings": "Hostaway API 설정 열기",

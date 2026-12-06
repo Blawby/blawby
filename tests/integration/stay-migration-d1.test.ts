@@ -19,18 +19,20 @@ const credentials = { account_id: '12345', client_secret: 'proof-secret' }
 
 /** Hostaway's public API as one account answers it: one listing, its calendar and the reservations that have not ended. */
 function hostaway(context: { mock: { method: typeof import('node:test').mock.method } }) {
-  const day = (date: string, extra: Record<string, unknown> = {}) => ({ date, status: 'available', reason: 'reservation_handler', minimumStay: 21, note: null, isDisabledForMinNightAutoOverride: 0, ...extra })
-  const calendar = [day('2026-11-20', { status: 'blocked', reason: 'manual' }), day('2026-11-21', { status: 'blocked', reason: 'manual' }),
-    day('2026-11-25', { minimumStay: 1, isDisabledForMinNightAutoOverride: 1 }), day('2026-11-26', { minimumStay: 1, isDisabledForMinNightAutoOverride: 1 }),
-    day('2026-11-27', { minimumStay: 3 }), day('2027-12-01', { status: 'blocked', reason: 'booking_window' })]
+  // Every day through March: two manual blocks, a host's 1-night window, and a 1-night minimum Hostaway set itself in the gap between two stays.
+  const special: Record<string, Record<string, unknown>> = { '2026-11-20': { status: 'blocked' }, '2026-11-21': { status: 'blocked' }, '2027-02-01': { minimumStay: 1 }, '2027-02-02': { minimumStay: 1 }, '2026-12-25': { minimumStay: 1 } }
+  const calendar: Array<Record<string, unknown>> = []
+  for (let at = Date.parse('2026-11-05'); at < Date.parse('2027-03-01'); at += 86_400_000) {
+    const date = new Date(at).toISOString().slice(0, 10)
+    const reserved = (date >= '2026-12-01' && date < '2026-12-24') || (date >= '2026-12-27' && date < '2026-12-30')
+    calendar.push({ date, status: reserved ? 'reserved' : 'available', minimumStay: 21, ...special[date] })
+  }
   const reservation = (id: number, channelName: string, status: string, arrivalDate: string, departureDate: string, code: string | null) => ({ id, listingMapId: 101, channelName, status, arrivalDate, departureDate,
     guestName: 'Dylan from 1A', guestEmail: null, phone: null, adults: 1, children: 0, infants: 0, numberOfGuests: 1, totalPrice: 3700, currency: 'USD', confirmationCode: code, channelReservationId: code, hostNote: null })
   const reservations = [reservation(1, 'direct', 'new', '2026-12-01', '2026-12-24', null), reservation(2, 'airbnbOfficial', 'modified', '2026-12-27', '2026-12-30', 'HMTESTAIRBNB'),
     reservation(3, 'direct', 'ownerStay', '2027-01-10', '2027-01-12', null), reservation(4, 'airbnbOfficial', 'inquiry', '2027-02-01', '2027-02-03', null)]
   const answers: Record<string, unknown> = {
-    '/v1/listings?limit=100&offset=0': [{ id: 101 }],
-    '/v1/listings/101?includeResources=1': { id: 101, name: 'Garden studio', internalListingName: 'Unit 1', minNights: 21, weeklyDiscount: '0.85', monthlyDiscount: '0.5', airbnbOfficialListingIdStr: null,
-      listingMinNightSettings: { minNights: 21, isGapNightsEnabled: 1, startGapNightsTill: 14 } },
+    '/v1/listings?limit=100&offset=0': [{ id: 101, name: 'Garden studio', internalListingName: 'Unit 1', minNights: 21, weeklyDiscount: 0.85, monthlyDiscount: 0.5, airbnbListingUrl: null }],
     '/v1/reservations?limit=100&offset=0&departureStartDate=2026-11-05': reservations,
   }
   const original = globalThis.fetch
@@ -78,10 +80,10 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
     const unmatched = await previewStayMigration(db, access, credentials)
     assert.equal(unmatched.listings[0]!.product_id, null)
     assert.equal(unmatched.remaining, 0)
-    const body = { ...credentials, homes: { '101': home.id } }
+    const body = { ...credentials, homes: { '101': home.id }, gap_nights: { '101': 14 } }
     const planned = await previewStayMigration(db, access, body)
     assert.partialDeepStrictEqual(planned.listings[0], { product_id: home.id, rules: { min_nights: 21, gap_nights: 14, weekly_percent: 15, monthly_percent: 50 },
-      minimums: [{ from: '2026-11-25', to: '2026-11-27', min_stay_arrival: 1 }], blocks: [{ from: '2026-11-20', to: '2026-11-22' }, { from: '2027-01-10', to: '2027-01-12' }] })
+      minimums: [{ from: '2027-02-01', to: '2027-02-03', min_stay_arrival: 1 }], blocks: [{ from: '2026-11-20', to: '2026-11-22' }, { from: '2027-01-10', to: '2027-01-12' }] })
     assert.deepEqual(planned.listings[0]!.stays.map(stay => [stay.source_id, stay.state, stay.channel]), [['1', 'ready', 'direct'], ['2', 'ready', 'airbnb']])
     assert.equal(planned.remaining, 6)
 
@@ -92,8 +94,8 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
     assert.deepEqual(saved.calendar_rules, { direct_discounts: { weekly_percent: 15, monthly_percent: 50 }, gap_nights: 14 })
     assert.deepEqual((await db.prepare("SELECT date, closed, min_stay_arrival FROM product_nights WHERE product_id = ? ORDER BY date").bind(home.id).all()).results, [
       { date: '2026-11-20', closed: 1, min_stay_arrival: null }, { date: '2026-11-21', closed: 1, min_stay_arrival: null },
-      { date: '2026-11-25', closed: 0, min_stay_arrival: 1 }, { date: '2026-11-26', closed: 0, min_stay_arrival: 1 },
-      { date: '2027-01-10', closed: 1, min_stay_arrival: null }, { date: '2027-01-11', closed: 1, min_stay_arrival: null }])
+      { date: '2027-01-10', closed: 1, min_stay_arrival: null }, { date: '2027-01-11', closed: 1, min_stay_arrival: null },
+      { date: '2027-02-01', closed: 0, min_stay_arrival: 1 }, { date: '2027-02-02', closed: 0, min_stay_arrival: 1 }])
     assert.deepEqual((await db.prepare("SELECT idempotency_key, channel, channel_booking_id, total_minor FROM bookings WHERE product_id = ? ORDER BY idempotency_key").bind(home.id).all()).results, [
       { idempotency_key: 'hostaway:1', channel: 'direct', channel_booking_id: null, total_minor: 370_000 },
       { idempotency_key: 'hostaway:2', channel: 'airbnb', channel_booking_id: 'HMTESTAIRBNB', total_minor: 370_000 }])

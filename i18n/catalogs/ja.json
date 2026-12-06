@@ -2061,6 +2061,8 @@
   "cms.messaging_settings": "メッセージ設定",
   "cms.method": "支払い方法",
   "cms.migrate_from_hostaway": "Hostawayから移行",
+  "cms.gap_nights_in_hostaway_empty_if_off": "Hostawayのギャップナイト（オフの場合は空欄）",
+  "cms.hostaway_does_not_share_gap_nights_copy_the_number_from_this_listing": "Hostawayはギャップナイトを共有しません。Hostawayのこの物件の最短宿泊設定から数値をコピーしてください。",
   "cms.move_your_hostaway_rules_blocked_dates_and_stays_onto_your_blawby_homes": "各Hostaway物件の最短宿泊数、ギャップナイト、割引、ブロック日、宿泊予約をBlawbyの物件に移します。",
   "cms.in_hostaway_open_settings_hostaway_api_and_create_an_api_secret": "Hostawayで「設定 → Hostaway API」を開き、APIシークレットを作成してください。Blawbyはこのページを開いている間だけ使用し、保存しません。",
   "cms.open_hostaway_api_settings": "Hostaway APIの設定を開く",

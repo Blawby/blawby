@@ -50,14 +50,30 @@ function percent(factor: number | string | null): number | null {
   const off = Math.round((1 - value) * 100)
   return Number.isFinite(off) && off >= 1 && off <= 99 ? off : null
 }
-function rulesOf(listing: HostawayListing): MigrationRules {
-  const settings = listing.listingMinNightSettings
-  return {
-    min_nights: settings?.minNights ?? listing.minNights,
-    gap_nights: settings?.isGapNightsEnabled ? Math.min(settings.startGapNightsTill ?? STAY_GAP_NIGHTS.max, STAY_GAP_NIGHTS.max) : null,
-    weekly_percent: percent(listing.weeklyDiscount),
-    monthly_percent: percent(listing.monthlyDiscount),
+/** Hostaway's API does not share its gap-nights setting, so the host copies it; until then the home keeps its own. */
+function rulesOf(listing: HostawayListing, gap: number | null | undefined, home: StayHome | null): MigrationRules {
+  return { min_nights: listing.minNights, gap_nights: gap === undefined ? home?.calendar_rules?.gap_nights ?? null : gap,
+    weekly_percent: percent(listing.weeklyDiscount), monthly_percent: percent(listing.monthlyDiscount) }
+}
+/** A minimum Hostaway shows on a day between two bookings may be its own gap adjustment, so only days outside such a gap are the host's. */
+function hostMinimums(days: HostawayCalendarDay[], minNights: number) {
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date))
+  const inGap = new Set<string>()
+  for (let start = 0; start < sorted.length;) {
+    if (sorted[start]!.status !== 'available') { start++; continue }
+    let end = start
+    while (end < sorted.length && sorted[end]!.status === 'available') end++
+    if (start > 0 && end < sorted.length && end - start <= STAY_GAP_NIGHTS.max) for (let at = start; at < end; at++) inGap.add(sorted[at]!.date)
+    start = end
   }
+  return ranges(sorted.filter(day => day.status === 'available' && day.minimumStay && day.minimumStay !== minNights && !inGap.has(day.date))
+    .map(day => ({ date: day.date, value: day.minimumStay! }))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value }))
+}
+function gapChoice(value: unknown): number | null | undefined {
+  if (value === null || value === '') return null
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= STAY_GAP_NIGHTS.max) return value
+  if (value === undefined) return undefined
+  return fail(422, 'MIGRATION_GAP_NIGHTS', `Gap nights must be a whole number from 1 to ${STAY_GAP_NIGHTS.max}, or empty for off`)
 }
 function currentRules(home: StayHome): MigrationRules {
   return { min_nights: home.min_nights, gap_nights: home.calendar_rules?.gap_nights ?? null,
@@ -72,7 +88,7 @@ function calendarRules(home: StayHome, rules: MigrationRules): StayCalendarRules
 }
 const sameRules = (a: StayCalendarRules | null, b: StayCalendarRules | null) => JSON.stringify(parseStayCalendarRules(a)) === JSON.stringify(parseStayCalendarRules(b))
 function airbnbId(listing: HostawayListing): string | null {
-  return listing.airbnbOfficialListingIdStr || /\/rooms\/(\d+)/.exec(listing.airbnbListingUrl ?? '')?.[1] || null
+  return /\/rooms\/(\d+)/.exec(listing.airbnbListingUrl ?? '')?.[1] ?? null
 }
 function channelOf(name: string): StayChannel | null {
   const key = name.toLowerCase().replace(/[^a-z]/g, '')
@@ -95,7 +111,9 @@ interface Plan {
 async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Plan> {
   manager(access)
   const credentials = readHostawayCredentials(body)
-  const choices = body !== null && typeof body === 'object' && typeof (body as { homes?: unknown }).homes === 'object' && (body as { homes: unknown }).homes !== null ? (body as { homes: Record<string, unknown> }).homes : {}
+  const field = (name: string): Record<string, unknown> => { const value = body !== null && typeof body === 'object' ? (body as Record<string, unknown>)[name] : undefined; return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {} }
+  const choices = field('homes')
+  const gaps = field('gap_nights')
   const homes = await listStayHomes(db, access)
   if (!homes.length) fail(409, 'MIGRATION_HOMES_REQUIRED', 'Add your Airbnb homes to Blawby before moving from Hostaway')
   const account = await hostawayAccount(credentials)
@@ -125,13 +143,12 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
     const answered = typeof choices[id] === 'string'
     const chosen = answered && homes.some(home => home.product_id === choices[id]) ? choices[id] as string : null
     const home = homes.find(home => home.product_id === (answered ? chosen : automatic)) ?? null
-    const rules = rulesOf(source)
+    const rules = rulesOf(source, gapChoice(gaps[id]), home)
     const days = calendars[index]!
     const held = reservations.filter(stay => stay.listingMapId === source.id && stay.departureDate > from)
     const owner = held.filter(stay => stay.status === 'ownerStay').flatMap(stay => nights(stay.arrivalDate < from ? from : stay.arrivalDate, stay.departureDate))
-    const blockDates = [...new Set([...days.filter((day: HostawayCalendarDay) => day.status === 'blocked' && day.reason !== 'booking_window').map(day => day.date), ...owner])].filter(date => date >= from && date < to)
-    const minimums = ranges(days.filter(day => day.isDisabledForMinNightAutoOverride === 1 && day.minimumStay && day.minimumStay !== rules.min_nights && day.status === 'available')
-      .map(day => ({ date: day.date, value: day.minimumStay! }))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value }))
+    const blockDates = [...new Set([...days.filter((day: HostawayCalendarDay) => day.status === 'blocked').map(day => day.date), ...owner])].filter(date => date >= from && date < to)
+    const minimums = hostMinimums(days, rules.min_nights)
     const stays: MigrationStay[] = held.filter(stay => HELD.includes(stay.status)).map(stay => {
       const channel = channelOf(stay.channelName)
       const code = channel === 'airbnb' ? stay.confirmationCode || stay.channelReservationId : channel === 'direct' ? null : stay.channelReservationId

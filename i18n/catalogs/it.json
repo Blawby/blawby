@@ -2021,6 +2021,8 @@
   "cms.messaging_settings": "Impostazioni dei messaggi",
   "cms.method": "Metodo",
   "cms.migrate_from_hostaway": "Migra da Hostaway",
+  "cms.gap_nights_in_hostaway_empty_if_off": "Notti tra prenotazioni in Hostaway (vuoto se disattivate)",
+  "cms.hostaway_does_not_share_gap_nights_copy_the_number_from_this_listing": "Hostaway non condivide le notti tra prenotazioni. Copia il numero dalle impostazioni delle notti minime di questo annuncio in Hostaway.",
   "cms.move_your_hostaway_rules_blocked_dates_and_stays_onto_your_blawby_homes": "Trasferisci soggiorno minimo, notti tra prenotazioni, sconti, date bloccate e soggiorni di ogni annuncio Hostaway sui tuoi alloggi Blawby.",
   "cms.in_hostaway_open_settings_hostaway_api_and_create_an_api_secret": "In Hostaway, apri Impostazioni → Hostaway API e crea un secret API. Blawby lo usa solo mentre questa pagina è aperta e non lo conserva.",
   "cms.open_hostaway_api_settings": "Apri le impostazioni API di Hostaway",

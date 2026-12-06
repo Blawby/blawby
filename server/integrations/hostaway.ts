@@ -16,18 +16,14 @@ export interface HostawayListing {
   minNights: number
   weeklyDiscount: number | string | null
   monthlyDiscount: number | string | null
-  airbnbOfficialListingIdStr?: string | null
-  airbnbListingUrl?: string | null
-  listingMinNightSettings?: { minNights: number; isGapNightsEnabled: number; startGapNightsTill: number | null } | null
+  airbnbListingUrl: string | null
 }
 
+/** One day of a listing's calendar: `available`, `reserved` or `blocked`. */
 export interface HostawayCalendarDay {
   date: string
   status: string
-  reason: string | null
   minimumStay: number | null
-  note: string | null
-  isDisabledForMinNightAutoOverride?: number | null
 }
 
 export interface HostawayReservation {
@@ -103,18 +99,16 @@ export async function hostawayAccount(credentials: HostawayCredentials) {
   return {
     paced,
     async listings(): Promise<HostawayListing[]> {
-      const ids: number[] = []
+      const all: HostawayListing[] = []
       for (let offset = 0; ; offset += 100) {
-        const page = await get<Array<{ id: number }>>(`/listings?limit=100&offset=${offset}`)
-        ids.push(...page.map(listing => listing.id))
+        const page = await get<HostawayListing[]>(`/listings?limit=100&offset=${offset}`)
+        all.push(...page)
         if (page.length < 100) break
       }
-      // Minimum-night and gap settings come only with a single listing.
-      return paced(ids, id => get<HostawayListing>(`/listings/${id}?includeResources=1`))
+      return all
     },
     async calendar(listingId: number, from: string, to: string): Promise<HostawayCalendarDay[]> {
-      const days = await get<HostawayCalendarDay[] | Record<string, HostawayCalendarDay>>(`/listings/${listingId}/calendar?startDate=${from}&endDate=${to}`)
-      return Object.values(days).filter(day => day.date >= from && day.date <= to)
+      return get<HostawayCalendarDay[]>(`/listings/${listingId}/calendar?startDate=${from}&endDate=${to}`)
     },
     /** Every reservation that has not yet ended. */
     async reservations(from: string): Promise<HostawayReservation[]> {

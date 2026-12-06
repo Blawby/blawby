@@ -1,5 +1,6 @@
 import { HTTPError } from 'nitro'
 import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import tzLookup from '@photostructure/tz-lookup'
 import { isValidTimezone, addLocalDays } from '~/utils/timezone'
@@ -188,12 +189,28 @@ export function minorUnits(decimal: string, currency: string): number {
   return minor
 }
 
+const AIRBNB_DISCOUNTS: Readonly<Record<string, keyof NonNullable<StayCalendarRules['direct_discounts']>>> = {
+  'STAYED_AT_LEAST_X_DAYS:7': 'weekly_percent', [`STAYED_AT_LEAST_X_DAYS:${LONG_TERM_STAY_NIGHTS}`]: 'monthly_percent', 'BOOKED_WITHIN_AT_MOST_X_DAYS:14': 'last_minute_percent',
+}
+
 function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRules | null {
   const availability = object(listing.availability_rules, 'Listing availability rules')
   const pricing = object(listing.pricing_settings, 'Listing pricing settings')
   const rules: Record<string, unknown> = {}
   if (availability.day_of_week_min_nights !== undefined) rules.day_of_week_min_nights = availability.day_of_week_min_nights
   if (pricing.weekend_price !== undefined && pricing.weekend_price !== null) rules.weekend_price_minor = minorUnits(amount(pricing.weekend_price, 'Weekend price'), currency)
+  // Airbnb's discounts for a week, a month and a booking within 14 days are the home's own discounts of the same
+  // terms (STAY_DIRECT_DISCOUNTS). Airbnb's other lead times have no rule here.
+  const discounts: Record<string, number> = {}
+  const pricingRules = pricing.default_pricing_rules ?? []
+  if (!Array.isArray(pricingRules)) throw new ChannexDataError(`Listing pricing rules must be a list, got ${received(pricingRules)}`)
+  for (const entry of pricingRules) {
+    const rule = object(entry, 'Listing pricing rule')
+    const key = AIRBNB_DISCOUNTS[`${rule.rule_type}:${rule.threshold_one}`]
+    // A rule that raises the price, or changes it by an amount, is not a discount.
+    if (key && rule.price_change_type === 'PERCENT' && typeof rule.price_change === 'number' && rule.price_change < 0) discounts[key] = -rule.price_change
+  }
+  if (Object.keys(discounts).length) rules.direct_discounts = discounts
   try { return parseStayCalendarRules(Object.keys(rules).length ? rules : null) } catch (error) {
     throw new ChannexDataError(`Airbnb calendar rules are invalid: ${error instanceof Error ? error.message : String(error)}`)
   }

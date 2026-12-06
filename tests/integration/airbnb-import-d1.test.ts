@@ -196,7 +196,7 @@ class FakeChannex {
         check_in_option: { category: 'smartlock', instruction: 'Door code 0126' },
         quiet_hours: [{ start_time: '23', end_time: '7' }],
       }
-      return json({ data: { listing: { id: listingId, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, ...content } } })
+      return json({ data: { listing: { id: listingId, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -15], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
     }
     if (method === 'GET' && path === '/channels/chan-1/action/get_listing_calendar') {
       const from = url.searchParams.get('date_from')!
@@ -387,6 +387,9 @@ test('a listing imports through every stage into a home Channex and Blawby agree
       JOIN product_variants v ON v.product_id = p.id JOIN prices pr ON pr.product_variant_id = v.id AND pr.stay_date IS NULL AND pr.weekend = 0 WHERE p.id = ?`).bind(productId).first()
     // Check-in and checkout are Airbnb's window, not anything the client sent.
     assert.deepEqual(home, { kind: 'stay', name: 'Cliff Cabin', check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 4, min_nights: 5, location: 'Cliff Cabin', timezone: TZ, email: 'Stay@Example.test', unit_amount: 18_950, currency: 'USD' })
+    // Airbnb's weekly, monthly and 14-day discounts are the home's; its other lead times have no rule here.
+    const airbnbDiscounts = { weekly_percent: 15, monthly_percent: 40, last_minute_percent: 9 }
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, airbnbDiscounts)
     const nights = await db.prepare("SELECT COUNT(*) AS total, SUM(n.closed) AS closed, SUM(n.closed_to_departure) AS ctd, MAX(pr.unit_amount) AS top FROM product_nights n JOIN product_variants v ON v.organization_id = n.organization_id AND v.product_id = n.product_id LEFT JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id AND pr.stay_date = n.date WHERE n.product_id = ? AND n.source = 'import'").bind(productId).first()
     // The blocked night and the reserved night are closed; the nights past Airbnb's booking window are not.
     assert.deepEqual(nights, { total: 500, closed: 2, ctd: 1, top: 21_000 })
@@ -582,8 +585,12 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     const ownPrice = await nightPrice()
     assert.equal(typeof ownPrice, 'number')
     channex.restrictions[today()] = { ...channex.restrictions[today()]!, rate: '999.00' }
+    // A home with no discounts takes Airbnb's on a refresh.
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.direct_discounts') WHERE product_id = ?").bind(productId).run()
+    assert.equal((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, undefined)
     const refreshed = await connection.refreshContent(LISTING)
     assert(refreshed.content.kept_host_edits.includes('description'))
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, { weekly_percent: 15, monthly_percent: 40, last_minute_percent: 9 })
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
 

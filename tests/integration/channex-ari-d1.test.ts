@@ -4,7 +4,7 @@ import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { cancelStay, createStay, deliverPendingChannelNights, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
@@ -648,6 +648,59 @@ test('migration verification reads Airbnb availability and refuses missing chann
     assert.deepEqual(outside.unverified_dates, [day(500)])
     channex.calendarFailure = true
     await assert.rejects(verifyStayCalendarOccupancy(db, env, manager, connected, dates), /502/)
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('a gap between two bookings takes a short stay, here and on the channel, until it stops being a gap', async () => {
+  const { runtime, db, env, queue, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const minimums = async (from: string, to: string) => (await readHomeCalendar(db, manager, { productId: connected, from, to })).nights.map(night => night.min_stay_arrival)
+    /** The minimum Channex was last sent for each night, across everything delivered since the last read. */
+    const sentMinimums = async () => {
+      await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
+      await deliverPendingChannelNights(env, ORG, Date.now())
+      const sent = new Map<string, unknown>()
+      for (const call of channex.take().filter(call => call.path === '/restrictions')) for (const [date, change] of byNight(call.values)) if ('min_stay_arrival' in change) sent.set(date, change.min_stay_arrival)
+      await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
+      return sent
+    }
+    const stay = (key: string, from: number, to: number) => createStay(db, env, manager, { product_id: connected, idempotency_key: key, check_in_date: day(from), check_out_date: day(to), adults: 2, guest_name: 'Ana', guest_email: 'ana@example.test', total_minor: 300_00 })
+
+    await updateStayHome(env, db, manager, connected, { min_nights: 7, calendar_rules: { gap_nights: 5 } })
+    assert.deepEqual([...new Set((await sentMinimums()).values())], [7])
+    // No booking yet: the free nights run past the home's reach, so none is a gap.
+    assert.deepEqual(await minimums(day(8), day(16)), Array(8).fill(7))
+
+    await stay('first', 10, 12)
+    await queue.runNext(env, 'stay.changed')
+    await sentMinimums()
+    const second = await stay('second', 15, 17)
+    await queue.runNext(env, 'stay.changed')
+    // Three free nights between the two stays cannot hold seven: each takes a stay of any length. The ten before the first stay still need seven.
+    assert.deepEqual(await minimums(day(9), day(18)), [7, 7, 7, 1, 1, 1, 7, 7, 7])
+    const opened = await sentMinimums()
+    assert.deepEqual([12, 13, 14].map(offset => opened.get(day(offset))), [1, 1, 1], 'the nights beside the booking were sent, though the booking did not hold them')
+    const home = await readStayHome(db, manager, connected)
+    await assert.rejects(quoteStay(db, ORG, home, { check_in_date: day(3), check_out_date: day(5), adults: 2 }), { data: { code: 'STAY_MIN_NIGHTS', field: 'check_out_date', min_nights: 7 } })
+    assert.equal((await quoteStay(db, ORG, home, { check_in_date: day(12), check_out_date: day(14), adults: 2 })).nights, 2)
+
+    // A minimum the host set on a night stays.
+    await setStayNights(db, env, manager, { product_id: connected, from: day(13), to: day(14), min_stay_arrival: 3 })
+    assert.deepEqual(await minimums(day(12), day(15)), [1, 3, 1])
+    await sentMinimums()
+
+    // Without the second stay the free nights run on: they need the home's minimum again, and the channel is told.
+    await cancelStay(db, env, manager, second.id, { version: second.version })
+    await queue.runNext(env, 'stay.changed')
+    assert.deepEqual(await minimums(day(12), day(15)), [7, 3, 7])
+    const closed = await sentMinimums()
+    assert.deepEqual([12, 14].map(offset => closed.get(day(offset))), [7, 7])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

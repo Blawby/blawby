@@ -81,15 +81,11 @@ export function markdownHeadings(markdown: string, blockIndex: number): Markdown
 export function renderMarkdownToHtml(markdown: string, blockIndex?: number, linkPath?: (_href: string) => string) {
   headingSlugCounts = new Map();
   const options: MarkedOptions = { gfm: true, breaks: true };
-  if (linkPath) {
-    const renderer = Object.assign(new marked.Renderer(), marked.defaults.renderer);
-    const link = renderer.link;
-    renderer.link = function (token) {
-      return link.call(this, { ...token, href: linkPath(token.href) });
-    };
-    options.renderer = renderer;
-  }
-  const rendered = marked.parse(markdown, options) as string;
+  // Links are rewritten on the tokens and rendered by marked's own renderer: a copy of that renderer
+  // is not the instance the heading renderer above was bound to, so it has no parser to call.
+  const tokens = marked.lexer(markdown, options);
+  if (linkPath) marked.walkTokens(tokens, token => { if (token.type === "link") token.href = linkPath(token.href); });
+  const rendered = marked.parser(tokens, options) as string;
   return blockIndex === undefined ? rendered : rendered.replace(/(<h[23] id="[^"]+)(")/g, `$1-${blockIndex}$2`);
 }
 

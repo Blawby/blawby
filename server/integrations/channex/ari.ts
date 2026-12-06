@@ -396,9 +396,10 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
   const from = today(home.timezone)
   const current = due.filter(row => row.date >= from)
   const reach = home.calendar_rules?.gap_nights
-  if (reach && current.length) {
-    // A booking, a block or a day passing changes the minimum of the free nights beside it, which nothing queued.
-    const to = addLocalDays(current.at(-1)!.date, reach + 1)
+  if ((reach || home.calendar_rules?.last_minute_days !== undefined) && current.length) {
+    // A booking, a block or a day passing changes the minimum of a gap's free nights or of the last-minute window, which nothing queued.
+    const window = home.calendar_rules?.last_minute_days
+    const to = [addLocalDays(current.at(-1)!.date, (reach ?? 0) + 1), ...window === undefined ? [] : [addLocalDays(from, window + 1)]].sort().at(-1)!
     const pending = new Set(current.map(row => row.date))
     const minimums = new Map((await read(from, to)).map(night => [night.date, night.min_stay_arrival]))
     const moved = (await queryAll<OutboxRow>(db, `SELECT date, state, detail, sent_json, updated_at FROM channel_night_pushes

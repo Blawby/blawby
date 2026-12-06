@@ -1207,8 +1207,9 @@ export class ChannexConnection {
     const hostCalendarRules = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules
     const hostDiscounts = hostCalendarRules?.direct_discounts
     const discounts = hostDiscounts ?? content.calendar_rules?.direct_discounts
-    // Gap nights are the host's own rule: Airbnb's listing has none to bring.
-    const hostRules = { ...(discounts ? { direct_discounts: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}) }
+    // Gap nights and the last-minute minimum are the host's own rules: Airbnb's listing has none to bring.
+    const hostRules = { ...(discounts ? { direct_discounts: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
+      ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}) }
     const withDiscounts = (rules: StayCalendarRules | null) => Object.keys(hostRules).length ? { ...rules, ...hostRules } : rules
     const unedited = async <T extends Record<string, unknown>>(values: T): Promise<Partial<T>> => {
       const kept: Partial<T> = {}

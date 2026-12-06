@@ -1651,7 +1651,9 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
     const nights: Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>> = []
     const today = pushByNight?.size ? homeToday(home.timezone) : null
     const reach = home.calendar_rules?.gap_nights
-    const firstNight = reach ? homeToday(home.timezone) : ''
+    const lastMinute = home.calendar_rules?.last_minute_days === undefined ? null
+      : { through: addLocalDays(homeToday(home.timezone), home.calendar_rules.last_minute_days), nights: home.calendar_rules.last_minute_min_nights! }
+    const firstNight = reach || lastMinute ? homeToday(home.timezone) : ''
     const free = (date: string) => date >= firstNight && !bookingByNight.has(`${home.product_id} ${date}`) && Number(overrideByNight.get(`${home.product_id} ${date}`)?.closed ?? 0) !== 1
     /** The free nights around this one, when a booking, a block or today ends them on both sides within the home's reach. */
     const gap = (night: string): number | null => {
@@ -1676,6 +1678,8 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
         const length = gap(night)
         if (length !== null && length < policy.min_stay_arrival) policy.min_stay_arrival = 1
       }
+      // So does one an arrival this soon takes, when the home's last-minute minimum is shorter.
+      if (lastMinute && row?.min_stay_arrival == null && night >= firstNight && night <= lastMinute.through && lastMinute.nights < policy.min_stay_arrival) policy.min_stay_arrival = lastMinute.nights
       const push = pushByNight?.get(key)
       const minimumDiffers = push && today !== null && night >= today
         && typeof push.sent_minimum === 'number' && push.sent_minimum !== policy.min_stay_arrival

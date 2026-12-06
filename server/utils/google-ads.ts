@@ -146,7 +146,7 @@ function googleAdsHeaders(accessToken: string, developerToken?: string): Record<
   return headers
 }
 
-function cleanCustomerId(customerId: string): string {
+export function cleanCustomerId(customerId: string): string {
   return customerId.replace(/\D/g, '')
 }
 
@@ -354,7 +354,19 @@ export async function getGoogleAdsCampaignDetail(
   }
 }
 
+export const GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS = ['ANYWHERE_ON_PAGE', 'TOP_OF_PAGE', 'ABSOLUTE_TOP_OF_PAGE'] as const
+
+export type SearchCampaignBidding =
+  | { type: 'MAXIMIZE_CLICKS' | 'MAXIMIZE_CONVERSIONS' }
+  | {
+      type: 'TARGET_IMPRESSION_SHARE'
+      location: typeof GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS[number]
+      location_fraction_micros: number
+      cpc_bid_ceiling_micros: number
+    }
+
 export interface CreateSearchCampaignInput {
+  bidding?: SearchCampaignBidding
   name: string
   dailyBudgetAmountMicros: number
   targetUrl: string
@@ -434,7 +446,42 @@ export function validateResponsiveSearchAdCopy(input: {
   }
 }
 
+function validateSearchCampaignBidding(bidding: SearchCampaignBidding | undefined): void {
+  if (bidding === undefined) return
+  if (!bidding || typeof bidding !== 'object' || Array.isArray(bidding)) {
+    throw new HTTPError({ statusCode: 400, message: 'bidding must be an object containing a supported strategy type' })
+  }
+  if (bidding.type === 'MAXIMIZE_CLICKS' || bidding.type === 'MAXIMIZE_CONVERSIONS') {
+    if (Object.keys(bidding).length !== 1) throw new HTTPError({ statusCode: 400, message: `${bidding.type} only accepts type` })
+    return
+  }
+  if (bidding.type !== 'TARGET_IMPRESSION_SHARE') throw new HTTPError({ statusCode: 400, message: 'Unsupported Search campaign bidding strategy' })
+  if (Object.keys(bidding).some(key => !['type', 'location', 'location_fraction_micros', 'cpc_bid_ceiling_micros'].includes(key))) {
+    throw new HTTPError({ statusCode: 400, message: 'Unexpected TARGET_IMPRESSION_SHARE bidding field' })
+  }
+  if (!GOOGLE_ADS_IMPRESSION_SHARE_LOCATIONS.includes(bidding.location)) throw new HTTPError({ statusCode: 400, message: 'Invalid target impression share location' })
+  if (!Number.isSafeInteger(bidding.location_fraction_micros) || bidding.location_fraction_micros < 1 || bidding.location_fraction_micros > 1000000) {
+    throw new HTTPError({ statusCode: 400, message: 'location_fraction_micros must be an integer from 1 to 1000000' })
+  }
+  if (!Number.isSafeInteger(bidding.cpc_bid_ceiling_micros) || bidding.cpc_bid_ceiling_micros < 1) {
+    throw new HTTPError({ statusCode: 400, message: 'cpc_bid_ceiling_micros must be a positive safe integer in account currency micros' })
+  }
+}
+
+function searchCampaignBiddingFields(bidding?: SearchCampaignBidding) {
+  if (bidding?.type === 'MAXIMIZE_CONVERSIONS') return { maximizeConversions: {} }
+  if (bidding?.type === 'TARGET_IMPRESSION_SHARE') {
+    return { targetImpressionShare: {
+      location: bidding.location,
+      locationFractionMicros: String(bidding.location_fraction_micros),
+      cpcBidCeilingMicros: String(bidding.cpc_bid_ceiling_micros),
+    } }
+  }
+  return { targetSpend: {} }
+}
+
 export function validateGoogleAdsSearchCampaign(input: CreateSearchCampaignInput): void {
+  validateSearchCampaignBidding(input.bidding)
   if (!input.name.trim()) throw new HTTPError({ statusCode: 400, message: 'Campaign name is required' })
   if (!Number.isSafeInteger(input.dailyBudgetAmountMicros) || input.dailyBudgetAmountMicros < 1000000) throw new HTTPError({ statusCode: 400, message: 'dailyBudgetAmountMicros must be an integer of at least 1000000' })
   if (input.containsEuPoliticalAdvertising !== undefined && typeof input.containsEuPoliticalAdvertising !== 'boolean') throw new HTTPError({ statusCode: 400, message: 'containsEuPoliticalAdvertising must be a boolean' })
@@ -494,7 +541,7 @@ export async function createGoogleAdsSearchCampaign(
             targetContentNetwork: false,
             targetPartnerSearchNetwork: false,
           },
-          targetSpend: {},
+          ...searchCampaignBiddingFields(input.bidding),
         },
       },
     },
@@ -666,8 +713,8 @@ export type GoogleAdsConnection = {
   customerId: string
 }
 
-export async function searchGoogleAdsRows<T>(connection: GoogleAdsConnection, query: string, label: string): Promise<T[]> {
-  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cleanCustomerId(connection.customerId)}/googleAds:search`, {
+export async function searchGoogleAdsRows<T>(connection: GoogleAdsConnection, query: string, label: string, apiVersion: 'v25' | 'v26' = 'v25'): Promise<T[]> {
+  const response = await fetch(`https://googleads.googleapis.com/${apiVersion}/customers/${cleanCustomerId(connection.customerId)}/googleAds:search`, {
     method: 'POST',
     headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
     body: JSON.stringify({ query }),
@@ -875,6 +922,8 @@ type MutateOperationResponse = {
   assetResult?: { resourceName: string }
   campaignAssetResult?: { resourceName: string }
   conversionActionResult?: { resourceName: string }
+  experimentResult?: { resourceName: string }
+  experimentArmResult?: { resourceName: string }
 }
 
 function receiptResourceName(response: MutateOperationResponse): string | undefined {
@@ -887,19 +936,22 @@ function receiptResourceName(response: MutateOperationResponse): string | undefi
     ?? response.assetResult?.resourceName
     ?? response.campaignAssetResult?.resourceName
     ?? response.conversionActionResult?.resourceName
+    ?? response.experimentResult?.resourceName
+    ?? response.experimentArmResult?.resourceName
     ?? response.campaignBudgetResult?.resourceName
     ?? response.campaignResult?.resourceName
   )
 }
 
 /** Sends an atomic `googleAds:mutate` batch and verifies every operation produced a receipt. */
-async function mutateGoogleAds(
+export async function mutateGoogleAds(
   connection: GoogleAdsConnection,
   mutateOperations: Array<Record<string, unknown>>,
   label: string,
+  apiVersion: 'v25' | 'v26' = 'v25',
 ): Promise<{ resourceNames: string[]; responses: MutateOperationResponse[]; requestId: string | null }> {
   const cid = cleanCustomerId(connection.customerId)
-  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cid}/googleAds:mutate`, {
+  const response = await fetch(`https://googleads.googleapis.com/${apiVersion}/customers/${cid}/googleAds:mutate`, {
     method: 'POST',
     headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
     body: JSON.stringify({ mutateOperations }),

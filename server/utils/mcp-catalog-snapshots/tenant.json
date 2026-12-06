@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:82400c40f9df329553ee423d402c6dc2a70c9a0dca3461b4fc08a23fca3d1d0c",
-  "documentationFingerprint": "sha256:129b51871d458df4f6ac3679637d9e26604971266ab3e6f1e8c03c3dfb20eee9",
+  "fingerprint": "sha256:0720f15f2c8137384c4f5f471bdc1678a75cb7a13110c079947878af3c8ac5cd",
+  "documentationFingerprint": "sha256:a7b7d4d9678ca2346ed347d356029f46a26745ad1ad09228941f00330340a67d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -22048,6 +22048,211 @@
       "uiResourceUri": null
     },
     {
+      "name": "create_google_ads_campaign_mix_experiment",
+      "title": "Create Google Ads campaign mix experiment",
+      "description": "Start an enabled Google Ads Campaign Mix experiment across existing campaigns, assigning traffic to two to five named arms. Google restricts this feature to allowlisted accounts. Returns the experiment and arms read back from Google.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "arms": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "campaign_ids": {
+                  "description": "Existing Google Ads campaign IDs in this customer.",
+                  "items": {
+                    "pattern": "^\\d+$",
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "control": {
+                  "description": "True for exactly one arm.",
+                  "type": "boolean"
+                },
+                "name": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "traffic_split": {
+                  "description": "Percent of traffic. All arms must total 100.",
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "control",
+                "traffic_split",
+                "campaign_ids"
+              ],
+              "type": "object"
+            },
+            "maxItems": 5,
+            "minItems": 2,
+            "type": "array"
+          },
+          "description": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "end_date": {
+            "description": "Optional inclusive end date in the Google Ads account time zone.",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Experiment name, unique within the connected customer.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "start_date": {
+            "description": "Optional experiment start date in the Google Ads account time zone.",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "arms"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "arms": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "campaign_ids": {
+                  "description": "Existing Google Ads campaign IDs in this customer.",
+                  "items": {
+                    "pattern": "^\\d+$",
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "control": {
+                  "description": "True for exactly one arm.",
+                  "type": "boolean"
+                },
+                "name": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "resource_name": {
+                  "type": "string"
+                },
+                "traffic_split": {
+                  "description": "Percent of traffic. All arms must total 100.",
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "resource_name",
+                "name",
+                "control",
+                "traffic_split",
+                "campaign_ids"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "experiment_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider_request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resource_name": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "experiment_id",
+          "resource_name",
+          "name",
+          "type",
+          "status",
+          "start_date",
+          "end_date",
+          "arms",
+          "provider_request_id"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Create Google Ads campaign mix experiment"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": "google_ads_management",
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "create_google_ads_responsive_search_ad",
       "title": "Create Google Ads responsive search ad",
       "description": "Create a Responsive Search Ad inside an existing ad group with final URL, optional display paths (path1/path2 <= 15 chars), 3 to 15 unique headlines (<= 30 chars each) and 2 to 4 unique descriptions (<= 90 chars each). Ad copy is sent for Google ad review.",
@@ -22170,6 +22375,65 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "bidding": {
+            "description": "Search campaign bidding strategy. Defaults to MAXIMIZE_CLICKS. MAXIMIZE_CONVERSIONS uses no target CPA.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "MAXIMIZE_CLICKS",
+                      "MAXIMIZE_CONVERSIONS"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "cpc_bid_ceiling_micros": {
+                    "description": "Required maximum CPC in account currency micros.",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "location": {
+                    "enum": [
+                      "ANYWHERE_ON_PAGE",
+                      "TOP_OF_PAGE",
+                      "ABSOLUTE_TOP_OF_PAGE"
+                    ],
+                    "type": "string"
+                  },
+                  "location_fraction_micros": {
+                    "description": "Target share in micros, for example 750000 for 75%.",
+                    "maximum": 1000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "enum": [
+                      "TARGET_IMPRESSION_SHARE"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "location",
+                  "location_fraction_micros",
+                  "cpc_bid_ceiling_micros"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "contains_eu_political_advertising": {
             "description": "Campaign-specific advertiser declaration, if supplied. When omitted, Blawby uses an applicable account-wide No or lets Google evaluate the supplied targeting.",
             "type": "boolean"
@@ -53979,6 +54243,144 @@
         "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Get Google Ads campaign"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "get_google_ads_campaign_mix_experiment",
+      "title": "Get Google Ads campaign mix experiment",
+      "description": "Read the current Google Ads Campaign Mix experiment status, dates, control and treatment arms, assigned campaign IDs and traffic splits.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "experiment_id": {
+            "description": "Numeric experiment ID in the connected Google Ads account.",
+            "pattern": "^\\d+$",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "experiment_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "arms": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "campaign_ids": {
+                  "description": "Existing Google Ads campaign IDs in this customer.",
+                  "items": {
+                    "pattern": "^\\d+$",
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "control": {
+                  "description": "True for exactly one arm.",
+                  "type": "boolean"
+                },
+                "name": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "resource_name": {
+                  "type": "string"
+                },
+                "traffic_split": {
+                  "description": "Percent of traffic. All arms must total 100.",
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "resource_name",
+                "name",
+                "control",
+                "traffic_split",
+                "campaign_ids"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "experiment_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resource_name": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "experiment_id",
+          "resource_name",
+          "name",
+          "type",
+          "status",
+          "start_date",
+          "end_date",
+          "arms"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get Google Ads campaign mix experiment"
       },
       "securitySchemes": [
         {

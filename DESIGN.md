@@ -780,17 +780,19 @@ generic glyph; the same holds for every workspace row and the switcher.
 
 ## Moving from Hostaway
 
-The one-time migration lives at `O/integrations/hostaway-migration`, reached
-from Connections. The host uploads a reservation export, confirms columns and
-home matches, reviews manual blocked dates and approves stays. Its Upload,
-Columns, Homes, Review and Verification leaves use the creation walk. There is
-no ongoing Hostaway connection.
+The move lives at `O/integrations/hostaway-migration`, reached from
+Connections. The host enters the Hostaway account ID and an API secret from
+Hostaway's Settings → Hostaway API; Blawby reads the account through
+[Hostaway's public API](https://api.hostaway.com/documentation) and keeps
+neither. Each Hostaway listing lands on the home that shares its Airbnb listing,
+or the one the host picks, and brings its minimum stay, gap nights, weekly and
+monthly discounts, the minimums the host fixed on dates, its blocked dates and
+owner stays as closed nights, and every stay that has not ended.
 
-Re-uploading matches reservation ids against saved stays and never duplicates.
-The importer invents no payment, sends no confirmation and collects nothing.
-Verification compares saved occupancy with connected Airbnb availability, names
-every mismatch, and keeps the handover open until they pass. The host pauses and
-reopens listings on Airbnb; the wizard does not.
+Moving again writes only what a home does not already hold, so a stay the host
+has since edited keeps the edit. The move invents no payment, sends no
+confirmation and collects nothing. Checking reads Airbnb itself for every moved
+stay and blocked night.
 
 A Products block can use the Recently viewed source instead of selected products
 or a collection. The page owns its placement and heading, edited through the

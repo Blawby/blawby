@@ -732,8 +732,8 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     const pricing_rules = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 60, price_change: 20 }]
     await updateStayHome(env, db, manager, connected, { min_nights: 2, calendar_rules: { pricing_rules, booking_lead_time: 0 } })
     const writes = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))
-    // Airbnb's price and fees stay; only the discounts are replaced.
-    assert.deepEqual(writes.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, guests_included: 1, price_per_extra_person: 0,
+    // Airbnb's fees stay; the discounts are replaced, and the listing's price is the home's.
+    assert.deepEqual(writes.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, weekend_price: null, guests_included: 1, price_per_extra_person: 0,
       standard_fees: [{ fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 50 }], default_pricing_rules: pricing_rules } })
     // Advance notice changes; the window, preparation time and Airbnb's own minimums stay.
     assert.deepEqual(writes.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: -1, turnover_days: 0, default_max_nights: 730, seasonal_min_nights: [] } })
@@ -751,7 +751,7 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
       standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } }
     await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
     const sent = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))
-    assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
+    assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, weekend_price: null, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
       standard_fees: ['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE'].map((fee_type, index) => ({ fee_type, amount: [75, 30][index], amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false })) } })
     assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: -1, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, seasonal_min_nights: [] } })
     // So are its house rules: a listing that does not have them is sent them when the home's rules are saved.
@@ -765,6 +765,10 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     channex.listingWrites = []
     await updateStayHome(env, db, manager, connected, { min_nights: 3 })
     assert.deepEqual(channex.listingWrites.map(write => [write.path, (write.body.availability_settings as Record<string, unknown>).booking_lead_time]), [[availabilityPath, 0]])
+    // A new price or weekend price is the listing's price on Airbnb, which sells a night its calendar holds no price for at it.
+    channex.listingWrites = []
+    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_price_minor: 199_00 } })
+    assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

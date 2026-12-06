@@ -1817,9 +1817,10 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     if (added.length) {
       try {
         await syncAirbnbListing(db, env, organizationId, home.product_id, async () => {
-          const settings = airbnbListingSettings(await readStayHome(db, { organizationId, actorId: 'system', manage: true }, home.product_id), (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
+          const current = await readStayHome(db, { organizationId, actorId: 'system', manage: true }, home.product_id)
+          const settings = airbnbListingSettings(current, (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
           if ('refusal' in settings) throw new Error(settings.refusal)
-          return settings.booking
+          return { booking: settings.booking, price: current }
         })
       } catch (cause) {
         syncFailures.push(cause)
@@ -1946,15 +1947,16 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
   try {
     const home = await readStayHome(db, access, product.id)
     if (home.channel?.status !== 'connected') return null
-    const airbnb = changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
+    const airbnb = changes.nights || changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
       ? await activeAirbnbMappings(db, access.organizationId, product.id) : []
     if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation)) {
       const settings = airbnbListingSettings(home, (await getProduct(db, access.organizationId, product.id)).details, changes.settings)
       const pushed: ChannelPush | null = 'refusal' in settings ? { state: 'needs_review', detail: settings.refusal } : (await Promise.all(airbnb.map(mapping => pushAirbnbBookingSettings(env, mapping, settings.booking)))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }
-    if (airbnb.length && changes.settings && (changes.settings.discounts || changes.settings.listing)) {
-      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, { discountsRemoved: changes.settings!.discounts, resend: false })))).find(result => result?.state === 'needs_review') ?? null
+    // A changed price or minimum is the listing's price too: Airbnb sells a night the calendar holds no price for at it.
+    if (airbnb.length && (changes.nights || changes.settings?.discounts || changes.settings?.listing)) {
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, home, { discountsRemoved: changes.settings?.discounts === true, resend: false })))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }
     if (!changes.nights) return null

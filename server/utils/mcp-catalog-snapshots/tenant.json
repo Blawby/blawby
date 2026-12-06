@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:89761e639b597e0be7348f9119b8aad962d98ae27965f191c50db937d2f90962",
-  "documentationFingerprint": "sha256:12fd99b86a4fdf7a4c81cfba634e84473d2c914f9ff97ab9b49a32cf51d93f32",
+  "fingerprint": "sha256:82400c40f9df329553ee423d402c6dc2a70c9a0dca3461b4fc08a23fca3d1d0c",
+  "documentationFingerprint": "sha256:129b51871d458df4f6ac3679637d9e26604971266ab3e6f1e8c03c3dfb20eee9",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -21540,6 +21540,11 @@
           "job": {
             "additionalProperties": false,
             "properties": {
+              "applicant_country": {
+                "description": "For remote roles, the country where applicants may work (for example, United States). Required before publishing a remote listing.",
+                "maxLength": 100,
+                "type": "string"
+              },
               "description": {
                 "maxLength": 30000,
                 "minLength": 1,
@@ -21609,6 +21614,12 @@
         "properties": {
           "job": {
             "properties": {
+              "applicant_country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "closed_at": {
                 "type": [
                   "string",
@@ -21672,6 +21683,7 @@
               "title",
               "summary",
               "location",
+              "applicant_country",
               "employment_type",
               "workplace_type",
               "description",
@@ -53048,6 +53060,12 @@
         "properties": {
           "job": {
             "properties": {
+              "applicant_country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "closed_at": {
                 "type": [
                   "string",
@@ -53111,6 +53129,7 @@
               "title",
               "summary",
               "location",
+              "applicant_country",
               "employment_type",
               "workplace_type",
               "description",
@@ -75272,6 +75291,12 @@
           "jobs": {
             "items": {
               "properties": {
+                "applicant_country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "closed_at": {
                   "type": [
                     "string",
@@ -75335,6 +75360,7 @@
                 "title",
                 "summary",
                 "location",
+                "applicant_country",
                 "employment_type",
                 "workplace_type",
                 "description",
@@ -113142,6 +113168,12 @@
         "properties": {
           "job": {
             "properties": {
+              "applicant_country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "closed_at": {
                 "type": [
                   "string",
@@ -113205,6 +113237,7 @@
               "title",
               "summary",
               "location",
+              "applicant_country",
               "employment_type",
               "workplace_type",
               "description",
@@ -124029,6 +124062,11 @@
           "job": {
             "additionalProperties": false,
             "properties": {
+              "applicant_country": {
+                "description": "For remote roles, the country where applicants may work (for example, United States). Required before publishing a remote listing.",
+                "maxLength": 100,
+                "type": "string"
+              },
               "description": {
                 "maxLength": 30000,
                 "minLength": 1,
@@ -124108,6 +124146,12 @@
         "properties": {
           "job": {
             "properties": {
+              "applicant_country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "closed_at": {
                 "type": [
                   "string",
@@ -124171,6 +124215,7 @@
               "title",
               "summary",
               "location",
+              "applicant_country",
               "employment_type",
               "workplace_type",
               "description",

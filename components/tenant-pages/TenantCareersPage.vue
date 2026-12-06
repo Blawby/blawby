@@ -11,7 +11,7 @@
       <NuxtLink v-for="job in data.jobs" :key="job.slug" :to="localePath(careerJobPath(job.slug))" class="rounded-2xl border border-default p-6 transition hover:border-muted hover:shadow-sm">
         <h2 class="text-xl font-semibold text-highlighted">{{ job.title }}</h2>
         <p v-if="job.summary" class="mt-2 text-sm leading-6 text-muted">{{ job.summary }}</p>
-        <p class="mt-4 text-sm text-muted">{{ job.location || workplaceLabel(job.workplace_type) }} · {{ employmentLabel(job.employment_type) }}</p>
+        <p class="mt-4 text-sm text-muted">{{ jobLocationLabel(job) }} · {{ employmentLabel(job.employment_type) }}</p>
         <span class="mt-5 inline-flex items-center gap-2 text-sm font-medium text-highlighted">{{ t('site.careers.view_position') }} <UIcon name="i-lucide-arrow-up-right" /></span>
       </NuxtLink>
     </div>
@@ -25,7 +25,7 @@
         <p class="text-sm font-semibold uppercase tracking-widest text-muted">{{ t('site.contact_page.careers') }}</p>
         <h1 class="mt-3 text-4xl font-semibold tracking-tight text-highlighted sm:text-5xl">{{ data.job.title }}</h1>
         <p v-if="data.job.summary" class="mt-4 text-lg leading-7 text-muted">{{ data.job.summary }}</p>
-        <p class="mt-5 text-sm text-muted">{{ data.job.location || workplaceLabel(data.job.workplace_type) }} · {{ employmentLabel(data.job.employment_type) }}</p>
+        <p class="mt-5 text-sm text-muted">{{ jobLocationLabel(data.job) }} · {{ employmentLabel(data.job.employment_type) }}</p>
         <div class="mt-10 whitespace-pre-line text-base leading-7 text-default">{{ data.job.description }}</div>
       </div>
       <aside class="h-fit rounded-2xl border border-default p-6">
@@ -77,6 +77,7 @@ const isCareerJob = (value: unknown): value is PublicCareerJob =>
   && typeof value.description === 'string'
   && typeof value.employment_type === 'string'
   && typeof value.workplace_type === 'string'
+  && (value.applicant_country === null || typeof value.applicant_country === 'string')
 const validate = (value: unknown): value is CareersResponse => {
   if (!isRecord(value) || value.success !== true) return false
   if (value.kind === 'page') return true
@@ -85,6 +86,7 @@ const validate = (value: unknown): value is CareersResponse => {
 }
 
 const requestEvent = useRequestEvent()
+const requestURL = useRequestURL()
 const key = computed(() => `tenant-careers-${organization.id}-${locale.value}-${path.value}`)
 const { data, error, status, execute } = await useAsyncData(key, (_app, { signal }) => {
   const query = { path: path.value, locale: locale.value }
@@ -107,12 +109,48 @@ function workplaceLabel(type: CareerWorkplaceType) {
   return t(workplaceLabelKeys[type])
 }
 
+function jobLocationLabel(job: PublicCareerJob) {
+  const location = job.location || workplaceLabel(job.workplace_type)
+  if (job.workplace_type !== 'remote' || !job.applicant_country) return location
+  if (job.location?.toLowerCase() === job.applicant_country.toLowerCase()) {
+    return `${workplaceLabel(job.workplace_type)} · ${job.applicant_country}`
+  }
+  return `${location} · ${job.applicant_country}`
+}
+
+const jobPostingSchema = computed(() => {
+  const job = data.value?.kind === 'job' ? data.value.job : null
+  if (!job || job.workplace_type !== 'remote' || !job.applicant_country || !job.published_at) return []
+
+  const pageUrl = new URL(localePath(path.value), requestURL.origin).href
+  const organizationId = `${requestURL.origin.replace(/\/$/, '')}/#organization`
+  const employmentTypes: Record<CareerEmploymentType, string> = {
+    full_time: 'FULL_TIME',
+    part_time: 'PART_TIME',
+    contract: 'CONTRACTOR',
+    temporary: 'TEMPORARY',
+    internship: 'INTERN',
+  }
+  return [{
+    '@type': 'JobPosting',
+    '@id': `${pageUrl}#job-posting`,
+    title: job.title,
+    description: job.description,
+    datePosted: job.published_at,
+    employmentType: employmentTypes[job.employment_type],
+    hiringOrganization: { '@id': organizationId },
+    jobLocationType: 'TELECOMMUTE',
+    applicantLocationRequirements: { '@type': 'Country', name: job.applicant_country },
+    mainEntityOfPage: { '@id': `${pageUrl}#webpage` },
+  }]
+})
+
 useHead(() => ({ htmlAttrs: { lang: locale.value } }))
 useSocialMetadata(() => {
   if (!data.value || data.value.kind === 'page') return null
   const job = data.value.kind === 'job' ? data.value.job : null
   const title = job ? t('site.careers.seo_job_title', { title: job.title }) : t('site.contact_page.careers')
   const description = job?.summary || (job ? t('site.careers.seo_job_description', { title: job.title }) : t('site.careers.seo_index_description'))
-  return { path: localePath(path.value), title, description, socialImage: null }
+  return { path: localePath(path.value), title, description, socialImage: null, schemaNodes: jobPostingSchema.value }
 })
 </script>

@@ -100,6 +100,24 @@ test('career jobs are tenant-scoped and move through draft, published and closed
     assert.equal(persistedReopened?.closed_at, null)
     assert.equal(persistedReopened?.published_at, published.published_at)
 
+    const remoteDraft = await createCareerJob(db, {
+      organizationId: 'one',
+      job: { ...jobInput, slug: 'remote-attorney', location: null, workplace_type: 'remote' },
+    })
+    await assert.rejects(setCareerJobStatus(db, {
+      organizationId: 'one', jobId: remoteDraft.id, updatedAt: remoteDraft.updated_at, status: 'published',
+    }), (error: unknown) => error instanceof HTTPError && error.statusCode === 400)
+    const remoteReady = await updateCareerJob(db, {
+      organizationId: 'one',
+      jobId: remoteDraft.id,
+      updatedAt: remoteDraft.updated_at,
+      job: { ...jobInput, slug: 'remote-attorney', location: null, workplace_type: 'remote', applicant_country: 'United States' },
+    })
+    const remotePublished = await setCareerJobStatus(db, {
+      organizationId: 'one', jobId: remoteReady.id, updatedAt: remoteReady.updated_at, status: 'published',
+    })
+    assert.equal(remotePublished.applicant_country, 'United States')
+
     await db.prepare('UPDATE career_jobs SET updated_at = ? WHERE organization_id = ? AND id = ?')
       .bind('2099-12-31T23:59:59.999Z', 'one', draft.id).run()
     const futureDated = await getCareerJob(db, { organizationId: 'one', jobId: draft.id })

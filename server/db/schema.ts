@@ -3354,6 +3354,7 @@ export const career_jobs = sqliteTable("career_jobs", {
 	title: text().notNull(),
 	summary: text(),
 	location: text(),
+	applicant_country: text(),
 	employment_type: text().notNull(),
 	workplace_type: text().notNull(),
 	description: text().notNull(),

@@ -315,7 +315,7 @@ export interface ProductForm {
   max_guests: string
   min_nights: string
   weekend_price_major: string
-  direct_discounts: NonNullable<StayCalendarRules['direct_discounts']>
+  direct_discounts: EditorDiscounts
   /** Null is the home looked after by owners and admins only: no member is assigned. */
   stay_member_id: string | null
   stay_property_type_group: StayPropertyTypeGroup | null
@@ -439,7 +439,8 @@ export const productEditorKey = Symbol('product-editor') as InjectionKey<Product
 <script setup lang="ts">
 import { isAgreementTemplateRead, type AgreementTemplateRead } from '~/shared/agreement-templates'
 import { agreementLabel } from '~/shared/agreements'
-import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
+import { EDITOR_DISCOUNTS, editorDiscounts, editorPricingRules, type EditorDiscounts } from '~/components/dashboard/stay-editor-discounts'
 import { cloneFnJSON } from '@vueuse/core'
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
 import DashboardResourceLocalization from '~/components/dashboard/DashboardResourceLocalization.vue'
@@ -1120,7 +1121,7 @@ function loadForm(row: Product) {
   form.min_nights = stay ? String(stay.min_nights) : ''
   const weekend = stay?.calendar_rules?.weekend_price_minor
   form.weekend_price_major = weekend === undefined ? '' : minorAmountToMajor(weekend, currency)
-  form.direct_discounts = { ...stay?.calendar_rules?.direct_discounts }
+  form.direct_discounts = editorDiscounts(stay?.calendar_rules?.pricing_rules)
   form.stay_member_id = stay ? stay.assigned_member_id : null
   form.stay_property_type_group = stay ? stay.property_type_group : null
   form.stay_property_type = stay ? stay.property_type : null
@@ -1173,9 +1174,10 @@ const stayPricingRules = () => {
     last_minute_days: previous?.last_minute_days,
     last_minute_min_nights: previous?.last_minute_min_nights,
     weekend_price_minor: weekend ? majorAmountToMinor(weekend, currency) : undefined,
-    direct_discounts: Object.fromEntries(Object.keys(STAY_DIRECT_DISCOUNTS)
-      .map(key => [key, form.direct_discounts[key as keyof typeof STAY_DIRECT_DISCOUNTS]])
-      .filter(([, value]) => value)),
+    booking_lead_time: previous?.booking_lead_time,
+    max_days_notice: previous?.max_days_notice,
+    turnover_days: previous?.turnover_days,
+    pricing_rules: editorPricingRules(form.direct_discounts, previous?.pricing_rules),
   })
 }
 const stayPricingRulesChanged = () => JSON.stringify(stayPricingRules()) !== JSON.stringify(product.value?.stay?.calendar_rules ?? null)
@@ -1678,7 +1680,7 @@ const stayDefaultIntent = computed(() => {
   if (!stayEditor.value) return null
   if (editorKey.value === 'availability') return JSON.stringify([productId.value, 'availability', form.min_nights])
   if (editorKey.value !== 'price') return null
-  const discounts = Object.keys(STAY_DIRECT_DISCOUNTS).map(key => form.direct_discounts[key as keyof typeof STAY_DIRECT_DISCOUNTS] ?? 0)
+  const discounts = (Object.keys(EDITOR_DISCOUNTS) as Array<keyof typeof EDITOR_DISCOUNTS>).map(key => form.direct_discounts[key] ?? 0)
   return JSON.stringify([productId.value, 'price', form.variants[0]?.price_major.trim(), form.weekend_price_major.trim(), discounts])
 })
 // A saved change can still owe its Airbnb update. Replay the submitted body,

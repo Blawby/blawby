@@ -6,7 +6,7 @@ import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './cli
 import { ChannexDataError, integer, object, string } from './data'
 import { keptBookingSettings } from './airbnb-listing'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, type StayCalendarRules } from '~/shared/bookings'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { addLocalDays } from '~/utils/timezone'
@@ -565,6 +565,33 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
       [MAPPING_MISSING, organizationId, productId])
   }
   if (failures.length) throw new AggregateError(failures, 'Channex could not sync every Airbnb listing on this home')
+}
+
+/**
+ * Send a connected home's discounts and its advance notice, availability window and preparation time to its Airbnb
+ * listing (Channex `pricing_settings` and `availability_settings`). Each is read first and only the home's fields are
+ * replaced, so Airbnb's price, fees, taxes and minimum stays stay as they are; an availability setting the home leaves
+ * unset stays Airbnb's.
+ */
+export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, sent: { discounts: boolean; settings: boolean }): Promise<ChannelPush | null> {
+  const path = `/channels/${encodeURIComponent(row.channel_id)}`
+  const channel = object((await channexRequest(env, path)).data, 'channel')
+  const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans
+  const listing = Array.isArray(ratePlans) ? ratePlans.map(entry => object(entry, 'Mapping')).find(entry => entry.rate_plan_id === row.rate_plan_id && object(entry.settings, 'Mapping settings').listing_id === row.listing_id) : undefined
+  if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its discounts and availability settings were not sent to Airbnb' }
+  const mapping = `${path}/mappings/${encodeURIComponent(listing.id)}`
+  if (sent.discounts) {
+    const pricing = object(object((await channexRequest(env, `${mapping}/pricing_settings`)).data, 'pricing_settings').attributes, 'pricing_settings.attributes')
+    // Channex takes and gives a discount here as a positive percent off.
+    const discounts = (rules?.pricing_rules ?? []).map(({ rule_type, threshold_one, price_change }) => ({ rule_type, threshold_one, price_change }))
+    await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, default_pricing_rules: discounts } })
+  }
+  const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days'] as const).flatMap(field => rules?.[field] === undefined ? [] : [[field, rules[field]]]))
+  if (sent.settings && Object.keys(settings).length) {
+    const availability = object(object((await channexRequest(env, `${mapping}/availability_settings`)).data, 'availability_settings').attributes, 'availability_settings.attributes')
+    await channexRequest(env, `${mapping}/availability_settings`, 'PUT', { availability_settings: { ...availability, ...settings } })
+  }
+  return { state: 'pushed', detail: null }
 }
 
 /**

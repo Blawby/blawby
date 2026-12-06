@@ -25,7 +25,8 @@ function hostaway(context: { mock: { method: typeof import('node:test').mock.met
   for (let at = Date.parse('2026-11-05'); at < Date.parse('2027-03-01'); at += 86_400_000) {
     const date = new Date(at).toISOString().slice(0, 10)
     const reserved = (date >= '2026-12-01' && date < '2026-12-24') || (date >= '2026-12-27' && date < '2026-12-30')
-    calendar.push({ date, status: reserved ? 'reserved' : 'available', minimumStay: 21, ...special[date] })
+    // Hostaway closes everything past its booking window; that run is not a block.
+    calendar.push({ date, status: reserved ? 'reserved' : date >= '2027-02-20' ? 'blocked' : 'available', minimumStay: 21, ...special[date] })
   }
   const reservation = (id: number, channelName: string, status: string, arrivalDate: string, departureDate: string, code: string | null) => ({ id, listingMapId: 101, channelName, status, arrivalDate, departureDate,
     guestName: 'Dylan from 1A', guestEmail: null, phone: null, adults: 1, children: 0, infants: 0, numberOfGuests: 1, totalPrice: 3700, currency: 'USD', confirmationCode: code, channelReservationId: code, hostNote: null })

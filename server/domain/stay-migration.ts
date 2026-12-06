@@ -57,7 +57,7 @@ function rulesOf(listing: HostawayListing, gap: number | null | undefined, home:
 }
 /** A minimum Hostaway shows on a day between two bookings may be its own gap adjustment, so only days outside such a gap are the host's. */
 function hostMinimums(days: HostawayCalendarDay[], minNights: number) {
-  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date))
+  const sorted = withinWindow(days)
   const inGap = new Set<string>()
   for (let start = 0; start < sorted.length;) {
     if (sorted[start]!.status !== 'available') { start++; continue }
@@ -68,6 +68,16 @@ function hostMinimums(days: HostawayCalendarDay[], minNights: number) {
   }
   return ranges(sorted.filter(day => day.status === 'available' && day.minimumStay && day.minimumStay !== minNights && !inGap.has(day.date))
     .map(day => ({ date: day.date, value: day.minimumStay! }))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value }))
+}
+/** The calendar less the blocked run that reaches its end: Hostaway's booking window, which is not a closure. */
+function withinWindow(days: HostawayCalendarDay[]): HostawayCalendarDay[] {
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date))
+  let end = sorted.length
+  while (end > 0 && sorted[end - 1]!.status === 'blocked') end--
+  return sorted.slice(0, end)
+}
+function manualBlocks(days: HostawayCalendarDay[]): string[] {
+  return withinWindow(days).filter(day => day.status === 'blocked').map(day => day.date)
 }
 function gapChoice(value: unknown): number | null | undefined {
   if (value === null || value === '') return null
@@ -147,7 +157,7 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
     const days = calendars[index]!
     const held = reservations.filter(stay => stay.listingMapId === source.id && stay.departureDate > from)
     const owner = held.filter(stay => stay.status === 'ownerStay').flatMap(stay => nights(stay.arrivalDate < from ? from : stay.arrivalDate, stay.departureDate))
-    const blockDates = [...new Set([...days.filter((day: HostawayCalendarDay) => day.status === 'blocked').map(day => day.date), ...owner])].filter(date => date >= from && date < to)
+    const blockDates = [...new Set([...manualBlocks(days), ...owner])].filter(date => date >= from && date < to)
     const minimums = hostMinimums(days, rules.min_nights)
     const stays: MigrationStay[] = held.filter(stay => HELD.includes(stay.status)).map(stay => {
       const channel = channelOf(stay.channelName)

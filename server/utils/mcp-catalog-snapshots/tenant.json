@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:833408fc7cb822292bd56988173e9242a9d63df655383b16da2ccc1194b81742",
-  "documentationFingerprint": "sha256:6bae57b30f5563a0052af068b529fe5fd5c8d11ec2689f8d88264e814c099cf5",
+  "fingerprint": "sha256:9a814d077847a517f16da2b15f4ed779d6d9462c8bc266d36d54d539860b8cc2",
+  "documentationFingerprint": "sha256:8dc679762ab07623d389ad96a2f8ab89e6a1d4a828eb3644769fac6d87fa303d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -22102,12 +22102,12 @@
     {
       "name": "create_google_ads_search_campaign",
       "title": "Create Google Ads search campaign",
-      "description": "Create a paused Google Ads Search campaign with one ad group and responsive search ad from the supplied keywords, copy, destination and daily budget. The campaign cannot serve ads until separately enabled. Each call creates a new campaign.",
+      "description": "Create a Google Ads Search campaign with one ad group and responsive search ad. Set status to ENABLED to launch with the supplied daily budget, or PAUSED to create a draft. Each call creates a new campaign.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "contains_eu_political_advertising": {
-            "description": "Whether the campaign contains EU political advertising. Google requires this self-declaration on every new campaign; ask the user rather than assuming.",
+            "description": "Campaign-specific advertiser declaration, if supplied. When omitted, Blawby uses an applicable account-wide No or lets Google evaluate the supplied targeting.",
             "type": "boolean"
           },
           "daily_budget_micros": {
@@ -22163,6 +22163,15 @@
             },
             "type": "array"
           },
+          "location_ids": {
+            "description": "Google geo target IDs to include at launch. Use the advertiser’s requested locations.",
+            "items": {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
           "name": {
             "description": "Campaign name.",
             "minLength": 1,
@@ -22173,6 +22182,14 @@
             "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
             "minLength": 1,
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "status": {
+            "description": "Initial campaign status. Defaults to PAUSED.",
+            "enum": [
+              "ENABLED",
+              "PAUSED"
+            ],
             "type": "string"
           },
           "target_url": {
@@ -22186,8 +22203,7 @@
           "target_url",
           "keywords",
           "headlines",
-          "descriptions",
-          "contains_eu_political_advertising"
+          "descriptions"
         ],
         "type": "object"
       },
@@ -22199,7 +22215,11 @@
             "type": "string"
           },
           "status": {
-            "const": "PAUSED"
+            "enum": [
+              "ENABLED",
+              "PAUSED"
+            ],
+            "type": "string"
           }
         },
         "required": [

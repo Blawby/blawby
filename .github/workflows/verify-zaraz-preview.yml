@@ -7,6 +7,15 @@ on:
       - .github/workflows/verify-zaraz-preview.yml
       - scripts/verify-zaraz-preview.mjs
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Cloudflare configuration to verify
+        type: choice
+        required: true
+        default: preview
+        options:
+          - preview
+          - published
 
 permissions:
   contents: read
@@ -31,4 +40,5 @@ jobs:
       - name: Check production sites in Zaraz preview
         env:
           BLAWBY_ZARAZ_RUNTIME_API_TOKEN: ${{ secrets.BLAWBY_ZARAZ_RUNTIME_API_TOKEN }}
+          BLAWBY_ZARAZ_MODE: ${{ inputs.mode || 'preview' }}
         run: node scripts/verify-zaraz-preview.mjs

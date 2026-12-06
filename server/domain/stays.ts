@@ -14,7 +14,7 @@ import { mergedHomeTurnovers, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHom
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_DIRECT_DISCOUNTS, STAY_GAP_NIGHTS, stayPushedCalendarRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -44,7 +44,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price, type PriceTaxBehavior } from '~/shared/prices'
 import type { ChannexEnv } from '~/server/integrations/channex/client'
-import { activeAirbnbMappings, completeChannelPush, deliverStayNights, pendingChannelNightsQuery, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushStayCalendar, pushStayNights, requireChannelPush, syncAirbnbListing, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
+import { activeAirbnbMappings, completeChannelPush, deliverStayNights, pendingChannelNightsQuery, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, syncAirbnbListing, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
@@ -1035,7 +1035,9 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   // but creates no product pricing patch for updateProduct to preflight.
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
   const saved = Object.keys(patch).length ? await updateProduct(db, { organizationId: access.organizationId, productId, patch, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport }) : null
-  const settings = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
+  const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
+  // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
+  const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false } : null) : touched
   // The product's checks are the ones a valid request can still fail, so it is written first.
   if ((zone !== null && zone !== home.timezone) || Object.keys(location).length) {
     const moved = await updateLocation(db as D1Database, access.organizationId, home.location_id, { ...location, ...(zone !== null && zone !== home.timezone ? { timezone: zone } : {}) }, access.actorId, env)
@@ -1847,7 +1849,7 @@ const AIRBNB_GUEST_CONTROLS = { pets_allowed: 'allows_pets_as_host', smoking_all
  * rules, cancellation policies, or the calendar. The separate cancellation
  * flag keeps other edits from restating Airbnb's cancellation settings.
  */
-export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean }
+export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; availability: boolean; discounts: boolean; listing: boolean }
 
 /** Compare complete normalized snapshots to select the sections this write changes. */
 export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput): AirbnbSettingSections | null {
@@ -1858,8 +1860,12 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
     cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
     availability: (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
       || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules))),
+    // Discounts, and Airbnb's advance notice, availability window and preparation time, are the listing's own settings.
+    // Each is sent only when it changed, so a home that never held Airbnb's discounts does not clear them.
+    discounts: patch.stay?.calendar_rules !== undefined && JSON.stringify(stayListingRules(patch.stay.calendar_rules).pricing_rules) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules).pricing_rules),
+    listing: patch.stay?.calendar_rules !== undefined && JSON.stringify({ ...stayListingRules(patch.stay.calendar_rules), pricing_rules: null }) !== JSON.stringify({ ...stayListingRules(previous.stay?.calendar_rules), pricing_rules: null }),
   }
-  return sections.booking || sections.cancellation || sections.availability ? sections : null
+  return sections.booking || sections.cancellation || sections.availability || sections.discounts || sections.listing ? sections : null
 }
 
 type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy'>
@@ -1933,9 +1939,14 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
   try {
     const home = await readStayHome(db, access, product.id)
     if (home.channel?.status !== 'connected') return null
-    const airbnb = changes.settings?.booking || changes.settings?.cancellation
+    const airbnb = changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
       ? await activeAirbnbMappings(db, access.organizationId, product.id) : []
-    if (airbnb.length && changes.settings) {
+    if (airbnb.length && changes.settings && (changes.settings.discounts || changes.settings.listing)) {
+      const sent = { discounts: changes.settings.discounts, settings: changes.settings.listing }
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, sent)))).find(result => result?.state === 'needs_review') ?? null
+      if (pushed?.state === 'needs_review' || (!changes.nights && !changes.settings.booking && !changes.settings.cancellation)) return pushed
+    }
+    if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation)) {
       const settings = airbnbListingSettings(home, (await getProduct(db, access.organizationId, product.id)).details, changes.settings)
       const pushed: ChannelPush | null = 'refusal' in settings ? { state: 'needs_review', detail: settings.refusal } : (await Promise.all(airbnb.map(mapping => pushAirbnbBookingSettings(env, mapping, settings.booking)))).find(result => result?.state === 'needs_review') ?? null
       if (pushed?.state === 'needs_review' || !changes.nights) return pushed
@@ -3909,10 +3920,7 @@ export function quoteStayAvailability(home: StayHomeCore, input: StayQuoteInput,
   const restriction = stayNightRestriction(stayed, departure, checkInventory)
   if (restriction) fail(restriction.statusCode, restriction.code, restriction.message, restriction.field, restriction.detail)
   if (home.base_price_tax_behavior === null) fail(409, 'STAY_BASE_PRICE_REQUIRED', 'This home has no base nightly price', 'base_price_minor')
-  const discounts = home.calendar_rules?.direct_discounts
-  const leadDays = days(today, checkIn)
-  const discount = Math.max(0, ...Object.entries(STAY_DIRECT_DISCOUNTS).map(([key, rule]) =>
-    rule.eligible(count_, leadDays) ? discounts?.[key as keyof typeof STAY_DIRECT_DISCOUNTS] ?? 0 : 0))
+  const discount = stayPricingDiscount(home.calendar_rules?.pricing_rules, count_, days(today, checkIn))
   const nightly = stayed.map(night => ({ date: night.date, price_minor: discount ? changeNightPrice(night.price_minor!, -discount) : night.price_minor! }))
   const total = nightly.reduce((sum, night) => sum + night.price_minor, 0)
   if (!Number.isSafeInteger(total) || total < 1) fail(409, 'STAY_TOTAL_INVALID', 'These nights have no amount to pay', 'check_in_date')

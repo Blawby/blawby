@@ -20,7 +20,7 @@
       </UFormField>
       <div class="space-y-4 border-t border-default pt-5">
         <h2 class="font-semibold">{{ $t('cms.direct_booking_discounts') }}</h2>
-        <UFormField v-for="(discount, key) in STAY_DIRECT_DISCOUNTS" :key="key" :label="discount.label" :description="discount.detail">
+        <UFormField v-for="(discount, key) in EDITOR_DISCOUNTS" :key="key" :label="discount.label" :description="discount.detail">
           <UInputNumber :model-value="p.form.direct_discounts[key] ?? 0" :min="0" :max="99" :increment="false" :decrement="false" class="w-24"
             @update:model-value="p.form.direct_discounts[key] = $event ?? 0" />
         </UFormField>
@@ -42,7 +42,7 @@
 
 <script setup lang="ts">
 import EditorNavigationList, { type EditorNavigationGroup } from '~/components/dashboard/EditorNavigationList.vue'
-import { STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
+import { EDITOR_DISCOUNTS } from '~/components/dashboard/stay-editor-discounts'
 import { billingCadence } from '~/shared/memberships'
 import { productEditorKey } from '~/components/dashboard/ProductEditorPage.vue'
 const { t } = useI18n()

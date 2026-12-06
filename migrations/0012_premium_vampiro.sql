@@ -1,1 +1,0 @@
-ALTER TABLE `career_jobs` ADD `applicant_country` text;

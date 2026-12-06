@@ -1204,9 +1204,12 @@ export class ChannexConnection {
     const current: Record<string, unknown> = { ...home, calendar_rules: stayChannelCalendarRules(home.calendar_rules), ...(await getProduct(this.db, this.organizationId, mapping.product_id)).details }
     // Discounts the host set stay theirs; a home with none takes Airbnb's. Read now, after the photos, so a
     // discount the host saved while they were fetched is the one kept.
-    const hostDiscounts = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules?.direct_discounts
+    const hostCalendarRules = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules
+    const hostDiscounts = hostCalendarRules?.direct_discounts
     const discounts = hostDiscounts ?? content.calendar_rules?.direct_discounts
-    const withDiscounts = (rules: StayCalendarRules | null) => discounts ? { ...rules, direct_discounts: discounts } : rules
+    // Gap nights are the host's own rule: Airbnb's listing has none to bring.
+    const hostRules = { ...(discounts ? { direct_discounts: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}) }
+    const withDiscounts = (rules: StayCalendarRules | null) => Object.keys(hostRules).length ? { ...rules, ...hostRules } : rules
     const unedited = async <T extends Record<string, unknown>>(values: T): Promise<Partial<T>> => {
       const kept: Partial<T> = {}
       for (const [field, value] of Object.entries(values) as Array<[keyof T & string, T[keyof T & string]]>) {

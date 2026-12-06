@@ -30,7 +30,7 @@ export const STAY_DIRECT_DISCOUNTS = {
 } as const
 
 /** A home fills the free nights between two bookings: a gap of up to `max` nights takes a stay of any length. */
-export const STAY_GAP_NIGHTS = { label: 'Gap nights', detail: 'Free nights between two bookings, up to this many, can be booked for less than the minimum stay', max: 30 } as const
+export const STAY_GAP_NIGHTS = { label: 'Gap nights', detail: 'Free nights between two bookings, up to this many, can be booked for less than the minimum stay', max: 60 } as const
 
 /** Optional listing rules actually supplied by its host or imported channel. */
 export interface StayCalendarRules {

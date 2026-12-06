@@ -732,6 +732,10 @@ test('arrivals within the last-minute window take its shorter minimum, here and 
     // A minimum the host set on a night stays.
     await setStayNights(db, env, manager, { product_id: connected, from: day(1), to: day(2), min_stay_arrival: 3 })
     assert.deepEqual(await minimums(day(0), day(3)), [1, 3, 7])
+    // Widening the window resends the nights it now covers, though only one night is queued.
+    await updateStayHome(env, db, manager, connected, { calendar_rules: { last_minute_days: 3, last_minute_min_nights: 1 } })
+    const widened = await sentMinimums()
+    assert.deepEqual([2, 3, 4].map(offset => widened.get(day(offset))), [1, 1, undefined], "the newly covered nights are sent; an unchanged one is not")
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

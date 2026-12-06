@@ -27,7 +27,7 @@ export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], descriptio
   gap_nights: { type: ['integer', 'null'], minimum: 1, maximum: STAY_GAP_NIGHTS.max, description: `${STAY_GAP_NIGHTS.detail}. A minimum set on a night itself stays. Sent to connected channels. Null turns it off.` },
   last_minute_days: { type: ['integer', 'null'], minimum: 0, maximum: STAY_LAST_MINUTE.max_days, description: `${STAY_LAST_MINUTE.detail}: 0 is today only, 1 today and tomorrow. Set with last_minute_min_nights; null both to turn it off.` },
   last_minute_min_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS, description: 'The minimum stay for arrivals within last_minute_days. A minimum set on a night itself stays. Sent to connected channels.' },
-}, additionalProperties: false }
+}, additionalProperties: false, dependentRequired: { last_minute_days: ['last_minute_min_nights'], last_minute_min_nights: ['last_minute_days'] } }
 const productId = { type: 'string', minLength: 1, description: 'The place to stay: a product of kind stay, from list_products.' }
 const stayId = { type: 'string', minLength: 1, description: 'Stay ID: booking_id from list_product_bookings.' }
 /** A session's booking takes outside receipts toward the balance its deposit left (#2179); any other is a stay's. */

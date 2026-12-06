@@ -162,11 +162,12 @@ async function listingRecord(env: ChannexEnv, channelId: string, listingId: stri
  * (water nearby, stairs...) from any update that leaves them out, so they are
  * restated as the listing has them.
  */
-export async function keptBookingSettings(env: ChannexEnv, channelId: string, listingId: string): Promise<{ instantBooking: string; guestControls: JsonRecord; expectations: unknown[] }> {
+export async function keptBookingSettings(env: ChannexEnv, channelId: string, listingId: string): Promise<{ current: JsonRecord; instantBooking: string; guestControls: JsonRecord; expectations: unknown[] }> {
   const booking = object((await readListingRecord(env, channelId, listingId)).booking_settings, 'Booking settings')
   const expectations = booking.listing_expectations_for_guests ?? []
   if (!Array.isArray(expectations)) throw new ChannexDataError('Airbnb listing_expectations_for_guests must be a list')
   return {
+    current: booking,
     instantBooking: string(booking.instant_booking_allowed_category, 'Instant booking allowed category'),
     guestControls: object(booking.guest_controls, 'Guest controls'),
     expectations,

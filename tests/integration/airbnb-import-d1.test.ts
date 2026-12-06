@@ -117,6 +117,7 @@ class FakeChannex {
   roomTypes: Array<Record<string, unknown>> = []
   /** The listing settings writes Channex received, in order. */
   settings: Array<Record<string, unknown>> = []
+  listingSettings = new Map<string, Record<string, unknown>>()
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
@@ -228,7 +229,22 @@ class FakeChannex {
       if (method === 'PUT') Object.assign(plan, (JSON.parse(String(init.body)) as { rate_plan: Record<string, unknown> }).rate_plan)
       return json({ data: { id, type: 'rate_plan', attributes: plan } })
     }
-    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') { this.settings.push({ booking: (JSON.parse(String(init.body)) as Record<string, unknown>) }); return json({ data: {} }) }
+    // The mapping's own settings: what Airbnb's listing has until a home's are sent.
+    const listingSetting = /^\/channels\/chan-1\/mappings\/[^/]+\/(pricing_settings|availability_settings)$/.exec(path)
+    if (listingSetting) {
+      const kind = listingSetting[1]!
+      if (method === 'PUT') this.listingSettings.set(path, (JSON.parse(String(init.body)) as Record<string, Record<string, unknown>>)[kind]!)
+      return json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? (kind === 'pricing_settings'
+        ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: 0, standard_fees: [], default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
+        : this.availabilityRules) } })
+    }
+    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') {
+      const sent = JSON.parse(String(init.body)) as { data: Record<string, unknown> }
+      this.settings.push({ booking: sent })
+      // Airbnb's listing has what it was sent.
+      this.booking = { ...this.booking, ...sent.data } as typeof this.booking
+      return json({ data: {} })
+    }
     // ARI arrives as inclusive date ranges; Channex keeps each date's values.
     const dates = (value: { date_from: string; date_to: string }) => Array.from({ length: daysBetween(value.date_from, value.date_to) + 1 }, (_, offset) => addDays(value.date_from, offset))
     if (method === 'POST' && path === '/restrictions') {

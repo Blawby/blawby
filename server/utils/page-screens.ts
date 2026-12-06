@@ -16,7 +16,7 @@ import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { createTenantPageBlock, isTenantPageBlockAllowed, tenantPageBlockRegistry, tenantPageLocalizedTextFields, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
 import { reorderTenantPageRecords, tenantPageBlockLabel, tenantPageRecordNouns, tenantPageRecordTitle, type TenantPageBlockCollection } from '~/utils/tenant-page-block-sections'
 import { createTenantPageEditorData, tenantPageBlockSummary } from '~/utils/tenant-page-editor'
-import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogPreview, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 type Reader = (event: H3Event, slug: string) => Promise<CatalogScreenDocument>
 
@@ -132,9 +132,11 @@ const readPage: Reader = async (event, slug) => {
       ...(image ? { image } : {}), to: `${sectionBase}/${encodeURIComponent(block.id)}` }
   })
   const preview = previewOf(editor, page)
+  const previewRoute = `${base}/${encodeURIComponent(page.id)}?editMode=preview&previewViewport=desktop`
   const localized = page.blocks.flatMap((block, index) => tenantPageLocalizedTextFields(block, locale).map(field => ({
     key: `content:${block.id}:${field.path.join('.')}`, label: `${tenantPageBlockLabel(block.type, locale)} ${index + 1} · ${field.label}`, source: field.value, multiline: true, rows: 3 })))
   return { title: page.title || t('page'), presentation: dashboardPresentation, back_to: base, image_size: 48,
+    preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
     fields: [
       { key: 'title', label: t('title'), kind: 'text', value: page.title, trim: true },
       { key: 'summary', label: t('summary'), kind: 'textarea', value: page.summary ?? '', optional: true, trim: true },
@@ -143,7 +145,7 @@ const readPage: Reader = async (event, slug) => {
     rows: [...sectionRows,
       ...addable.map((definition): CatalogRow => ({ id: `add-${definition.type}`, group: 'add', label: definition.label, summary: definition.description,
         to: `${sectionBase}/new?type=${definition.type}` })),
-      ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), external_url: preview }] : [],
+      ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: previewRoute }] : [],
       ...editor.publicUrl ? [{ id: 'view', group: 'view', label: t('view'), external_url: editor.publicUrl }] : [],
       { id: 'delete', group: 'delete', label: t('delete_page'), status: 'error' as const,
         action: { kind: 'request' as const, label: t('delete_page'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(page.id)}`, method: 'DELETE' as const, body: { updated_at: page.document.updated_at } }],
@@ -209,9 +211,12 @@ const readSection: Reader = async (event, slug) => {
     ;[next[index], next[index + direction]] = [neighbor, blocks[index]!]
     return [{ id: direction < 0 ? 'up' : 'down', group: 'order', label: t(direction < 0 ? 'move_up' : 'move_down'), action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), return_to: base, requests: [patch(next)] } }]
   }
+  const preview = creating ? null : previewOf(editor, page)
   return { title: definition.label, presentation: dashboardPresentation, back_to: base, fields,
-    groups: [...lists.map(([name, field]) => ({ id: name, label: field.label })), { id: 'order', label: '' }],
+    ...preview ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true) } : {},
+    groups: [...lists.map(([name, field]) => ({ id: name, label: field.label })), { id: 'view', label: '' }, { id: 'order', label: '' }],
     rows: [...recordRows, ...move(-1), ...move(1),
+      ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: `${recordBase}?editMode=preview&previewViewport=desktop` }] : [],
       ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: base,
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
         requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],

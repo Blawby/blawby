@@ -15,7 +15,7 @@
       <template #fallback><DashboardContentLoading :label="t('cms.agreement')" /></template>
     </ClientOnly>
   </DashboardIndexPanel>
-  <CatalogScreenPage v-else :id="named(screen.id)" :index="screen.index" :column="screen.column" :name="name" :endpoint="endpoint" :org-slug="orgSlug" />
+  <CatalogScreenPage v-else :id="named(screen.id)" :index="screen.index" :column="screen.column" :name="name" :endpoint="endpoint" :org-slug="orgSlug" :preview="screen.preview && !level.child.value" />
 </template>
 
 <script setup lang="ts">
@@ -29,6 +29,7 @@ import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.v
 
 // One page for every dashboard screen that is only a document: the route record names its panel and its document.
 const route = useRoute()
+const level = useRouteLevel()
 const { t } = useI18n()
 // The record this page renders for: `route.meta` is the deepest record's, so a parent pane would otherwise take its open child's screen.
 const own = inject(matchedRouteKey, null)?.value

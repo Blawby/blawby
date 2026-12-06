@@ -1,7 +1,7 @@
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { APIError } from 'better-auth'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -1210,8 +1210,8 @@ export class ChannexConnection {
     // Gap nights and the last-minute minimum are the host's own rules: Airbnb's listing has none to bring.
     const hostRules = { ...(discounts ? { pricing_rules: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
       ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}),
-      // Advance notice, availability window and turnover are the host's once set here; until then Airbnb's.
-      ...Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days'] as const).flatMap(field => {
+      // The listing's other settings are the host's once set here; until then Airbnb's, where its listing gives one.
+      ...Object.fromEntries(STAY_LISTING_SETTING_FIELDS.filter(field => field !== 'pricing_rules').flatMap((field) => {
         const value = hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
         return value === undefined ? [] : [[field, value]]
       })) }

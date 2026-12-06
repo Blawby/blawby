@@ -88,7 +88,7 @@ test('a blank platform zone inherits the linked tool’s events and withdraws it
   assert.equal(config.triggers['ga-tenant-platform-tracks'], undefined)
 })
 
-test('multiple tenants receive isolated firing triggers and cannot execute each other’s tools', () => {
+test('a separate zone retains its existing per-tenant firing and blocking triggers', () => {
   const config: ZarazConfig = { tools: {}, triggers: {} }
   const input = {
     platformOrigin: 'https://blawby.com',
@@ -169,4 +169,96 @@ test('reconciliation strips legacy conversion flag from AllTracks.data and clean
   }).removedAnalyticsTools, 0)
   reconcileZarazAnalyticsConfig(config, { platformOrigin: 'https://blawby.com', tenants: [] })
   assert.equal(config.triggers['ga-tenant-ncls-other-hosts'], undefined)
+})
+
+const linkedSites = {
+  platformOrigin: 'https://platform.example',
+  routeByHostname: true,
+  tenants: [
+    { organizationId: 'alpha', measurementId: 'G-ALPHA', hostnames: ['alpha.example', 'www.alpha.example'] },
+    { organizationId: 'beta', measurementId: 'G-BETA', hostnames: ['beta.example'] },
+  ],
+}
+
+function existingSenders(): ZarazConfig {
+  const tools = Object.fromEntries(linkedSites.tenants.map(tenant => {
+    const key = 'ga-tenant-' + tenant.organizationId
+    return [key, {
+      type: 'component', component: 'google-analytics_v4', name: tenant.organizationId, enabled: true,
+      settings: { tid: tenant.measurementId, 'ga-audiences': true, hideOriginalIP: false },
+      permissions: ['server_network_requests'], defaultFields: { user_id: '{{ client.user_id }}' },
+      defaultPurpose: 'analytics', blockingTriggers: [key + '-other-hosts'],
+      actions: {
+        AllPageviews: { actionType: 'pageview', enabled: true, firingTriggers: [key] },
+        AllTracks: { actionType: 'event', enabled: true, firingTriggers: [key + '-tracks'], data: { en: '{{ client.__zarazTrack }}' } },
+        Ecommerce: { actionType: 'ecommerce', enabled: true, firingTriggers: ['Ecommerce'], blockingTriggers: ['existing-consent-trigger'] },
+      },
+    }]
+  }))
+  return { tools, triggers: {} }
+}
+
+test('the shared zone has one GA4 listener and a hostname-specific destination for every accepted event', () => {
+  const config = existingSenders()
+  const alpha = structuredClone(config.tools['ga-tenant-alpha']!)
+  assert.equal(reconcileZarazAnalyticsConfig(config, linkedSites).removedAnalyticsTools, 2)
+  assert.deepEqual(Object.keys(config.tools).filter(key => config.tools[key]!.component === 'google-analytics_v4'), ['blawby-ga4'])
+  const shared = config.tools['blawby-ga4']!
+  assert.match(String(shared.settings.tid), /"alpha\.example":"G-ALPHA","beta\.example":"G-BETA","www\.alpha\.example":"G-ALPHA"/)
+  assert.deepEqual({ ...shared.settings, tid: alpha.settings.tid }, alpha.settings)
+  assert.equal(shared.defaultPurpose, alpha.defaultPurpose)
+  assert.deepEqual(shared.defaultFields, alpha.defaultFields)
+  assert.deepEqual(shared.permissions, alpha.permissions)
+  assert.deepEqual(shared.actions.Ecommerce, { ...alpha.actions.Ecommerce, blockingTriggers: ['existing-consent-trigger', 'blawby-ga4-other-hosts'] })
+  assert.deepEqual(shared.actions.AllTracks!.data, alpha.actions.AllTracks!.data)
+  assert.deepEqual(shared.actions.AllPageviews!.firingTriggers, ['blawby-ga4'])
+  assert.deepEqual(shared.actions.AllTracks!.firingTriggers, ['blawby-ga4-tracks'])
+  assert.deepEqual(shared.blockingTriggers, ['blawby-ga4-other-hosts'])
+  const [rule] = config.triggers['blawby-ga4-other-hosts']!.loadRules as Array<{ op: string; value: string }>
+  assert.equal(rule!.op, 'NOT_MATCH_REGEX')
+  const allowed = new RegExp(rule!.value)
+  assert.equal(allowed.test('www.alpha.example'), true)
+  assert.equal(allowed.test('unknown.alpha.example'), false)
+  assert.equal(reconcileZarazAnalyticsConfig(config, { ...linkedSites, tenants: [...linkedSites.tenants].reverse() }).updated, false)
+  reconcileZarazAnalyticsConfig(config, { ...linkedSites, tenants: [linkedSites.tenants[1]!] })
+  assert.match(String(config.tools['blawby-ga4']!.settings.tid), /\{"beta\.example":"G-BETA"\}/)
+  assert.equal(reconcileZarazAnalyticsConfig(config, { ...linkedSites, tenants: [] }).removedAnalyticsTools, 1)
+  assert.equal(config.tools['blawby-ga4'], undefined)
+})
+
+test('the shared zone refuses conflicting ownership, vendor settings, field overrides and unmanaged GA4 senders', () => {
+  const config = existingSenders()
+  const alpha = config.tools['ga-tenant-alpha']!
+  assert.throws(() => reconcileZarazAnalyticsConfig(structuredClone(config), { ...linkedSites,
+    tenants: [...linkedSites.tenants, { organizationId: 'third', hostnames: ['ALPHA.EXAMPLE'], measurementId: 'G-THIRD' }],
+  }), /Conflicting Zaraz GA4 routes/)
+  const different = structuredClone(config)
+  different.tools['ga-tenant-beta']!.settings.hideOriginalIP = true
+  assert.throws(() => reconcileZarazAnalyticsConfig(different, linkedSites), /differ in settings/)
+  const manual = structuredClone(config)
+  manual.tools.manual = alpha
+  assert.throws(() => reconcileZarazAnalyticsConfig(manual, linkedSites), /unmanaged GA4/)
+  alpha.actions.AllPageviews!.data = { tid: 'G-ELSEWHERE' }
+  assert.throws(() => reconcileZarazAnalyticsConfig(config, linkedSites), /overrides the hostname/)
+})
+
+test('migration preserves hostname aliases, custom trigger references and configured consent', () => {
+  const config = existingSenders()
+  reconcileZarazAnalyticsConfig(config, { ...linkedSites, routeByHostname: false })
+  const existingConsent = { ...config.consent!, defaultLanguage: 'fr' }
+  config.consent = existingConsent
+  config.tools['external-component'] = {
+    component: 'custom-html', name: 'Existing tool', enabled: true, settings: {},
+    actions: { Track: { actionType: 'custom-html', enabled: true, firingTriggers: ['ga-tenant-alpha'] } },
+  }
+  const withoutAlias = { ...linkedSites, tenants: [
+    { ...linkedSites.tenants[0]!, hostnames: ['alpha.example'] }, linkedSites.tenants[1]!,
+  ] }
+  assert.throws(() => reconcileZarazAnalyticsConfig(structuredClone(config), withoutAlias), /lose or reassign/)
+  const originalRule = structuredClone(config.triggers['ga-tenant-alpha'])
+  reconcileZarazAnalyticsConfig(config, linkedSites)
+  assert.deepEqual(config.consent, existingConsent)
+  assert.deepEqual(config.triggers['ga-tenant-alpha'], originalRule)
+  assert.equal(config.triggers['ga-tenant-beta'], undefined)
+  assert.equal(config.triggers['ga-tenant-alpha-other-hosts'], undefined)
 })

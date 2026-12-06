@@ -787,7 +787,10 @@ Hostaway's Settings → Hostaway API; Blawby reads the account through
 neither. Each Hostaway listing lands on the home that shares its Airbnb listing,
 or the one the host picks, and brings its minimum stay, gap nights, weekly and
 monthly discounts, the minimums the host fixed on dates, its blocked dates and
-owner stays as closed nights, and every stay that has not ended.
+owner stays as closed nights, and every confirmed stay that has not ended.
+A stay Blawby cannot take (another channel, no total, too many guests, nights
+already held) is shown as needing attention and is not moved. Hostaway does not
+share gap nights, so the host copies them; a home can keep its own rules.
 
 Moving again writes only what a home does not already hold, so a stay the host
 has since edited keeps the edit. The move invents no payment, sends no

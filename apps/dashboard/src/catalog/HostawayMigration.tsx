@@ -15,6 +15,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   const [secret, setSecret] = useState('')
   const [homes, setHomes] = useState<Record<string, string>>({})
   const [gaps, setGaps] = useState<Record<string, string>>({})
+  const [kept, setKept] = useState<Record<string, boolean>>({})
   const [preview, setPreview] = useState<MigrationPreview | null>(null)
   const [verification, setVerification] = useState<MigrationVerification | null>(null)
   const [busy, setBusy] = useState(false)
@@ -24,8 +25,8 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   if (!control) return null
   const text = (key: string, a?: string | number, b?: string | number, c?: string | number) =>
     (control.messages[`cms.${key}`] ?? '').replaceAll('§1§', String(a ?? '')).replaceAll('§2§', String(b ?? '')).replaceAll('§3§', String(c ?? ''))
-  const body = (choices = homes) => ({ account_id: account, client_secret: secret, homes: choices,
-    gap_nights: Object.fromEntries(Object.entries(gaps).map(([id, value]) => [id, value.trim() ? Number(value) : null])) })
+  const body = (choices = homes, keep = kept) => ({ account_id: account, client_secret: secret, homes: choices,
+    gap_nights: Object.fromEntries(Object.entries(gaps).map(([id, value]) => [id, value.trim() ? Number(value) : null])), keep_rules: keep })
   const run = async (work: () => Promise<void>) => {
     setBusy(true); setFailure('')
     try { await work() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
@@ -35,7 +36,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
     if (active.current) { setPreview(result); setHomes(Object.fromEntries(result.listings.map(listing => [listing.listing_id, listing.product_id ?? '']))) }
     return result
   }
-  const read = (choices = homes) => run(async () => { setVerification(null); answer(await host.request(`${control.api_path}/preview`, 'POST', body(choices))) })
+  const read = (choices = homes, keep = kept) => run(async () => { setVerification(null); answer(await host.request(`${control.api_path}/preview`, 'POST', body(choices, keep))) })
   const move = () => run(async () => {
     setVerification(null)
     let left = Infinity
@@ -86,6 +87,10 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
         {secondary(text('hostaway_does_not_share_gap_nights_copy_the_number_from_this_listing'))}</View> : null}
       {secondary(`${text('from_hostaway')}: ${rules(row.rules)}`)}
       {row.current ? secondary(`${text('now_in_blawby')}: ${rules(row.current)}`) : null}
+      {row.current ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: Boolean(kept[row.listing_id]) }} disabled={busy}
+        onPress={() => { const next = { ...kept, [row.listing_id]: !kept[row.listing_id] }; setKept(next); void read(homes, next) }} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: ink.border, backgroundColor: kept[row.listing_id] ? ink.text : undefined }} />
+        <Text style={{ flex: 1, color: ink.text }}>{text('keep_this_home_s_minimum_stay_gap_nights_and_discounts')}</Text></Pressable> : null}
       {row.product_id ? secondary(text('value_1_dated_minimums_and_value_2_blocked_date_ranges_to_add', row.minimums.length, row.blocks.length)) : null}
       {row.product_id ? secondary(text('value_1_stays_to_add_value_2_already_here', ready, here)) : null}
       {row.stays.filter(stay => stay.state === 'needs_attention').map(stay => <Text key={stay.source_id} style={{ color: ink.accent }}>
@@ -105,7 +110,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
       {!preview.homes.length ? <View style={{ gap: 8 }}>{heading(text('add_your_airbnb_homes_first'))}{button(text('open_airbnb_sync'), () => void host.openRoute({ to: control.airbnb_to, presentation: 'page' }))}</View> : null}
       {preview.listings.map(listing)}
       {preview.remaining ? button(text('move_value_1_changes', preview.remaining), () => void move(), true)
-        : <View style={{ gap: 8 }}>{unresolved ? null : heading(text('everything_from_hostaway_is_in_blawby'))}{button(text('check_airbnb_calendars'), () => void check(), true, !Object.values(homes).some(Boolean))}</View>}
+        : <View style={{ gap: 8 }}>{unresolved || !Object.values(homes).some(Boolean) ? null : heading(text('the_listings_you_chose_are_in_blawby'))}{button(text('check_airbnb_calendars'), () => void check(), true, !Object.values(homes).some(Boolean))}</View>}
       {verification ? <View style={{ gap: 8 }}>
         {heading(verification.homes.every(home => home.state === 'verified') ? text('occupied_dates_are_protected') : text('the_handover_needs_attention'))}
         {verification.homes.map(home => <View key={home.product_id} style={{ gap: 4, padding: 12, borderRadius: 12, backgroundColor: ink.card }}>

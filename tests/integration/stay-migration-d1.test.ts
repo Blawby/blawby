@@ -115,7 +115,8 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
 
 test('the migration route reads Hostaway only for an owner of the selected organization', { timeout: 120_000 }, async context => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
-  hostaway(context)
+  const fetches = hostaway(context)
+  const hostawayReads = () => fetches.mock.calls.filter(call => String(call.arguments[0] instanceof Request ? call.arguments[0].url : call.arguments[0]).startsWith('https://api.hostaway.com/')).length
   const { runtime, db, env } = await boot()
   try {
     const password = 'MigrationProof123!'
@@ -132,6 +133,7 @@ test('the migration route reads Hostaway only for an owner of the selected organ
     assert.equal((await request(await login('migration-member'))).status, 403)
     const owner = await login(OWNER)
     assert.equal((await request(owner, 'another-business')).status, 404)
+    assert.equal(hostawayReads(), 0)
     const response = await request(owner)
     assert.equal(response.status, 200, await response.clone().text())
     assert.equal(((await response.json()) as { listings: unknown[] }).listings.length, 1)

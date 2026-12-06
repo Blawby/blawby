@@ -9,6 +9,8 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** Every catalog message the Hostaway migration says; counts and names reach the client as markers it replaces. */
 const MIGRATION_MESSAGES = [
+  'cms.keep_this_home_s_minimum_stay_gap_nights_and_discounts',
+  'cms.the_listings_you_chose_are_in_blawby',
   'cms.gap_nights_in_hostaway_empty_if_off',
   'cms.hostaway_does_not_share_gap_nights_copy_the_number_from_this_listing',
   'cms.add_your_airbnb_homes_first',
@@ -16,7 +18,6 @@ const MIGRATION_MESSAGES = [
   'cms.check_airbnb_calendars',
   'cms.dates_still_needing_verification',
   'cms.discounts_value_1_weekly_value_2_monthly',
-  'cms.everything_from_hostaway_is_in_blawby',
   'cms.from_hostaway',
   'cms.gap_nights_off',
   'cms.gap_nights_up_to_value_1',

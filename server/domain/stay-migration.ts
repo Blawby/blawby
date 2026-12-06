@@ -124,6 +124,7 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
   const field = (name: string): Record<string, unknown> => { const value = body !== null && typeof body === 'object' ? (body as Record<string, unknown>)[name] : undefined; return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {} }
   const choices = field('homes')
   const gaps = field('gap_nights')
+  const kept = field('keep_rules')
   const homes = await listStayHomes(db, access)
   if (!homes.length) fail(409, 'MIGRATION_HOMES_REQUIRED', 'Add your Airbnb homes to Blawby before moving from Hostaway')
   const account = await hostawayAccount(credentials)
@@ -145,10 +146,14 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
     const known = nightAt.get(key)
     nightAt.set(key, known ? { ...known, booked: known.booked || night.booked, closed: known.closed || night.closed, min_stay_arrival: known.min_stay_arrival ?? night.min_stay_arrival } : night)
   }
+  // A home the host picked, or one an earlier listing already matched, is not matched again automatically.
+  const taken = new Set(Object.values(choices).filter((value): value is string => typeof value === 'string' && value !== ''))
   const listings = sources.map((source, index): Plan['listings'][number] => {
     const id = String(source.id)
     const shared = airbnbId(source)
-    const automatic = shared ? airbnb.find(row => row.listing_id === shared)?.product_id ?? null : null
+    const found = shared ? airbnb.find(row => row.listing_id === shared)?.product_id ?? null : null
+    const automatic = typeof choices[id] !== 'string' && found && !taken.has(found) ? found : null
+    if (automatic) taken.add(automatic)
     // A listing the host has answered for takes that answer, '' being "not moving"; otherwise the home sharing its Airbnb listing.
     const answered = typeof choices[id] === 'string'
     const chosen = answered && homes.some(home => home.product_id === choices[id]) ? choices[id] as string : null
@@ -174,6 +179,7 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
         : !channel ? `Blawby does not take ${stay.channelName} bookings`
           : channel !== 'direct' && !code ? 'Hostaway has no channel confirmation code for this booking'
             : !stay.guestName ? 'Hostaway has no guest name for this booking'
+              : stay.totalPrice === null ? 'Hostaway has no total for this booking'
               : Math.max(1, stay.adults ?? stay.numberOfGuests ?? 1) + (stay.children ?? 0) > home.max_guests ? `More guests than this home's ${home.max_guests}`
               : stay.currency !== home.currency ? `Priced in ${stay.currency ?? 'no currency'}; this home is in ${home.currency}`
                 : nights(stay.arrivalDate, stay.departureDate).some(date => nightAt.get(`${home.product_id} ${date}`)?.booked) ? 'Another stay already holds some of these nights in Blawby' : null
@@ -181,16 +187,20 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
       return row
     })
     const blocks = home ? ranges(blockDates.filter(date => !nightAt.get(`${home.product_id} ${date}`)?.closed && !nightAt.get(`${home.product_id} ${date}`)?.booked).map(date => ({ date, value: true }))).map(({ from, to }) => ({ from, to })) : []
-    const missingMinimums = home ? minimums.filter(range => nights(range.from, range.to).some(date => nightAt.get(`${home.product_id} ${date}`)?.min_stay_arrival !== range.min_stay_arrival)) : []
+    // A date whose minimum is already set in Blawby, by an earlier move or the host, keeps it.
+    const missingMinimums = home ? ranges(minimums.flatMap(range => nights(range.from, range.to).filter(date => nightAt.get(`${home.product_id} ${date}`)?.min_stay_arrival == null)
+      .map(date => ({ date, value: range.min_stay_arrival })))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value })) : []
     const current = home ? currentRules(home) : null
-    const rulesPending = Boolean(home) && (home!.min_nights !== rules.min_nights || !sameRules(calendarRules(home!, rules), home!.calendar_rules))
+    const rulesPending = Boolean(home) && kept[id] !== true && (home!.min_nights !== rules.min_nights || !sameRules(calendarRules(home!, rules), home!.calendar_rules))
     const remaining = home ? Number(rulesPending) + missingMinimums.length + blocks.length + stays.filter(stay => stay.state === 'ready').length : 0
     return { listing_id: id, name: source.internalListingName || source.name, product_id: home?.product_id ?? null, matched_by_airbnb: Boolean(automatic) && home?.product_id === automatic,
       rules, current, minimums: missingMinimums, blocks, stays, remaining, source, reservations: held, closed: blockDates, rules_pending: rulesPending }
   })
-  const matched = listings.flatMap(listing => listing.product_id ? [listing.product_id] : [])
-  if (new Set(matched).size !== matched.length) fail(422, 'MIGRATION_HOME_SHARED', 'Two Hostaway listings are matched to the same Blawby home; give each its own home')
   return { homes, listings }
+}
+function requireOwnHomes(planned: Plan) {
+  const matched = planned.listings.flatMap(listing => listing.product_id ? [listing.product_id] : [])
+  if (new Set(matched).size !== matched.length) fail(422, 'MIGRATION_HOME_SHARED', 'Two Hostaway listings are matched to the same Blawby home; give each its own home')
 }
 
 function preview({ homes, listings }: Plan): MigrationPreview {
@@ -208,6 +218,7 @@ export async function previewStayMigration(db: DbClient, access: StayAccess, bod
 /** Writes up to WRITES_PER_CALL of what the homes still lack, then answers the preview as it now stands. */
 export async function importStayMigration(db: DbClient, env: MigrationEnv, access: StayAccess, body: unknown): Promise<MigrationPreview> {
   const planned = await plan(db, access, body)
+  requireOwnHomes(planned)
   let writes = 0
   for (const listing of planned.listings) {
     if (!listing.product_id || writes >= WRITES_PER_CALL) continue
@@ -224,7 +235,7 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
     for (const stay of listing.stays.filter(stay => stay.state === 'ready')) {
       if (writes >= WRITES_PER_CALL) break
       const source = listing.reservations.find(reservation => String(reservation.id) === stay.source_id)!
-      const total = Math.round((source.totalPrice ?? 0) * 10 ** currencyFractionDigits(home.currency))
+      const total = Math.round(source.totalPrice! * 10 ** currencyFractionDigits(home.currency))
       const code = stay.channel === 'airbnb' ? source.confirmationCode || source.channelReservationId : stay.channel === 'direct' ? null : source.channelReservationId
       await createStay(db, env, access, {
         product_id: home.product_id, idempotency_key: keyFor(stay.source_id), guest_name: stay.guest_name, guest_email: source.guestEmail || null, guest_phone: source.phone || null,
@@ -242,14 +253,17 @@ export async function verifyStayMigration(db: DbClient, env: MigrationEnv, acces
   const requested = body !== null && typeof body === 'object' ? (body as { product_ids?: unknown }).product_ids : undefined
   if (!Array.isArray(requested) || !requested.length || requested.length > 5 || requested.some(id => typeof id !== 'string')) fail(422, 'MIGRATION_VERIFY_SCOPE', 'Choose between one and five homes to check')
   const planned = await plan(db, access, body)
+  requireOwnHomes(planned)
   const result: MigrationVerification = { homes: [] }
   for (const productId of requested as string[]) {
     const listing = planned.listings.find(listing => listing.product_id === productId)
     const home = planned.homes.find(home => home.product_id === productId)
     if (!listing || !home) return fail(422, 'MIGRATION_VERIFY_SCOPE', 'Check only homes matched to a Hostaway listing')
     const from = today(home.timezone)
+    // The nights Blawby now holds for Hostaway: its blocked dates and the stays this move brought or found.
+    const moved = new Set(listing.stays.filter(stay => stay.state === 'existing').map(stay => stay.source_id))
     const dates = [...new Set([...listing.closed,
-      ...listing.reservations.filter(stay => HELD.includes(stay.status)).flatMap(stay => nights(stay.arrivalDate < from ? from : stay.arrivalDate, stay.departureDate))])].sort()
+      ...listing.reservations.filter(stay => moved.has(String(stay.id))).flatMap(stay => nights(stay.arrivalDate < from ? from : stay.arrivalDate, stay.departureDate))])].sort()
     const live = await verifyStayCalendarOccupancy(db, env, access, productId, dates)
     const mismatches = [...live.mismatches, ...listing.remaining ? [`${listing.remaining} changes from Hostaway are not saved yet`] : []]
     result.homes.push({ product_id: productId, name: home.internal_name, state: mismatches.length && live.state === 'verified' ? 'needs_attention' : live.state, mismatches, unverified_dates: live.unverified_dates, detail: live.detail })

@@ -1816,7 +1816,9 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     // Before the new nights are queued: a sync Channex did not take leaves them unsent, so the wake's retry asks again.
     if (added.length) {
       try {
-        await syncAirbnbListing(db, env, organizationId, home.product_id)
+        const settings = airbnbListingSettings(home, (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
+        if ('refusal' in settings) throw new Error(settings.refusal)
+        await syncAirbnbListing(db, env, organizationId, home.product_id, settings.booking)
       } catch (cause) {
         syncFailures.push(cause)
         continue
@@ -1854,17 +1856,19 @@ export type AirbnbSettingSections = { booking: boolean; cancellation: boolean; a
 /** Compare complete normalized snapshots to select the sections this write changes. */
 export function touchesAirbnbSettings(patch: UpdateProductInput, previous: UpdateProductInput): AirbnbSettingSections | null {
   const changed = (field: 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy') => patch.stay?.[field] !== undefined && patch.stay[field] !== previous.stay?.[field]
+  // The listing's own settings are sent whole whenever the home's rules are saved, so Airbnb equals the home. A home
+  // that never held discounts leaves Airbnb's as they are; discounts a write removes are cleared there.
+  const listing = patch.stay?.calendar_rules !== undefined && (Object.keys(stayListingRules(patch.stay.calendar_rules)).length > 0
+    || JSON.stringify(stayListingRules(patch.stay.calendar_rules)) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules)))
   const sections = {
-    booking: (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
+    // Hours and house rules go with the listing's settings: Airbnb takes a pet fee only on a listing that allows pets.
+    booking: listing || (['check_in_time', 'check_in_end_time', 'check_out_time'] as const).some(changed)
       || (Object.keys(AIRBNB_GUEST_CONTROLS) as Array<keyof typeof AIRBNB_GUEST_CONTROLS>).some(key => patch.details?.[key] !== previous.details?.[key]),
     cancellation: (['cancellation_policy', 'long_term_cancellation_policy'] as const).some(changed),
     availability: (patch.stay?.min_nights !== undefined && patch.stay.min_nights !== previous.stay?.min_nights)
       || (patch.stay?.calendar_rules !== undefined && JSON.stringify(stayPushedCalendarRules(patch.stay.calendar_rules)) !== JSON.stringify(stayPushedCalendarRules(previous.stay?.calendar_rules))),
-    // The listing's own settings are sent whole whenever the home's rules are saved, so Airbnb equals the home. A home
-    // that never held discounts leaves Airbnb's as they are; discounts a write removes are cleared there.
     discounts: patch.stay?.calendar_rules !== undefined && JSON.stringify(stayListingRules(patch.stay.calendar_rules).pricing_rules) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules).pricing_rules),
-    listing: patch.stay?.calendar_rules !== undefined && (Object.keys(stayListingRules(patch.stay.calendar_rules)).length > 0
-      || JSON.stringify(stayListingRules(patch.stay.calendar_rules)) !== JSON.stringify(stayListingRules(previous.stay?.calendar_rules))),
+    listing,
   }
   return sections.booking || sections.cancellation || sections.availability || sections.discounts || sections.listing ? sections : null
 }
@@ -1942,14 +1946,14 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
     if (home.channel?.status !== 'connected') return null
     const airbnb = changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
       ? await activeAirbnbMappings(db, access.organizationId, product.id) : []
-    if (airbnb.length && changes.settings && (changes.settings.discounts || changes.settings.listing)) {
-      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, { discountsRemoved: changes.settings!.discounts, resend: false })))).find(result => result?.state === 'needs_review') ?? null
-      if (pushed?.state === 'needs_review' || (!changes.nights && !changes.settings.booking && !changes.settings.cancellation)) return pushed
-    }
     if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation)) {
       const settings = airbnbListingSettings(home, (await getProduct(db, access.organizationId, product.id)).details, changes.settings)
       const pushed: ChannelPush | null = 'refusal' in settings ? { state: 'needs_review', detail: settings.refusal } : (await Promise.all(airbnb.map(mapping => pushAirbnbBookingSettings(env, mapping, settings.booking)))).find(result => result?.state === 'needs_review') ?? null
-      if (pushed?.state === 'needs_review' || !changes.nights) return pushed
+      if (pushed) return pushed
+    }
+    if (airbnb.length && changes.settings && (changes.settings.discounts || changes.settings.listing)) {
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, { discountsRemoved: changes.settings!.discounts, resend: false })))).find(result => result?.state === 'needs_review') ?? null
+      if (pushed) return pushed
     }
     if (!changes.nights) return null
     if (home.calendar_rules?.weekend_price_minor !== undefined) await scheduleBusinessWake(env, access.organizationId, 'channex_ari', Date.now())

@@ -747,12 +747,18 @@ test("a home's discounts and Airbnb listing settings price direct stays and repl
     await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0 } })
     assert.deepEqual(channex.listingWrites, [])
     // The listing's fees, guests, longest stay and request-to-book rule are the home's too.
-    await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
-      standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } } })
+    const listingRules = { pricing_rules, booking_lead_time: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
+      standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } }
+    await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
     const sent = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))
     assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
       standard_fees: ['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE'].map((fee_type, index) => ({ fee_type, amount: [75, 30][index], amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false })) } })
     assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: -1, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, seasonal_min_nights: [] } })
+    // So are its house rules: a listing that does not have them is sent them when the home's rules are saved.
+    await updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { details_mode: 'merge', details: { pets_allowed: true } } })
+    channex.settings = []
+    await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
+    assert.deepEqual(channex.settings.map(sent => (sent.body as { data: { guest_controls: Record<string, unknown> } }).data.guest_controls.allows_pets_as_host), [true])
     // The home is the source: a setting Channex holds differently is the home's again at the next save of anything.
     const availabilityPath = channex.listingWrites.find(write => write.path.endsWith('availability_settings'))!.path
     channex.listingSettings.set(availabilityPath, { ...channex.listingSettings.get(availabilityPath)!, booking_lead_time: 24 })

@@ -238,7 +238,13 @@ class FakeChannex {
         ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: 0, standard_fees: [], default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
         : this.availabilityRules) } })
     }
-    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') { this.settings.push({ booking: (JSON.parse(String(init.body)) as Record<string, unknown>) }); return json({ data: {} }) }
+    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') {
+      const sent = JSON.parse(String(init.body)) as { data: Record<string, unknown> }
+      this.settings.push({ booking: sent })
+      // Airbnb's listing has what it was sent.
+      this.booking = { ...this.booking, ...sent.data } as typeof this.booking
+      return json({ data: {} })
+    }
     // ARI arrives as inclusive date ranges; Channex keeps each date's values.
     const dates = (value: { date_from: string; date_to: string }) => Array.from({ length: daysBetween(value.date_from, value.date_to) + 1 }, (_, offset) => addDays(value.date_from, offset))
     if (method === 'POST' && path === '/restrictions') {

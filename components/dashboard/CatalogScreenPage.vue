@@ -11,7 +11,9 @@
     </template>
     <!-- A screen a child route covers reads nothing: the child's query is not this document's. -->
     <ExpoScreenEntry v-if="level.mode.value !== 'yield'" :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @changed="changed" />
-    <CatalogPreviewDialog v-if="preview && endpoint" :endpoint="endpoint" />
+    <ClientOnly v-if="preview && endpoint && previewOpen">
+      <ExpoDashboardHost screen="preview" :document-path="endpoint" class="absolute size-0 overflow-hidden" />
+    </ClientOnly>
   </DashboardIndexPanel>
   <DashboardLeafPanel v-else ref="panel" :id="id" :title="screen?.title ?? ''" :lead="screen?.lead" :footer="false">
     <ExpoScreenEntry :key="documentPath" screen="catalog" :document-path="documentPath" :org-slug="orgSlug" :name="name" :document="document" :refresh-key="revision" @titled="screen = $event" @closed="panel?.close()" @changed="changed" />
@@ -19,10 +21,10 @@
 </template>
 
 <script setup lang="ts">
-import CatalogPreviewDialog from '~/components/dashboard/CatalogPreviewDialog.vue'
+import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.vue'
 import ExpoScreenEntry from '~/components/dashboard/ExpoScreenEntry.vue'
 import type { CatalogHead } from '@blawby/dashboard/host'
-import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
+import { dashboardOverlayOpenKey, dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/dashboardPanelContext'
 
 /**
  * A catalog document — account, catalog, menu, location or calendar settings — rendered by the Expo dashboard inside its Nuxt panel.
@@ -30,6 +32,9 @@ import { dashboardSearchOpenKey } from '~/lib/components/workspace/dashboard/das
 const props = defineProps<{ id: string; index?: boolean; column?: 'reading' | 'record' | 'leaf'; path?: string; endpoint?: string; orgSlug?: string; document?: unknown; preview?: boolean; name?: string; /** Choose the document's default child on arrival only, not again after the reader has been in a child. */ autoOpenOnce?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute()
+// Preview is a mode of its editor: the route holds it, so a reload or an MCP link opens the same view.
+const previewOpen = computed(() => route.query.editMode === 'preview')
+provide(dashboardOverlayOpenKey, previewOpen)
 const openSearch = inject(dashboardSearchOpenKey, null)
 const level = useRouteLevel()
 const screen = ref<CatalogHead>()

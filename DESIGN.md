@@ -473,9 +473,9 @@ Widths live in `dashboardColumnWidths`; a page never states one.
 **Text fields.** Names, dates and addresses may keep outlined fields. Prose
 uses the textarea's `none` variant, sized only by `useTextareaAutosize`.
 
-**Preview.** Product, Page, Post, Article and Links previews use
-`DashboardContentPreview` and `useDashboardContentPreview`. An eye control opens
-the real tenant page with its preview token; the URL holds mode and device, and
+**Preview.** Product, Page, Post, Article and Links previews use the
+shared `preview` document field, rendered by the Expo `PreviewScreen` (an iframe
+on web, `react-native-webview` natively). An eye control opens the real tenant page with its preview token; the URL holds mode and device, and
 closing restores the same concern. Preview never renders the draft and never
 publishes. Share uses only a real published URL. Prices, assignments, hours and
 settings get no preview. A dish preview needs an explicit location where the

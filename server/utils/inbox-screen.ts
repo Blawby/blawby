@@ -4,10 +4,11 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { DashboardForm, DashboardFormField } from '~/shared/dashboard-form'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
-import { automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
+import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { parseMessageListQuery } from '~/server/domain/guest-message-schedule'
+import { listScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { messageScheduleLabel, scheduleChoices } from '~/utils/message-schedule-presentation'
 import { stayAccessFor } from '~/server/domain/stays'
 import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
@@ -15,7 +16,7 @@ import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 import { type BatchQuery, executeBatch } from '~/server/db'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -247,6 +248,66 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   body.push({ ...label('automatic-outbox', 'Sent and upcoming', 'action'),
     action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
   return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
+}
+
+const scheduledStatus = { pending: 'Scheduled', sending: 'Sending', sent: 'Sent', failed: 'Failed', needs_review: 'Needs review', cancelled: 'Cancelled', skipped: 'Skipped' } as const
+
+/** The outbox: automatic messages for managers and each member's own send-later replies, with cancel on the pending ones. */
+export async function readScheduledMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen; session_id: string }> {
+  if (typeof path !== 'string' || !path.startsWith('/dashboard/')) throw bad('Invalid scheduled messages link')
+  const url = new URL(path, 'https://blawby.invalid')
+  const match = /^\/dashboard\/([^/]+)\/messages\/scheduled$/.exec(url.pathname)
+  if (!match || url.hash || [...url.searchParams.keys()].some(key => !['conversation_id', 'product_id', 'offset'].includes(key) || url.searchParams.getAll(key).length !== 1)) throw bad('Invalid scheduled messages link')
+  const slug = decodeURIComponent(match[1]!)
+  const conversationId = url.searchParams.get('conversation_id')
+  if (conversationId !== null && !conversationId.trim()) throw bad('Choose one conversation')
+  const productId = url.searchParams.get('product_id')
+  if (productId !== null && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
+  const page = parseMessageListQuery({ limit: '25', offset: url.searchParams.get('offset') ?? '0' })
+  const locale = applicationLocale(event)
+  const { db, env, organization, session, userId } = await getDashboardMemberContext(event, { organizationSlug: slug })
+  const principal = memberAccessPrincipal(organization, { env, event })
+  const access = await stayAccessFor(principal)
+  const { messages, pagination } = await listScheduledGuestMessages(db, principal, page, conversationId, productId)
+  const base = inboxScreenLink(slug).to
+  const scope = new URLSearchParams()
+  if (conversationId) scope.set('conversation_id', conversationId)
+  if (productId) scope.set('product_id', productId)
+  const at = (value: string, timezone: string | null) => new Intl.DateTimeFormat(locale, { ...(timezone ? { timeZone: timezone } : {}), dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const items = messages.map(message => {
+    const id = message.id
+    const failing = message.status === 'failed' || message.status === 'needs_review'
+    const lines: Node[] = [
+      group('row', 'scheduled-head:' + id, 'line', [label('scheduled-title:' + id, message.template_title ?? 'Your reply sent later', 'bold'), label('scheduled-status:' + id, scheduledStatus[message.status], failing ? 'bold' : 'detail')]),
+    ]
+    if (message.due_at) lines.push(label('scheduled-due:' + id, at(message.due_at, message.timezone) + (message.timezone ? ' · ' + message.timezone : ''), 'detail'))
+    lines.push(label('scheduled-body:' + id, message.body))
+    if (message.sent_at) lines.push(label('scheduled-sent:' + id, 'Sent ' + at(message.sent_at, message.timezone), 'detail'))
+    if (message.reason) lines.push(label('scheduled-reason:' + id, message.reason, failing ? 'bold' : 'detail'))
+    const controls: Node[] = []
+    if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, 'Open conversation', 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
+    if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, 'Edit automatic message', 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id) + '/schedule', 'automatic_message_editor') })
+    const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
+    if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, 'Cancel scheduled message', 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel', body: {}, expect: { message: { id, status: 'cancelled' } } } })
+    if (controls.length) lines.push(group('row', 'scheduled-controls:' + id, 'controls', controls))
+    const row = group('column', 'scheduled-message:' + id, 'body', lines)
+    row.role = 'listitem'
+    return row
+  })
+  const title = 'Sent and upcoming'
+  const body: Node[] = []
+  if (conversationId) body.push({ ...label('scheduled-back', 'Back to conversation', 'action'), action: { ...link(base + '/' + encodeURIComponent(conversationId), 'conversation'), replace: true } })
+  body.push({ ...group('column', 'scheduled-list', 'list', items), role: 'list' })
+  if (!items.length) body.push(group('column', 'scheduled-empty', 'center', [
+    { kind: 'image', id: 'scheduled-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
+    label('scheduled-empty-title', 'No scheduled messages yet.', 'bold'),
+  ]))
+  if (pagination.next_offset !== null) {
+    const next = new URLSearchParams(scope)
+    next.set('offset', String(pagination.next_offset))
+    body.push({ ...label('scheduled-more', 'More scheduled messages', 'action'), action: { kind: 'append', list_id: 'scheduled-list', control_id: 'scheduled-more', document: scheduledMessagesLink(slug, next).document } })
+  }
+  return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', [{ ...label('scheduled-title-text', title, 'heading'), role: 'heading' }]), body: group('column', 'scheduled-body', 'body', body) } } }
 }
 
 export async function readMessageTemplateScreen(event: H3Event, slug: string, templateId: string): Promise<{ screen: LayoutScreen; session_id: string }> {

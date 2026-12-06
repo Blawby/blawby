@@ -5,7 +5,7 @@ import { ACCOUNT_ACTIVITY_DESTINATION } from '~/shared/account-activity'
 import { businessCalendarPatterns } from '~/shared/business-calendar'
 import { calendarSettingsPatterns } from '~/shared/calendar-settings'
 import { catalogFilterLink, catalogScreenPatterns } from '~/shared/catalog-screen'
-import { automaticMessagesPattern, inboxScreenPattern } from '~/shared/inbox-screen'
+import { automaticMessagesPattern, inboxScreenPattern, scheduledMessagesPattern } from '~/shared/inbox-screen'
 import { personalAgendaFilters, workspaceAgendaFilters } from '~/server/utils/agenda-layout'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
@@ -38,7 +38,7 @@ export default defineHandler(async event => {
     ...result, personal_workspace: personalWorkspace(locale), workspace_picker: picker,
     account_activity: { ...ACCOUNT_ACTIVITY_DESTINATION, document: accountScreenReference(ACCOUNT_ACTIVITY_DESTINATION.to) },
     account_settings: { ...ACCOUNT_SETTINGS_DESTINATION, label: platformText(locale, 'cms_metadata.menu.account'), document: accountScreenReference(ACCOUNT_SETTINGS_DESTINATION.to) },
-    screen_document_patterns: [...ACCOUNT_SCREEN_PATTERNS, ...result.organizations.flatMap(org => [...calendarSettingsPatterns(org.slug), ...businessCalendarPatterns(org.slug)]), inboxScreenPattern(null), ...result.organizations.flatMap(org => [inboxScreenPattern(org.slug), automaticMessagesPattern(org.slug)]),
+    screen_document_patterns: [...ACCOUNT_SCREEN_PATTERNS, ...result.organizations.flatMap(org => [...calendarSettingsPatterns(org.slug), ...businessCalendarPatterns(org.slug)]), inboxScreenPattern(null), ...result.organizations.flatMap(org => [inboxScreenPattern(org.slug), automaticMessagesPattern(org.slug), scheduledMessagesPattern(org.slug)]),
       ...result.organizations.flatMap(org => org.catalog_access !== 'none' ? catalogScreenPatterns(org.slug, org.catalog_access === 'products') : [])],
     screen_documents: [
       ...personalAgendaFilters(locale).slice(1).map(({to, document}) => ({to, document})),

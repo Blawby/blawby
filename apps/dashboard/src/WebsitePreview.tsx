@@ -1,7 +1,8 @@
 import React from 'react'
 import { WebView } from 'react-native-webview'
 
-export function WebsitePreview({ url, label }: { url: string; label?: string; embeddingOrigin: string }) {
+/** A tenant's website in a frame: a still thumbnail, or with `interactive` the page itself, scrolling and following its own links. */
+export function WebsitePreview({ url, label, interactive, maxWidth }: { url: string; label?: string; embeddingOrigin: string; interactive?: boolean; testID?: string; maxWidth?: number }) {
   const origin = new URL(url).origin
   return <WebView source={{ uri: url }} accessibilityLabel={label}
     originWhitelist={['*']}
@@ -9,5 +10,5 @@ export function WebsitePreview({ url, label }: { url: string; label?: string; em
       if (!/^https?:\/\//i.test(request.url)) return false
       return request.isTopFrame === false || new URL(request.url).origin === origin
     }}
-    scrollEnabled={false} setSupportMultipleWindows={false} style={{ flex: 1 }} />
+    scrollEnabled={interactive === true} setSupportMultipleWindows={false} style={{ flex: 1, width: '100%', maxWidth }} />
 }

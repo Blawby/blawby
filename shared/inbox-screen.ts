@@ -85,3 +85,14 @@ export function automaticMessageFormReference(slug: string, id: string, productI
   if (productId) query.set('product_id', productId)
   return { kind: 'catalog_screen', endpoint: '/api/dashboard/message-templates/' + encodeURIComponent(id) + '?' + query }
 }
+
+/** The outbox of automatic messages and send-later replies, read as a layout document by its page path. */
+export function scheduledMessagesLink(slug: string, query: URLSearchParams = new URLSearchParams()): DashboardDocumentLink {
+  const to = mailboxPath(slug) + '/scheduled' + (query.size ? '?' + query : '')
+  return { to, document: { kind: 'layout', endpoint: '/api/dashboard/scheduled-guest-messages?' + new URLSearchParams({ path: to }) } }
+}
+
+export function scheduledMessagesPattern(slug: string) {
+  return { path_template: mailboxPath(slug) + '/scheduled', path_parameter: 'path', query_parameters: ['conversation_id', 'product_id', 'offset'],
+    document: { kind: 'layout', endpoint: '/api/dashboard/scheduled-guest-messages' } } as const
+}

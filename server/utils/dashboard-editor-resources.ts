@@ -48,7 +48,7 @@ import { formatPostalAddress } from '~/utils/postal-address'
 import { formatPhone } from '~/utils/phone'
 import { isValidTimezone } from '~/utils/timezone'
 import { getTodayHoursLabel } from '~/shared/reservation-hours'
-import type { CatalogRow } from '~/shared/catalog-screen'
+import { catalogPreview, type CatalogRow } from '~/shared/catalog-screen'
 
 async function editorPreviewToken(secret: unknown, organizationId: string) {
   if (typeof secret !== 'string' || !secret) {
@@ -331,9 +331,9 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         ...(schedule ? { schedule: { location_id: concerns.scheduleLocation!, rules: rows[navigationEnd + 1 + (members?.queries.length ?? 0)]!.results as ProductAvailabilityRule[] } } : {}),
         ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options, field_documents: details!.field_documents } : {}),
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
-        offering: details?.offering ? { ...details.offering, preview_title: product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }),
-          ...(previewUrl ? { preview_url: previewUrl, primary_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } }
-            : { preview_error: platformText(context.locale ?? 'en', canPreview ? 'cms.the_saved_page_or_its_selected_location_could_not_be_loaded_for' : 'cms.your_role_does_not_have_access_to_website_previews') }) } : null }
+        offering: details?.offering ? { ...details.offering,
+          preview: catalogPreview(context.locale ?? 'en', product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), previewUrl ?? null, canPreview),
+          ...(previewUrl ? { primary_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
     },
   }
 }

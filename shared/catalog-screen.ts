@@ -5,6 +5,7 @@ import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
 import { PRODUCT_KINDS } from './product-kinds'
+import { platformText } from './platform-locales'
 import type { ConversationPage } from './messages-contract'
 
 export const activationTermsSchema = z.object({
@@ -302,7 +303,9 @@ const catalogScreenSchema = z.object({
     default_start: z.string().optional(), default_end: z.string().optional(),
     weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
-  }).optional(), preview_url: z.string().nullable().optional(), preview_title: z.string().optional(), preview_error: z.string().optional(),
+  }).optional(), /** The guest page this record shows to visitors, in a full-screen frame: the signed URL (or why there is none), the title, and the words of its controls. */
+  preview: z.object({ url: z.string().nullable(), title: z.string(), error: z.string().optional(),
+    labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) }).optional(),
   destination: z.object({ view: z.string(), query: z.record(z.string(), z.string()) }).optional(),
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),
@@ -442,6 +445,14 @@ export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 
 export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true })
 export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>
+
+/** A record's guest-page preview: the signed URL when the reader may see it, otherwise why not. */
+export function catalogPreview(locale: string, title: string, url: string | null, canPreview: boolean): NonNullable<CatalogScreenDocument['preview']> {
+  const t = (key: string, values?: Record<string, string>) => platformText(locale, key, values)
+  return { url, title, ...(url ? {} : { error: t(canPreview ? 'cms.the_saved_page_or_its_selected_location_could_not_be_loaded_for' : 'cms.your_role_does_not_have_access_to_website_previews') }),
+    labels: { close: t('cms.close'), desktop: t('cms.desktop_view'), mobile: t('cms.mobile_view'), device: t('cms.preview_device'),
+      choose_device: t('cms_metadata.stay.choose_desktop_view_or_mobile_view_to_open_this_preview') } }
+}
 export function isCatalogScreenDocument(value: unknown): value is CatalogScreenDocument {
   return catalogScreenDocumentSchema.safeParse(value).success
 }

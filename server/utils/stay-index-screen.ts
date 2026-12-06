@@ -19,7 +19,7 @@ import { formatPostalAddress } from '~/utils/postal-address'
 import { formatTime } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogPreview, catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** A stay listing's editor: the cards of the listing, and the private arrival guide beside them. */
 export async function readStayIndexScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
@@ -45,7 +45,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     { value: 'arrival', label: t('arrival_guide'), to: `${base}?guide=arrival`, document: { kind: 'catalog_screen' as const, endpoint: `${catalogProductDocument(organization.id, productId, null).endpoint}&guide=arrival` } }]
   const houseRules = stayHouseRuleLines(product.details, value => formatTime(value, locale), locale)
   const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?editMode=preview&previewViewport=desktop` } : undefined
-  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', preview_title: t('listing_preview'), ...(preview ? { preview_url, ...(arrival ? {} : { primary_action: preview }) } : { preview_error: t(canPreview ? 'the_saved_page_or_its_selected_location_could_not_be_loaded_for' : 'your_role_does_not_have_access_to_website_previews') }) }
+  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { primary_action: preview } : {}) }
 
   // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
   const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']

@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { requireOrganizationMembership } from '~/server/utils/location-access'
@@ -21,7 +22,7 @@ export default defineHandler(async (event) => {
         organizationId: { sql: BATCH_VIEWER.organization }, assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) },
         kind: query.kind === 'dish' ? 'dish' : undefined, locationId: query.location_id,
       })
-      const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+      const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
       const { organization, rows } = await readDashboardMemberResources(event, organizationId, [...plan.queries, capabilities.query])
       if (!await roleAllows({ ...organization, permissions: { products: ['read'] } })) await assertRoleAllows({ ...organization, permissions: { products: ['assigned'] } })
       const catalog = plan.read(rows.slice(0, -1))

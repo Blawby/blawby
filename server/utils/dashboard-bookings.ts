@@ -3,9 +3,8 @@ import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalenda
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
-import { prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
+import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
-import { calendarPresentation } from '~/shared/dashboard-presentation'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import type { H3Event } from 'nitro'
@@ -244,7 +243,7 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
   const window = bookingListWindow(query)
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const locations = prepareOrganizationLocations(BATCH_VIEWER, true)
   const calendarHomes = window.productIds
     ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(window.productIds)] }
@@ -311,7 +310,7 @@ export async function dashboardBookingSearch(event: H3Event, query: { q?: unknow
 async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, orgSlug?: string, locationId?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const days = placesWindow(window)
   const only = locationId ? { kind: 'location' as const, id: locationId } : undefined
   const { env, organization, rows: [records, ...places] } = await readDashboardMemberResources(event, { slug }, [
@@ -332,7 +331,7 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights' })
   const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
-  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, [
     ...plan.queries, ...(context?.queries ?? []), ...(connection?.queries ?? []),
@@ -370,7 +369,7 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
       ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }
   })
   const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
-    manage: access.manage, presentation: calendarPresentation,
+    manage: access.manage, presentation: localizedCalendarPresentation(locale),
     ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
   }
   if (window.unit === 'nights') {
@@ -446,7 +445,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const search = typeof query.q === 'string' ? query.q.trim() : ''
   if (from !== undefined && !isValidCalendarDate(from)) throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar date' })
   const preloaded = event.context.dashboardCalendarPresence as { slug: string; calendar: import('~/shared/calendar-capabilities').CalendarCapabilities; airbnb_setup?: { started: 0 | 1 } } | undefined
-  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
   const location = !productId && locationId ? calendarLocationQuery(locationId) : null
   const setup = ids ? null : calendarAirbnbSetupQuery()
@@ -494,8 +493,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
       anchor: from ?? today,
       max_days: STAY_CALENDAR_DAYS,
     },
-    presentation: { ...calendarPresentation, title: locale === 'en' ? calendarPresentation.title : text('homes'),
-      settings_label: locale === 'en' ? calendarPresentation.settings_label : text('settings') },
+    presentation: localizedCalendarPresentation(locale),
     labels: {
       previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
       available: text('available'), blocked: text('blocked'), held: text('reserved'), edit_selection: text('edit_selected_nights'),

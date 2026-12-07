@@ -212,10 +212,10 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
   if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true } }
-  // A home holds questions of the same shape as the website's inquiry form, edited by the same screens.
+  // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.
   const questions = /^\/questions(?:\/([^/]+))?$/.exec(rest)
   if (questions) {
-    const owner = { owner: 'stay', product_id: productId }
+    const owner = { owner: 'booking', product_id: productId }
     const leaf = questions[1] && decodeURIComponent(questions[1])
     if (!leaf) return { route: catalog(contentScreenEndpoint(slug, 'questions', owner), slug), flags: { id: 'form-questions', index: true } }
     if (leaf === 'copy') return { route: catalog(contentScreenEndpoint(slug, 'questions-copy', owner), slug), flags: { id: 'form-questions-copy', index: false } }

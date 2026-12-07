@@ -13,7 +13,8 @@ import { readTeamConversationScreen } from '~/server/utils/team-conversation-scr
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { readWebsiteScreen } from '~/server/utils/website-screen'
-import { readBookingLeafScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
+import { readBookingLeafScreen, readBookingNewScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
+import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
 import { readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
@@ -149,6 +150,8 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   }
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readBookingAgreementScreen(event, slug, query.booking, query.mode, query.intent) } }
   if (query.view === 'stay_new') return { document: await readStayNewScreen(event, slug, query) }
+  if (query.view === 'booking_new') return { document: await readBookingNewScreen(event, slug, query) }
+  if (query.view === 'tasks') return { document: await readTasksScreen(event, slug, query) }
   if (query.view === 'integrations') return { document: await readIntegrationsListScreen(event, slug, typeof query.plan === 'string' ? query.plan : 'all') }
   if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
   if (query.view === 'billing') {
@@ -196,7 +199,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { document: await readOrganizationTeamScreen(event, slug, leaf) }
   }
-  if (query.view === 'team-conversation') return { document: await readTeamConversationScreen(event, slug) }
+  if (query.view === 'team-conversation') return { document: await readTeamConversationScreen(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} }) }
   if (query.view === 'platform-reports') return { document: await readPlatformReportsScreen(event, slug, typeof query.status === 'string' ? query.status : 'open') }
   if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
   if (query.view === 'offering_setup') return { document: await readOfferingSetupScreen(event, query) }

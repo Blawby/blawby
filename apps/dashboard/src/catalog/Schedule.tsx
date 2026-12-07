@@ -6,6 +6,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { LibraryButton } from './MediaLibrary'
 
 type Control = NonNullable<CatalogScreenDocument['schedule_control']>
 type Context = NonNullable<CatalogScreenDocument['availability_context']>
@@ -103,7 +104,8 @@ function Photo({ control, record, host, ink, doc, save, put }: Part) {
   return <View style={{ gap: 12 }}>
     {photo ? <Image accessibilityLabel={control.labels.change} source={{ uri: photo }} style={{ width: size, height: size, borderRadius: size / 2 }} /> : null}
     <View style={{ flexDirection: 'row', gap: 12 }}>
-      <Pressable accessibilityRole="button" disabled={!account} onPress={() => setPhoto(account)} style={{ padding: 12, opacity: account ? 1 : 0.4 }}><Text style={{ color: ink.text }}>{control.labels.use_account}</Text></Pressable>
+      {control.account_photo ? <Pressable accessibilityRole="button" disabled={!account} onPress={() => setPhoto(account)} style={{ padding: 12, opacity: account ? 1 : 0.4 }}><Text style={{ color: ink.text }}>{control.labels.use_account}</Text></Pressable> : null}
+      {control.media_upload_path ? <LibraryButton host={host} uploadPath={control.media_upload_path} accept="image" disabled={false} ink={ink} pick={choice => setPhoto(choice.url)} /> : null}
       {photo ? <Pressable accessibilityRole="button" onPress={() => setPhoto(null)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable> : null}
     </View>
     {save(control.save_label, () => run(put({ public_photo_url: photo })), photo !== (record?.public_photo_url ?? null))}

@@ -174,5 +174,6 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
         : canUpdate && billing.actions.restore ? [{ id: 'keep', group: 'plan', label: t('cms.keep_value_1', { value_1: planName }), action: { kind: 'restore_subscription' as const, label: t('cms.keep_value_1', { value_1: planName }) } }] : []),
       ...serviceCards, ...homesRow,
       ...(canUpdate && billing.stripeCustomerId ? [{ id: 'portal', group: 'billing', label: t('cms.manage_billing'), summary: t('cms.card_invoices_and_receipts_cancel'), action: { kind: 'open_stripe_billing_portal' as const, label: t('cms.manage_billing') } }] : []),
+      { id: 'pricing', group: 'billing', label: t('cms.pricing'), icon: 'i-lucide-tag', external_url: `${new URL(event.req.url).origin}/pricing` },
     ] }
 }

@@ -1046,6 +1046,18 @@ export function prepareTaskList(query: TaskListQuery, now = new Date()) {
   return { queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(rows, viewer, query, now) }
 }
 
+/** One task in a screen's authorization and data batch, scoped as the list is. */
+export function prepareTask(taskId: string, now = new Date()) {
+  const listed = { sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${BATCH_VIEWER.organization} AND t.id = ?
+    AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
+  const queries = [{ query: listed.sql, params: listed.params }, ...taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })]
+  return { queries, read: async ([read, ...related]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
+    const row = read!.results[0] as TaskRow | undefined
+    if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
+    return present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now)
+  } }
+}
+
 async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date): Promise<{ sections: TaskSection[]; resolved_at: string }> {
   const organizationId = viewer.principal.organizationId
   if (query.assignee !== 'all' && query.assignee !== 'me' && !viewer.manage && query.assignee !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'You can list your own tasks only', 'assignee')

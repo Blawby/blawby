@@ -720,6 +720,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
         const first = selectedRows[0]!
         void open(first.night_editor!.to, { date: selected.start, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
       }} />
+      {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} action={() => {
+        void open(addStay, { product_id: selected.ids[0]!, check_in_date: selected.start, check_out_date: addLocalDays(selected.end, 1) })
+      }} />}
       <Control label={labels.cancel} colors={colors} action={() => { selectionAnchor.current = undefined; select(null) }} />
     </View>}
   </View>

@@ -107,7 +107,9 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
         { key: 'description', label: t('description'), kind: 'textarea', value: loc.description ?? '', trim: true, ...optional },
         text('price_level', t('price_level'), loc.price_level ?? null, optional)])
     case 'contact':
-      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, placeholder: '+66812345678' }), { ...text('email', t('email'), loc.email, optional), kind: 'text' }])
+      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, placeholder: '+66812345678' }), { ...text('email', t('email'), loc.email, optional), kind: 'text' },
+        { ...text('website_url', t('website'), loc.website_url, optional), kind: 'url' }, { ...text('maps_url', t('google_maps'), loc.maps_url, optional), kind: 'url' },
+        { ...text('google_review_url', t('google_review_link'), loc.google_review_url, optional), kind: 'url' }])
     case 'address': {
       const a = loc.address
       return form(t('address'), [

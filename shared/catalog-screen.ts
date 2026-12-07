@@ -56,7 +56,8 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('enter_organization'), label: z.string(), organization_id: z.string(), plan: z.string().optional(), redirect: z.string().optional() }),
   z.object({ kind: z.literal('switch_workspace'), label: z.string(), organization_id: z.string().nullable(), to: z.string() }),
   z.object({ kind: z.literal('sign_out'), label: z.string(), confirmation: z.string(), cancel_label: z.string().optional() }),
-  z.object({ kind: z.literal('join_invitation'), label: z.string(), input_label: z.string(), submit_label: z.string(), cancel_label: z.string(), error: z.string() }),
+  /** `to` is the invitation screen, with `{id}` the invitation id read from the pasted link. */
+  z.object({ kind: z.literal('join_invitation'), label: z.string(), input_label: z.string(), submit_label: z.string(), cancel_label: z.string(), error: z.string(), to: z.string().includes('{id}') }),
   z.object({ kind: z.literal('delete_workspace'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
     confirmation_value: z.literal('DELETE'), cancel_label: z.string(), organization_id: z.string(), return_path: z.string() }),
   z.object({ kind: z.literal('link_login_provider'), label: z.string(), provider: z.enum(['apple', 'google']), return_path: z.string() }),
@@ -203,6 +204,8 @@ const catalogFieldSchema = z.object({
       scale: z.number().int().positive().optional(), suffix: z.string().optional(), optional: z.boolean().optional() })).min(1),
     /** Each row's legend and its remove control, with `{value_1}` the row's number. */
     item_label: z.string(), remove_label: z.string(), add_label: z.string(),
+    /** Present when the order matters: each row can move up or down, with `{value_1}` the row's number. */
+    move_up_label: z.string().optional(), move_down_label: z.string().optional(),
     /** Each row is sent as the array of its columns' values in order, not as an object. */
     as_arrays: z.boolean().optional(),
   }).optional(),
@@ -225,7 +228,7 @@ const catalogFieldSchema = z.object({
   /** A photos field that sends each asset as an object: `key` holds the asset id, `first` merges beside the first photo and `rest` beside the others (a post's cover, then its gallery). */
   /** Each chosen photo is sent as an object of `key` (its asset) and these members. With `into` they are appended to the array at that path of the request body instead of replacing the field's own key, so several photo fields can fill one list. */
   entry: z.object({ key: z.string(), first: z.record(z.string(), z.string()), rest: z.record(z.string(), z.string()), into: z.string().optional() }).optional(),
-  /** A pin's value is `{latitude, longitude}` JSON, sent under `target`. The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
+  /** A pin's value is `{latitude, longitude}` JSON, sent under `target` (at the top of the body when `target` is empty). The reader moves the map under a fixed marker; `approximate_when` shows an area in place of the marker. */
   pin: z.object({ target: z.string(), interactive: z.boolean(), source: z.string().optional(), city_key: z.string().optional(), region_key: z.string().optional(), country_key: z.string().optional(),
     approximate_when: z.object({ field: z.string(), value: z.string() }).optional(), style_url: z.string().url(), move_label: z.string(), loading_label: z.string(), failed_label: z.string(), lookup_failed_label: z.string() }).optional(),
   /** A place search fills the address fields it names from the place the reader chooses. */
@@ -303,6 +306,8 @@ const catalogScreenSchema = z.object({
     lead: z.string().optional(), labels: z.record(z.string(), z.string()),
     save_label: z.string(), cancel_label: z.string(), scheduling_path: z.string(),
     calendar_path: z.string().optional(), authorization_path: z.string().optional(), billing_to: z.string().optional(),
+    /** A photo control offers the signed-in account's photo, or a pick from the workspace media library at this upload path. */
+    account_photo: z.literal(true).optional(), media_upload_path: z.string().endsWith('/media/upload').optional(),
     default_start: z.string().optional(), default_end: z.string().optional(),
     weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
@@ -380,7 +385,7 @@ const catalogScreenSchema = z.object({
     sync_path: z.literal('/api/integrations/google-places/sync'), label: z.string(), description: z.string(), connecting_label: z.string(), failure: z.string(), initial: z.string() }).optional(),
   /** The Airbnb sync checklist: connect an account, check the listings that sync, add what Airbnb left out, apply, and follow the background work. Data reads through `api_path`. */
   airbnb_sync: z.object({ api_path: z.string().startsWith('/api/organizations/'), entitled: z.boolean(), can_manage: z.boolean(), products_to: z.string().startsWith('/dashboard/'),
-    billing_to: z.string().optional(), noun: z.string(), plural: z.string(), labels: z.record(z.string(), z.string()), members_path: z.string().optional() }).optional(),
+    billing_to: z.string().optional(), quote_path: z.string().startsWith('/api/organizations/').optional(), noun: z.string(), plural: z.string(), labels: z.record(z.string(), z.string()), members_path: z.string().optional() }).optional(),
   /** Moving from Hostaway: read the account with its API secret, match listings to homes, move their rules, blocked dates and stays, check Airbnb. */
   hostaway_migration: z.object({ api_path: z.literal('/api/dashboard/stays/migration'), airbnb_to: z.string().startsWith('/dashboard/'),
     instructions_url: z.string().url(), messages: z.record(z.string(), z.string()) }).optional(),

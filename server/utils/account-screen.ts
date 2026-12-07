@@ -41,7 +41,7 @@ import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-d
 
 export function accountAvailabilityScreen(
   path: string, context: NonNullable<CatalogScreenDocument['availability_context']>,
-  organization: { slug: string; name: string; canManageBilling: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
+  organization: { slug: string; name: string; canManageBilling: boolean; own: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
   reference: (path: string, calendarReturn?: string) => CatalogRow['document'] = accountScreenReference,
 ): CatalogScreenDocument {
   type ScheduleControl = NonNullable<CatalogScreenDocument['schedule_control']>
@@ -118,7 +118,8 @@ export function accountAvailabilityScreen(
     }, { lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: 'Use your account photo', choose: 'Select profile photo', change: 'Change photo', add: 'Add a photo', remove: 'Remove photo',
-    }, { lead }), image_size: 64 }
+    // Your own account photo is yours to use; another member's photo comes from the workspace's media library.
+    }, { lead, ...organization.own ? { account_photo: true } : { media_upload_path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload` } }), image_size: 64 }
     if (concern === 'published' && context.can_manage) return control(profileLabels.published, 'published', { input: profileLabels.published }, {
       lead: 'Publish this name, photo and bio on the offerings you host. A public name is required.',
     })
@@ -431,7 +432,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const path = accountAvailabilityPath(organizationId)
         const context = { organization_id: organizationId, member_id: member.id, can_manage: canManage, calendar_sync: calendarSync, scheduling: schedule }
         const canManageBilling = section === 'google-calendar' && await roleAllows({ organizationId, role: member.role, permissions: { billing: ['update'] } })
-        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling }, locale, section, concern, scopedAvailabilityReturn(event.url.searchParams.get('calendar_return'), member.slug))
+        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true }, locale, section, concern, scopedAvailabilityReturn(event.url.searchParams.get('calendar_return'), member.slug))
         if (!conflicts || !calendarSync || !schedule || schedule.calendar_status !== 'ready') return document
         if (!schedule.timezone) throw new HTTPError({ statusCode: 409, message: 'The linked calendar has no saved timezone.' })
         const timezone = schedule.timezone
@@ -477,7 +478,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         { id: 'personal', group: 'other', label: workspace.label, icon: personal.icon, symbol: personal.symbol,
           ...(session.session.activeOrganizationId ? { action: { kind: 'switch_workspace', label: workspace.label, organization_id: null, to: personal.to } } : { to: personal.to }) },
         { id: 'join', group: 'other', label: 'Join with an invitation', icon: 'i-lucide-mail-plus', symbol: 'envelope.badge',
-          action: { kind: 'join_invitation', label: 'Join with an invitation', input_label: text('invitation_link'), submit_label: text('continue'),
+          action: { kind: 'join_invitation', to: '/dashboard/account/invitations/{id}', label: 'Join with an invitation', input_label: text('invitation_link'), submit_label: text('continue'),
             cancel_label: text('cancel'), error: 'Enter a valid Blawby invitation link.' } },
       )
       return {

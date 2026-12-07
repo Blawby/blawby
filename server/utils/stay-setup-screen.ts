@@ -20,7 +20,7 @@ export async function readStayHomeSetupFlow(event: H3Event) {
   return { flow: plan.read(rows), organization }
 }
 
-const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright'
+export const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright'
 
 /** The home setup guide as one form in steps: the answers go under `answers`, each step is checked by the server before the next opens. */
 export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogScreenDocument> {

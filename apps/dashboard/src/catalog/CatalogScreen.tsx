@@ -138,6 +138,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       if (!action) {
         if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
+        else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)
       } else if (isConfirmation(action)) setConfirmation(action)
       else if (action.kind === 'join_invitation') setInvitation(action)
       else if (action.kind === 'enter_organization') await account().enterOrganization(action.organization_id, { plan: action.plan, redirect: action.redirect })
@@ -220,7 +221,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
-      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} visible={visible} valueFor={row => row.device_value === 'appearance' ? (onDevice && host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press} />}
+      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (onDevice && host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press} />}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}

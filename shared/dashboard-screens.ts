@@ -84,8 +84,6 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions', title: 'cms.transactions_blawby' },
   { path: 'earnings/booking-value', id: 'booking-value', view: 'earnings', leaf: 'booking-value', take: ['?*'], title: 'cms.confirmed_booking_value_blawby' },
   { path: 'earnings/performance', id: 'earnings-performance', view: 'earnings', leaf: 'performance', take: ['?*'] },
-  { path: 'earnings/payouts', id: 'earnings-payouts', view: 'earnings', leaf: 'payouts', take: ['?*'], index: true, column: 'reading', name: 'cms.payout_history', title: 'cms.stripe_payout_history_blawby', blank: true },
-  { path: 'earnings/payouts/:payout_id', id: 'earnings-payout', view: 'earnings', leaf: 'payout', take: ['?*', 'payout_id'], title: 'cms.payout_blawby' },
   { path: 'earnings/refunds', id: 'earnings-refunds', view: 'earnings', leaf: 'refunds', take: ['?*'], index: true, name: 'cms.refunds_and_disputes', blank: true },
   { path: 'earnings/refunds/approve', id: 'approve-refund', view: 'earnings', leaf: 'refund-approval', take: ['?*'] },
 

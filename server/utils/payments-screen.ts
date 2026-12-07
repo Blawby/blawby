@@ -29,11 +29,14 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
   }
 }
 
-const SCHEDULES: Record<string, string> = {
-  daily: 'cms.available_funds_sent_daily', weekly: 'cms.available_funds_sent_weekly', monthly: 'cms.available_funds_sent_monthly',
+/** Stripe's Express Dashboard, where payouts, the balance, the bank account and the payout schedule are: its one-time login link is made when the row is tapped. */
+export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
+  const label = platformText(locale, 'cms.payouts')
+  return { id: 'stripe-dashboard', label, summary: platformText(locale, 'cms.manage_your_stripe_account_and_payouts'), icon: 'landmark',
+    action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST' }], open_response_url: 'url' } }
 }
 
-/** Where the money comes from and goes to: Stripe Connect's payout setup, the card surcharge and who still owes. Every figure is read from the endpoints those screens already share. */
+/** Where the money comes from and goes to: Stripe Connect's setup, the card surcharge and who still owes, read from D1 alone. */
 export async function readPaymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
@@ -54,8 +57,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
         value: paymentMoney(row.owed_minor, row.currency, locale), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })) }
   }
 
-  // Coming back from Stripe's onboarding, or while it is still reviewing, Stripe is asked where the account stands.
-  const { organization, db, can_manage: canManage, account, payout, countries, suggested_country } = await readConnect(event, slug)
+  const { organization, db, can_manage: canManage, account, countries, suggested_country } = await readConnect(event, slug)
 
   if (leaf === 'surcharge') {
     if (account?.status !== 'ready') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
@@ -70,25 +72,19 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
 
   if (leaf === 'payout-method') {
     const status = connectStatusPresentation(account?.status, locale)
-    const needsCountry = !account?.stripe_account_id
-    const choices = canManage && needsCountry ? { countries, suggested_country } : null
+    const ready = account?.status === 'ready'
+    const choices = canManage && !account?.stripe_account_id ? { countries, suggested_country } : null
     const names = new Intl.DisplayNames([locale], { type: 'region' })
     const rows: CatalogRow[] = []
-    if (payout) {
-      rows.push({ id: 'bank', label: t('cms.bank_account'), icon: 'landmark', badge: { label: t('cms.default'), tone: 'neutral' },
-        summary: `${payout.bank_name ?? t('cms.bank_account')}, ••••${payout.last4} (${payout.currency})` })
-      rows.push({ id: 'schedule', label: t(SCHEDULES[payout.schedule.interval] ?? 'cms.available_funds_sent_when_you_ask') })
-    }
     if (account?.requirements.length) rows.push({ id: 'requirements', label: t('cms.stripe_needs_more_information'), summary: status.description, status: 'error' })
-    else if (account && account.status !== 'ready') rows.push({ id: 'status', label: status.label, summary: status.description })
+    else if (account && !ready) rows.push({ id: 'status', label: status.label, summary: status.description })
+    if (canManage && ready) rows.push(stripeDashboardRow(locale, slug))
     const help = paymentsHelp(locale)
-    const form: Partial<CatalogScreenDocument> = !canManage ? {}
-      : account?.status === 'ready' ? { save_label: payout ? t('cms.edit') : t('cms.add_payout_method'),
-        commit: { kind: 'submit_request', path: `/api/dashboard/connect/dashboard${org}`, method: 'POST', return_key: 'url' } }
-        : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.add_payout_method'),
-          commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url' } }
+    const form: Partial<CatalogScreenDocument> = !canManage || ready ? {}
+      : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.add_payout_method'),
+        commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url' } }
     return { title: t('cms.how_you_get_paid'), presentation: dashboardPresentation,
-      lead: payout ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
+      lead: ready ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
       fields: choices ? [{ key: 'country', label: t('cms.business_country'), hint: t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online'), kind: 'select', value: choices.suggested_country ?? '',
         choices: choices.countries.map(code => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label, locale)) }] : [],
       rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...form }
@@ -98,8 +94,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
   const help = paymentsHelp(locale)
   const rows: CatalogRow[] = [
     { id: 'payout-method', label: account ? t('cms.how_you_get_paid') : t('cms.accept_online_payments'), ...link('payout-method'),
-      ...(payout ? { summary: `${payout.bank_name ?? t('cms.bank_account')}, ••••${payout.last4} (${payout.currency})`, status: 'success' as const }
-        : { summary: connectStatusPresentation(account?.status, locale).description, ...(account ? { status: 'neutral' as const } : {}) }) },
+      summary: connectStatusPresentation(account?.status, locale).description, ...(account ? { status: account.status === 'ready' ? 'success' as const : 'neutral' as const } : {}) },
     ...(account?.status === 'ready' ? [{ id: 'surcharge', label: t('cms.card_surcharge'), ...link('surcharge'),
       summary: account.surcharge_basis_points === null ? t('cms.off_pass_credit_card_fees_on_to_the_buyer') : t('cms.on_at_value_1', { value_1: account.surcharge_basis_points / 100 }) }] : []),
     ...(unpaid.length ? [{ id: 'unpaid', label: t('cms.payments_to_collect'), ...link('unpaid'),

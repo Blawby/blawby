@@ -5,7 +5,7 @@ import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domai
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT, type MessageRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
@@ -367,7 +367,7 @@ function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: st
     mediaPlacementsQuery({ organizationId: site,
       ownerType: { sql: "(SELECT CASE WHEN product_kind = 'table' THEN 'business_location' ELSE 'product' END FROM selected_booking)" },
       owners: { sql: "SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM selected_booking" } }),
-    { query: "SELECT * FROM messages WHERE conversation_id=(SELECT conversation_id FROM selected_booking) AND event_name='booking_change.requested' ORDER BY sequence DESC LIMIT 1" },
+    { query: `SELECT ${tableColumnsSql(schema.messages, 'messages')} FROM messages WHERE conversation_id=(SELECT conversation_id FROM selected_booking) AND event_name='booking_change.requested' ORDER BY sequence DESC LIMIT 1` },
     { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
     paymentReceiptsQuery({ sql: '(SELECT organization_id FROM selected_booking WHERE can_read_payments = 1)' }, { bookingId: { sql: bookingId } }, buyerUserId),

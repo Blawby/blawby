@@ -11,7 +11,7 @@ import { paymentsStripe } from '~/server/utils/stripe-connect'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { recordBookingCancelled } from '~/server/domain/booking-analytics'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { isBookingComplete, type BookingStatus } from '~/shared/bookings'
 import { isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { noticeDuration, outsideNotice } from '~/shared/availability-settings'
@@ -191,7 +191,7 @@ export function participantLabel(request: GuestRequest): string {
 export function guestRequestQuery(id: string | { sql: string }, organizationId?: string | { sql: string }, kind?: GuestRequestKind): BatchQuery {
   const idSql = typeof id === 'string' ? '?' : id.sql
   const orgSql = typeof organizationId === 'string' ? '?' : organizationId?.sql
-  return { query: `SELECT r.* FROM conversations r WHERE r.id = ${idSql} AND r.kind IN ('contact', 'booking')${orgSql ? ` AND r.organization_id = ${orgSql}` : ''}${kind ? ' AND r.kind = ?' : ''}`, params: [...(typeof id === 'string' ? [id] : []), ...(typeof organizationId === 'string' ? [organizationId] : []), ...(kind ? [kind] : [])] }
+  return { query: `SELECT ${tableColumnsSql(schema.conversations, 'r')} FROM conversations r WHERE r.id = ${idSql} AND r.kind IN ('contact', 'booking')${orgSql ? ` AND r.organization_id = ${orgSql}` : ''}${kind ? ' AND r.kind = ?' : ''}`, params: [...(typeof id === 'string' ? [id] : []), ...(typeof organizationId === 'string' ? [organizationId] : []), ...(kind ? [kind] : [])] }
 }
 
 export async function getGuestRequest(db: DbClient, id: string, organizationId?: string, kind?: GuestRequestKind): Promise<GuestRequest | null> {

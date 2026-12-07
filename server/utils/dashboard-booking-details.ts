@@ -5,7 +5,7 @@ import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domai
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT, type MessageRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
@@ -310,6 +310,34 @@ export function prepareStaffBookingDetails(bookingId: string, source: BatchQuery
   }
 }
 
+const BUYER_BOOKING_COLUMNS = ['organization_id', 'booking_id', 'conversation_id', 'product_kind', 'product_id', 'location_id']
+
+/**
+ * The account's own timed booking by its conversation, in the batch that reads the request: its row, then its
+ * display facts and agreement as one merged statement over that row. D1 plans a CTE again at each reference.
+ * Ownership is the request's current buyer, and the payments are the ones this account made.
+ */
+export function prepareBuyerBookingDetails(conversationId: string, viewer: { userId: string; verifiedEmail: string | null }, locale = 'en') {
+  const row = bookingRowQuery({ buyerUserId: viewer.userId }, 'booking', conversationId, 'conversation')
+  const source = { query: `SELECT ${BUYER_BOOKING_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')}, 1 AS can_read_payments FROM ${MERGED_SET}` }
+  const scoped = (query: BatchQuery): BatchQuery => {
+    const text = query.query.trimStart()
+    return { query: /^WITH\s/i.test(text) ? `WITH selected_booking AS (${source.query}), ${text.slice(5)}` : `WITH selected_booking AS (${source.query}) ${text}`, params: query.params }
+  }
+  const facts = bookingDetailFacts(source, false, viewer.userId)
+  const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM selected_booking)', params: [] }, organization: { sql: '(SELECT organization_id FROM selected_booking)', params: [] } }, true).map(scoped)
+  const merged = mergeStatements({ query: `SELECT json_object(${BUYER_BOOKING_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${row.query})`, params: row.params }, [...facts, ...agreement])
+  return {
+    queries: [row, merged.query],
+    read(db: DbClient, env: CloudflareEnv, [primary, set]: D1Result[]) {
+      const found = primary!.results[0] as BookingRow | undefined
+      if (!found) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+      const parts = merged.read(set!)
+      return composeBookingDetails(db, found, 'booking', { env, buyerUserId: viewer.userId, verifiedEmail: viewer.verifiedEmail, locale }, parts.slice(0, facts.length), parts.slice(facts.length))
+    },
+  }
+}
+
 /**
  * The same record as the account that booked it reads it: ownership is the
  * request's current buyer, the team's private notes and scheduling stay with
@@ -380,6 +408,7 @@ async function composeBookingDetails(
   type: DashboardBookingType,
   reader: BookingDetailReader,
   facts?: Awaited<ReturnType<typeof executeBatch>>,
+  agreementFacts?: Awaited<ReturnType<typeof executeBatch>>,
 ): Promise<DashboardBookingDetails> {
   if (row.location_id !== null && !row.location_title) throw new HTTPError({ statusCode: 500, message: 'The booking location is missing its title' })
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
@@ -396,7 +425,7 @@ async function composeBookingDetails(
       params: [row.organization_id, row.booking_id, row.conversation_id, row.product_kind, row.product_id, row.location_id],
     }, false, reader.buyerUserId), ...agreement], { operation: 'Read reservation locations, media and display facts' })
   const [places, placeMedia, photos, proposal, review, receipt] = read
-  const agreementRows = agreement.length ? read.slice(-agreement.length) : null
+  const agreementRows = agreementFacts ?? (agreement.length ? read.slice(-agreement.length) : null)
   const visibleLocations = places!.results as { id: string; title: string }[]
   const locationPictures = ownerPicturesFromRows(row.organization_id, 'business_location', visibleLocations.map(location => location.id), placeMedia!.results)
   const resourcePhotos = resourcePhotoUrls(row.product_kind, resourceId ? groupMediaPlacements(photos!.results).get(resourceId) ?? [] : [])

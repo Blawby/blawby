@@ -4,7 +4,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { linkGuestIdentitiesByVerifiedEmail } from '~/server/utils/guest-accounts'
 import { prepareOwnedBuyerRequest } from '~/server/domain/payments/buyer'
 import { readGuestStay } from '~/server/domain/stays'
-import { loadBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
+import { prepareBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { ACCOUNT_ACTIVITY_PATH } from '~/shared/account-activity'
@@ -33,11 +33,14 @@ async function readOwned(event: H3Event, user: SessionUser, activityId: string) 
   const env = cloudflareEnv(event)
   // A tenant's browser can create an anonymous request after the guest signed in here.
   const plan = prepareOwnedBuyerRequest(user.id, activityId, 'conversation')
-  const owned = plan.read((await linkGuestIdentitiesByVerifiedEmail(env.DB, user, [plan.query]))[0]!)
   const viewer = { userId: user.id, verifiedEmail: user.emailVerified ? user.email : null }
+  // A timed booking's row, facts and agreement ride in the same round trip as the request.
+  const booking = prepareBuyerBookingDetails(activityId, viewer, applicationLocale(event))
+  const [request, ...rows] = await linkGuestIdentitiesByVerifiedEmail(env.DB, user, [plan.query, ...booking.queries])
+  const owned = plan.read(request!)
   return owned.unit === 'nights'
     ? { owned, guestStay: await readGuestStay(env, viewer, owned.conversation_id), record: null }
-    : { owned, guestStay: null, record: await loadBuyerBookingDetails(env.DB, env, viewer, 'booking', owned.booking_id, 'booking', applicationLocale(event)) }
+    : { owned, guestStay: null, record: await booking.read(env.DB, env, rows) }
 }
 
 /** The signing screen for the agreement the account was asked to sign. */

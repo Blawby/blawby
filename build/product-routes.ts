@@ -80,10 +80,6 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'price/amounts/:product_variant_id', id: 'product-amount', screen: 'price/amounts/:product_variant_id/?location_id' },
   { path: 'property-type', id: 'product-property-type' },
   { path: 'publication', id: 'product-publication', field: true, index: true, column: 'leaf' },
-  // An offering's booking questions are the shared form-questions screens, owned by the booking.
-  { path: 'questions', id: 'product-questions', index: true },
-  { path: 'questions/copy', id: 'product-questions-copy' },
-  { path: 'questions/:question_id', id: 'product-question' },
   { path: 'publication/availability', id: 'product-availability', field: true },
   { path: 'publication/visibility', id: 'product-visibility', field: true },
   { path: 'rooms', id: 'product-rooms' },

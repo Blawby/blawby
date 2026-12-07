@@ -455,11 +455,12 @@ export async function refreshSocialCard(input: {
     ? (await fetch(current.public_url, { method: 'HEAD' })).ok
     : false
   if (currentServed && current?.public_url) {
-    const reused = await execute(db, `UPDATE media_placements SET status = 'active'
+    const [reused] = await executeBatch(db, [{ query: `UPDATE media_placements SET status = 'active'
       WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = 'social_card' AND asset_id = ?
         AND EXISTS (SELECT 1 FROM organization WHERE id = ? AND name IS ?) AND (${claimGuard.query})`,
-    [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!])
-    if (reused.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
+    params: [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!] },
+    publicResourceCacheInvalidationQuery(organization.id, 'social-card-reused', { query: 'changes() = 1', params: [] })])
+    if (reused!.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
     return { kind: 'reused', owner, asset_id: current.asset_id, public_url: current.public_url, generation_key: generationKey }
   }
   // Only production can store a card. Elsewhere the rows are production's copy,

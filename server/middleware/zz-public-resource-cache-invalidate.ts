@@ -1,8 +1,9 @@
-// A successful dashboard editor write records the site change before the write
-// reports success: the new revision is what the public caches key on.
+// A successful dashboard editor write tells open dashboards the business changed.
+// The write recorded its site change (the public cache revision) in its own batch;
+// the broadcast is sent after the response.
 import { onResponse } from 'nitro/h3'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 
 const EDITOR_ORGANIZATIONS_PREFIX = '/api/editor/organizations/'
 
@@ -15,8 +16,8 @@ export default onResponse(async (response, event) => {
 
   const params = event.context.params
   const organizationId = params && typeof params.organization_id === 'string' ? params.organization_id : undefined
-  if (!organizationId) throw new Error('Organization ID is required to invalidate a successful dashboard write')
+  if (!organizationId) throw new Error('Organization ID is required to announce a successful dashboard write')
 
-  await purgePublicResourceCacheNow(cloudflareEnv(event), organizationId)
+  await publishBusinessInvalidation(cloudflareEnv(event), organizationId)
   return response
 })

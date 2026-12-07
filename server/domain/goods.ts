@@ -6,6 +6,7 @@
  */
 import { HTTPError } from 'nitro'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent } from '~/server/events'
 import { selectPrice, AmbiguousPriceError, type Price } from '~/shared/prices'
@@ -64,7 +65,7 @@ export function inventoryLevelQueries(input: { organizationId: string; productId
 /** Sets stock counts for variants of one product at locations offering it. */
 export async function setInventoryLevels(db: DbClient, input: { organizationId: string; productId: string; actorId: string
   levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): Promise<InventoryLevel[]> {
-  try { await executeBatch(db, inventoryLevelQueries({ ...input, now: new Date().toISOString() }), { operation: 'Set stock' }) }
+  try { await executeBatch(db, [...inventoryLevelQueries({ ...input, now: new Date().toISOString() }), publicResourceCacheInvalidationQuery(input.organizationId, 'inventory')], { operation: 'Set stock' }) }
   catch (error) {
     if (error instanceof Error && /BOOKING_WRITE_REFUSED/.test(error.message)) fail(409, 'INVENTORY_TARGET_INVALID', 'Stock is counted for a physical item\'s variants at locations that offer it')
     throw error

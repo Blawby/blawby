@@ -131,15 +131,6 @@ export async function applicationFetch<T>(
   request: string,
   options: DashboardFetchOptions<T>,
 ): Promise<T> {
-  if (import.meta.server && request === '/api/account/screen' && typeof options.query?.path === 'string' && (!options.method || options.method === 'GET')) {
-    const provider = useRequestEvent()?.context.dashboardDocumentProvider as { accountScreen(path: string): Promise<unknown> | undefined } | undefined
-    const document = provider?.accountScreen(options.query.path)
-    if (document) {
-      const value = await document
-      if (!options.validate(value)) throw createError({ statusCode: 502, statusMessage: 'Invalid account screen document' })
-      return value
-    }
-  }
   // See the comment in dashboardFetch above: a bare relative path is only
   // resolvable during SSR when we give ofetch an explicit baseURL.
   const baseURL = useRequestURL().origin

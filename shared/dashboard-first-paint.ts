@@ -13,7 +13,13 @@ export interface DashboardFirstPaint {
   documents: Record<string, unknown>
 }
 
-/** The element of a dashboard page's HTML that carries its Nuxt payload data: the first paint and the business's context, by their payload keys. */
+/** What a dashboard page's HTML carries for the app: Nuxt state by its `useState` key, and payload data (the first paint, the business's context) by key. */
+export interface DashboardPayload {
+  state: Record<string, unknown>
+  data: Record<string, unknown>
+}
+
+/** The element of a dashboard page's HTML that carries its `DashboardPayload`. */
 export const DASHBOARD_PAYLOAD_ELEMENT = 'dashboard-payload'
 export const FIRST_PAINT_KEY = 'dashboard:first-paint'
 /** The key a business's context is stored under in the payload. */

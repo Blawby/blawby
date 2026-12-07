@@ -221,6 +221,16 @@ export async function listConversations(
   return presentConversationList(await queryAll<ListRow>(db, query, params), opts, now)
 }
 
+const LIST_ORDER = 'gt.last_message_at DESC, gt.id'
+
+/** The list's first conversation and its booking, by the list's own scope and order: the row a wide screen opens beside the list. */
+function firstListedConversationQuery(organizationId: Parameters<typeof conversationListQuery>[0], opts: Parameters<typeof conversationListQuery>[1], now: Date): BatchQuery {
+  const scope = inboxScope(organizationId, opts, now.toISOString())
+  const unread = unreadSql('gt', opts.userId)
+  return { query: `SELECT gt.id, gt.booking_id FROM ${scope.from} WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''} ORDER BY ${LIST_ORDER} LIMIT 1 OFFSET ?`,
+    params: [...scope.params, ...(opts.unreadOnly ? unread.params : []), opts.offset ?? 0] }
+}
+
 export function conversationListQuery(organizationId: string | { sql: string } | null, opts: Omit<ListGuestThreadsOptions, 'userId'> & { userId: string | { sql: string } }, now: Date): BatchQuery {
   const scope = inboxScope(organizationId, opts, now.toISOString())
   const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'gt.user_id = me.user_id')}` : ''
@@ -251,7 +261,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
     LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(op.product_id, ps.product_id)
     WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
-    ORDER BY gt.last_message_at DESC, gt.id
+    ORDER BY ${LIST_ORDER}
     LIMIT ? OFFSET ?
     )
     SELECT listed.*, e.author_kind AS latest_author_kind, e.author_user_id AS latest_author_user_id,
@@ -401,6 +411,7 @@ export function prepareInboxRead(organization: string | { sql: string } | null, 
   const scope = { ...options, buyerAudience: organization === null }
   return {
     queries: [conversationListQuery(organization, { ...scope, userId: user }, now), hasUnreadQuery(organization, user, now)],
+    first: firstListedConversationQuery(organization, { ...scope, userId: user }, now),
     read([list, unread]: D1Result[], userId: string) {
       if (!list) throw new Error('Conversation list could not be read')
       return { threads: presentConversationList(list.results as ListRow[], { ...scope, userId }, now), has_unread: presentHasUnread(unread) }

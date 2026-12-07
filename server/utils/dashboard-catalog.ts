@@ -18,7 +18,7 @@ import { readBookingLeafScreen, readBookingNewScreen, readStayNewScreen } from '
 import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
-import { readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
+import { bookingDetailPane, readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
 import { readListingScreen } from '~/server/utils/listing-screen'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
@@ -132,8 +132,9 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 /** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
 export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
-    : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug) : undefined
-  return pane && { ...pane, read: async resources => withCatalogLabels(event, slug, await pane.read(resources)) }
+    : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug)
+    : query.view === 'booking' && query.leaf === 'detail' && typeof query.booking === 'string' ? bookingDetailPane(event, slug, query.booking) : undefined
+  return pane && { ...pane, read: async (resources, at) => withCatalogLabels(event, slug, await pane.read(resources, at)) }
 }
 
 /** What every catalog document's media library and translation editor say, in the reader's language. */

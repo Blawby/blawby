@@ -10,7 +10,7 @@ import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManage
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
-import { executeBatch, mergeStatements, MERGED_SET, type BatchQuery } from '~/server/db'
+import { bound, executeBatch, mergeStatements, MERGED_SET, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources, prepareOrganizationLocations } from '~/server/utils/dashboard-context'
@@ -81,7 +81,8 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   return { db, env, session, userId, organization, principal, access, bookingId, booking, patchBody, stayEdit }
 }
 
-function bookingAccessQuery(bookingId: string): BatchQuery {
+function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
+  const booking = bound(bookingId)
   return {
     query: `SELECT b.id AS booking_id, b.organization_id, b.unit,
         ${BATCH_VIEWER.organizationWide} AS manages,
@@ -91,8 +92,8 @@ function bookingAccessQuery(bookingId: string): BatchQuery {
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS operates
       FROM ${BOOKING_RECORDS_SQL} b
       JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
-      WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?`,
-    params: [bookingId],
+      WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ${booking.query}`,
+    params: booking.params,
   }
 }
 
@@ -102,10 +103,10 @@ const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manage
  * The staff reservation in one round trip: the access row, then every fact as one merged statement that reads
  * that row once. D1 plans a CTE again at each reference, and the access row's membership and grants dominated the read.
  */
-export function prepareDashboardBookingRead(membership: BatchQuery, bookingId: string) {
-  const access = withViewer(membership, bookingAccessQuery(bookingId))
+export function prepareDashboardBookingRead(booking: string | BatchQuery) {
+  const access = bookingAccessQuery(booking)
   const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')} FROM ${MERGED_SET})`
-  const timed = prepareStaffBookingDetails(bookingId, {
+  const timed = prepareStaffBookingDetails({
     query: `SELECT * FROM ${target} target WHERE unit = 'slot' AND (manages = 1 OR assigned = 1 OR granted = 1)`,
   })
   // Only a readable, managed stay supplies an organization, conversation and home.
@@ -117,25 +118,26 @@ export function prepareDashboardBookingRead(membership: BatchQuery, bookingId: s
     organizationId, productId: { sql: '(SELECT product_id FROM reservation)' },
   })
   const stayQueries = [
-    stayDetailSelection({ query: organizationId.sql }, bookingId, true),
+    stayDetailSelection({ query: organizationId.sql }, { query: '(SELECT booking_id FROM reservation)' }, true),
     guestRequestQuery(conversationId, organizationId, 'booking'),
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
     threadOperationalRecordQuery(conversationId),
-    pendingStayChangesQuery({ bookingId, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
+    pendingStayChangesQuery({ bookingId: { sql: '(SELECT booking_id FROM reservation)' }, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
     ...home.queries,
-  ].map(query => withViewer(membership, { query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params }))
+  ].map(query => ({ query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params }))
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
   const readable = `SELECT * FROM ${target} target WHERE manages = 1 OR assigned = 1 OR granted = 1`
-  const agreement = agreementQueries({ booking: { sql: '?', params: [bookingId] }, organization: { sql: '(SELECT organization_id FROM readable)', params: [] } }, true)
-    .map(query => withViewer(membership, { query: `WITH readable AS (${readable}) ${query.query}`, params: query.params }))
+  const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM readable)', params: [] }, organization: { sql: '(SELECT organization_id FROM readable)', params: [] } }, true)
+    .map(query => ({ query: `WITH readable AS (${readable}) ${query.query}`, params: query.params }))
   const facts = mergeStatements({
     query: `SELECT json_object(${BOOKING_ACCESS_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${access.query})`,
     params: access.params,
   }, [...timed.queries, ...stayQueries, ...agreement])
+  // Every statement reads the viewer through BATCH_VIEWER; the first is the viewer's membership row itself.
   return {
-    queries: [membership, access, facts.query],
+    queries: [{ query: 'SELECT * FROM viewer' }, access, facts.query],
     read: ([member, booking, merged]: D1Result[]) => [member!, booking!, ...facts.read(merged!)],
     timed, home, stayOffset: 2 + timed.queries.length, agreementOffset: 2 + timed.queries.length + stayQueries.length,
   }
@@ -145,8 +147,17 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
   const { env, db, membership } = await dashboardMemberQuery(event, record?.orgSlug)
   const bookingId = record?.bookingId ?? getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
-  const plan = prepareDashboardBookingRead(membership, bookingId)
-  const rows = plan.read(await executeBatch(db, plan.queries, { operation: 'Read the staff reservation' }))
+  const plan = prepareDashboardBookingRead(bookingId)
+  return dashboardBookingDetailsFrom(event, { env, db }, record, bookingId, plan,
+    await executeBatch(db, plan.queries.map(query => withViewer(membership, query)), { operation: 'Read the staff reservation' }))
+}
+
+/** The staff reservation from its plan's rows, whether this request's batch read them or the dashboard page's. */
+export async function dashboardBookingDetailsFrom(
+  event: H3Event, { env, db }: Pick<Awaited<ReturnType<typeof dashboardMemberQuery>>, 'env' | 'db'>, record: { orgSlug: string; bookingId: string } | undefined,
+  bookingId: string, plan: ReturnType<typeof prepareDashboardBookingRead>, results: D1Result[],
+) {
+  const rows = plan.read(results)
   const { access, organization, booking, session } = await dashboardBookingContext(event, 'read', undefined, record, rows)
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
   const agreementOf = () => bookingAgreementFromRows(env, rows.slice(plan.agreementOffset), viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))

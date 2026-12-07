@@ -145,14 +145,18 @@ export type MemberResources = Awaited<ReturnType<typeof readDashboardMemberResou
 export interface MemberPane<T = unknown> {
   slug: string
   statements: BatchQuery[]
-  read(resources: MemberResources): Promise<T>
-  /** The row the screen opens beside it on a wide screen, when that is known before its rows are read. */
-  opens?: string
+  /** The pane's document from its rows; `at` is the document path a page draws it at, when a page does. */
+  read(resources: MemberResources, at?: string): Promise<T>
+  /**
+   * What the screen opens beside it on a wide screen: the row's path, when that is known before its rows are read, or the panes of the rows its
+   * own rows choose, in the order first paint opens them, whose statements read those rows in the screen's batch.
+   */
+  opens?: string | (() => MemberPane[])
 }
 
 /** A pane read on its own: the membership and its statements in one batch. */
-export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>): Promise<T> {
-  return pane.read(await readDashboardMemberResources(event, { slug: pane.slug }, pane.statements))
+export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>, at?: string): Promise<T> {
+  return pane.read(await readDashboardMemberResources(event, { slug: pane.slug }, pane.statements), at)
 }
 
 /** The viewer's membership and `statements` read under it, in one batch. */

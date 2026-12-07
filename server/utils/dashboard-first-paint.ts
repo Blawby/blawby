@@ -19,7 +19,7 @@ import { inboxScreenPane, readInboxScreen } from '~/server/utils/inbox-screen'
 import { sessionScreenPane } from '~/server/utils/session-form-screen'
 import { applicationLocale } from '~/server/utils/localization'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
-import { readThreadScreen } from '~/server/utils/thread-screen'
+import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
 import { isRecord } from '~/server/utils/type-guards'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
@@ -77,7 +77,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       return kept()
     }
     const pane = memberPaneOf(event, level)
-    if (pane) return readMemberPane(event, pane)
+    if (pane) return readMemberPane(event, pane, level.documentPath)
     const target = new URL(level.documentPath, event.url.origin)
     const query = Object.fromEntries(target.searchParams)
     const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
@@ -142,7 +142,9 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
   if (level.org === null) return undefined
   const target = new URL(level.documentPath, event.url.origin)
   const query = Object.fromEntries(target.searchParams)
-  if (target.pathname === '/api/messages' && query.view === 'screen') return inboxScreenPane(query)
+  if (target.pathname === '/api/messages' && query.view === 'screen') return inboxScreenPane(event, query)
+  const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
+  if (conversation) return threadScreenPane(event, level.org, decodeURIComponent(conversation[1]!), target.searchParams)
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org)
   if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/sessions/form') return sessionScreenPane(event, query)
@@ -157,22 +159,35 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * instead of reading it again.
  */
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
-  const panesAt = (at: string) => resolveDashboardLevels(at).flatMap(level => {
+  const panesAt = (at: string) => resolveDashboardLevels(at, null).flatMap(level => {
     const pane = level.screen === 'form' ? undefined : memberPaneOf(event, level)
-    return pane && pane.slug === slug ? [{ path: level.documentPath, pane }] : []
+    return pane && pane.slug === slug ? [{ level, pane }] : []
   })
   const panes = panesAt(url)
-  // A screen that knows the row it opens beside it on a wide screen has that row's panes read with it, as first paint follows it.
+  // What a screen opens beside it on a wide screen is read with it, as first paint follows it: the row's own panes when its path is known, else
+  // the panes of the rows the screen's rows choose.
   const opens = desktopRequest(event) && !new URL(url, 'https://dashboard.local').searchParams.has('editMode') ? panes.at(-1)?.pane.opens : undefined
-  if (opens) panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.path === opened.path)))
+  if (typeof opens === 'string') panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath)))
+  const chosen = typeof opens === 'function' ? opens() : []
   return {
-    statements: panes.flatMap(({ pane }) => pane.statements),
+    statements: [...panes.map(({ pane }) => pane), ...chosen].flatMap(pane => pane.statements),
     keep(resources: Omit<MemberResources, 'rows'>, rows: D1Result[]) {
       let at = 0
-      for (const { path, pane } of panes) {
+      const read = (pane: MemberPane) => {
         const own = rows.slice(at, at += pane.statements.length)
-        paintedPanes(event).set(path, () => pane.read({ ...resources, rows: own }))
+        return (path: string) => pane.read({ ...resources, rows: own }, path)
       }
+      const drawn = panes.map(({ level, pane }) => ({ level, read: read(pane) }))
+      const following = chosen.map(read)
+      // A chosen pane is drawn at the level its screen's document opens, once that document is read.
+      const draw = (level: DashboardLevel, document: (path: string) => Promise<unknown>, at: string, next: Array<(path: string) => Promise<unknown>>) => paintedPanes(event).set(level.documentPath, async () => {
+        const value = await document(level.documentPath)
+        const target = next.length ? openedFrom(level, value, at, true) : undefined
+        const opened = target ? resolveDashboardLevels(target, null).at(-1) : undefined
+        if (target && opened && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
+        return value
+      })
+      drawn.forEach(({ level, read }, index) => draw(level, read, url, index === drawn.length - 1 ? following : []))
     },
   }
 }

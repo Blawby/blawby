@@ -14,13 +14,14 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
-import { type BatchQuery, executeBatch } from '~/server/db'
+import { type BatchQuery, executeBatch, withCte } from '~/server/db'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
 import { getDashboardMemberContext, readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { accountReservationPath, guestConversationPath } from '~/shared/messages-contract'
+import { threadScreenPane } from '~/server/utils/thread-screen'
+import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
@@ -32,7 +33,7 @@ const group = (kind: 'row' | 'column', id: string, style: string, children: Node
 type InboxDocument = { screen: LayoutScreen; has_unread?: boolean; session_id: string }
 
 export async function readInboxScreen(event: H3Event, filters: Record<string, unknown>): Promise<InboxDocument> {
-  const request = inboxRequest(filters)
+  const request = inboxRequest(event, filters)
   if (request.pane) return readMemberPane(event, request.pane)
   // A person's own inbox across the businesses they write to.
   const env = cloudflareEnv(event)
@@ -41,17 +42,17 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   const auth: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
   const session = await getAuthSession(event, env, { document: auth })
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
-  const rows = auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' })
-  const page = guestThreadListPage(plan.read(rows, session.user.id), request.parsed)
-  return { screen: inboxScreen(null, request.values, page, bookingsOf(rows[0]!)), has_unread: page.has_unread, session_id: session.session.id }
+  const inbox = plan.read(auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' }), session.user.id)
+  const page = guestThreadListPage(inbox, request.parsed)
+  return { screen: inboxScreen(null, request.values, page), has_unread: page.has_unread, session_id: session.session.id }
 }
 
 /** A workspace's inbox, or its messaging settings, as a pane: the dashboard page's batch carries its statements. */
-export function inboxScreenPane(filters: Record<string, unknown>): MemberPane<InboxDocument> | undefined {
-  return inboxRequest(filters).pane
+export function inboxScreenPane(event: H3Event, filters: Record<string, unknown>): MemberPane<InboxDocument> | undefined {
+  return inboxRequest(event, filters).pane
 }
 
-function inboxRequest(filters: Record<string, unknown>) {
+function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if ('path' in filters) {
     if (typeof filters.path !== 'string' || Object.keys(filters).some(key => key !== 'view' && key !== 'path')) throw bad('Invalid inbox link')
     const url = new URL(filters.path, 'https://blawby.invalid')
@@ -91,8 +92,14 @@ function inboxRequest(filters: Record<string, unknown>) {
     read: async ({ rows, userId, organization, session }) => {
       const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
       const page = guestThreadListPage(plan.read(rows, userId), parsed)
-      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page, bookingsOf(rows[0]!)),
-        has_unread: page.has_unread, session_id: session.session.id }
+      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page), has_unread: page.has_unread, session_id: session.session.id }
+    },
+    // The first conversation opens beside the list, and its reservation beside it: both read the list's first row, as the CTE `opened`, in the
+    // list's batch.
+    opens: () => {
+      const opened = plan.first
+      return [threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org })), bookingDetailPane(event, org, { query: '(SELECT booking_id FROM opened)' })]
+        .map(pane => ({ ...pane, statements: pane.statements.map(statement => withCte('opened', opened, statement)) }))
     } }
   return { pane }
 }
@@ -139,10 +146,7 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
   }
 }
 
-/** The booking each listed conversation is about, from the list's own rows. */
-const bookingsOf = (list: { results: unknown[] }) => new Map((list.results as Array<{ id: string; booking_id: string | null }>).map(row => [row.id, row.booking_id]))
-
-function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage, bookings: Map<string, string | null>): LayoutScreen {
+function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage): LayoutScreen {
   const slug = scope?.slug ?? null
   const base = inboxScreenLink(slug).to
   const current = (values.mailbox ?? 'current') === 'current'
@@ -168,10 +172,10 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
       { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
     ]))
   }
-  const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
   const threads: Node[] = page.threads.map(thread => {
     const id = thread.id
     const path = base + '/' + encodeURIComponent(id)
+    const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
     const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
     const summary: Node[] = [group('row', 'inbox-dates:' + id, 'line', [
@@ -211,12 +215,8 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   }
   if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more','Load more conversations','action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
   if (!values.q) body.push({...label('inbox-mailbox',current ? 'Past conversations' : 'Current conversations','action'),action:target({mailbox:current ? 'past' : 'current'})})
-  // The first conversation opens beside the list, and its booking's reservation beside it, as the conversation itself opens it.
-  const first = page.threads[0]
-  const booking = first && bookings.get(first.id)
-  const opens = first && (!booking ? base + '/' + encodeURIComponent(first.id)
-    : slug === null ? accountReservationPath(first.id) : `${guestConversationPath(slug, first.id)}/reservation/${encodeURIComponent(booking)}`) + listQuery
-  return { title, ...(opens ? { auto_open: opens } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
+  const first = threads[0]?.children?.[0]?.action
+  return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
 
 export async function readAutomaticMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen; session_id: string }> {

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { FailureCard } from '../FailureCard'
 import type { DashboardHost, ShellProps } from '../host'
@@ -11,6 +12,17 @@ import { WorkspaceTabs } from '../WorkspaceTabs'
 import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
 import { Backdrop } from '../Backdrop'
+import { createDocuments } from './documents'
+
+/** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
+const FRESH_MS = 10_000
+/** The row a layout or catalog document opens beside it on a wide screen. */
+const autoOpen = (value: unknown) => {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { screen, auto_open } = value as { screen?: { auto_open?: unknown }; auto_open?: unknown }
+  const opens = screen?.auto_open ?? auto_open
+  return typeof opens === 'string' ? opens : undefined
+}
 
 function Avatar({ name, image, size, ink }: { name: string; image: string | null; size: number; ink: Ink }) {
   return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
@@ -37,10 +49,61 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
   const [navigationError, setNavigationError] = useState('')
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
+  // The tabs' documents, read ahead so opening a tab draws its content at once.
+  const latestHost = useRef(host)
+  latestHost.current = host
+  const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
+  documents.current ??= createDocuments(() => latestHost.current.request)
+  const store = documents.current
   // A flow that creates an organization has no tabs.
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
+  // Each tab's document, read ahead after the first paint, again when the reader leaves a tab (the one left is then read too), and when the reader points at the tab, so opening it draws its content at once.
+  const tabDocuments = useMemo(() => new Map(tabs.filter(section => section.id !== 'menu')
+    .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)] as const)
+    .filter((entry): entry is readonly [string, DashboardLevel] => Boolean(entry[1]))), [tabs])
+  // A tab's screen draws once, hidden, after its document is read ahead, so the first click on it pays no first-use cost: the browser's style rules,
+  // the document's schema and the screen's code are ready.
+  const drawnAhead = useRef(new Set<string>())
+  const shownPaths = useRef(new Set<string>())
+  for (const level of levels) shownPaths.current.add(level.documentPath)
+  // The tab on screen was read with the page or by its panes, and its screen is drawn: reading or drawing it ahead again repeats that work.
+  const activeTab = useRef(active)
+  activeTab.current = active
+  const [drawingAhead, setDrawingAhead] = useState<readonly { level: DashboardLevel; document: unknown }[]>([])
+  const aheadHost = useMemo<DashboardHost>(() => ({
+    ...host, titled: undefined, loaded: undefined, closed: undefined, changed: undefined,
+    openRoute: () => Promise.reject(new Error('A screen drawn ahead of its tab does not navigate')),
+    dismiss: () => Promise.reject(new Error('A screen drawn ahead of its tab does not navigate')),
+  }), [host])
+  useEffect(() => {
+    if (!drawingAhead.length) return
+    const timer = setTimeout(() => setDrawingAhead([]), 0)
+    return () => clearTimeout(timer)
+  }, [drawingAhead])
+  // Beside an empty pane a wide screen opens the row a document names (Panes), so that row's document is read ahead with it.
+  const opensBeside = bp.known && bp.lg
+  const readAhead = (level: DashboardLevel) => store.prefetch(level.documentPath, FRESH_MS).then(value => {
+    if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
+      drawnAhead.current.add(level.documentPath)
+      setDrawingAhead(drawing => [...drawing, { level, document: value }])
+    }
+    const opens = opensBeside ? autoOpen(value) : undefined
+    const beside = opens && resolveDashboardLevels(opens).at(-1)?.documentPath
+    if (beside) void store.prefetch(beside, FRESH_MS)
+  })
+  const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
+  useEffect(() => {
+    if (!tabDocuments.size) return
+    const ahead = () => { for (const to of tabDocuments.keys()) intent(to) }
+    if (typeof requestIdleCallback === 'function') {
+      const idle = requestIdleCallback(ahead, { timeout: 1000 })
+      return () => cancelIdleCallback(idle)
+    }
+    const timer = setTimeout(ahead, 0)
+    return () => clearTimeout(timer)
+  }, [tabDocuments, store, opensBeside, active])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(cause instanceof Error ? cause.message : String(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
@@ -90,7 +153,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
         const selected = section.id === active
         const badge = marked(section.indicator)
         // The label is the link's name; the badge describes it, so Messages stays "Messages".
-        return <Pressable key={section.id} {...link(section.to, () => go(section.to))} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
+        return <Pressable key={section.id} {...link(section.to, () => go(section.to))} onHoverIn={() => intent(section.to)} onPressIn={() => intent(section.to)} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
           aria-describedby={badge ? `top-nav-unread-${section.id}` : undefined} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
           <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, ...fontStyle('Poppins', 600) }}>{section.label}</Text>
           {badge === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_unavailable_label} style={{ marginLeft: 6 }}><CircleAlert size={workspace.navigation.badge_error_size} color={ink.accent} /></View>
@@ -118,9 +181,9 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     </View> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
-    {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments}
+    {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
       menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1 }} />}
-    {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} /> : null}
+    {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: bp.sm ? 0 : 16 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, maxWidth: '100%', paddingHorizontal: 24, paddingVertical: 16,
@@ -167,5 +230,10 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     </Modal> : null}
 
     {searchOpen && searchDocument ? <Dashboard screen="search" documentPath={searchDocument} host={searchHost} route={url} colorScheme={scheme} /> : null}
+    {/* Laid out at the page's size but invisible and out of reach, so a screen that sizes itself to its frame draws all of itself. */}
+    {drawingAhead.length ? <View aria-hidden pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, zIndex: -1 }}>
+      {drawingAhead.map(({ level, document }) => <Dashboard key={level.documentPath} screen={level.screen} documentPath={level.documentPath} host={aheadHost}
+        initialDocument={document} colorScheme={scheme} />)}
+    </View> : null}
   </View></LinkOrigin.Provider>
 }

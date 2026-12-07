@@ -8,12 +8,14 @@ import { useLink } from './catalog/link'
 import { data } from './shell/breakpoints'
 
 /** The workspace's bottom tabs, drawn from the sections and sizes the server's workspace description names. Unread that could not be read is marked as such, never shown stale. */
-export function WorkspaceTabs({ workspace, active, unread, colorScheme, select }: {
+export function WorkspaceTabs({ workspace, active, unread, colorScheme, select, intent }: {
   workspace: WorkspaceTabsDescription
   active?: string
   unread?: boolean | 'unavailable'
   colorScheme: 'light' | 'dark'
   select(to: string): void
+  /** The reader is about to choose `to`: hovering or pressing it. */
+  intent(to: string): void
 }) {
   const ink = workspace.presentation[colorScheme]
   const nav = workspace.navigation
@@ -28,6 +30,7 @@ export function WorkspaceTabs({ workspace, active, unread, colorScheme, select }
       const marked = section.indicator === 'unread_conversations' ? unread : false
       return <Pressable key={section.id} testID={section.id === 'menu' ? 'dashboard-mobile-nav-menu-link' : undefined} accessibilityLabel={section.label}
         {...(web ? { ...link(section.to, () => select(section.to)), 'aria-current': selected ? 'page' as const : undefined } : { accessibilityRole: 'tab' as const, accessibilityState: { selected }, onPress: () => select(section.to) })}
+        onHoverIn={() => intent(section.to)} onPressIn={() => intent(section.to)}
         style={{ flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: nav.gap }}>
         <View style={{ width: nav.icon_size, height: nav.icon_size }}>
           {Icon && <Icon size={nav.icon_size} color={color} />}

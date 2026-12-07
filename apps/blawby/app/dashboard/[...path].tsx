@@ -36,7 +36,7 @@ export default function DashboardRoute() {
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-      <DashboardShell host={host} url={url} levels={resolved} workspace={workspace} personal={!business} colorScheme={shell.colorScheme} unread={shell.unread}
+      <DashboardShell key={session.data?.session.id} host={host} url={url} levels={resolved} workspace={workspace} personal={!business} colorScheme={shell.colorScheme} unread={shell.unread}
         initialDocuments={shell.initialDocuments} account={user ? { name: user.name || user.email, image: user.image ?? null } : undefined} impersonating={impersonated ? user?.email : undefined} />
       {error ? <Text accessibilityRole="alert">{error}</Text> : null}
     </SafeAreaView>

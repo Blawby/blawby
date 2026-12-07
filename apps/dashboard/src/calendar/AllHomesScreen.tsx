@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator, Animated, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, useColorScheme, useWindowDimensions,
@@ -272,6 +272,14 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     return () => clearTimeout(timer)
   }, [host, restored?.reveal, routeSearch, searchQuery, searchWriteError?.to, webRoute])
   const [layout, setLayout] = useState({ width: 0, height: 0 })
+  // The grid needs its frame's size. A browser gives it before the first paint, so the dates and homes draw in the frame the screen opens in; the
+  // apps learn it from onLayout.
+  const frame = useRef<React.ComponentRef<typeof View>>(null)
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return
+    const box = (frame.current as unknown as HTMLElement | null)?.getBoundingClientRect()
+    if (box?.width && box.height) setLayout({ width: box.width, height: box.height })
+  }, [])
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
   const cellWidth = Math.ceil(p.day_column_width * Math.max(1, fontScale))
@@ -686,7 +694,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
       fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
       open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
-    <View style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
+    <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {
       if (box.width !== layout.width || box.height !== layout.height) {
         setColumn(liveColumn.current)
         setLayout({ width: box.width, height: box.height })

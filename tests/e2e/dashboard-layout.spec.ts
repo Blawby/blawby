@@ -164,7 +164,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(response.status(), await response.text()).toBe(200)
     const body = await response.body()
-    const operation = catalogScreenDocumentSchema.parse(JSON.parse(body.toString())).operation
+    const operation = catalogScreenDocumentSchema.parse(JSON.parse(body.toString())).business_calendar?.operation
     if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document did not carry the homes grid')
     const payload = operation.scope.all_homes_window
     const { from, to } = payload

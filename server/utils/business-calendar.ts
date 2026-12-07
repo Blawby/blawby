@@ -16,7 +16,7 @@ import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
-import { prepareDashboardBookingSearch } from './dashboard-bookings'
+import { prepareDashboardBookingSearch, readCalendarPlacePresence } from './dashboard-bookings'
 import { readDashboardMemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
@@ -200,9 +200,13 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     if (mode === 'places' && params.product_id) query.set('product_id', params.product_id)
     return BUSINESS_CALENDAR_ENDPOINT + '?' + query
   }
+  const homesScope = product?.kind === 'stay' || !day && view === 'homes' ? bookingOperation('homes') : undefined
+  // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
+  const read = homesScope ? await readCalendarPlacePresence(event, Object.fromEntries(new URL(homesScope, 'https://blawby.invalid').searchParams), slug) : undefined
+  const scope = read?.all_homes === undefined ? undefined : read
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
-        location_id: params.location_id, product_id: product?.id,
+        location_id: params.location_id, product_id: product?.id, ...(scope ? { scope } : {}),
         ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
           labels: { previous: text('previous_week'), next: text('next_week'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),

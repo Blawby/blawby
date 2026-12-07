@@ -32,6 +32,8 @@ import { productPhotosFromPlacements } from '~/server/utils/media-placement'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 
 const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
+/** Days of the All Homes grid the scope carries: a grid on a wide screen shows about five weeks. */
+const FIRST_WINDOW_DAYS = 42
 
 export type BookingHome = StayReservationHome
 export type TurnoverBookingHome = Pick<StayHome, 'name' | 'internal_name' | 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'check_in_method' | 'check_in_instructions'>
@@ -321,59 +323,67 @@ async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, or
 async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { coverPhotoOnly: boolean }, orgSlug?: string, includeHomes = false) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  const homes = prepareHomesCalendar(event, window, slug, includeHomes)
+  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries)
+  return homes.read(rows, { env, organization, userId })
+}
+
+type MemberResources = Awaited<ReturnType<typeof readDashboardMemberResources>>
+
+/** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
+function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPhotoOnly: boolean }, slug: string, includeHomes = false) {
   const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null,
     cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights' })
   const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
-  const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, [
-    ...plan.queries, ...(context?.queries ?? []), ...(connection?.queries ?? []),
-    ...(location ? [location] : []), capabilities.query,
-  ])
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
-  if (location && !calendar.homes.length && !rows.at(-2)!.results.length) {
-    throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
-  }
-  if (window.productIds && window.productIds.length !== calendar.homes.length) {
-    throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'HOME_NOT_FOUND' } })
-  }
-  if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'HOME_NOT_FOUND' } })
-  const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
-    ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
-  const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
-  const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
-    const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
-      ...(window.locationId ? { location_id: window.locationId } : {}) })
-    const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id,
-      ...(window.locationId ? { location_id: window.locationId } : {}) })}`
-    return {
-      home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(dashboardCalendarNight), to: route + '&month=' + window.from.slice(0, 7),
-      ...(can_edit_nights ? { night_editor: {
-        path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
-        to: `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
-      } } : {}),
+  const queries = [...plan.queries, ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
+  return { queries, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>) => {
+    const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+    const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
+    if (location && !calendar.homes.length && !rows.at(-2)!.results.length) {
+      throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
     }
-  })
-  const locale = applicationLocale(event)
-  const stays = calendar.stays.map(stay => {
-    const count = stay.adults + stay.children
-    return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
-      ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }
-  })
-  const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
-    manage: access.manage, presentation: localizedCalendarPresentation(locale),
-    ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
-  }
-  if (window.unit === 'nights') {
-    const viewport = { ...inventory, bookings: stays }
-    if (!window.coverPhotoOnly) return viewport
-    return { ...viewport, price_labels: calendarPriceLabels(homes, locale) } satisfies HomeCalendarWindow
-  }
-  return { ...inventory, bookings: [
-    ...timedBookings(calendar.records.filter(record => !window.locationId || record.location_id === window.locationId), window), ...stays,
-  ] }
+    if (window.productIds && window.productIds.length !== calendar.homes.length) {
+      throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'HOME_NOT_FOUND' } })
+    }
+    if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'HOME_NOT_FOUND' } })
+    const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
+      ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
+    const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
+    const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
+      const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
+        ...(window.locationId ? { location_id: window.locationId } : {}) })
+      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id,
+        ...(window.locationId ? { location_id: window.locationId } : {}) })}`
+      return {
+        home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(dashboardCalendarNight), to: route + '&month=' + window.from.slice(0, 7),
+        ...(can_edit_nights ? { night_editor: {
+          path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
+          to: `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
+        } } : {}),
+      }
+    })
+    const locale = applicationLocale(event)
+    const stays = calendar.stays.map(stay => {
+      const count = stay.adults + stay.children
+      return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+        ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }
+    })
+    const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
+      manage: access.manage, presentation: localizedCalendarPresentation(locale),
+      ...(context ? { home_context: { homes: context.read(rows.slice(plan.queries.length, plan.queries.length + context.queries.length)), manage: access.manage, airbnb } } : {}),
+    }
+    if (window.unit === 'nights') {
+      const viewport = { ...inventory, bookings: stays }
+      if (!window.coverPhotoOnly) return viewport
+      return { ...viewport, price_labels: calendarPriceLabels(homes, locale) } satisfies HomeCalendarWindow
+    }
+    return { ...inventory, bookings: [
+      ...timedBookings(calendar.records.filter(record => !window.locationId || record.location_id === window.locationId), window), ...stays,
+    ] }
+  } }
 }
 
 function calendarPriceLabels(homes: HomeCalendarWindow['homes'], locale: string): HomeCalendarWindow['price_labels'] {
@@ -442,18 +452,25 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
   const location = !productId && locationId ? calendarLocationQuery(locationId) : null
   const setup = ids ? null : calendarAirbnbSetupQuery()
-  const { env, organization, rows, session } = await readDashboardMemberResources(event, { slug }, [capabilities.query,
-        ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
-        ...(location ? [location] : []),
+  // The grid's first dates come in the same batch. The workspace's today is known only once the batch is read, so the dates start a day before
+  // UTC's today, which covers today in every timezone, and run past the widest grid.
+  const firstFrom = from ?? addLocalDays(localDateAt(new Date(), 'UTC'), -1)
+  const first = prepareHomesCalendar(event, { unit: 'nights', from: firstFrom, to: addLocalDays(firstFrom, FIRST_WINDOW_DAYS), productId, locationId,
+    productIds: undefined, includeCancelled: false, coverPhotoOnly: true }, slug)
+  const scopeQueries = [capabilities.query,
+    ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
+    ...(location ? [location] : []),
     ...(setup ? [setup] : []),
-  ])
+  ]
+  const { env, organization, userId, rows: all, session } = await readDashboardMemberResources(event, { slug }, [...scopeQueries, ...first.queries])
+  const rows = all.slice(0, scopeQueries.length)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const calendar = capabilities.read(rows[0]!)
   if (ids && !rows[1]!.results.length && (!location || !rows[2]!.results.length)) {
     throw new HTTPError({ statusCode: 404, message: productId ? 'That place to stay is not in this organization' : 'This location is not available in the workspace calendar' })
   }
   const base = { has_places: calendar.has_places, calendar }
-  if (!calendar.modes.some(mode => mode.id === 'all_homes')) return base
+  if (!calendar.modes.some(mode => mode.id === 'all_homes')) return { ...base, all_homes: undefined }
   const timezone = organization.timezone
   if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
   const filters = {
@@ -496,5 +513,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
     ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
     ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
   } satisfies HomeCalendarViewport
-  return { ...base, all_homes, session_id: session.session.id }
+  const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId })
+  if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')
+  return { ...base, all_homes, all_homes_window: window, session_id: session.session.id }
 }

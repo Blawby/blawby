@@ -27,7 +27,7 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
     <View style={homes ? { display: 'none' } : operation ? undefined : { flex: 1, minHeight: 0 }}>
       <CatalogScreen host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} initialDocument={initialDocument} unreadable={unreadable} read={setDocument} />
     </View>
-    {mounted && homes ? <AllHomesScreen host={host} documentPath={operation.endpoint} route={route} colorScheme={colorScheme} />
+    {mounted && homes ? <AllHomesScreen host={host} documentPath={operation.endpoint} scope={operation.scope} route={route} colorScheme={colorScheme} />
       : mounted && operation?.kind === 'inventory' ? <View style={{ flex: 1, minHeight: 0 }}><PlacesScreen host={host} documentPath={documentPath} colorScheme={colorScheme} /></View> : null}
   </View>
 }

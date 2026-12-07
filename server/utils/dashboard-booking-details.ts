@@ -5,7 +5,7 @@ import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domai
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT, type MessageRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
-import { executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
@@ -292,10 +292,7 @@ type BookingDetailReader = { locale?: string } & ({ env: CloudflareEnv; canReadP
   | { buyerUserId: string; verifiedEmail: string | null; env: CloudflareEnv; canReadPayments?: undefined })
 
 export function prepareStaffBookingDetails(bookingId: string, source: BatchQuery) {
-  const scoped = (query: BatchQuery): BatchQuery => ({
-    query: `WITH selected_booking AS (${source.query}) ${query.query}`,
-    params: [...source.params ?? [], ...query.params ?? []],
-  })
+  const scoped = (query: BatchQuery) => withCte('selected_booking', source, query)
   const organization = { sql: '(SELECT organization_id FROM selected_booking)' }
   const queries = [
     scoped(bookingRowQuery({ organizationId: organization }, 'booking', bookingId, 'booking')),
@@ -320,10 +317,7 @@ const BUYER_BOOKING_COLUMNS = ['organization_id', 'booking_id', 'conversation_id
 export function prepareBuyerBookingDetails(conversationId: string, viewer: { userId: string; verifiedEmail: string | null }, locale = 'en') {
   const row = bookingRowQuery({ buyerUserId: viewer.userId }, 'booking', conversationId, 'conversation')
   const source = { query: `SELECT ${BUYER_BOOKING_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')}, 1 AS can_read_payments FROM ${MERGED_SET}` }
-  const scoped = (query: BatchQuery): BatchQuery => {
-    const text = query.query.trimStart()
-    return { query: /^WITH\s/i.test(text) ? `WITH selected_booking AS (${source.query}), ${text.slice(5)}` : `WITH selected_booking AS (${source.query}) ${text}`, params: query.params }
-  }
+  const scoped = (query: BatchQuery) => withCte('selected_booking', source, query)
   const facts = bookingDetailFacts(source, false, viewer.userId)
   const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM selected_booking)', params: [] }, organization: { sql: '(SELECT organization_id FROM selected_booking)', params: [] } }, true).map(scoped)
   const merged = mergeStatements({ query: `SELECT json_object(${BUYER_BOOKING_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${row.query})`, params: row.params }, [...facts, ...agreement])

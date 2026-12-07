@@ -169,6 +169,15 @@ function selectedColumnNames(query: string): string[] {
   })
 }
 
+/** A statement that reads `source` as the CTE `name`, merged into the statement's own leading WITH. */
+export function withCte(name: string, source: BatchQuery, statement: BatchQuery): BatchQuery {
+  const query = statement.query.trimStart()
+  return {
+    query: /^WITH\s/i.test(query) ? `WITH ${name} AS (${source.query}), ${query.slice(5)}` : `WITH ${name} AS (${source.query}) ${query}`,
+    params: [...source.params ?? [], ...statement.params ?? []],
+  }
+}
+
 /** The set a merged statement selected once, as a table of `id`s its parts read. */
 export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
 

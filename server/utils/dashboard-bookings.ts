@@ -114,7 +114,7 @@ export function prepareDashboardBookingRead(membership: BatchQuery, bookingId: s
   const organizationId = { sql: '(SELECT organization_id FROM reservation)' }
   const conversationId = { sql: '(SELECT conversation_id FROM reservation)' }
   const home = prepareStayReservationHome({
-    organizationId, productId: { sql: '(SELECT product_id FROM reservation)' }, showLocation: true, showArrival: true,
+    organizationId, productId: { sql: '(SELECT product_id FROM reservation)' },
   })
   const stayQueries = [
     stayDetailSelection({ query: organizationId.sql }, bookingId, true),
@@ -175,7 +175,7 @@ export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug
   }
   const [stayRows, threadRows, mapping, channelRows, accountRows, operations, changes, ...homeRows] = rows.slice(plan.stayOffset, plan.agreementOffset)
   const stay = stayDetailFrom(access, stayRows!.results[0])
-  const home = plan.home.read(homeRows)
+  const home = plan.home.read(homeRows, { showLocation: true, showArrival: true })
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined
   if (!threadRow) throw new Error('The booking has no guest conversation')
   const thread = await validateGuestRequest(db, threadRow, Boolean(mapping!.results.length))

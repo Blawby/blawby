@@ -15,7 +15,7 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
-import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
@@ -2671,17 +2671,24 @@ export async function cancelFailedCheckoutStay(db: DbClient, env: StayMutationEn
 export interface StayCancellationQuote { policy: StayBookedPolicy; paid_minor: number; refund_minor: number; currency: string }
 
 /** The guest's own direct stay, with every payment its cancellation may refund: the checkout first, then each month paid. */
-async function ownedPaidStay(db: DbClient, organizationId: string, stayId: string, buyerUserId: string) {
-  const owned = ownedDirectStayQuery(organizationId, stayId, buyerUserId)
-  const [stayRows, paymentRows] = await executeBatch(db, [
+type BoundTerm = { sql: string; params: unknown[] }
+const boundTerm = (value: string | BoundTerm): BoundTerm => typeof value === 'string' ? { sql: '?', params: [value] } : value
+
+function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string | BoundTerm, buyerUserId: string) {
+  const organization = boundTerm(organizationId)
+  const owned = ownedDirectStayQuery(organization, boundTerm(stayId), buyerUserId)
+  const queries: BatchQuery[] = [
     { query: `WITH owned_stay AS (${owned.query})
         SELECT owned_stay.*, config.product_id IS NOT NULL AS has_cancellation_home, config.check_in_time
         FROM owned_stay LEFT JOIN product_booking_configs config
-          ON config.organization_id = ? AND config.product_id = owned_stay.product_id`, params: [...owned.params, organizationId] },
+          ON config.organization_id = ${organization.sql} AND config.product_id = owned_stay.product_id`, params: [...owned.params, ...organization.params] },
     { query: `WITH owned_stay AS (${owned.query})
-        SELECT * FROM payments WHERE organization_id = ? AND subject_type = 'booking'
-          AND subject_id IN (SELECT id FROM owned_stay) AND captured_amount > 0 ORDER BY created_at, id`, params: [...owned.params, organizationId] },
-  ], { operation: 'Read the owned stay cancellation facts' })
+        SELECT * FROM payments WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
+          AND subject_id IN (SELECT id FROM owned_stay) AND captured_amount > 0 ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
+  ]
+  return { queries, read }
+
+  function read([stayRows, paymentRows]: Awaited<ReturnType<typeof executeBatch>>) {
   const row = stayRows!.results[0] as (Record<string, unknown> & { has_cancellation_home: number; check_in_time: string | null }) | undefined
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not yours to cancel', 'booking_id')
   const { has_cancellation_home, check_in_time, ...stayRow } = row
@@ -2689,6 +2696,12 @@ async function ownedPaidStay(db: DbClient, organizationId: string, stayId: strin
   const payments = paymentRows!.results as unknown as Payment[]
   if (!payments[0]) fail(409, 'STAY_NOT_PAID_ONLINE', 'This stay was not paid on the site. Contact the host to cancel it.', 'booking_id')
   return { stay, payments, home: has_cancellation_home ? { check_in_time } : null }
+  }
+}
+
+async function ownedPaidStay(db: DbClient, organizationId: string, stayId: string, buyerUserId: string) {
+  const plan = prepareOwnedPaidStay(organizationId, stayId, buyerUserId)
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read the owned stay cancellation facts' }))
 }
 
 /** The guest's refund taken from the newest payments first, each a refund of that payment; null returns all it still holds. */
@@ -2706,14 +2719,14 @@ function guestStayRefundShares(payments: Payment[], refundMinor: number): { paym
   return shares
 }
 
-function ownedDirectStayQuery(organizationId: string, stayId: string, buyerUserId: string) {
+function ownedDirectStayQuery(organization: BoundTerm, stay: BoundTerm, buyerUserId: string) {
   return { query: `SELECT ${STAY_COLUMNS} FROM ${STAY_FROM}
-     WHERE s.organization_id=? AND s.id=? AND s.user_id=? AND r.user_id=s.user_id AND ${CURRENT_GUEST_SQL('r')}
-       AND s.owner='app' AND s.channel='direct' AND s.product_session_id IS NULL`, params: [organizationId, stayId, buyerUserId] }
+     WHERE s.organization_id=${organization.sql} AND s.id=${stay.sql} AND s.user_id=? AND r.user_id=s.user_id AND ${CURRENT_GUEST_SQL('r')}
+       AND s.owner='app' AND s.channel='direct' AND s.product_session_id IS NULL`, params: [...organization.params, ...stay.params, buyerUserId] }
 }
 
 async function ownedDirectStay(db: DbClient, organizationId: string, stayId: string, buyerUserId: string): Promise<Stay> {
-  const { query, params } = ownedDirectStayQuery(organizationId, stayId, buyerUserId)
+  const { query, params } = ownedDirectStayQuery(boundTerm(organizationId), boundTerm(stayId), buyerUserId)
   const row = await queryFirst<Record<string, unknown>>(db, query, params)
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not yours to cancel', 'booking_id')
   return mapStay(row)
@@ -2760,10 +2773,8 @@ export interface StayReservationHome {
 export function prepareStayReservationHome(input: {
   organizationId: string | { sql: string }
   productId: string | { sql: string }
-  showLocation: boolean
-  showArrival: boolean
 }) {
-  const { organizationId, productId, showLocation, showArrival } = input
+  const { organizationId, productId } = input
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   const product = typeof productId === 'string' ? '?' : productId.sql
   const productParams = typeof productId === 'string' ? [productId] : []
@@ -2798,7 +2809,7 @@ export function prepareStayReservationHome(input: {
   ]
   return { queries, read }
 
-  function read([houseRows, media]: Awaited<ReturnType<typeof executeBatch>>): StayReservationHome {
+  function read([houseRows, media]: Awaited<ReturnType<typeof executeBatch>>, { showLocation, showArrival }: { showLocation: boolean; showArrival: boolean }): StayReservationHome {
     const house = houseRows!.results[0] as ReservationHomeRow | undefined
     if (!house) throw new Error('The reservation has no home')
     const productId = house.product_id
@@ -2826,11 +2837,6 @@ export function prepareStayReservationHome(input: {
   }
 }
 
-export async function readStayReservationHome(db: DbClient, input: Parameters<typeof prepareStayReservationHome>[0]): Promise<StayReservationHome> {
-  const plan = prepareStayReservationHome(input)
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read the reservation home' }))
-}
-
 /** A guest's own stay as their account reads it: the stay, its home and host, and what cancelling returns now. */
 export interface GuestStay {
   /** The business the stay is with: a business's site shows only its own. */
@@ -2842,53 +2848,65 @@ export interface GuestStay {
   payment_processing: boolean
 }
 
-/** The account's stay by its activity ID: its conversation's ID, or the stay's own when it has none. */
-export async function readGuestStay(env: CloudflareEnv, viewer: { userId: string; verifiedEmail: string | null }, activityId: string): Promise<GuestStay> {
-  const db = env.DB
+/**
+ * The account's stay by its activity ID, its conversation's: the stay, its home and host, its payments and
+ * agreement as one snapshot, in statements a caller can put in its own round trip.
+ */
+export function prepareGuestStay(viewer: { userId: string; verifiedEmail: string | null }, activityId: string) {
   const now = new Date()
   const buyerUserId = viewer.userId
-  // The stay, its agreement and its ownership are one snapshot, read in one round trip.
-  // The conversation's current guest is the account, as ownedBuyerRequest holds it, in the same statement.
-  const ownedStay = `SELECT s.id, s.organization_id FROM conversations r JOIN bookings s ON s.id = r.booking_id AND s.organization_id = r.organization_id
+  // The conversation's current guest is the account, as ownedBuyerRequest holds it, in every statement.
+  const ownership = `FROM conversations r JOIN bookings s ON s.id = r.booking_id AND s.organization_id = r.organization_id
      WHERE r.id = ? AND r.kind = 'booking' AND s.user_id = ? AND r.user_id = s.user_id AND ${CURRENT_GUEST_SQL('r')} AND s.owner = 'app' AND s.product_session_id IS NULL`
-  const ownedId = { query: `(SELECT id FROM (${ownedStay}))`, params: [activityId, buyerUserId] }
-  const ownedOrganization = { query: `(SELECT organization_id FROM (${ownedStay}))`, params: [activityId, buyerUserId] }
-  const [ownedRows, detailRows, ...agreementRows] = await executeBatch(db, [{
+  const guestStay = { query: `SELECT s.id, s.organization_id, s.product_id ${ownership}`, params: [activityId, buyerUserId] }
+  const organization = '(SELECT organization_id FROM guest_stay)'
+  const stayId = '(SELECT id FROM guest_stay)'
+  const home = prepareStayReservationHome({ organizationId: { sql: organization }, productId: { sql: '(SELECT product_id FROM guest_stay)' } })
+  const paid = prepareOwnedPaidStay({ sql: organization, params: [] }, { sql: stayId, params: [] }, buyerUserId)
+  const agreement = agreementQueries({ booking: { sql: stayId, params: [] }, organization: { sql: organization, params: [] } }, true)
+  const queries: BatchQuery[] = [{
     query: `SELECT s.id, r.id AS conversation_id, s.organization_id, s.product_id,
            EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND captured_amount > 0) AS paid_online,
            CASE WHEN s.status='pending' AND ${stayRequestRespondBySql('s')} IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql('r.id')}) ELSE 0 END AS payment_processing
-      FROM conversations r JOIN bookings s ON s.id = r.booking_id AND s.organization_id = r.organization_id
-     WHERE r.id = ? AND r.kind = 'booking' AND s.user_id = ? AND r.user_id = s.user_id AND ${CURRENT_GUEST_SQL('r')} AND s.owner = 'app' AND s.product_session_id IS NULL`,
+      ${ownership}`,
     params: [now.toISOString(), activityId, buyerUserId],
-  }, stayDetailSelection(ownedOrganization, ownedId, true), ...agreementQueries({
-    booking: { sql: ownedId.query, params: ownedId.params },
-    organization: { sql: ownedOrganization.query, params: ownedOrganization.params },
-  }, true)], { operation: 'Read the guest stay' })
-  const owned = ownedRows!.results[0] as { id: string; conversation_id: string; organization_id: string; product_id: string; paid_online: number; payment_processing: number } | undefined
-  if (!owned) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
-  // Whether the home is cleaned is the team's, never the guest's.
-  const { readiness: _readiness, ...stay } = stayDetailFrom({ organizationId: owned.organization_id, actorId: buyerUserId, manage: true }, detailRows!.results[0])
-  if (stay.user_id !== buyerUserId || isChannelManagedStay(stay)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
-  const confirmed = stay.status === 'confirmed'
-  const showArrival = confirmed && (isBookingDay(stay.ends_at)
-    ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at))
-  const { internal_name: _internalName, ...home } = await readStayReservationHome(db, {
-    organizationId: owned.organization_id, productId: owned.product_id, showLocation: confirmed, showArrival,
-  })
-  const paidStay = stay.status !== 'cancelled' && owned.paid_online === 1 && home.check_in_time !== null
-    ? await ownedPaidStay(db, owned.organization_id, owned.id, buyerUserId) : null
-  const cancellation = paidStay ? guestStayCancellationQuote(paidStay.stay, paidStay.payments, paidStay.home, now.toISOString()) : null
-  const { agreement, deposit } = await bookingAgreementFromRows(env, agreementRows, { ...viewer, canManage: false, guest: true }, null)
-  const paymentProcessing = owned.payment_processing === 1
-  // Actions offered to this buyer at this read; each write still checks its own current state.
-  const availableActions = [
-    ...(showArrival ? ['request_change'] : []),
-    ...(!paymentProcessing && (showArrival || stay.request_status)
-      ? [stay.request_status ? 'withdraw' : cancellation ? 'cancel' : 'contact_host_cancel'] : []),
-    ...(stay.request_status === 'awaiting_payment' && (paymentProcessing || (stay.pay_by !== null && stay.pay_by > now.toISOString()))
-      ? [paymentProcessing ? 'view_payment' : 'pay'] : []),
-  ]
-  return { organization_id: owned.organization_id, stay: { ...stay, agreement, deposit, available_actions: availableActions }, home, cancellation, payment_processing: paymentProcessing }
+  }, ...[stayDetailSelection({ query: organization }, { query: stayId }, true), ...home.queries, ...paid.queries, ...agreement]
+    .map(query => withCte('guest_stay', guestStay, query))]
+  return { queries, read }
+
+  async function read(env: CloudflareEnv, [ownedRows, detailRows, ...rows]: Awaited<ReturnType<typeof executeBatch>>): Promise<GuestStay> {
+    const homeRows = rows.slice(0, home.queries.length)
+    const paidRows = rows.slice(home.queries.length, home.queries.length + paid.queries.length)
+    const agreementRows = rows.slice(home.queries.length + paid.queries.length)
+    const owned = ownedRows!.results[0] as { id: string; conversation_id: string; organization_id: string; product_id: string; paid_online: number; payment_processing: number } | undefined
+    if (!owned) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
+    // Whether the home is cleaned is the team's, never the guest's.
+    const { readiness: _readiness, ...stay } = stayDetailFrom({ organizationId: owned.organization_id, actorId: buyerUserId, manage: true }, detailRows!.results[0])
+    if (stay.user_id !== buyerUserId || isChannelManagedStay(stay)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
+    const confirmed = stay.status === 'confirmed'
+    const showArrival = confirmed && (isBookingDay(stay.ends_at)
+      ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at))
+    const { internal_name: _internalName, ...house } = home.read(homeRows, { showLocation: confirmed, showArrival })
+    const paidStay = stay.status !== 'cancelled' && owned.paid_online === 1 && house.check_in_time !== null ? paid.read(paidRows) : null
+    const cancellation = paidStay ? guestStayCancellationQuote(paidStay.stay, paidStay.payments, paidStay.home, now.toISOString()) : null
+    const { agreement, deposit } = await bookingAgreementFromRows(env, agreementRows, { ...viewer, canManage: false, guest: true }, null)
+    const paymentProcessing = owned.payment_processing === 1
+    // Actions offered to this buyer at this read; each write still checks its own current state.
+    const availableActions = [
+      ...(showArrival ? ['request_change'] : []),
+      ...(!paymentProcessing && (showArrival || stay.request_status)
+        ? [stay.request_status ? 'withdraw' : cancellation ? 'cancel' : 'contact_host_cancel'] : []),
+      ...(stay.request_status === 'awaiting_payment' && (paymentProcessing || (stay.pay_by !== null && stay.pay_by > now.toISOString()))
+        ? [paymentProcessing ? 'view_payment' : 'pay'] : []),
+    ]
+    return { organization_id: owned.organization_id, stay: { ...stay, agreement, deposit, available_actions: availableActions }, home: house, cancellation, payment_processing: paymentProcessing }
+  }
+}
+
+/** The account's stay by its activity ID, in its own round trip. */
+export async function readGuestStay(env: CloudflareEnv, viewer: { userId: string; verifiedEmail: string | null }, activityId: string): Promise<GuestStay> {
+  const plan = prepareGuestStay(viewer, activityId)
+  return plan.read(env, await executeBatch(env.DB, plan.queries, { operation: 'Read the guest stay' }))
 }
 
 /**

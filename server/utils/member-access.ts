@@ -2,7 +2,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -504,11 +504,7 @@ export function joinedMembership(row: { organization_id: string; member_id: stri
 
 /** A statement that reads BATCH_VIEWER, with the membership row it reads in front. */
 export function withViewer(membership: BatchQuery, statement: BatchQuery): BatchQuery {
-  const query = statement.query.trimStart()
-  return {
-    query: /^WITH\s/i.test(query) ? `WITH viewer AS (${membership.query}), ${query.slice(5)}` : `WITH viewer AS (${membership.query}) ${query}`,
-    params: [...membership.params ?? [], ...statement.params ?? []],
-  }
+  return withCte('viewer', membership, statement)
 }
 
 export function assignedMemberSql(alias: string, userSql = '?'): string {

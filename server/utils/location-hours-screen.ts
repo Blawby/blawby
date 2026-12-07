@@ -33,9 +33,12 @@ export function locationHoursScreens(input: { locale: string; slug: string; loc:
     index: {
       ...screen(text('hours'), [
         { id: 'timezone', group: 'timezone', label: text('timezone'), icon: 'i-lucide-globe-2', symbol: 'globe', summary: timezoneLabel(loc.timezone), ...timezone },
-        ...WEEK_ROWS.map(day => ({ id: day.slug, group: 'week', label: text(day.slug), summary: dayHoursSummary(weeklyHours, day.value, locale), ...input.link(`/${day.slug}`) })),
+        ...WEEK_ROWS.map(day => ({ id: day.slug, group: 'week', label: text(day.slug), summary: dayHoursSummary(weeklyHours, day.value, locale) || text('not_set'), ...input.link(`/${day.slug}`) })),
+        // Cleared hours read Not set, rather than closed every day.
+        ...hours ? [{ id: 'clear-hours', group: 'clear', label: text('clear_hours'), icon: 'i-lucide-eraser',
+          action: { kind: 'request' as const, label: text('clear_hours'), requests: [{ path: fields.path, method: 'PATCH' as const, body: { opening_hours: null, updated_at: updatedAt } }] } }] : [],
       ]),
-      back_to: input.index_back_to, auto_open: timezone.to, groups: [{ id: 'timezone', label: '' }, { id: 'week', label: text('regular_opening_hours') }],
+      back_to: input.index_back_to, auto_open: timezone.to, groups: [{ id: 'timezone', label: '' }, { id: 'week', label: text('regular_opening_hours') }, { id: 'clear', label: '' }],
     } satisfies CatalogScreenDocument,
     leaves: {
       '/timezone': leaf(text('timezone'), { ...fields, kind: 'timezone', labels: { input: 'Time zone', placeholder: text('choose_a_city'), search: 'Search by city, e.g. Bangkok' },

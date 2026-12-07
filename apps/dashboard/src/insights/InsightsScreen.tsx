@@ -94,7 +94,9 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
     <Text accessibilityRole="header" style={[styles.title, { color: overviewColors.text }]}>{data.labels.performance}</Text>
     <Text style={{ color: overviewColors.secondary }}>{data.range.label}</Text>
     <View style={styles.row}>{RANGES.map(range => <Link key={range} colors={overviewColors} label={label(range)} selected={days === range} onPress={() => setDays(range)} />)}</View>
-    <View style={styles.row}>{data.summary.map(metric => <Figure key={`${metric.page}:${metric.key}`} value={metric.display} label={metric.label} colors={overviewColors} />)}</View>
+    <View style={styles.row}>{data.summary.map(metric => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link" onPress={() => void open(pageLink(metric.page))}>
+      <Figure value={metric.display} label={metric.label} colors={overviewColors} />
+    </Pressable>)}</View>
     {data.sections.map(section => <View key={section.id} style={[styles.card, { backgroundColor: overviewColors.card, borderColor: overviewColors.card_border }]}>
       <Text style={[styles.sectionTitle, { color: overviewColors.text }]}>{section.title}</Text>
       <View style={styles.row}>{section.metrics.map(metric => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link" onPress={() => void open(pageLink(metric.page))}>
@@ -103,10 +105,10 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
       {section.rating_counts?.map(rating => <Text key={rating.label} style={{ color: overviewColors.secondary }}>{rating.count} · {rating.label}</Text>)}
     </View>)}
     {data.recent_issues.length ? <Text style={[styles.sectionTitle, { color: overviewColors.text }]}>{data.labels.recent_issues}</Text> : null}
-    {data.recent_issues.map(issue => <View key={issue.id} style={styles.column}>
+    {data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => void open(pageLink(issue.page))} style={styles.column}>
       <Text style={{ color: overviewColors.text, fontWeight: '600' }}>{issue.author} · {issue.line}</Text>
       {issue.content ? <Text style={{ color: overviewColors.secondary }}>{issue.content}</Text> : null}
-    </View>)}
+    </Pressable>)}
     {data.opportunities.length ? <Text style={[styles.sectionTitle, { color: overviewColors.text }]}>{data.labels.opportunities}</Text> : null}
     {data.opportunities.map(item => <Pressable key={item.id} accessibilityRole="link" onPress={() => void open(item.path)} style={[styles.card, { backgroundColor: overviewColors.card, borderColor: overviewColors.card_border }]}>
       <Text style={{ color: overviewColors.text, fontWeight: '600' }}>{item.title}</Text>

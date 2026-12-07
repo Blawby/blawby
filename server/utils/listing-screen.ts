@@ -3,11 +3,12 @@ import { getDashboardMemberContext, readDashboardMemberResources } from '~/serve
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
-import { stayCheckoutTasks, type StayCheckoutTask, parseStayMapSharing, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes , stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability  } from '~/shared/stay-listing'
+import { stayCheckoutTasks, type StayCheckoutTask, isStayAmenity, type StayAmenity, parseStayMapSharing, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes , stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability  } from '~/shared/stay-listing'
 import { authorizePayments } from '~/server/domain/payments'
 import { organizationMemberships } from '~/server/domain/memberships'
 import { membershipStateLabels, offeredPrice, MEMBERSHIP_KINDS, billingCadence  } from '~/shared/memberships'
-import { formatCalendarDate } from '~/utils/timezone'
+import { formatCalendarDate, formatTime, timezoneLabel } from '~/utils/timezone'
+import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { readBookingScreen } from '~/server/utils/booking-screen'
 import { readAgreementScreen } from '~/server/utils/agreement-screen'
@@ -20,7 +21,7 @@ import { readStayPublicationScreen } from '~/server/utils/stay-publication-scree
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
-import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS, stayCheckInWindow  } from '~/shared/stay-arrival'
+import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS, stayArrivalSummary } from '~/shared/stay-arrival'
 import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
@@ -31,7 +32,7 @@ import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contr
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
 export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
@@ -99,6 +100,11 @@ async function composeListingScreen(event: H3Event, slug: string, productId: str
       return form(t('address'), `${base}/location`, [field('address', t('street_address'), true), field('city', t('city_or_town'), true), field('state', t('state_or_territory'), false), field('zip_code', t('postal_code'), false),
         { key: 'address.country', label: t('country'), kind: 'text', value: address?.country ?? '', max_length: 2, trim: true, placeholder: 'US' }])
     }
+    case 'location/pin': {
+      const saved = home.latitude !== null && home.longitude !== null ? JSON.stringify({ latitude: home.latitude, longitude: home.longitude }) : ''
+      return form(t('saved_location_pin'), `${base}/location`, [{ key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved, pin: { target: '', interactive: true, style_url: MAP_STYLE,
+        move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town') } }])
+    }
     case 'location/sharing': {
       const { product: listing, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
       const place = locations?.find(entry => entry.id === listing.stay?.location_id)
@@ -156,15 +162,15 @@ async function composeListingScreen(event: H3Event, slug: string, productId: str
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
 }
 
-const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
+const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
 /** The leaves that save the stay's own fields or details through the one product operation. */
 async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
   const detail = screen.startsWith('location/') ? screen.slice('location/'.length) : null
   const accessibility = screen.startsWith('accessibility/') || screen.startsWith('photo/rooms/')
-  const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' ? null : detail
+  const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' || detail === 'pin' ? null : detail
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
-  if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility) return null
+  if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/')) return null
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
@@ -188,6 +194,13 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
       { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } }] },
     { key: 'accessibility.photo_ids', label: t('photos'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
       choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
+  if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable') {
+    const code = screen.slice('amenities/'.length)
+    if (!isStayAmenity(code)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+    const amenity = stayAmenities(locale)[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
+    return form(amenity.label, `${base}/amenities/unavailable`, [{ key: 'stay.amenity_answers.0.available', label: amenity.label, ...'description' in amenity ? { hint: amenity.description } : {}, kind: 'radio', value: answer === null ? 'unset' : answer ? 'yes' : 'no', choices: [
+      { value: 'yes', label: t('yes'), body: { code, available: true } }, { value: 'no', label: t('not_available'), body: { code, available: false } }, { value: 'unset', label: t('not_set'), body: { code, available: null } }] }])
+  }
   if (screen.startsWith('photo/rooms/')) {
     // A room's own facts (beds, bathroom, amenities, accessibility), saved through the home's room operation at the version read.
     const [, , roomId, leaf, feature] = screen.split('/')
@@ -278,7 +291,7 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
       })
       fields.push(number('stay.max_guests', t('number_of_guests'), stay.max_guests, 1, 99))
       return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { rows: [
-        link('arrival-time', t('check_in_checkout'), `${stayCheckInWindow(stay.check_in_time, stay.check_in_end_time)} · ${stay.check_out_time ?? t('checkout_time_not_set')}`, `${base}/house-rules/arrival-time`),
+        link('arrival-time', t('check_in_checkout'), stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') }), `${base}/house-rules/arrival-time`),
         link('additional-rules', t('additional_rules'), typeof product.details.house_rules === 'string' ? product.details.house_rules : t('add_details'), `${base}/house-rules/additional-rules`)] })
     }
     case 'property-type': {
@@ -310,6 +323,11 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
       return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_address', { value_1: place.title }), rows: [
         link('address', t('address'), formatPostalAddress(place.address) || t('add_address'), `${base}/location/address`),
         link('sharing', t('location_sharing'), parseStayMapSharing(place.stay_map_sharing) === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
+        link('pin', t('saved_location_pin'), place.latitude !== null && place.longitude !== null ? `${place.latitude}, ${place.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
+        // The home's time zone is its location's, edited where the location keeps it.
+        { id: 'timezone', label: t('timezone'), summary: place.timezone ? timezoneLabel(place.timezone) : t('select_time_zone'),
+          to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
+          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'hours/timezone', { location_slug: place.slug }) } },
         { id: 'features', label: t('location_features'), summary: names('location') || t('add_details'), to: `${base}/amenities`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, 'amenities') } },
         ...productDetailFields('stay', locale).filter(field => STAY_LOCATION_DETAIL_KEYS.some(key => key === field.key)).map(field => {
           const saved = product.details[field.key]
@@ -321,8 +339,15 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
     case 'amenities': {
       const amenities = stayAmenities(locale)
       const choices = Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, group: group.label })))
+      const missing = stay.amenity_answers.filter(answer => !answer.available).map(answer => amenities[answer.code].label).join(', ')
       return form(t('amenities'), base, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], choices, placeholder: t('search_amenities') }], {},
-        { lead: t('you_ve_added_these_to_your_listing_so_far') })
+        { lead: t('you_ve_added_these_to_your_listing_so_far'), rows: [link('unavailable', t('not_available'), missing || t('none'), `${base}/amenities/unavailable`)] })
+    }
+    case 'amenities/unavailable': {
+      const amenities = stayAmenities(locale)
+      const state = (code: StayAmenity) => ({ true: t('yes'), false: t('not_available'), null: t('not_set') })[String(stayAmenityAvailability(stay.amenity_answers, code)) as 'true' | 'false' | 'null']
+      return { title: t('not_available'), presentation: dashboardPresentation, fields: [], back_to: `${base}/amenities`, rows: Object.entries(stayAmenityGroups(locale)).flatMap(([group, entry]) =>
+        entry.amenities.map(code => ({ ...link(`${group}-${code}`, amenities[code].label, state(code), `${base}/amenities/${code}`), group: entry.label }))) }
     }
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240 }], {}, { lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
@@ -332,6 +357,13 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
         number('stay.calendar_rules.gap_nights', STAY_GAP_NIGHTS.label, stay.calendar_rules?.gap_nights ?? null, 1, STAY_GAP_NIGHTS.max, { optional: true, hint: STAY_GAP_NIGHTS.detail }),
         number('stay.calendar_rules.last_minute_days', STAY_LAST_MINUTE.days_label, stay.calendar_rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days, { optional: true, hint: STAY_LAST_MINUTE.detail }),
         number('stay.calendar_rules.last_minute_min_nights', STAY_LAST_MINUTE.label, stay.calendar_rules?.last_minute_min_nights ?? null, 1, MAX_STAY_NIGHTS, { optional: true }),
+        // Monday first, as the rules store them; an empty day keeps the default minimum.
+        ...Array.from({ length: 7 }, (_, day): CatalogField => {
+          const saved = stay.calendar_rules?.day_of_week_min_nights?.[day] ?? -1
+          const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
+          return number(`stay.calendar_rules.day_of_week_min_nights.${day}`, t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday }), saved > 0 ? saved : null, 1, MAX_STAY_NIGHTS,
+            { optional: true, placeholder: t('use_default') })
+        }),
         // The choices Airbnb's own listing editor offers, and the home's value when it holds another one Airbnb takes.
         ...(([['booking_lead_time', [0, 24, 48, 72, 168]], ['max_days_notice', [-1, 90, 180, 270, 365, 0]], ['turnover_days', STAY_TURNOVER_DAYS]] as const).map(([field, offered]): CatalogField => ({
           // A choice's body carries the number Airbnb takes; the base keeps the other calendar rules.

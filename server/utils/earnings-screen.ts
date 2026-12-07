@@ -20,7 +20,7 @@ type Approval = { id: string; action: 'refund' | 'reject_booking' | 'cancel_book
 
 const PAYOUT_STATUS: Record<string, string> = { paid: 'cms.sent', failed: 'cms.failed', canceled: 'cms.cancelled', in_transit: 'cms.on_its_way', pending: 'cms.expected' }
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.on_its_way', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.cancelled' }
-const DISPUTE_STATUS: Record<string, string> = { needs_response: 'cms.needs_a_response', warning_needs_response: 'cms.needs_a_response', under_review: 'cms.under_review', warning_under_review: 'cms.under_review', won: 'cms.won', lost: 'cms.lost', warning_closed: 'cms.closed', charge_refunded: 'cms.refunded' }
+export const DISPUTE_STATUS: Record<string, string> = { needs_response: 'cms.needs_a_response', warning_needs_response: 'cms.needs_a_response', under_review: 'cms.under_review', warning_under_review: 'cms.under_review', won: 'cms.won', lost: 'cms.lost', warning_closed: 'cms.closed', charge_refunded: 'cms.refunded' }
 const APPROVAL: Record<Approval['action'], [string, string]> = {
   refund: ['cms.send_a_refund_of_value_1', 'cms.approve_and_send_refund'],
   reject_booking: ['cms.decline_the_booking_and_refund_value_1', 'cms.approve_decline_and_full_refund'],
@@ -151,13 +151,23 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
     const other = data.payouts.filter(row => row.status === 'failed' || row.status === 'canceled')
     const totals = new Map<string, number>()
     for (const row of data.payouts) totals.set(row.currency.toUpperCase(), (totals.get(row.currency.toUpperCase()) ?? 0) + row.amount)
+    // Payouts arrive up to a few days after they are sent, so next month is offered beside the last twelve.
+    const today = new Date()
+    const arrivalMonths = Array.from({ length: 13 }, (_, offset) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1 - offset, 1)))
     const options = [['all', 'cms.all_payouts'], ['upcoming', 'cms.upcoming'], ['paid', 'cms.paid'], ['failed', 'cms.failed'], ['canceled', 'cms.cancelled']] as const
     const connect = { id: 'connect', label: t('cms.add_payout_method'), to: `/dashboard/${encodeURIComponent(slug)}/payments` }
     if (data.configured === false) return withHelp({ title: t('cms.payout_history'), rows: [{ id: 'empty', label: t('cms.payouts_start_once_your_business_is_connected_to_stripe') }, connect] })
     return withHelp({ title: t('cms.payout_history'), lead: t('cms.transfers_from_your_connected_stripe_account_channel_payouts_are_managed_by_each'),
       filters: options.map(([value, key]) => ({ value, label: t(key), ...route('payouts', { ...filters, status: value === 'all' ? undefined : value }) })), active_filter: status ?? 'all',
-      groups: [{ id: 'balance', label: t('cms.stripe_balance') }, { id: 'upcoming', label: t('cms.upcoming') }, { id: 'paid', label: t('cms.paid') }, { id: 'other', label: t('cms.failed_and_cancelled') }, { id: 'total', label: t('cms.loaded_payouts_total') }],
+      groups: [{ id: 'balance', label: t('cms.stripe_balance') }, { id: 'upcoming', label: t('cms.upcoming') }, { id: 'paid', label: t('cms.paid') }, { id: 'other', label: t('cms.failed_and_cancelled') }, { id: 'total', label: t('cms.loaded_payouts_total') }, { id: 'arrival', label: t('cms.date_range') }],
       rows: [
+        // Arrival by month, as Transactions picks its period: each choice is this list for payouts arriving that month.
+        ...(from || through ? [{ id: 'arrival-any', group: 'arrival', label: t('cms.clear'), ...route('payouts', { status: filters.status }) }] : []),
+        ...arrivalMonths.map(month => {
+          const value = { arrival_from: `${monthKey(month)}-01`, arrival_to: new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) }
+          return { id: `arrival-${monthKey(month)}`, group: 'arrival', label: formatCalendarDate(value.arrival_from, locale, { month: 'long', year: 'numeric' }),
+            ...route('payouts', { status: filters.status, ...value }), ...(from === value.arrival_from && through === value.arrival_to ? { status: 'success' as const } : {}) }
+        }),
         ...[...(data.balance?.available ?? []).map(row => ({ ...row, label: t('cms.ready_to_send') })), ...(data.balance?.pending ?? []).map(row => ({ ...row, label: t('cms.clearing') }))]
           .filter(row => row.amount !== 0).map((row, index) => ({ id: `balance-${index}`, group: 'balance', label: row.label, value: money(row.amount, row.currency) })),
         ...upcoming.map(row => payoutRow(row, 'upcoming')), ...sent.map(row => payoutRow(row, 'paid')), ...other.map(row => payoutRow(row, 'other')),
@@ -184,22 +194,28 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
       rows: [
         { id: 'status', group: 'payout', label: t(PAYOUT_STATUS[detail.status] ?? 'cms.expected'), summary: detail.status === 'failed' ? detail.failure_message || t('cms.payout_failed') : date(detail.arrival_date, longDate) },
         ...(detail.bank ? [{ id: 'bank', group: 'payout', label: t('cms.bank_account'), summary: `${detail.bank.bank_name ?? t('cms.bank_account')}, ••••${detail.bank.last4} (${detail.currency})` }] : []),
+        { id: 'created', group: 'payout', label: t('cms.created'), summary: date(detail.created, longDate) },
         { id: 'payout-id', group: 'payout', label: t('cms.payout_id'), summary: detail.id, copy_value: detail.id },
         ...detail.items.flatMap(item => [
-          { id: `${item.payment_id}-payment`, group: item.payment_id, label: t('cms.payment'), summary: item.payment_id, image: item.image_url, eyebrow: when(item), to: `${base}/transactions/${encodeURIComponent(item.payment_id)}` },
+          { id: `${item.payment_id}-payment`, group: item.payment_id, label: item.buyer_name ?? t('cms.payment'), summary: when(item) ?? '', image: item.image_url, to: `${base}/transactions/${encodeURIComponent(item.payment_id)}` },
+          { id: `${item.payment_id}-gross`, group: item.payment_id, label: t('cms.gross_amount'), value: money(item.gross_amount, item.currency) },
+          { id: `${item.payment_id}-fees`, group: item.payment_id, label: t('cms.fees'), value: money(item.fee_amount, item.currency) },
           { id: `${item.payment_id}-total`, group: item.payment_id, label: t('cms.total_value_1', { value_1: item.currency }), value: money(item.amount, item.currency) }]),
         ...(detail.items.length ? [] : [{ id: 'no-items', label: t('cms.stripe_did_not_list_any_payments_in_this_payout') }]),
       ] })
   }
 
   if (leaf === 'refunds') {
-    const [refunds, disputes] = await Promise.all([view<{ rows: Refund[] }>({ view: 'refunds' }), view<{ rows: Refund[] }>({ view: 'disputes' })])
+    const refundsAfter = query(event, 'refunds_after'), disputesAfter = query(event, 'disputes_after')
+    const [refunds, disputes] = await Promise.all([view<{ rows: Refund[]; next_cursor: string | null }>({ view: 'refunds', after: refundsAfter }), view<{ rows: Refund[]; next_cursor: string | null }>({ view: 'disputes', after: disputesAfter })])
     const entry = (row: Refund, group: string, words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: money(row.amount, row.currency),
       summary: words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), to: `${base}/transactions/${encodeURIComponent(row.payment_id)}` })
     return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds') }, { id: 'disputes', label: t('cms.disputes') }],
       rows: [
         ...refunds.rows.map(row => entry(row, 'refunds', REFUND_STATUS)), ...(refunds.rows.length ? [] : [{ id: 'no-refunds', group: 'refunds', label: t('cms.no_refunds_yet') }]),
+        ...(refunds.next_cursor ? [{ id: 'refunds-more', group: 'refunds', label: t('cms.show_more'), ...route('refunds', { refunds_after: refunds.next_cursor, disputes_after: disputesAfter }) }] : []),
         ...disputes.rows.map(row => entry(row, 'disputes', DISPUTE_STATUS)), ...(disputes.rows.length ? [] : [{ id: 'no-disputes', group: 'disputes', label: t('cms.no_disputes') }]),
+        ...(disputes.next_cursor ? [{ id: 'disputes-more', group: 'disputes', label: t('cms.show_more'), ...route('refunds', { refunds_after: refundsAfter, disputes_after: disputes.next_cursor }) }] : []),
       ] })
   }
 

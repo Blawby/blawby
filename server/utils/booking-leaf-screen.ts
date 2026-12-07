@@ -17,6 +17,12 @@ import { bookingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 import { agreementStatusLine } from '~/shared/agreements'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { isBookingDay } from '~/server/domain/requests'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER, bookingListingScopeSql } from '~/server/utils/member-access'
+import { listBookableSessions } from '~/server/utils/availability'
+import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import type { ProductKind } from '~/shared/product-details'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 
@@ -43,11 +49,18 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
 
   if (leaf === 'dates') {
     if (!night) throw notFound('This reservation has no dates to change')
+    const currency = night.currency
+    if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
+    const recordedArrival = isBookingDay(night.starts_at) ? '' : new Intl.DateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
     return form(t('change_reservation'), [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date },
       { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date },
       { key: 'adults', label: t('adults'), kind: 'number', value: String(night.adults), min: 1 },
       { key: 'children', label: t('children'), kind: 'number', value: String(night.children), min: 0 },
+      { key: 'infants', label: t('infants'), kind: 'number', value: String(night.infants), min: 0, max: 99 },
+      // The arrival a host recorded, blank while the guest arrives at the home's check-in time.
+      { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true },
+      { key: 'total_minor', label: t('stay_total_value_1', { value_1: currency }), kind: 'money', value: minorAmountToMajor(night.total_minor, currency), minor_digits: currencyFractionDigits(currency) },
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back })
   }
 
@@ -254,11 +267,14 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
     })
     const noun = resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).noun
     const cancellation = timed.policy?.items.find(item => item.id === 'cancellation')?.text
+    // A consultation changes only when the client accepts; any other booking moves when the business moves it.
+    const apply = timed.product_kind !== 'service'
     return form(t('what_do_you_want_to_change'), [
       { key: 'product_session_id', label: t('time'), kind: 'radio', value: timed.product_session_id ?? '', choices, empty_label: t('no_open_times_on_this_day') },
       { key: 'party_size', label: getVerticalCopy(timed.vertical, locale).guestsLabelPlural.replace(/^./u, letter => letter.toUpperCase()), kind: 'number', value: String(timed.party_size ?? 1), min: 1, max: 99 },
-    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { apply: false, version: timed.version }, idempotency_key: 'idempotency_key', return_to: back },
-    { save_label: t('send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name }] }, lead: [t('nothing_changes_until_value_1_accepts', { value_1: stayGuestFirstName(timed.guest_name) ?? '' }), cancellation].filter(Boolean).join(' ') })
+    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { apply, version: timed.version }, idempotency_key: 'idempotency_key', return_to: back },
+    { save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name }] },
+      lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
   }
 
   throw notFound('Booking screen not found')
@@ -321,8 +337,61 @@ export function refundScreen(locale: string, slug: string, back: string, payment
     lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
     fields: [
       { key: 'amount', label: t('amount_value_1', { value_1: payment.currency }), kind: 'money', value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
-      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: t('value_1_will_see_this', { value_1: stayGuestFirstName(guestName) ?? '' }) },
+      { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: (guestFirst => guestFirst ? t('value_1_will_see_this', { value_1: guestFirst }) : t('they_will_see_this'))(stayGuestFirstName(guestName)) },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',
       return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` } }
+}
+
+/** Adding a timed booking the business took itself: its offering, one open time in the next two weeks, the party and the guest. */
+export async function readBookingNewScreen(event: H3Event, slug: string, query: Record<string, unknown>): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+  const productId = typeof query.product_id === 'string' && query.product_id ? query.product_id : null
+  const operate = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
+  const { env, organization, rows: [offerings, places] } = await readDashboardMemberResources(event, { slug }, [
+    { query: `SELECT p.id, p.name, p.kind FROM products p JOIN product_booking_configs cfg ON cfg.organization_id = p.organization_id AND cfg.product_id = p.id
+      WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND cfg.unit = 'slot'
+        AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = p.organization_id AND pub.product_id = p.id AND pub.published = 1)
+        AND (${operate} OR ${bookingListingScopeSql('p.organization_id', 'p.id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')})
+      ORDER BY p.name, p.id`, params: [] },
+    { query: `SELECT l.id, l.title FROM product_locations pl JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
+      WHERE pl.organization_id = ${BATCH_VIEWER.organization} AND pl.product_id = ? AND pl.active = 1`, params: [productId] },
+  ])
+  const list = offerings!.results as Array<{ id: string; name: string; kind: ProductKind }>
+  const org = encodeURIComponent(slug)
+  const here = `/dashboard/${org}/bookings/new`
+  const reference = (id: string) => ({ kind: 'catalog_screen' as const, endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new', product_id: id }) })
+  if (!productId) {
+    return { title: t('offering'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${org}/calendar?view=list`,
+      rows: list.map(offering => ({ id: offering.id, label: offering.name, summary: resolveBookingPresentation(offering.kind, organization.vertical, locale).label,
+        to: `${here}?${new URLSearchParams({ product_id: offering.id })}`, document: reference(offering.id) })),
+      ...(list.length ? {} : { empty_title: t('no_offerings_take_bookings_yet'), empty_illustration: '/images/empty-states/tasks.webp' }) }
+  }
+  const offering = list.find(entry => entry.id === productId)
+  if (!offering) throw notFound(t('that_offering_cannot_take_bookings_here'))
+  const words = resolveBookingPresentation(offering.kind, organization.vertical, locale)
+  const titles = new Map((places!.results as Array<{ id: string; title: string }>).map(place => [place.id, place.title]))
+  const now = new Date()
+  const sessions = await listBookableSessions(env.DB, { env, organizationId: organization.id, productId, fromInstant: now.toISOString(), toInstant: new Date(now.getTime() + 14 * 86_400_000).toISOString() })
+  const choices = sessions.filter(session => !session.is_full).map(session => {
+    const day = formatTimestamp(session.starts_at, locale, session.timezone, { weekday: 'long', month: 'long', day: 'numeric' })
+    const place = session.location_id ? titles.get(session.location_id) : undefined
+    return { value: session.id, label: formatTimestamp(session.starts_at, locale, session.timezone, { hour: 'numeric', minute: '2-digit' }), group: titles.size > 1 && place ? `${place} · ${day}` : day }
+  })
+  return {
+    title: t('add_value_1', { value_1: words.noun }), presentation: dashboardPresentation, rows: [], save_label: t('add_value_1', { value_1: words.noun }), cancel_label: t('cancel'),
+    back_to: here, intro: { title: t('offering'), rows: [{ id: 'offering', label: offering.name }] },
+    fields: [
+      { key: 'product_session_id', label: t('time'), kind: 'radio', value: '', choices, empty_label: t('no_open_times_on_this_day') },
+      { key: 'party_size', label: words.partyLabel, kind: 'number', value: '1', min: 1, max: 99 },
+      { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 100 },
+      { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, max_length: 254 },
+      { key: 'guest_phone', label: t('phone'), kind: 'phone', value: '', trim: true, max_length: 30, ...(offering.kind === 'table' ? {} : { optional: true, omit_empty: true }) },
+      { key: 'notes', label: t('note'), kind: 'textarea', value: '', trim: true, max_length: 1000, optional: true, omit_empty: true },
+      { key: 'guest_acknowledgement', label: t('send_the_value_1_a_confirmation_email', { value_1: words.counterpartyNoun }), kind: 'toggle', value: 'true' },
+    ],
+    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${org}`, method: 'POST', base: { product_id: productId }, idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
+      return_to: `/dashboard/${org}/bookings/booking/{id}` },
+  }
 }

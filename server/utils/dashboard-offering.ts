@@ -1,5 +1,5 @@
 import type { Product } from '~/server/types/products'
-import { catalogMenuLink, catalogProductDocument, type CatalogListEdit, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogMenuLink, catalogProductDocument, contentScreenEndpoint, type CatalogListEdit, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import type { ProductEditorContext } from '~/server/utils/dashboard-editor-resources'
 import { prepareDashboardLocations } from '~/server/utils/dashboard-context'
 import { prepareCollectionList } from '~/server/utils/product-management'
@@ -16,6 +16,7 @@ import { HTTPError } from 'nitro'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { platformText } from '~/shared/platform-locales'
+import { formQuestionsSummary } from '~/utils/form-question-editing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 
@@ -293,7 +294,9 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(!dish && !item && (!service || booking) ? [
         ...(booking ? [leaf('assignment', copy.assigneeLabel, assigned ?? 'Unassigned', { web: 'booking/assignment', readonly: !manages })] : []),
         leaf('booking', bookingLabel, booking ? `${booking.duration_minutes} minutes` : 'No booking calendar'),
-        ...(booking ? [leaf('agreement', agreementLabel(product.kind), product.agreement_template ? 'Your template' : product.agreement?.file_name ?? 'None')] : []),
+        ...(booking ? [leaf('agreement', agreementLabel(product.kind), product.agreement_template ? 'Your template' : product.agreement?.file_name ?? 'None'),
+          { id: 'questions', label: platformText(locale, 'cms.questions'), summary: formQuestionsSummary(booking.questions, locale), to: `${web}/questions`,
+            document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(organization.slug, 'questions', { owner: 'booking', product_id: productId }) } }] : []),
       ] : []),
       ...(service && !booking && manages ? [{ ...leaf('booking', 'Set up consultations', 'No booking calendar'), optional_detail: true }] : []),
       ...(service && !booking && !product.locations.length && wide ? [{ ...leaf('locations', placeLabel), optional_detail: true }] : []),

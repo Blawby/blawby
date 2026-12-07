@@ -199,7 +199,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
           metrics: reads.filter(result => result.definition.section === section).flatMap(result => section === 'quality'
             ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
         })).filter(section => section.metrics.length),
-        recent_issues: quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, content }) => ({ id, author, line, rating, content })) : [],
+        recent_issues: quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, content }) => ({ id, author, line, rating, content, page: 'quality/overall-rating' })) : [],
         opportunities: opportunities?.opportunities ?? [],
       })
     }

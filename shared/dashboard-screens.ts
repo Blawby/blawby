@@ -93,6 +93,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'products/first-experience', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
   { path: 'products/first-menu', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
   { path: 'bookings/stay/new', id: 'new-stay', view: 'stay_new', take: ['?product_id', '?check_in_date', '?check_out_date'], meta: { tab: 'today', back: '' } },
+  { path: 'bookings/new', id: 'new-booking', view: 'booking_new', take: ['?product_id'], meta: { tab: 'calendar' } },
 
   { path: 'integrations', id: 'organization-integrations', view: 'integrations', with: { plan: 'all' }, index: true, name: 'cms.connections', title: 'cms.connections_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'integrations/airbnb', id: 'integration-airbnb', view: 'integration', with: { provider: 'airbnb' } },
@@ -120,12 +121,16 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   location(':location_slug/settings', 'location-settings', 'settings', { index: true, blank: true }),
   location(':location_slug/settings/status', 'location-status', 'status'),
 
-  { path: 'messages/new', id: 'new-team-conversation', view: 'team-conversation', meta: { tab: 'messages' } },
+  { path: 'messages/new', id: 'new-team-conversation', view: 'team-conversation', take: ['?booking_id', '?location_id'], meta: { tab: 'messages' } },
 
   { path: 'payments', id: 'organization-payments', view: 'payments', leaf: 'index', index: true, name: 'cms.payments', title: 'cms.payments_blawby', blank: true, meta: { tab: 'menu', back: 'earnings' } },
   { path: 'payments/payout-method', id: 'organization-payout-method', view: 'payments', leaf: 'payout-method' },
   { path: 'payments/surcharge', id: 'organization-surcharge', view: 'payments', leaf: 'surcharge' },
   { path: 'payments/unpaid', id: 'organization-unpaid', view: 'payments', leaf: 'unpaid' },
+
+  { path: 'tasks', id: 'organization-tasks', view: 'tasks', leaf: 'index', take: ['?range', '?assignee'], index: true, blank: true, meta: { tab: 'today' } },
+  { path: 'tasks/:task_id', id: 'organization-task', view: 'tasks', leaf: 'task', take: ['task_id'], index: true, blank: true },
+  { path: 'tasks/:task_id/:task_leaf', id: 'organization-task-leaf', view: 'tasks', leaf: ':task_leaf', take: ['task_id'], validate: { param: 'task_leaf', values: ['complete', 'skip', 'decline', 'edit'] } },
 
   { path: 'shipping', id: 'organization-shipping', view: 'shipping', leaf: 'index', index: true, name: 'cms.shipping_and_pickup', title: 'cms.shipping_and_pickup_blawby', blank: true, meta: { tab: 'catalog', back: 'products' } },
   { path: 'shipping/pickup', id: 'shipping-pickup', view: 'shipping', leaf: 'pickup', title: 'cms.local_pickup_blawby' },
@@ -198,6 +203,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('profile/organizations/:organization_id/delete', 'organization-delete', { title: 'Delete organization | Blawby', under: 'profile' }),
   account('profile/payments', 'account-payments', { title: 'Payments | Blawby' }),
   account('profile/personal', 'account-personal'),
+  account('invitations/:invitation_id', 'account-invitation', { endpoint: '/api/account/invitation', take: ['id=invitation_id'] }),
 ]
 
 /**
@@ -214,6 +220,8 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'agreement/pdf', id: 'product-agreement-pdf' },
   { path: 'agreement/template', id: 'product-agreement-template' },
   { path: 'amenities', id: 'product-amenities' },
+  { path: 'amenities/unavailable', id: 'product-amenities-unavailable' },
+  { path: 'amenities/:code', id: 'product-amenity' },
   { path: 'arrival-time', id: 'product-arrival-time' },
   { path: 'attributes/:definition_id', id: 'product-attribute', field: true },
   { path: 'availability', id: 'product-stay-availability' },

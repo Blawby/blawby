@@ -1235,17 +1235,41 @@ export async function listScheduleSessions(db: DbClient, input: SlotRange & { en
 
 /** One session: a saved one with its places left, or a time the schedule offers. */
 export async function getScheduleSession(db: DbClient, env: CloudflareEnv, input: SessionSelector): Promise<SessionAvailability> {
+  const plan = prepareScheduleSession({ query: '?', params: [input.organizationId] }, input)
+  return plan.read(env, await executeBatch(db, plan.queries, { operation: 'Read the scheduled session' }))
+}
+
+/**
+ * A saved or offered session's statements for a request's batch: its saved start, then the slot reader at that instant,
+ * which takes the start as SQL. `read` answers the session as the editor shows it.
+ */
+export function prepareScheduleSession(organization: BatchQuery, input: Omit<SessionSelector, 'organizationId'>) {
   const now = input.now ?? new Date().toISOString()
-  const calendar = await calendarAtOpening(db, env, input, await readSavedBookingOpening(db, input), now, 'editor')
-  if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-  const opening = openingInCalendar(calendar, input.sessionId, now)
-  if (!opening && !calendar.stored.some(row => row.id === input.sessionId)) {
-    throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-  }
-  const places = await calendar.places()
-  const session = places.recorded.find(row => row.id === input.sessionId) ?? (opening && places.place(opening.session))
-  if (!session) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-  return session as SessionAvailability
+  const product = { query: '?', params: [input.productId] }
+  const saved = savedBookingOpeningQuery(organization, product, input.sessionId)
+  const starts: BatchQuery = { query: `COALESCE((SELECT starts_at FROM (${saved.query})), ?)`, params: [...saved.params ?? [], projectedIdPattern.exec(input.sessionId)?.[1] ?? null] }
+  const queries = [saved, ...slotReadQueries({
+    organization, products: { query: 'SELECT ?', params: [input.productId] }, locationId: input.locationId ?? null, scope: 'editor', now,
+    fromInstant: starts, toInstant: { query: `strftime('%Y-%m-%dT%H:%M:%fZ', ${starts.query}, '+0.001 seconds')`, params: starts.params },
+  })]
+  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[]): Promise<SessionAvailability> {
+    const stored = savedRows!.results[0] as SavedBookingOpening | undefined
+    const from = bookingOpeningInstant(input.sessionId, stored)
+    if (!from) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
+    const calendar = slotCalendars(env, {
+      now, scope: 'editor', locationId: input.locationId === undefined ? stored?.location_id : input.locationId,
+      fromInstant: from, toInstant: new Date(Date.parse(from) + 1).toISOString(),
+    }, slots).get(input.productId)
+    if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
+    const opening = openingInCalendar(calendar, input.sessionId, now)
+    if (!opening && !calendar.stored.some(row => row.id === input.sessionId)) {
+      throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
+    }
+    const places = await calendar.places()
+    const session = places.recorded.find(row => row.id === input.sessionId) ?? (opening && places.place(opening.session))
+    if (!session) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
+    return session as SessionAvailability
+  } }
 }
 
 /** The first time in the booking horizon with room for the smallest party, a page at a time; `extra` are times setup saves in the same batch. */

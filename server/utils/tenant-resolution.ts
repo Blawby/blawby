@@ -345,15 +345,28 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const db = env.DB
   if (!db) return null
   const calendar = /^\/calendar(?:\/[^/]+)?$/.test(panel) ? await prepareCalendarScreen(event, slug, panel) : null
+  // The batch is planned in the reader's language. An unsupported one is the reader's error once they are signed in; signed out, they are sent
+  // to sign in first. Better Auth plans the batch inside its own session read, which would turn the error into its own 500.
+  const language = (() => {
+    try {
+      applicationLocale(event)
+      return null
+    } catch (error) {
+      if (!(error instanceof HTTPError)) throw error
+      return error
+    }
+  })()
   let plan: ReturnType<typeof prepareDashboardTenant> | undefined
   const read: DashboardAuthRead = {
     queries(token) {
+      if (language) return []
       plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, calendar)
       return plan.queries
     },
   }
   const session = await getDashboardSession(event, env, read)
   if (!session?.user.id) return null
+  if (language) throw language
   plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, calendar)
   const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
   return plan.present(results, session)

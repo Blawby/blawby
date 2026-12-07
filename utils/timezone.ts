@@ -122,16 +122,24 @@ export function formatTimestamp(value: string | Date, locale: string, timeZone: 
   if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
   return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone }).format(instantDate(value))
 }
+// A calendar draws the local parts of every opening, so each zone's formatter is found by the zone alone.
+const partsFormats = new Map<string, Intl.DateTimeFormat>()
 export function localPartsAt(instant: Date, timeZone: string) {
-  if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
-  const parts = dateTimeFormat('en-US', { calendar: 'gregory', numberingSystem: 'latn', timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  }).formatToParts(instantDate(instant))
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
-  return { year: Number(values.year), month: Number(values.month), day: Number(values.day), hour: Number(values.hour), minute: Number(values.minute), second: Number(values.second) }
+  let format = partsFormats.get(timeZone)
+  if (!format) {
+    if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
+    partsFormats.set(timeZone, format = new Intl.DateTimeFormat('en-US', { calendar: 'gregory', numberingSystem: 'latn', timeZone,
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))
+  }
+  const p = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 }
+  for (const part of format.formatToParts(instantDate(instant))) if (part.type in p) p[part.type as keyof typeof p] = Number(part.value)
+  return p
 }
 export function localDateAt(instant: Date, timeZone: string): string {
-  const p = localPartsAt(instant, timeZone)
+  return calendarDateOf(localPartsAt(instant, timeZone))
+}
+/** The calendar date local parts fall on. */
+export function calendarDateOf(p: { year: number; month: number; day: number }): string {
   return `${String(p.year).padStart(4, '0')}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
 }
 export function localNow(timeZone: string, now: Date = new Date()): { date: string; time: string } {

@@ -68,9 +68,9 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
   const drawnAhead = useRef(new Set<string>())
   const shownPaths = useRef(new Set<string>())
   for (const level of levels) shownPaths.current.add(level.documentPath)
-  // The documents on screen now were read with the page or by their panes; reading them ahead again is a second read of the same thing.
-  const onScreen = useRef(new Set<string>())
-  onScreen.current = new Set(levels.map(level => level.documentPath))
+  // The tab on screen was read with the page or by its panes, and its screen is drawn: reading or drawing it ahead again repeats that work.
+  const activeTab = useRef(active)
+  activeTab.current = active
   const [drawingAhead, setDrawingAhead] = useState<readonly { level: DashboardLevel; document: unknown }[]>([])
   const aheadHost = useMemo<DashboardHost>(() => ({
     ...host, titled: undefined, loaded: undefined, closed: undefined, changed: undefined,
@@ -93,7 +93,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     const beside = opens && resolveDashboardLevels(opens).at(-1)?.documentPath
     if (beside) void store.prefetch(beside, FRESH_MS)
   })
-  const intent = (to: string) => { const level = tabDocuments.get(to); if (level && !onScreen.current.has(level.documentPath)) void readAhead(level) }
+  const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
   useEffect(() => {
     if (!tabDocuments.size) return
     const ahead = () => { for (const to of tabDocuments.keys()) intent(to) }

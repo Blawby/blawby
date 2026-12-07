@@ -71,6 +71,9 @@ test.describe('Plan and billing', () => {
     const base = `/dashboard/${tenant.slug}`
     const connections = `${base}/integrations`
     const cove = tenant.locations.cove!
+    // Starter lists only places already on Google Maps, and none is seeded, so a location's own page is opened from Growth's list, where every location is.
+    const studioMaps = `/dashboard/${seededTenant('experience').slug}/integrations/google-maps`
+    const aoNang = seededTenant('experience').locations['ao-nang']!
     await page.setViewportSize({ width: WIDTHS[0], height: 1200 })
 
     const isConnectionsRead = (url: URL) => url.pathname === '/api/dashboard/catalog' && ['integrations', 'integration'].includes(url.searchParams.get('view') ?? '')
@@ -78,9 +81,10 @@ test.describe('Plan and billing', () => {
     await page.route(isConnectionsRead, route => blockConnections && route.request().method() === 'GET' ? route.abort('failed') : route.continue())
 
     // A screen's read in the browser happens on a client navigation: each is opened from the link on the screen before it, with that read refused.
-    for (const [from, link, url, panel, title] of [
-      [`${base}/menu`, page.getByRole('link', { name: 'Connections', exact: true }), connections, '#dashboard-panel-organization-integrations', 'Connections could not be loaded'],
-      [connections, page.locator('#dashboard-panel-organization-integrations').getByRole('link', { name: /Google Maps sync/ }), `${connections}/google-maps`, '#dashboard-panel-integration-google-maps', 'Google Maps could not be loaded'],
+    for (const [from, link, url, panel, title, read] of [
+      [`${base}/menu`, page.getByRole('link', { name: 'Connections', exact: true }), connections, '#dashboard-panel-organization-integrations', 'Connections could not be loaded', page.getByRole('link', { name: /Google Maps sync/ })],
+      [connections, page.locator('#dashboard-panel-organization-integrations').getByRole('link', { name: /Google Maps sync/ }), `${connections}/google-maps`, '#dashboard-panel-integration-google-maps', 'Google Maps could not be loaded', page.getByRole('link', { name: 'Upgrade to Growth' })],
+      [studioMaps, page.locator('#dashboard-panel-integration-google-maps').getByRole('link', { name: aoNang.title }), `${studioMaps}/${aoNang.slug}`, `#dashboard-panel-integration-google-maps-${aoNang.slug}`, 'Google Maps could not be loaded', page.getByRole('heading', { name: 'Find this location on Google Maps', exact: true })],
     ] as const) {
       await open(page, from)
       blockConnections = true
@@ -99,7 +103,7 @@ test.describe('Plan and billing', () => {
       ])
       expect(retried.status()).toBe(200)
       await expect(failure).toHaveCount(0)
-      await expect(page.locator(panel).getByRole('link', { name: url === connections ? /Google Maps sync/ : 'Upgrade to Growth' })).toBeVisible()
+      await expect(page.locator(panel).locator(read)).toBeVisible()
     }
 
     await open(page, `${connections}/google-maps`)

@@ -5,8 +5,8 @@ import { deletePageObject, listPagePosts, readPagePostRecord, type FacebookAttac
 import { listMedia, readMedia, type InstagramMediaRecord } from './instagram'
 import { organizationEventQuery } from './organization-events'
 import { publicResourceCacheInvalidationQuery } from './public-resource-cache'
-import { connectedSocialTarget, parsePublishTargets, readDiscordMessage, type DiscordConnection, type PublishTarget, type SocialChannel } from './social-publication'
-import { deleteMessage, discordMessageLink, listMessages, type DiscordMessage } from './discord-bot'
+import { connectedSocialTarget, parsePublishTargets, readDiscordMessage, readOwnDiscordMessage, type DiscordConnection, type PublishTarget, type SocialChannel } from './social-publication'
+import { createMessage, deleteMessage, discordMessageLink, DiscordError, listMessageChannels, listMessages, MESSAGE_CHANNEL_TYPES, readMessageChannel, type DiscordMessage } from './discord-bot'
 
 type ChannelTarget = Extract<PublishTarget, { channel: SocialChannel }>
 export function parseChannelTarget(args: Record<string, unknown>): ChannelTarget {
@@ -22,7 +22,9 @@ export interface ChannelPost {
   body: string | null
   public_url: string | null
   published_at: string
-  media: Array<{ provider_media_id: string | null; kind: 'image' | 'video'; public_url: string | null; thumbnail_url: string | null }>
+  /** Who wrote a Discord message; null for a Facebook Page's or Instagram account's own post. */
+  author: { id: string; name: string } | null
+  media: Array<{ provider_media_id: string | null; kind: 'image' | 'video' | 'file'; public_url: string | null; thumbnail_url: string | null }>
 }
 
 function timestamp(value: string): string {
@@ -41,37 +43,97 @@ function facebookMedia(attachment: FacebookAttachment): ChannelPost['media'] {
 function facebookPost(record: FacebookPagePostRecord, targetId: string): ChannelPost {
   if (!record.id.startsWith(`${targetId}_`)) throw new HTTPError({ statusCode: 409, statusMessage: 'The post does not belong to the selected Facebook Page.' })
   return { channel: 'facebook', target_id: targetId, provider_post_id: record.id, body: record.message ?? null,
-    public_url: record.permalink_url ?? null, published_at: timestamp(record.created_time), media: (record.attachments?.data ?? []).flatMap(facebookMedia) }
+    public_url: record.permalink_url ?? null, published_at: timestamp(record.created_time), author: null, media: (record.attachments?.data ?? []).flatMap(facebookMedia) }
 }
 function discordPost(message: DiscordMessage, target: DiscordConnection): ChannelPost {
   return { channel: 'discord', target_id: target.channelId, provider_post_id: message.id, body: message.content || null,
     // The message's place in Discord, which only people who can open that channel can follow.
     public_url: discordMessageLink(target.guildId, message.channel_id, message.id), published_at: timestamp(message.timestamp),
-    media: message.attachments.map(attachment => ({ provider_media_id: attachment.id, kind: attachment.content_type?.startsWith('video/') ? 'video' : 'image', public_url: attachment.url, thumbnail_url: null })) }
+    author: { id: message.author.id, name: message.author.global_name || message.author.username },
+    media: message.attachments.map(attachment => ({ provider_media_id: attachment.id, kind: attachment.content_type?.startsWith('video/') ? 'video' : attachment.content_type?.startsWith('image/') ? 'image' : 'file', public_url: attachment.url, thumbnail_url: null })) }
 }
 function instagramPost(record: InstagramMediaRecord, targetId: string, username: string): ChannelPost {
   if (record.username !== username) throw new HTTPError({ statusCode: 409, statusMessage: 'The media does not belong to the selected Instagram account.' })
   const items = record.media_type === 'CAROUSEL_ALBUM' ? record.children?.data : [record]
   if (!items?.length) throw new Error('Instagram returned media without its carousel items')
   return { channel: 'instagram', target_id: targetId, provider_post_id: record.id, body: record.caption ?? null,
-    public_url: record.permalink ?? null, published_at: timestamp(record.timestamp), media: items.map(item => ({
+    public_url: record.permalink ?? null, published_at: timestamp(record.timestamp), author: null, media: items.map(item => ({
       provider_media_id: item.id, kind: item.media_type === 'VIDEO' ? 'video' : 'image', public_url: item.media_url ?? null, thumbnail_url: item.thumbnail_url ?? null,
     })) }
 }
 
+const SNOWFLAKE = /^\d{15,25}$/
+
+/**
+ * A text or announcement channel in the connected Discord server, as the bot
+ * sees it: the connected channel itself when none is named.
+ */
+async function discordChannelIn(env: CloudflareEnv, server: DiscordConnection, discordChannelId: string | null): Promise<DiscordConnection> {
+  if (discordChannelId === null || discordChannelId === server.channelId) return server
+  if (!SNOWFLAKE.test(discordChannelId)) throw new HTTPError({ statusCode: 400, statusMessage: 'discord_channel_id is a numeric Discord channel id from list_discord_channels.' })
+  const unseen = new HTTPError({ statusCode: 404, statusMessage: `The Blawby bot cannot see Discord channel ${discordChannelId} in the connected server.` })
+  let channel
+  try {
+    channel = await readMessageChannel(env, discordChannelId)
+  } catch (error) {
+    if (error instanceof DiscordError && (error.objectMissing || error.failure === 'authorization')) throw unseen
+    throw error
+  }
+  if (channel.guild_id !== server.guildId || !MESSAGE_CHANNEL_TYPES.has(channel.type)) throw unseen
+  return { channelId: channel.id, guildId: server.guildId }
+}
+
+/** A Discord channel is named only for a Discord connection. */
+function discordChannelFor(input: ChannelTarget, discordChannelId: string | null): string | null {
+  if (discordChannelId !== null && input.channel !== 'discord') throw new HTTPError({ statusCode: 400, statusMessage: 'discord_channel_id applies only to the discord channel.' })
+  return discordChannelId
+}
+
+async function connectedDiscord(env: CloudflareEnv, organizationId: string, input: ChannelTarget): Promise<DiscordConnection> {
+  if (input.channel !== 'discord') throw new HTTPError({ statusCode: 400, statusMessage: 'This tool reads and sends Discord messages; channel must be discord.' })
+  const connection = await connectedSocialTarget(env, organizationId, input)
+  if (connection.channel !== 'discord') throw new Error('The selected channel changed')
+  return connection.target
+}
+
+/** The connected server's text and announcement channels the bot can see. */
+export async function listDiscordChannels(env: CloudflareEnv, organizationId: string, input: ChannelTarget) {
+  const server = await connectedDiscord(env, organizationId, input)
+  const channels = await listMessageChannels(env, server.guildId)
+  return { channels: channels.map(channel => ({ discord_channel_id: channel.id, name: channel.name, connected: channel.id === server.channelId })) }
+}
+
+/**
+ * Sends a message as the Blawby bot to the connected server, optionally as a
+ * reply. The idempotency key is Discord's enforced nonce: a retry within
+ * Discord's few-minute window returns the message already created.
+ */
+export async function sendDiscordMessage(env: CloudflareEnv, organizationId: string, input: ChannelTarget, message: { discordChannelId: string | null; content: string; replyTo: string | null; idempotencyKey: string }): Promise<ChannelPost> {
+  if (!message.content.trim() || message.content.length > 2000) throw new HTTPError({ statusCode: 400, statusMessage: 'content must be 1 to 2000 characters.' })
+  if (message.replyTo !== null && !SNOWFLAKE.test(message.replyTo)) throw new HTTPError({ statusCode: 400, statusMessage: 'reply_to_message_id is a numeric Discord message id.' })
+  const server = await connectedDiscord(env, organizationId, input)
+  const channel = await discordChannelIn(env, server, message.discordChannelId)
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${organizationId}:${message.idempotencyKey}`)))
+  const nonce = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 25)
+  const sent = await createMessage(env, channel.channelId, { content: message.content, files: [], nonce, ...(message.replyTo ? { replyTo: message.replyTo } : {}) })
+  return discordPost(sent, server)
+}
+
 /** Read provider inventory without importing documents, media or progress state. */
-export async function listChannelPosts(env: CloudflareEnv, organizationId: string, input: ChannelTarget, page: { after: string | null; limit: number }) {
+export async function listChannelPosts(env: CloudflareEnv, organizationId: string, input: ChannelTarget, page: { after: string | null; limit: number }, discordChannelId: string | null = null) {
   if (!Number.isInteger(page.limit) || page.limit < 1 || page.limit > 100) throw new HTTPError({ statusCode: 400, statusMessage: 'limit must be an integer between 1 and 100' })
+  discordChannelFor(input, discordChannelId)
   const connection = await connectedSocialTarget(env, organizationId, input)
   if (connection.channel === 'facebook') {
     const result = await listPagePosts(connection.target, page)
     return { posts: result.items.map(item => facebookPost(item, input.target_id)), next_after: result.after }
   }
   if (connection.channel === 'discord') {
-    // The channel's messages newest first; only the Blawby bot's are channel posts. `after` is the oldest message id read.
-    const messages = await listMessages(env, connection.target.channelId, { before: page.after, limit: page.limit })
+    // Every message in the channel, newest first. `after` is the oldest message id read.
+    const channel = await discordChannelIn(env, connection.target, discordChannelId)
+    const messages = await listMessages(env, channel.channelId, { before: page.after, limit: page.limit })
     return {
-      posts: messages.filter(message => message.author.id === env.DISCORD_CLIENT_ID).map(message => discordPost(message, connection.target)),
+      posts: messages.map(message => discordPost(message, connection.target)),
       next_after: messages.length === page.limit ? messages.at(-1)!.id : null,
     }
   }
@@ -79,13 +141,14 @@ export async function listChannelPosts(env: CloudflareEnv, organizationId: strin
   return { posts: result.items.map(item => instagramPost(item, input.target_id, connection.username)), next_after: result.after }
 }
 
-export async function getChannelPost(env: CloudflareEnv, organizationId: string, input: ChannelTarget, providerPostId: string): Promise<ChannelPost> {
+export async function getChannelPost(env: CloudflareEnv, organizationId: string, input: ChannelTarget, providerPostId: string, discordChannelId: string | null = null): Promise<ChannelPost> {
+  discordChannelFor(input, discordChannelId)
   const connection = await connectedSocialTarget(env, organizationId, input)
   if (connection.channel === 'facebook') {
     if (!providerPostId.startsWith(`${input.target_id}_`)) throw new HTTPError({ statusCode: 400, statusMessage: 'provider_post_id must belong to the explicitly selected Page.' })
     return facebookPost(await readPagePostRecord(connection.target, providerPostId), input.target_id)
   }
-  if (connection.channel === 'discord') return discordPost(await readDiscordMessage(env, connection.target, providerPostId), connection.target)
+  if (connection.channel === 'discord') return discordPost(await readDiscordMessage(env, await discordChannelIn(env, connection.target, discordChannelId), providerPostId), connection.target)
   return instagramPost(await readMedia(connection.target, providerPostId), input.target_id, connection.username)
 }
 
@@ -106,7 +169,7 @@ export async function deleteChannelPost(env: CloudflareEnv, organizationId: stri
     await deletePageObject(connection.target, providerPostId)
   } else {
     // Only the bot's own message in the connected channel is read, and only that one is deleted.
-    await readDiscordMessage(env, connection.target, providerPostId)
+    await readOwnDiscordMessage(env, connection.target, providerPostId)
     await deleteMessage(env, connection.target.channelId, providerPostId)
   }
   const now = new Date().toISOString()

@@ -832,6 +832,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   reconcile_post_publication: D,
   list_channel_posts: R,
   get_channel_post: R,
+  list_discord_channels: R,
+  send_discord_message: { ...D, openWorldHint: true },
   delete_channel_post: { ...D, openWorldHint: true },
   list_organization_locales: R,
   list_organization_members: R,

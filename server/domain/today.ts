@@ -19,7 +19,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { prepareStayHomesDocument } from '~/server/domain/stays'
+import { prepareStayHomesDocument, stayHomesPresenceQuery } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
 import { notificationCategoryLabels } from '~/shared/notification-categories'
@@ -74,7 +74,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const managed = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${org} END` }
   const management = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN ${org} END` }
   const tasks = input.native ? prepareTaskList(input.native.query, now) : null
-  const homes = prepareStayHomesDocument(null)
+  // The document only gates on whether there are homes and whether one syncs; installed native clients read the homes themselves.
+  const homes = input.document ? null : prepareStayHomesDocument(null)
   const queries = [
     membership,
     withViewer(membership, bookedRecordsInRange(BATCH_VIEWER, { from, to, pending: range === 'today', includePayments: true })),
@@ -101,18 +102,24 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         ]),
   ]
   const count = queries.length
-  queries.push(...[...(tasks?.queries ?? []), ...homes.queries].map(query => withViewer(membership, query)))
-  return { queries, read: (results: D1Result[]) => presentToday(results.slice(0, count), input, {
-    tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
-    homes: homes.read(results.slice(count + (tasks?.queries.length ?? 0))),
-  }) }
+  queries.push(...[...(tasks?.queries ?? []), ...(homes?.queries ?? [stayHomesPresenceQuery()])].map(query => withViewer(membership, query)))
+  return { queries, read: (results: D1Result[]) => {
+    const homeRows = results.slice(count + (tasks?.queries.length ?? 0))
+    const presence = homes ? null : homeRows[0]!.results[0] as { has_homes: number; connected: number }
+    return presentToday(results.slice(0, count), input, {
+      tasks: tasks ? (viewer: Awaited<ReturnType<typeof taskViewer>>) => tasks.read(results.slice(count, count + tasks.queries.length), viewer) : null,
+      homes: homes ? homes.read(homeRows) : null,
+      hasHomes: presence ? presence.has_homes === 1 : false,
+      connectedHome: presence ? presence.connected === 1 : false,
+    })
+  } }
 }
 
 async function presentToday(
   [viewerResult, recordResult, workResult, unpaidResult, productResult, locationResult, welcomeResult, readinessResult, ...supportingResults]: D1Result[],
   input: TodayReadInput,
   context: { tasks: ((viewer: Awaited<ReturnType<typeof taskViewer>>) => Promise<{ sections: TaskSection[] }>) | null;
-    homes: import('~/server/domain/stays').StayHome[] },
+    homes: import('~/server/domain/stays').StayHome[] | null; hasHomes: boolean; connectedHome: boolean },
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
@@ -403,7 +410,7 @@ async function presentToday(
   const suggestions = input.document ? [] : setupViews(
     factResult!.results, unpricedResult!.results, quiet ? improvementResult!.results : [], { locale },
   )?.opportunities ?? []
-  const connectedHome = context.homes.some(home => home.live && home.channel?.status === 'connected')
+  const connectedHome = context.homes ? context.homes.some(home => home.live && home.channel?.status === 'connected') : context.connectedHome
   const published = input.document && range === 'today' &&
     (supportingResults[0]!.results[0] as { published: number } | undefined)?.published === 1
   const publishedAndReady = viewer.status === 'active' && (viewer.vertical === 'agency' || published)
@@ -433,10 +440,10 @@ async function presentToday(
       listings: listingResult!.results as NonNullable<BusinessToday['claim_options']>['listings'],
     } } : {}),
     assignees: input.document ? [] : taskAssignees(assigneeResult!.results, viewer.user_id, locale), resolved_at: now.toISOString(), website: null,
-    home_context: { homes: context.homes, manage: canUpdateOperations },
+    ...(context.homes ? { home_context: { homes: context.homes, manage: canUpdateOperations } } : {}),
     actions: {
       add_task: await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['create'] } }),
-      add_stay: context.homes.length > 0 && canUpdateOperations,
+      add_stay: (context.homes ? context.homes.length > 0 : context.hasHomes) && canUpdateOperations,
     },
   }
   // Installed TodayWork clients still read task sections. Their canonical task plan shares this batch.

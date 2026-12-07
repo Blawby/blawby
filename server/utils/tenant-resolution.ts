@@ -23,7 +23,8 @@ import { prepareTenantPageAtPath, publicTenantPageSql } from '~/server/utils/con
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
-import { dashboardOrganizationFrom, getDashboardSession, readDashboardMembership } from '~/server/utils/dashboard-context'
+import { dashboardOrganizationFrom, getDashboardSession, preloadDashboardMemberResources, readDashboardMembership } from '~/server/utils/dashboard-context'
+import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { membershipBySlugQuery, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { prepareToday } from '~/server/domain/today'
@@ -343,21 +344,32 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const env = cloudflareEnv(event)
   const db = env.DB
   if (!db) return null
+  const calendar = /^\/calendar(?:\/[^/]+)?$/.test(panel) ? await prepareCalendarScreen(event, slug, panel) : null
   let plan: ReturnType<typeof prepareDashboardTenant> | undefined
   const read: DashboardAuthRead = {
     queries(token) {
-      plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel)
+      plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, calendar)
       return plan.queries
     },
   }
   const session = await getDashboardSession(event, env, read)
   if (!session?.user.id) return null
-  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel)
+  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, calendar)
   const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
   return plan.present(results, session)
 }
 
-function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string, panel: string) {
+/** The calendar screen the URL opens, when it is the page's deepest pane: its statements join the page's batch. */
+async function prepareCalendarScreen(event: H3Event, slug: string, panel: string) {
+  const level = resolveDashboardLevels(`/dashboard/${slug}${panel}${event.url.search}`).at(-1)
+  const document = level?.screen === 'business_calendar' ? new URL(level.documentPath, event.url.origin) : null
+  if (!document || document.searchParams.get('view') !== 'screen') return null
+  const { prepareBusinessCalendar } = await import('~/server/utils/business-calendar')
+  return prepareBusinessCalendar(event, document.searchParams.get('path'), document.searchParams.get('org') ?? undefined)
+}
+
+function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string, panel: string,
+  calendar: Awaited<ReturnType<typeof prepareCalendarScreen>>) {
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true, applicationLocale(event))
@@ -380,6 +392,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...workspace.queries.map(query => withViewer(membership, query)),
     ...(today?.queries.slice(1) ?? []),
     ...(catalog?.queries.map(query => withViewer(membership, query)) ?? []),
+    ...(calendar?.statements.map(query => withViewer(membership, query)) ?? []),
   ]
   return { queries, present }
 
@@ -402,6 +415,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       })
     }
     if (catalog) prepareCatalogDocumentContext(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
+    if (calendar) preloadDashboardMemberResources(event, { slug }, calendar.statements,
+      { env, db, session, organization, userId, rows: panelRows.slice((today ? today.queries.length - 1 : 0) + (catalog?.queries.length ?? 0)) })
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })
     return tenant

@@ -346,7 +346,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
   const queries = [...plan.queries, ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
-  return { queries, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>) => {
+  return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
     if (location && !calendar.homes.length && !rows.at(-2)!.results.length) {
@@ -447,6 +447,12 @@ export function calendarAirbnbSetupQuery(): BatchQuery {
 }
 
 export async function readCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
+  const scope = prepareCalendarPlacePresence(event, query, orgSlug)
+  return scope.read(await readDashboardMemberResources(event, { slug: scope.slug }, scope.statements))
+}
+
+/** The homes grid's scope and first window as statements of the caller's membership batch; the calendar page's batch carries them too. */
+export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   if (orgSlug && query.org !== undefined && query.org !== orgSlug) throw new HTTPError({ statusCode: 400, message: 'Choose one calendar workspace' })
@@ -455,7 +461,6 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw new HTTPError({ statusCode: 422, message: 'Search for 1 to 200 characters' })
   const search = typeof query.q === 'string' ? query.q.trim() : ''
   if (from !== undefined && !isValidCalendarDate(from)) throw new HTTPError({ statusCode: 422, message: 'Choose a valid calendar date' })
-  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const ids = productId || locationId ? stayCalendarHomeIds({ productId: productId ?? null, locationId }) : null
   const location = !productId && locationId ? calendarLocationQuery(locationId) : null
   const setup = ids ? null : calendarAirbnbSetupQuery()
@@ -464,63 +469,65 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   const firstFrom = from ?? addLocalDays(localDateAt(new Date(), 'UTC'), -1)
   const first = prepareHomesCalendar(event, { unit: 'nights', from: firstFrom, to: addLocalDays(firstFrom, ALL_HOMES_FIRST_WINDOW_DAYS), productId, locationId,
     productIds: undefined, includeCancelled: false, coverPhotoOnly: true }, slug)
-  const scopeQueries = [capabilities.query,
+  const scopeQueries = [
     ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),
     ...(location ? [location] : []),
     ...(setup ? [setup] : []),
   ]
-  const { env, organization, userId, rows: all, session } = await readDashboardMemberResources(event, { slug }, [...scopeQueries, ...first.queries])
-  const rows = all.slice(0, scopeQueries.length)
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const calendar = capabilities.read(rows[0]!)
-  if (ids && !rows[1]!.results.length && (!location || !rows[2]!.results.length)) {
-    throw new HTTPError({ statusCode: 404, message: productId ? 'That place to stay is not in this organization' : 'This location is not available in the workspace calendar' })
-  }
-  const base = { has_places: calendar.has_places, calendar }
-  if (!calendar.modes.some(mode => mode.id === 'all_homes')) return { ...base, all_homes: undefined }
-  const timezone = organization.timezone
-  if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
-  const filters = {
-    ...(productId ? { product_id: productId } : {}),
-    ...(locationId ? { location_id: locationId } : {}),
-  }
-  const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
-  const settings = new URLSearchParams({ ...filters, ...(from ? { from } : {}) })
-  const locale = applicationLocale(event)
-  const text = (key: string) => platformText(locale, `cms.${key}`)
-  const airbnbSetup = setup ? rows.at(-1)!.results[0] as { started: 0 | 1 } | undefined : undefined
-  const today = localDateAt(new Date(), timezone)
-  const all_homes = {
-    organization_id: organization.id,
-    timezone, locale, today,
-    ...(search ? { search } : {}),
-    booking_search: {
-      endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),
-      label: text('search'), results_label: text('bookings_found'), loading_label: text('searching_bookings'),
-      empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
-      error_label: text('bookings_could_not_be_searched'), more_label: text('more_bookings'),
-    },
-    ...(airbnbSetup ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
-      label: text(airbnbSetup.started === 1 ? 'airbnb_sync' : 'continue_with_airbnb') } } : {}),
-    viewport: {
-      endpoint: BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'nights', view: 'all_homes', ...filters }),
-      anchor: from ?? today,
-      max_days: STAY_CALENDAR_DAYS,
-    },
-    presentation: localizedCalendarPresentation(locale),
-    labels: {
-      previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-      available: text('available'), blocked: text('blocked'), held: text('reserved'), edit_selection: text('edit_selected_nights'),
-      cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
-      empty: text('nothing_scheduled'), no_price: text('no_price'), select_nights: text('select_nights'),
-      search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),
-      minimum_nights: platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }),
-      month: text('month'), previous_year: text('previous_year'), next_year: text('next_year'), view: text('view'), places: text('places'),
-    },
-    ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
-    ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
-  } satisfies HomeCalendarViewport
-  const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId })
-  if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')
-  return { ...base, all_homes, all_homes_window: window, session_id: session.session.id }
+  return { slug, statements: [...scopeQueries, ...first.queries], read: async ({ env, organization, userId, rows: all, session }: MemberResources) => {
+    const rows = all.slice(0, scopeQueries.length)
+    const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+    // The first window's batch reads the calendar's capabilities as its last statement.
+    const calendar = first.capabilities.read(all.at(-1)!)
+    if (ids && !rows[0]!.results.length && (!location || !rows[1]!.results.length)) {
+      throw new HTTPError({ statusCode: 404, message: productId ? 'That place to stay is not in this organization' : 'This location is not available in the workspace calendar' })
+    }
+    const base = { has_places: calendar.has_places, calendar }
+    if (!calendar.modes.some(mode => mode.id === 'all_homes')) return { ...base, all_homes: undefined }
+    const timezone = organization.timezone
+    if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
+    const filters = {
+      ...(productId ? { product_id: productId } : {}),
+      ...(locationId ? { location_id: locationId } : {}),
+    }
+    const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
+    const settings = new URLSearchParams({ ...filters, ...(from ? { from } : {}) })
+    const locale = applicationLocale(event)
+    const text = (key: string) => platformText(locale, `cms.${key}`)
+    const airbnbSetup = setup ? rows.at(-1)!.results[0] as { started: 0 | 1 } | undefined : undefined
+    const today = localDateAt(new Date(), timezone)
+    const all_homes = {
+      organization_id: organization.id,
+      timezone, locale, today,
+      ...(search ? { search } : {}),
+      booking_search: {
+        endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),
+        label: text('search'), results_label: text('bookings_found'), loading_label: text('searching_bookings'),
+        empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
+        error_label: text('bookings_could_not_be_searched'), more_label: text('more_bookings'),
+      },
+      ...(airbnbSetup ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
+        label: text(airbnbSetup.started === 1 ? 'airbnb_sync' : 'continue_with_airbnb') } } : {}),
+      viewport: {
+        endpoint: BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'nights', view: 'all_homes', ...filters }),
+        anchor: from ?? today,
+        max_days: STAY_CALENDAR_DAYS,
+      },
+      presentation: localizedCalendarPresentation(locale),
+      labels: {
+        previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
+        available: text('available'), blocked: text('blocked'), held: text('reserved'), edit_selection: text('edit_selected_nights'),
+        cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
+        empty: text('nothing_scheduled'), no_price: text('no_price'), select_nights: text('select_nights'),
+        search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),
+        minimum_nights: platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }),
+        month: text('month'), previous_year: text('previous_year'), next_year: text('next_year'), view: text('view'), places: text('places'),
+      },
+      ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
+      ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
+    } satisfies HomeCalendarViewport
+    const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId })
+    if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')
+    return { ...base, all_homes, all_homes_window: window, session_id: session.session.id }
+  } }
 }

@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { serverFetch } from 'nitro/app'
+import { useNitroApp } from 'nitro/app'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
 import { applicationLocale } from '~/server/utils/localization'
@@ -74,6 +74,16 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     select: choice => ({ channel_id: choice.id }) },
 }
 
+/**
+ * An API route answered inside this Worker with the caller's headers.
+ * Nitro's serverFetch builds a Request without `runtime`, where cloudflareEnv
+ * reads the Worker's bindings, so the route found no database.
+ */
+function routeFetch(event: H3Event, path: string): Promise<Response> {
+  const request = Object.assign(new Request(new URL(path, event.req.url), { headers: event.req.headers }), { runtime: event.req.runtime })
+  return Promise.resolve(useNitroApp().fetch(request))
+}
+
 /** What a plan-locked connection says: which plan includes it and, for someone who may change the plan, the way there. */
 async function planLock(locale: string, slug: string, organization: Omit<Parameters<typeof roleAllows>[0], 'permissions'>, name: string, entitlement: string) {
   const plan = planIncluding(entitlement) as NewSalePlanId
@@ -116,7 +126,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   let failure: string | null = null
   if (reading && spec.read) choices = await spec.read(event, reading)
   else if (reading) {
-    const response = await serverFetch(`${api}/${spec.list}?${new URLSearchParams({ account_id: reading })}`, { headers: event.req.headers })
+    const response = await routeFetch(event, `${api}/${spec.list}?${new URLSearchParams({ account_id: reading })}`)
     const body = await response.json() as Record<string, unknown>
     if (!response.ok) failure = typeof body.error === 'string' ? body.error : t('could_not_load_value_1', { value_1: definition.name })
     else {
@@ -140,7 +150,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
       action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
   }
   if (connection && key === 'instagram') {
-    const response = await serverFetch(`/api/integrations/social-connections?${new URLSearchParams({ organizationId: organization.id })}`, { headers: event.req.headers })
+    const response = await routeFetch(event, `/api/integrations/social-connections?${new URLSearchParams({ organizationId: organization.id })}`)
     const health = await response.json() as { channels?: Array<{ channel: string; problems: Array<{ message: string }> }> }
     if (!response.ok || !Array.isArray(health.channels)) throw new HTTPError({ statusCode: 502, message: t('could_not_check_the_value_1_connection', { value_1: definition.name }) })
     const problems = health.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
@@ -216,7 +226,7 @@ export async function readVrboScreen(event: H3Event, slug: string): Promise<Cata
   const { organization } = await getDashboardContext(event, { organizationSlug: slug })
   const definition = integrationDefinition('vrbo', locale)
   const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/vrbo`
-  const response = await serverFetch(api, { headers: event.req.headers })
+  const response = await routeFetch(event, api)
   const data = await response.json() as { entitled?: boolean; homes?: Array<{ product_id: string; name: string; image: string | null; status: 'not_connected' | 'connected' | 'needs_review' }> }
   if (!response.ok || typeof data.entitled !== 'boolean' || !Array.isArray(data.homes)) throw new HTTPError({ statusCode: 502, message: t('could_not_load_value_1', { value_1: definition.name }) })
   const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }

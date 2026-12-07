@@ -57,7 +57,10 @@ export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversati
 
 const receiptFields = HISTORY_DELIVERY_FIELDS.map(field => `'${field}', d.${field}`).join(', ')
 
-/** The display window uses the conversation sequence index and fetches one extra row for the cursor. */
+/**
+ * The display window uses the conversation sequence index and fetches one extra row for the cursor. With `authorized`, the
+ * page reads the `authorized` conversation as `a`: joined once beside the index, since D1 plans a CTE again at every reference.
+ */
 export function conversationHistorySql(
   window: ConversationWindow,
   scope: BatchQuery,
@@ -76,8 +79,8 @@ export function conversationHistorySql(
   ) END` : 'NULL'
   return { query: `WITH page AS MATERIALIZED (
       SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id,
-        m.event_name, m.occurred_at, m.body, m.payload_json${authorized ? ', (SELECT viewer_role FROM authorized) AS viewer_role, (SELECT kind FROM authorized) AS kind' : ''}
-      FROM messages m WHERE ${scope.query}
+        m.event_name, m.occurred_at, m.body, m.payload_json${authorized ? ', a.viewer_role, a.kind' : ''}
+      FROM messages m${authorized ? ' CROSS JOIN authorized a ON a.id = m.conversation_id WHERE m.conversation_id = (SELECT id FROM authorized) AND' : ' WHERE'} ${scope.query}
         ${window.before === null ? '' : 'AND m.sequence < ?'}
       ORDER BY m.sequence DESC LIMIT ?
     ), display AS MATERIALIZED (

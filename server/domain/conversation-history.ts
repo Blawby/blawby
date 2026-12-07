@@ -202,8 +202,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
   const user = bound(userId)
   const access = conversationAccessQuery(userId, conversationId, organizationId)
   const historyQuery = conversationHistorySql(window, {
-    query: `m.conversation_id = (SELECT id FROM authorized)
-      AND ((SELECT viewer_role FROM authorized) = 'member' OR ${guestVisibleSql('m', `(SELECT user_id FROM authorized) = ${user.query}`)})`,
+    query: `(a.viewer_role = 'member' OR ${guestVisibleSql('m', `a.user_id = ${user.query}`)})`,
     params: user.params,
   }, true)
   const queries: BatchQuery[] = [{

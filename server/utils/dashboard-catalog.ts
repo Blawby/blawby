@@ -13,6 +13,7 @@ import { readTeamConversationScreen } from '~/server/utils/team-conversation-scr
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { readWebsiteScreen, websiteScreenPane } from '~/server/utils/website-screen'
+import { pagesScreenPane } from '~/server/utils/page-screens'
 import { readBookingLeafScreen, readBookingNewScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
 import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
@@ -130,9 +131,9 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 
 /** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
 export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
-  if (query.view !== 'website' || typeof query.screen !== 'string') return undefined
-  const pane = websiteScreenPane(event, slug, query.screen)
-  return { ...pane, read: async resources => withCatalogLabels(event, slug, await pane.read(resources)) }
+  const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
+    : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug) : undefined
+  return pane && { ...pane, read: async resources => withCatalogLabels(event, slug, await pane.read(resources)) }
 }
 
 /** What every catalog document's media library and translation editor say, in the reader's language. */

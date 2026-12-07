@@ -146,6 +146,8 @@ export interface MemberPane<T = unknown> {
   slug: string
   statements: BatchQuery[]
   read(resources: MemberResources): Promise<T>
+  /** The row the screen opens beside it on a wide screen, when that is known before its rows are read. */
+  opens?: string
 }
 
 /** A pane read on its own: the membership and its statements in one batch. */

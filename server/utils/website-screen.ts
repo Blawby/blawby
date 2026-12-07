@@ -35,7 +35,10 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
   const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
   const domainsPlan = screen === 'preferences/domains' ? { domains: prepareOrganizationDomains({ sql: BATCH_VIEWER.organization }), plan: prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) } : undefined
   const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : []]
-  return { slug, statements: [...plan.queries, ...extra], read: async ({ db, organization, rows }) => {
+  const website = `/dashboard/${encodeURIComponent(slug)}/website`
+  // The index opens the site's pages beside it.
+  const opens = screen === 'index' ? `${website}/pages` : undefined
+  return { slug, statements: [...plan.queries, ...extra], opens, read: async ({ db, organization, rows }) => {
     await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
     const resource = await plan.read(rows.slice(0, plan.queries.length), slug)
     const settings = 'settings' in resource ? resource.settings : resource
@@ -44,7 +47,6 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     const extraRows = rows.slice(plan.queries.length)
     const locale = applicationLocale(event)
     const t = (key: string) => platformText(locale, `cms.${key}`)
-    const website = `/dashboard/${encodeURIComponent(slug)}/website`
     const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
     const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const
       const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
@@ -87,7 +89,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
       const card = (id: string, editor: { label: string; summary: string; to: string } | undefined, extra: Partial<NonNullable<CatalogScreenDocument['cards']>[number]> = {}) => editor ? [{ id, label: editor.label, summary: editor.summary, to: editor.to, ...extra }] : []
       const toggleTo = published ? 'inactive' : 'active'
-      return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: content('pages')?.to,
+      return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: opens,
         header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
         groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
         cards: [

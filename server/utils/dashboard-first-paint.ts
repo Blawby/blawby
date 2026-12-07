@@ -114,7 +114,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     slug ? undefined : readDashboardSession(event).then(reader => readAccountShell(event, reader.user.id))])
   // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too: a record being made at every width,
   // an index's first row beside it on a desktop.
-  const desktop = event.req.headers.get('sec-ch-ua-mobile') !== '?1'
+  const desktop = desktopRequest(event)
   const opened: string[] = []
   let at = url
   let panes = levels.filter(level => level.screen !== 'form')
@@ -133,6 +133,9 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   }
   return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
 }
+
+/** Whether the request is from a wide screen, as the panes open rows beside them. */
+const desktopRequest = (event: H3Event) => event.req.headers.get('sec-ch-ua-mobile') !== '?1'
 
 /** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar, website settings and a scheduled time's form. */
 function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undefined {
@@ -154,10 +157,14 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * instead of reading it again.
  */
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
-  const panes = resolveDashboardLevels(url).flatMap(level => {
+  const panesAt = (at: string) => resolveDashboardLevels(at).flatMap(level => {
     const pane = level.screen === 'form' ? undefined : memberPaneOf(event, level)
     return pane && pane.slug === slug ? [{ path: level.documentPath, pane }] : []
   })
+  const panes = panesAt(url)
+  // A screen that knows the row it opens beside it on a wide screen has that row's panes read with it, as first paint follows it.
+  const opens = desktopRequest(event) && !new URL(url, 'https://dashboard.local').searchParams.has('editMode') ? panes.at(-1)?.pane.opens : undefined
+  if (opens) panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.path === opened.path)))
   return {
     statements: panes.flatMap(({ pane }) => pane.statements),
     keep(resources: Omit<MemberResources, 'rows'>, rows: D1Result[]) {

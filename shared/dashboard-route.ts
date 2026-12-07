@@ -40,6 +40,7 @@ export function screenEndpoint(screen: DashboardScreen, org: string | null, cont
     if (key === '?*') return Object.entries(context.query).flatMap(([name, value]): Array<[string, string]> => value === undefined ? [] : [[name, value]])
     if (key.startsWith('?')) return context.query[key.slice(1)] === undefined ? [] : [[key.slice(1), context.query[key.slice(1)]!]]
     const [name, param = name] = key.split('=') as [string, string?]
+    if (param === '@org') return org === null ? [] : [[name, org]]
     if (param === '@path') return [[name, context.path]]
     if (param === '@fullpath') return [[name, context.fullPath]]
     return context.params[param] === undefined ? [] : [[name, String(context.params[param])]]
@@ -96,7 +97,7 @@ export interface LevelFlags {
   tabs?: false
   /** The level opens its document's default child on arrival only, not again once the reader has been in one. */
   autoOpenOnce?: true
-  /** The level has a preview of what it edits, drawn over it while it is the deepest level and the URL's `editMode` is `preview`. */
+  /** The level has a preview of what it edits, drawn over it, and over any leaf open beside it, while the URL's `editMode` is `preview`. */
   preview?: true
   /** The page's title: a `cms.` message key, or the text itself. */
   title?: string

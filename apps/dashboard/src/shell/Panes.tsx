@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Modal, Platform, Pressable, Text, View } from 'react-native'
 import { paneModes, type DashboardLevel } from '../../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
@@ -9,6 +9,7 @@ import { icons } from '../icons'
 import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { data, type Breakpoints } from './breakpoints'
+import { Backdrop } from '../Backdrop'
 
 export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
@@ -136,7 +137,6 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
         {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text {...titleProps} numberOfLines={1} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
-          {head?.lead ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, marginTop: 2, textAlign: record ? 'left' : 'center' }}>{head.lead}</Text> : null}
         </View>
         {actions}
       </View>
@@ -144,7 +144,6 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
         : <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: large * 1.25 }]}>{head?.title ?? ''}</Text>
-            {head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, marginTop: 8 }}>{head.lead}</Text> : null}
           </View>
           {actions}
         </View>
@@ -162,7 +161,7 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
           ? <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={initialDocument} unreadable={unreadable} />
           : <ActivityIndicator />}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
-        {level.preview && mode === 'index' && mounted && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
+        {level.preview && mounted && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} />
         </View> : null}
       </View>
@@ -239,8 +238,9 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     {inline.map((at, order) => pane(at, false, order === 0, order === inline.length - 1))}
     {!bp.lg && lastLeaf ? <Modal visible transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
-        <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={() => leave(exit)} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.4)' }]} />
+        <Backdrop onPress={() => leave(exit)} color="rgba(0,0,0,0.4)" />
         <View accessibilityViewIsModal style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 96, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background }}>
+          <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: 16, backgroundColor: ink.border }} />
           {pane(end, true, true, true)}
         </View>
       </LinkOrigin.Provider>

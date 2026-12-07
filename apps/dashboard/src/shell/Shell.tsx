@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Image, Modal, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import { FailureCard } from '../FailureCard'
@@ -10,11 +10,12 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { WorkspaceTabs } from '../WorkspaceTabs'
 import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
+import { Backdrop } from '../Backdrop'
 
 function Avatar({ name, image, size, ink }: { name: string; image: string | null; size: number; ink: Ink }) {
   return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
-    : <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.border }}>
-      <Text style={{ color: ink.text, fontSize: size * 0.4, fontWeight: '600' }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
+    : <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
+      <Text style={{ color: ink.secondary, fontSize: size * 0.44, fontWeight: '500' }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
 }
 
 /**
@@ -103,7 +104,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
       {chrome && account ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))}>
         <Avatar name={account.name} image={account.image} size={32} ink={ink} /></Pressable> : null}
       {menu ? <Pressable testID="dashboard-top-nav-menu-button" accessibilityRole="button" accessibilityLabel={menu.label} aria-current={active === 'menu' ? 'page' : undefined} onPress={() => setMenuOpen(true)}
-        style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
+        style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: active === 'menu' ? `${ink.accent}1A` : ink.card }}>
         <Menu size={20} color={active === 'menu' ? ink.accent : ink.text} /></Pressable> : null}
     </View>
   </View> : null
@@ -149,7 +150,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
 
     {menuOpen && menu && chrome ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={menu.label} onRequestClose={() => setMenuOpen(false)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
-        <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={() => setMenuOpen(false)} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(16,21,39,0.46)' }]} />
+        <Backdrop onPress={() => setMenuOpen(false)} color="rgba(16,21,39,0.46)" />
         <View accessibilityViewIsModal testID="dashboard-menu" style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: '100%', maxWidth: 448, backgroundColor: ink.background, borderLeftWidth: 1, borderLeftColor: ink.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 64, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border }}>
             <Text accessibilityRole="header" style={{ flex: 1, color: ink.text, fontSize: 16, ...fontStyle('Jost', 600) }}>{menu.label}</Text>

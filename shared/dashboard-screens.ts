@@ -9,7 +9,7 @@ export interface DashboardScreen {
   id: string
   scope?: 'account'
   view?: string
-  /** A document served outside the catalog: its path, with the query `with` and `take` build (`@path` is this screen's own path, `@fullpath` with its query). */
+  /** A document served outside the catalog: its path, with the query `with` and `take` build (`@path` is this screen's own path, `@fullpath` with its query, `@org` the business slug). */
   endpoint?: string
   leaf?: string
   screen?: string
@@ -78,7 +78,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 
   ...BOOKING_SCREENS,
 
-  { path: 'menu', id: 'organization-settings', endpoint: '/api/dashboard/menu', with: { view: 'screen' }, take: ['org=org_slug'], index: true, column: 'leaf', title: 'cms.menu_blawby_dashboard', meta: { tab: 'menu' } },
+  { path: 'menu', id: 'organization-settings', endpoint: '/api/dashboard/menu', with: { view: 'screen' }, take: ['org=@org'], index: true, column: 'leaf', title: 'cms.menu_blawby_dashboard', meta: { tab: 'menu' } },
   { path: 'insights/:section?/:page?', id: 'organization-insights', component: 'insights', meta: { tab: 'menu', back: 'menu' } },
   { path: 'earnings', id: 'earnings', view: 'earnings', leaf: 'index', take: ['?*'], index: true, name: 'cms.earnings', title: 'cms.earnings_blawby', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions', title: 'cms.transactions_blawby' },
@@ -132,7 +132,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'], title: 'cms.shipping_zone_blawby' },
 
   { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, title: 'cms.team_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
-  { path: 'team/invite', id: 'team-invite', component: 'invite', endpoint: '/api/dashboard/members/invitations', take: ['org=org_slug'] },
+  { path: 'team/invite', id: 'team-invite', component: 'invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org'] },
   { path: 'team/invitations/:invitation_id', id: 'team-invitation', view: 'team', leaf: 'invitation', take: ['invitation_id'] },
   { path: 'team/:member_id', id: 'team-member', view: 'team', leaf: 'member', take: ['member_id'], index: true, blank: true },
   { path: 'team/:member_id/role', id: 'team-member-role', view: 'team', leaf: 'role', take: ['member_id'] },

@@ -173,7 +173,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(payload.homes).toHaveLength(64)
     const exactDates = Array.from({ length: days }, (_, index) => addLocalDays(from, index))
     for (const { nights } of payload.homes) expect(nights.map(night => night.date)).toEqual(exactDates)
-    reads.push({ from, to, days, bytes: body.length, timing: await response.headerValue('server-timing') })
+    reads.push({ from, to, days, bytes: body.length, timing: response.headers()['server-timing'] ?? null })
     return { from, to, days, payload }
   }
 
@@ -224,9 +224,9 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const startX = await horizontal.evaluate(element => element.scrollLeft)
     const requestsBeforeScroll = requested.length
     // The first night past the right edge, which the scroll brings in from the first dates.
-    const lastShown = await horizontal.evaluate((element, prefix) => {
-      const edge = element.getBoundingClientRect().right
-      return [...element.querySelectorAll(`[data-testid^="${prefix}"]`)].filter(cell => cell.getBoundingClientRect().left < edge)
+    const lastShown = await page.evaluate(prefix => {
+      const edge = document.querySelector('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect().right
+      return [...document.querySelectorAll(`[data-testid="all-homes-grid"] [data-testid^="${prefix}"]`)].filter(cell => cell.getBoundingClientRect().left < edge)
         .map(cell => cell.getAttribute('data-testid')!.slice(prefix.length)).sort().at(-1)
     }, `night-${firstHome.home.product_id}-`)
     if (!lastShown) throw new Error('The grid showed no nights for Cabin 01')

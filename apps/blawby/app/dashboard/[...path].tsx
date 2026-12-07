@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import { Platform, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useGlobalSearchParams, useLocalSearchParams, usePathname } from 'expo-router'
+import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router'
 import { DashboardShell } from '@blawby/dashboard/native'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { authClient } from '../../src/auth'
@@ -19,6 +19,8 @@ export function DashboardScreen() {
   const pathname = usePathname()
   const { path: _path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
   const session = authClient.useSession()
+  // A screen the app has pushed another over keeps its sheet closed; the browser has one screen.
+  const covered = !(web || useIsFocused())
   const query = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
   const scope = pathname.split('/')[2]
@@ -41,7 +43,7 @@ export function DashboardScreen() {
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-      <DashboardShell key={session.data?.session.id} host={host} url={url} levels={resolved} workspace={workspace} personal={!business} colorScheme={shell.colorScheme} unread={shell.unread}
+      <DashboardShell key={session.data?.session.id} host={host} url={url} levels={resolved} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
         initialDocuments={shell.initialDocuments} account={user ? { name: user.name || user.email, image: user.image ?? null } : undefined} impersonating={impersonated ? user?.email : undefined} />
       {error ? <Text accessibilityRole="alert">{error}</Text> : null}
     </SafeAreaView>

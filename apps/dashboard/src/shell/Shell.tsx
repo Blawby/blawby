@@ -35,7 +35,7 @@ function Avatar({ name, image, size, ink }: { name: string; image: string | null
  * URL's panes, the Menu beside them, search, and what the shell has to say about the session. Everything it draws comes from the server's workspace
  * description and the documents the panes read.
  */
-export function DashboardShell({ host, url, levels, workspace, personal, scopeKnown, account, unread, impersonating, notice, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, notice, failure, alert, colorScheme, initialDocuments }: ShellProps) {
   const bp = useBreakpoints()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -182,7 +182,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
     {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
-      menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1 }} />}
+      covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1 }} />}
     {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: bp.sm ? 0 : 16 }}>

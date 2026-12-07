@@ -130,6 +130,8 @@ export interface ShellProps {
   workspace?: ShellWorkspace
   /** The reader is in their own workspace, not a business's. */
   personal: boolean
+  /** An app has pushed another screen over this one: a sheet this screen holds is not drawn over that screen. */
+  covered?: boolean
   /** False while which workspace the reader is in is still being read: the shell is drawn without its tabs until then. */
   scopeKnown?: boolean
   /** The reader, for the account link. */

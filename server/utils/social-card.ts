@@ -9,6 +9,7 @@ import {
 import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publishEvent, type EventsEnv } from '~/server/events'
 import { renderOgImagePng } from '~/server/utils/og-image/render'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -234,6 +235,19 @@ export async function advanceOrganizationSocialCardRefresh(input: {
   const current = await loadOrganizationSocialCardRefresh(db, organizationId)
   if (finished?.meta.changes !== 1) return { refresh: current, results: [], next_cursor: null }
   return { refresh: current, results, next_cursor }
+}
+
+/** Run the next step of a site's unfinished social-card refresh, the one `site.cache_changed` names when it names one. */
+export async function drainOrganizationSocialCardRefresh(db: DbClient, env: SocialCardEnv & EventsEnv, organizationId: string, invalidationId: string | null) {
+  const pending = await loadOrganizationSocialCardRefresh(db, organizationId)
+  if (pending?.status !== 'pending' || (invalidationId && pending.id !== invalidationId)) return
+  const { refresh, next_cursor } = await advanceOrganizationSocialCardRefresh({ db, env, organizationId, id: pending.id })
+  if (refresh?.id !== pending.id) return
+  if (refresh.status === 'failed' && refresh.error) throw new Error(refresh.error)
+  if (refresh.status === 'pending' && next_cursor === null) {
+    // A redelivery can find a render still claimed. Recheck after its lease can expire.
+    await publishEvent(env, { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: pending.id }, { delaySeconds: SOCIAL_CARD_REFRESH_LEASE_SECONDS + 1 })
+  }
 }
 
 export async function socialCardRefreshOwnersForPlacement(db: DbClient, placement: {

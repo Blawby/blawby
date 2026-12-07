@@ -142,17 +142,8 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
     return
   }
   if (event.type === 'site.cache_changed') {
-    const { CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS, drainPublicResourceCacheInvalidations } = await import('~/server/utils/public-resource-cache')
-    const { RETENTION_HUB, retentionWakeAt } = await import('~/server/domain/due-business-work')
-    const { scheduleBusinessWake } = await import('~/server/cloudflare/guest-inbox-events')
-    const now = new Date()
-    try {
-      await drainPublicResourceCacheInvalidations(env.DB, env, {
-        organizationId: event.organization_id, invalidationId: event.invalidation_id, now,
-      })
-    } finally {
-      await scheduleBusinessWake(env, RETENTION_HUB, 'retention', retentionWakeAt(now.getTime() + CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS * 86_400_000))
-    }
+    const { drainOrganizationSocialCardRefresh } = await import('~/server/utils/social-card')
+    await drainOrganizationSocialCardRefresh(env.DB, env, event.organization_id, event.invalidation_id)
     return
   }
   if (event.type === 'mcp.telemetry') {

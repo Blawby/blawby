@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Miniflare } from 'miniflare'
 
-import { drainPublicResourceCacheInvalidations, purgePublicResourceCacheNow, type OrganizationChangeDrainEnv } from '../../server/utils/public-resource-cache.ts'
+import { purgePublicResourceCacheNow } from '../../server/utils/public-resource-cache.ts'
 import { PUBLIC_CACHE_REVISION_SQL } from '../../server/utils/edge-cache.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
 import { articleCategoryMembershipQuery, createArticleCategory } from '../../server/utils/content/article-categories.ts'
@@ -12,8 +12,6 @@ import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { RETENTION_HUB, runDueBusinessWork } from '../../server/domain/due-business-work.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
-
-const cacheEnv = {} as OrganizationChangeDrainEnv
 
 async function migratedCacheD1(context: TestContext) {
   const miniflare = new Miniflare({
@@ -51,18 +49,13 @@ async function migratedCacheD1(context: TestContext) {
 
 async function insertInvalidation(
   db: D1Database,
-  input: {
-    id: string
-    status: 'pending' | 'processed' | 'failed'
-    processedAt?: string | null
-    createdAt: string
-  },
+  input: { id: string; createdAt: string },
 ) {
   await db.prepare(`
     INSERT INTO public_resource_cache_invalidations
       (id, organization_id, reason, status, processed_at, created_at)
-    VALUES (?, 'org', 'test', ?, ?, ?)
-  `).bind(input.id, input.status, input.processedAt ?? null, input.createdAt).run()
+    VALUES (?, 'org', 'test', 'processed', ?, ?)
+  `).bind(input.id, input.createdAt, input.createdAt).run()
 }
 
 test('article evidence attributes meaningful persisted changes and excludes unchanged or rejected writes', async (t) => {
@@ -123,19 +116,11 @@ test('article evidence attributes meaningful persisted changes and excludes unch
   assert.equal(await db.prepare('SELECT status FROM content_documents WHERE id = ?').bind(document.id).first('status'), 'published')
 })
 
-test('a site change is the cache revision, and the retention alarm expires old receipts', async (t) => {
+test('the retention alarm expires old site revisions', async (t) => {
   const { db } = await migratedCacheD1(t)
-  assert.equal(await db.prepare(`SELECT ${PUBLIC_CACHE_REVISION_SQL} AS revision FROM organization o WHERE o.id='org'`).first('revision'), null)
-  await insertInvalidation(db, { id: 'pending', status: 'pending', createdAt: '2026-01-01T00:00:00.000Z' })
-  assert.equal(await drainPublicResourceCacheInvalidations(db, cacheEnv, { organizationId: 'org', invalidationId: 'pending' }), 1)
-  assert.equal(await db.prepare("SELECT status FROM public_resource_cache_invalidations WHERE id = 'pending'").first('status'), 'processed')
-  await db.prepare('DELETE FROM public_resource_cache_invalidations').run()
-
   const now = new Date('2026-09-05T12:00:00.000Z')
-  await insertInvalidation(db, { id: 'changed', status: 'processed', processedAt: '2026-09-05T11:00:00.000Z', createdAt: '2026-09-05T11:00:00.000Z' })
-  for (const status of ['processed', 'failed'] as const) {
-    await insertInvalidation(db, { id: `old-${status}`, status, processedAt: '2026-08-01T00:00:00.000Z', createdAt: '2026-08-01T00:00:00.000Z' })
-  }
+  await insertInvalidation(db, { id: 'old', createdAt: '2026-08-01T00:00:00.000Z' })
+  await insertInvalidation(db, { id: 'changed', createdAt: '2026-09-05T11:00:00.000Z' })
   const result = await runDueBusinessWork({ DB: db } as CloudflareEnv, RETENTION_HUB, 'retention', now.getTime())
   assert.equal(result.next, Date.parse('2026-09-13T00:00:00.000Z'))
   const kept = await db.prepare('SELECT id FROM public_resource_cache_invalidations ORDER BY id').all<{ id: string }>()
@@ -146,10 +131,10 @@ test('a site change is the cache revision, and the retention alarm expires old r
 test('an organization write moves only its own cache revision, with no queue send', async (t) => {
   const { db, hubs } = await migratedCacheD1(t)
   await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('changed', 'Changed', 'changed', 'changed', 'USD', 'UTC')").run()
-  await insertInvalidation(db, { id: 'other-org', status: 'processed', processedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await insertInvalidation(db, { id: 'other-org', createdAt: '2026-01-01T00:00:00.000Z' })
   const revision = (organization: string) => db.prepare(`SELECT ${PUBLIC_CACHE_REVISION_SQL} AS revision FROM organization o WHERE o.id = ?`).bind(organization).first<string | null>('revision')
   const queue = captureEvents()
-  const env = { ...cacheEnv, DB: db, GUEST_INBOX_HUBS: hubs, EVENTS: queue.binding, ZARAZ_ANALYTICS: 'absent' } as CloudflareEnv
+  const env = { DB: db, GUEST_INBOX_HUBS: hubs, EVENTS: queue.binding, ZARAZ_ANALYTICS: 'absent' } as CloudflareEnv
   bindDatabaseEvents(db, env)
   await purgePublicResourceCacheNow(env, 'changed')
   const first = await revision('changed')

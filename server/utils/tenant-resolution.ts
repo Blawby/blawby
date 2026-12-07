@@ -347,17 +347,18 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   const db = env.DB
   if (!db) return null
   const { prepareDashboardPanes } = await import('~/server/utils/dashboard-first-paint')
-  const panes = prepareDashboardPanes(event, slug, `/dashboard/${slug}${panel}${event.url.search}`)
+  // The panes are planned with the rest of the page's batch, once there is a session to read it for.
+  const panes = () => prepareDashboardPanes(event, slug, `/dashboard/${slug}${panel}${event.url.search}`)
   let plan: ReturnType<typeof prepareDashboardTenant> | undefined
   const read: DashboardAuthRead = {
     queries(token) {
-      plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, panes)
+      plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, panes())
       return plan.queries
     },
   }
   const session = await getDashboardSession(event, env, read)
   if (!session?.user.id) return null
-  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, panes)
+  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, panes())
   const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
   return plan.present(results, session)
 }

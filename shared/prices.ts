@@ -248,12 +248,18 @@ export function majorAmountToMinor(value: string, currency: CurrencyCode): numbe
   return minor
 }
 
+// One formatter per locale, currency and precision: building one loads ICU's locale data on every amount otherwise.
+const amountFormats = new Map<string, Intl.NumberFormat>()
+
 export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, locale = 'en-US', fractionDigits = currencyFractionDigits(currency)): string {
   if (!Number.isSafeInteger(unitAmount) || unitAmount < 0) throw new Error('unit_amount must be a non-negative safe integer')
   const digits = currencyFractionDigits(currency)
-  return new Intl.NumberFormat(locale, {
+  const key = `${locale} ${currency} ${fractionDigits}`
+  let format = amountFormats.get(key)
+  if (!format) amountFormats.set(key, format = new Intl.NumberFormat(locale, {
     style: 'currency', currency, minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits,
-  }).format(unitAmount / (10 ** digits))
+  }))
+  return format.format(unitAmount / (10 ** digits))
 }
 
 export function minorAmountToMajor(unitAmount: number, currency: CurrencyCode): string {

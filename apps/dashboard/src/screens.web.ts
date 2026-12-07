@@ -47,7 +47,7 @@ export const SearchScreen = screen(loaders.search)
 export const PreviewScreen = screen(loaders.preview)
 export const AgreementSignScreen = screen(loaders.agreement_sign)
 
-/** Starts downloading a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
-export function preloadScreen(kind: string) {
-  void load(loaders[kind as keyof typeof loaders] ?? loaders.today)
+/** Downloads a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
+export function preloadScreen(kind: string): Promise<unknown> {
+  return load(loaders[kind as keyof typeof loaders] ?? loaders.today)
 }

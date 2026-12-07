@@ -12,4 +12,6 @@ export { PreviewScreen } from './PreviewScreen'
 export { AgreementSignScreen } from './agreement/SignScreen'
 
 /** The apps carry every screen in their one bundle. */
-export function preloadScreen(_screen: string) {}
+export function preloadScreen(_screen: string): Promise<unknown> {
+  return Promise.resolve()
+}

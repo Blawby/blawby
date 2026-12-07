@@ -93,11 +93,12 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
       const page = guestThreadListPage(plan.read(rows, userId), parsed)
       return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page), has_unread: page.has_unread, session_id: session.session.id }
     },
-    // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
-    // list's batch.
-    opens: () => fromOpened(threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org }))) }
-  const fromOpened = ({ opens, ...chosen }: MemberPane): MemberPane => ({ ...chosen, statements: chosen.statements.map(statement => withCte('opened', plan.first, statement)),
-    opens: typeof opens === 'function' ? () => fromOpened(opens()) : opens })
+    // The first conversation opens beside the list, reading the list's first row as the CTE `opened` in the list's batch. Its reservation is not
+    // in the batch: the page preloads it, as the browser reads it.
+    opens: () => {
+      const { opens: _reservation, ...thread } = threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org }))
+      return { ...thread, statements: thread.statements.map(statement => withCte('opened', plan.first, statement)), preloadsOpened: true }
+    } }
   return { pane }
 }
 

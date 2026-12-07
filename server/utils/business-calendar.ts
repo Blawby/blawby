@@ -1,4 +1,5 @@
 import { parseDate } from '@internationalized/date'
+import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
@@ -113,7 +114,8 @@ export async function readCalendarDocument(event: H3Event, query: Record<string,
   return query.view === 'screen' ? readBusinessCalendar(event, query.path, query.org) : undefined
 }
 
-export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
+/** The calendar screen's statements, read under the viewer's membership, and what reading them needs: the page's batch carries them too. */
+export function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown) {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
@@ -139,14 +141,20 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   // The homes grid searches bookings from its own document; the calendar's copy would draw a second, hidden set of results.
   const search = !params.product_id && requestedView !== 'availability' && requestedView !== 'homes' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
   const people = !params.product_id && !day && requestedView === 'list' ? prepareMemberSchedulingList(organizationScope, member) : null
-  const source = await readDashboardMemberResources(event, { slug }, [
+  const statements: BatchQuery[] = [
     calendar.query,
     { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
       ORDER BY l.title, l.id` },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
-  ])
+  ]
+  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, statements }
+}
+
+export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
+  const { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, statements } = prepareBusinessCalendar(event, path, requestedOrg)
+  const source = await readDashboardMemberResources(event, { slug }, statements)
   const { rows, env, organization } = source
   if (!isValidTimezone(organization.timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
   const principal = memberAccessPrincipal(organization, { env, event })

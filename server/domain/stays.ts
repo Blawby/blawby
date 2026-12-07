@@ -537,6 +537,18 @@ export function prepareStayHomesDocument(productId: string | BatchQuery | null, 
   return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, scope)
 }
 
+/** Whether the viewer looks after any home, and whether one of those is live and syncing with its channel: what Today gates on, without reading the homes. */
+export function stayHomesPresenceQuery(): BatchQuery {
+  const scope = `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})`
+  return { query: `SELECT COUNT(*) > 0 AS has_homes, COALESCE(MAX(${liveHomeSql('p')} AND m.enabled = 1), 0) AS connected
+    FROM product_stay_configs c
+    JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+    JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
+    JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
+    LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'
+    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND ${scope}` }
+}
+
 export function prepareStayHomeDocument(productId: string) {
   const plan = prepareStayHomesDocument(productId)
   return { queries: plan.queries, read(rows: D1Result[]) {

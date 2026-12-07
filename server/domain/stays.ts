@@ -1543,7 +1543,8 @@ export function prepareStayCalendar(
   // Every part reads the homes the viewer may see; that set is selected once (mergeStatements) rather than planned again in each part.
   const shown: BatchQuery = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
   const bookings = bookedRecordsInRange(BATCH_VIEWER, { ...input, includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, calendarHomes: { ...shown, includeTimed: input.includeTimed } })
-  const nightQueries = homeNightsQueries(organization, shown, input.from, input.to, true)
+  // Nights grow with homes × days, so they stay their own results rather than one merged value D1 caps at 2 MB.
+  const nightQueries = homeNightsQueries(organization, homes, input.from, input.to, true)
   // The grid needs one photo per home. Resolve the cover, or the first active
   // gallery photo, through the placement index before loading the media asset.
   const firstInSlot = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
@@ -1557,14 +1558,14 @@ export function prepareStayCalendar(
     ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar'),
     mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners }),
   ]
-  const merged = mergeStatements(homes, [bookings, ...nightQueries, ...homeQueries])
+  const merged = mergeStatements(homes, [bookings, ...homeQueries])
   return {
-    homes, queries: [merged.query],
-    read([mergedRow]: D1Result[], manage: boolean, window: { from: string; to: string } = input) {
+    homes, queries: [merged.query, ...nightQueries],
+    read([mergedRow, ...nightRows]: D1Result[], manage: boolean, window: { from: string; to: string } = input) {
       const [bookingRows, ...rows] = merged.read(mergedRow!)
       const records = bookingRows!.results as BookedRecordInRange[]
-      const listed = homesWithPhotosFrom(rows.slice(nightQueries.length), (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
-      const nights = homeNightsFrom(listed, rows.slice(0, nightQueries.length), window.from, window.to) as StayNight[][]
+      const listed = homesWithPhotosFrom(rows, (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
+      const nights = homeNightsFrom(listed, nightRows, window.from, window.to) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
       const stays = calendarStays(records, manage, { from: addLocalDays(window.from, -1), to: window.to },

@@ -16,11 +16,17 @@ export const TIMEZONE_OPTIONS = (() => {
 })()
 
 const formats = new Map<string, Intl.DateTimeFormat>()
-/** One formatter per locale and options: building one loads ICU's zone and locale data, which a page of dates paid on every call. */
+/**
+ * One formatter per locale and options: building one loads ICU's zone and locale data, which a page of dates paid on every call.
+ * Keys are the caller's spellings, so the isolate keeps at most 500 and starts over past that.
+ */
 function dateTimeFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = locale + JSON.stringify(options)
   let format = formats.get(key)
-  if (!format) formats.set(key, format = new Intl.DateTimeFormat(locale, options))
+  if (!format) {
+    if (formats.size >= 500) formats.clear()
+    formats.set(key, format = new Intl.DateTimeFormat(locale, options))
+  }
   return format
 }
 

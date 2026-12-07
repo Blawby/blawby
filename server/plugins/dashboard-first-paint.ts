@@ -1,8 +1,6 @@
 import { definePlugin } from 'nitro'
 import { useRuntimeConfig } from 'nitro/runtime-config'
-import { applicationLocale } from '~/server/utils/localization'
 import { DASHBOARD_PAYLOAD_ELEMENT, DASHBOARD_STYLESHEET, FIRST_PAINT_KEY, dashboardContextKey, type DashboardPayload } from '~/shared/dashboard-first-paint'
-import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
 
@@ -52,6 +50,8 @@ export default definePlugin((nitroApp) => {
       if (!import.meta.dev && locale && locale !== 'en') html.head.push(await preloads(catalogChunk(locale)))
       return
     }
+    // The screen readers load with the first dashboard page rather than in every isolate's startup.
+    const [{ readDashboardAnswer }, { applicationLocale }] = await Promise.all([import('~/server/utils/dashboard-first-paint'), import('~/server/utils/localization')])
     const answer = await readDashboardAnswer(event)
     if ('redirect' in answer) {
       event.res.status = 302

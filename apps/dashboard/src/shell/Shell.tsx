@@ -49,16 +49,12 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
   const [navigationError, setNavigationError] = useState('')
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
-  // Every read a screen of this shell makes goes through one store, so a tab opened again, or read ahead, draws at once.
+  // The tabs' documents, read ahead so opening a tab draws its content at once.
   const latestHost = useRef(host)
   latestHost.current = host
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
-  if (!documents.current) {
-    documents.current = createDocuments(() => latestHost.current.request)
-    for (const [served, value] of Object.entries(initialDocuments ?? {})) documents.current.hold(served, value)
-  }
+  documents.current ??= createDocuments(() => latestHost.current.request)
   const store = documents.current
-  const shellHost = useMemo<DashboardHost>(() => ({ ...host, request: store.request }), [host, store])
   // A flow that creates an organization has no tabs.
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
@@ -162,7 +158,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     </View> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
-    {levels.length ? <Panes host={shellHost} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
+    {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
       menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1 }} />}
     {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
 

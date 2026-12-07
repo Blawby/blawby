@@ -1,0 +1,13 @@
+import { useFonts } from 'expo-font'
+import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold'
+import { Jost_700Bold } from '@expo-google-fonts/jost/700Bold'
+import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular'
+import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
+
+/** The dashboard's fonts, under the family names fontStyle (apps/dashboard/src/fonts.ts) gives: the apps draw once they are loaded. */
+export function useDashboardFonts(): [ready: boolean, error: Error | null] {
+  return useFonts({
+    'Jost-600': Jost_600SemiBold, 'Jost-700': Jost_700Bold,
+    'Poppins-400': Poppins_400Regular, 'Poppins-600': Poppins_600SemiBold,
+  })
+}

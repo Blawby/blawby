@@ -65,6 +65,13 @@ export default withNuxt(
     }
   },
   {
+    files: ['apps/blawby/src/fonts.web.ts'],
+    rules: {
+      // The browser's fonts are Metro assets, registered by requiring them.
+      '@typescript-eslint/no-require-imports': ['error', { allow: [String.raw`\.woff2$`] }]
+    }
+  },
+  {
     files: ['apps/dashboard/src/calendar/ReservationBar.tsx'],
     rules: {
       // The reservation bar registers its bundled channel marks with Metro.

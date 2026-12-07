@@ -9,8 +9,8 @@ import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
 
-/** The Expo app's page and the chunks its dashboard route needs (scripts/build-expo-web.mjs). */
-interface ExpoWebPage { html: string; route: string[] }
+/** The Expo app's page, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
+interface ExpoWebPage { html: string; route: string[]; screens: Record<string, string[]> }
 let page: Promise<ExpoWebPage> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
@@ -31,7 +31,8 @@ export default defineHandler(async (event) => {
   if ('redirect' in answer) return redirect(answer.redirect, 302)
   const locale = applicationLocale(event)
   const messages = platformLocale(locale)!.messages
-  const level = resolveDashboardLevels(event.url.pathname + event.url.search, answer.context?.organization.id).at(-1)
+  const levels = resolveDashboardLevels(event.url.pathname + event.url.search, answer.context?.organization.id)
+  const level = levels.at(-1)
   const title = level?.title?.startsWith('cms.') ? messages[level.title] ?? level.title : level?.title ?? 'Blawby'
   const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
   const head = [
@@ -39,7 +40,8 @@ export default defineHandler(async (event) => {
     '<meta name="robots" content="noindex, nofollow">',
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
-    ...expo.route.map(src => `<link rel="preload" as="script" href="${src}">`),
+    // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
+    ...[...new Set([...expo.route, ...levels.flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),
   ].join('')
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)

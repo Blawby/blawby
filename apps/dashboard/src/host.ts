@@ -92,6 +92,8 @@ export interface DashboardProps {
   host: DashboardHost
   colorScheme?: 'light' | 'dark'
   initialDocument?: unknown
+  /** `initialDocument` was read before this screen opened: draw it, and read the document again behind it. */
+  revalidate?: boolean
   route?: string
   /** How the screen says its document could not be read: its title, illustration and Try again. */
   unreadable?: Pick<Failure, 'title' | 'image' | 'retry_label'>

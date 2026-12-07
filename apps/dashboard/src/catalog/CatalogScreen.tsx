@@ -34,7 +34,8 @@ import { Thread } from './Thread'
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+  revalidate?: boolean
   unreadable?: DashboardProps['unreadable']
   /** Each document the screen shows, for a screen composed around it. */
   read?(document: CatalogScreenDocument): void
@@ -74,8 +75,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
   useEffect(() => { failed?.(failure ? { message: failure, retry: () => void reload() } : undefined) }, [failure, failed, reload])
   const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
-  // The document the server rendered is the first read: only a screen opened without one reads on mount.
-  const rendered = useRef(initialDocument !== undefined)
+  // The document the server rendered is the first read: a screen opened without one, or with one read earlier, reads on mount.
+  const rendered = useRef(initialDocument !== undefined && !revalidate)
   useEffect(() => {
     if (!rendered.current) void reload()
     rendered.current = false
@@ -255,7 +256,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
-  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}><Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
+  // A conversation whose read failed stays on what it showed and says so, with the read to try again.
+  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+    {failure ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${failure} · ${unreadable.retry_label}` : failure}</Text>
+    </Pressable> : null}
+    <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
       : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>

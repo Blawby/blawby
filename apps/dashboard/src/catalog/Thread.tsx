@@ -84,6 +84,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const data = doc.thread!
   const L: ThreadWords = useCallback((key, values) => threadLabel(data.labels, key, values), [data.labels])
   const [page, setPage] = useState<ConversationPage>(data.page)
+  // A conversation opened on a document read earlier takes the transcript of the document read when it opened; the draft is the reader's.
+  const shownPage = useRef(data.page)
+  if (shownPage.current !== data.page) {
+    shownPage.current = data.page
+    setPage(data.page)
+  }
   const [older, setOlder] = useState<ConversationEntriesPage[]>([])
   const [failure, setFailure] = useState('')
   const [gone, setGone] = useState(false)

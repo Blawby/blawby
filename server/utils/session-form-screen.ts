@@ -71,12 +71,12 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
   }
   fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.booking!.default_capacity ?? ''),
     optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
-  if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })),
-    ...(sessionBlocked(saved) ? { badge: { label: t('blocked'), tone: 'warning' as const } } : {}) })
+  if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
   const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
   return {
     title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
-    lead: [timezone ? t('times_are_in_value_1', { value_1: timezone }) : undefined, saved ? savedPlace?.title ?? t('online') : undefined].filter(Boolean).join(' · '),
+    lead: [timezone ? t('times_are_in_value_1', { value_1: timezone }) : undefined, saved ? savedPlace?.title ?? t('online') : undefined,
+      saved && sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',
       base: { product_id: product.id, ...(saved ? { session_id: saved.id, updated_at: saved.updated_at } : {}),

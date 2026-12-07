@@ -1,4 +1,3 @@
-import { recordDatabaseRequestPhase } from '~/server/utils/request-metrics'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { ChannelStayTerms } from '~/server/domain/stays'
 import type { PaymentFinancialEvent } from '~/server/domain/payments/notifications'
@@ -60,7 +59,8 @@ export type DomainEvent =
   | { type: 'order.cancelled'; organization_id: string; order_id: string }
 
 type EventDeliveryOptions = { delaySeconds: number }
-export interface EventsEnv { DB?: D1Database; EVENTS?: { send(_event: DomainEvent, _options?: EventDeliveryOptions): Promise<void> } }
+/** A request's env carries its `waitUntil`; a queue consumer or cron run has none and awaits each send. */
+export interface EventsEnv { DB?: D1Database; EVENTS?: { send(_event: DomainEvent, _options?: EventDeliveryOptions): Promise<void> }; waitUntil?: (_promise: Promise<unknown>) => void }
 
 /**
  * What the AIRBNB_SYNC queue carries, consumed one delivery at a time
@@ -82,16 +82,17 @@ export async function publishAirbnbSync(env: AirbnbSyncEnv, message: AirbnbSyncM
   await env.AIRBNB_SYNC.send(message, options)
 }
 
-/** Announce what a write did. The write's own batch has already committed; this is one queue send, no database work. */
+/**
+ * Announce what a write did. The write's own batch has already committed. In a
+ * request the send runs after the response (owner decision: a save answers once
+ * D1 commits, and its queued side effects are sent after); a rejected send is
+ * the runtime's to record. Outside a request the caller awaits it.
+ */
 export async function publishEvent(env: EventsEnv, event: DomainEvent, options?: EventDeliveryOptions): Promise<void> {
   if (!env.EVENTS) throw new Error('The EVENTS queue is not bound: a write could not announce what it did')
-  const startedAt = performance.now()
-  try {
-    await env.EVENTS.send(event, options)
-  } finally {
-    if (env.DB && event.type === 'stay.changed') recordDatabaseRequestPhase(env.DB, 'stay_queue_send', startedAt)
-    if (env.DB && event.type === 'site.cache_changed') recordDatabaseRequestPhase(env.DB, 'cache_queue_send', startedAt)
-  }
+  const sent = env.EVENTS.send(event, options)
+  if (env.waitUntil) env.waitUntil(sent)
+  else await sent
 }
 
 /** Task mutations return their IDs in the same batch that writes them. */

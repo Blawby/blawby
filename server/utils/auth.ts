@@ -163,6 +163,8 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
 // derive the type actually produced by this file's own createAuth() instead.
 
 export interface CloudflareEnv {
+  /** The request's waitUntil: events a request publishes are sent after its response (server/events.ts). */
+  waitUntil?: (_promise: Promise<unknown>) => void
   IOS_MINIMUM_VERSION?: string
   ANDROID_APP_LINKS_CERT_SHA256?: string
   STAFF_ACCESS_WRITES?: string

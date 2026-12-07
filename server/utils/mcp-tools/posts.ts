@@ -71,7 +71,7 @@ const channelPostObject = {
     author: { type: ['object', 'null'], description: 'Who wrote a Discord message, by Discord user id and display name; null for a Facebook Page\'s or Instagram account\'s own post.', additionalProperties: false,
       properties: { id: { type: 'string' }, name: { type: 'string' } }, required: ['id', 'name'] },
     media: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
-      provider_media_id: { type: ['string', 'null'] }, kind: { type: 'string', enum: ['image', 'video'] },
+      provider_media_id: { type: ['string', 'null'] }, kind: { type: 'string', enum: ['image', 'video', 'file'], description: 'file: a Discord attachment that is neither an image nor a video, such as a PDF.' },
       public_url: { type: ['string', 'null'] }, thumbnail_url: { type: ['string', 'null'] },
     }, required: ['provider_media_id', 'kind', 'public_url', 'thumbnail_url'] } },
   },
@@ -119,7 +119,7 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'send_discord_message',
-    description: 'Send a message as the Blawby bot to a channel in the connected Discord server, optionally replying to one message there. Only when the user asked to send it. Read get_social_connections first; discord_channel_id comes from list_discord_channels. Reuse idempotency_key only to retry the same message.',
+    description: 'Send a message as the Blawby bot to a channel in the connected Discord server, optionally replying to one message there. Only when the user asked to send it. Read get_social_connections first; discord_channel_id comes from list_discord_channels. Reuse idempotency_key only to retry the same message: Discord returns the message already sent for a retry within a few minutes; after that, read list_channel_posts before sending again.',
     domain: 'posts', minimumRole: 'admin',
     inputSchema: { ...discordTargetProperties, discord_channel_id: discordChannelInput, content: { type: 'string', minLength: 1, maxLength: 2000 },
       reply_to_message_id: { type: 'string', description: 'Optional: the provider_post_id of a message in that channel to reply to.' },

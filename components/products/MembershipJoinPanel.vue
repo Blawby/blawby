@@ -22,6 +22,7 @@
     <UFormField :label="t('forms.phone')"><UInput v-model="guest.phone" type="tel" autocomplete="tel" class="w-full" /></UFormField>
     <p v-if="terms" class="text-sm text-muted" data-testid="membership-terms">{{ t('membership.recurring_terms', { terms }) }}</p>
     <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
+    <TermsNotice />
     <TenantButton type="submit" block size="lg" :disabled="!ready || submitting" data-testid="membership-join">{{ terms ? t('membership.join') : t('site.common.temporarily_unavailable') }}</TenantButton>
   </form>
 </template>

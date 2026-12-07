@@ -4,6 +4,7 @@ import { readDashboardAccount } from '~/server/utils/dashboard-context'
 import { defineHandler } from 'nitro'
 import { setHeader } from 'nitro/h3'
 import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { readBusinessCalendar } from '~/server/utils/business-calendar'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { finalizeRequestMetrics } from '~/server/utils/request-metrics'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
@@ -42,5 +43,9 @@ export default defineHandler(event => {
       return finalizeRequestMetrics(event, 'dashboard-catalog-ssr', await readDashboardCatalogDocument(event, orgSlug, query))
     }),
     today: (orgSlug: string) => readDashboardTodayDocument(event, orgSlug),
+    calendar: (path: string) => oncePerRequest(event, `dashboard-calendar:${path}`, async () => {
+      setHeader(event, 'cache-control', 'private, no-store')
+      return finalizeRequestMetrics(event, 'dashboard-calendar-ssr', await readBusinessCalendar(event, path))
+    }),
   }
 })

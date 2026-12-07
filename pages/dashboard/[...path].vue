@@ -73,6 +73,7 @@ interface DocumentProvider {
   accountScreen(path: string): Promise<unknown> | undefined
   today(slug: string): Promise<unknown>
   catalog(slug: string, query: Record<string, string>): Promise<{ document: unknown }>
+  calendar(path: string): Promise<unknown>
 }
 
 const route = useRoute()
@@ -111,7 +112,7 @@ useSeoMeta({
 
 /**
  * One level's document, where this request reads it (server/middleware/dashboard-document-provider.ts): the account screens, Today and the catalog
- * documents. Every other document is read by the browser.
+ * documents and the calendar's month and day. Every other document is read by the browser.
  */
 async function readLevel(provider: DocumentProvider, level: DashboardLevel): Promise<unknown> {
   if (level.screen !== 'today' && level.screen !== 'layout' && level.screen !== 'catalog' && level.screen !== 'business_calendar') return undefined
@@ -122,6 +123,7 @@ async function readLevel(provider: DocumentProvider, level: DashboardLevel): Pro
   else if (level.org === null) return undefined
   else if (target.pathname === '/api/dashboard/today') value = await provider.today(level.org)
   else if (target.pathname === '/api/dashboard/catalog') value = (await provider.catalog(level.org, query)).document
+  else if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen' && Object.keys(query).every(key => key === 'view' || key === 'path')) value = await provider.calendar(query.path!)
   if (value === undefined) return undefined
   if (level.screen === 'catalog' || level.screen === 'business_calendar') return catalogScreenDocumentSchema.parse(value)
   return (level.screen === 'today' ? todayScreenResponseSchema : layoutDocumentSchema).extend({ session_id: z.string().min(1) }).parse(value)

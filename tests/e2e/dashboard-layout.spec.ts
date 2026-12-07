@@ -1081,7 +1081,8 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()
-      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      // On a wide screen the editor opens its first leaf beside its rows, as it did when the service was made.
+      await expect(page).toHaveURL(`${services}/products/${productId}/name`)
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },

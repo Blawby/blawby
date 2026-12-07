@@ -6102,5 +6102,10 @@
   "cms.closed_by_value_1": "由 {value_1} 關閉",
   "cms.value_1_declined": "{value_1} 已拒絕",
   "cms.nothing_changes_until_they_accept": "在對方接受之前，不會有任何變更。",
-  "cms.they_will_see_this": "對方將看到此內容"
+  "cms.they_will_see_this": "對方將看到此內容",
+  "cms.who_cleans": "清潔人員",
+  "cms.the_home_s_cleaners_and_who_gets_each_clean": "房源的清潔人員，以及每次清潔由誰負責",
+  "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "每位房客都會自動收到的訊息，例如入住資訊",
+  "cms.created": "建立時間",
+  "cms.added": "新增時間"
 }

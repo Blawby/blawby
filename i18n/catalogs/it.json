@@ -6102,5 +6102,10 @@
   "cms.closed_by_value_1": "Chiusa da {value_1}",
   "cms.value_1_declined": "{value_1} ha rifiutato",
   "cms.nothing_changes_until_they_accept": "Nulla cambia finché non accettano.",
-  "cms.they_will_see_this": "Vedranno questo"
+  "cms.they_will_see_this": "Vedranno questo",
+  "cms.who_cleans": "Chi pulisce",
+  "cms.the_home_s_cleaners_and_who_gets_each_clean": "Gli addetti alle pulizie dell'alloggio e chi si occupa di ogni pulizia",
+  "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "Messaggi che ogni ospite riceve in automatico, come i dettagli del check-in",
+  "cms.created": "Creato",
+  "cms.added": "Aggiunta"
 }

@@ -3,12 +3,12 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale } from '~/server/utils/localization'
-import { prepareStayHomeDocument } from '~/server/domain/stays'
+import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
-import { stayCheckInWindow } from '~/shared/stay-arrival'
+import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { agreementLabel } from '~/shared/agreements'
 import { minorAmountToMajor } from '~/shared/prices'
@@ -53,18 +53,22 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const firstLeaf = (list: CatalogRow[]) => list.find(item => opens.includes(item.id) && (item.to === `${base}/${item.id}${guide}` || item.id === 'price'))?.to
   if (arrival) {
     const plan = prepareStayHomeDocument(productId)
+    const manages = (await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage
     const { rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
     const home = plan.read(rows)
     const add = t('add_details')
     const items = [
-      row('arrival-time', '', `${stayCheckInWindow(stay.check_in_time, stay.check_in_end_time)} · ${stay.check_out_time ?? t('checkout_time_not_set')}`),
+      row('arrival-time', t('check_in_checkout'), stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') })),
       row('directions', t('directions'), home.directions || add, { placeholder: !home.directions }),
       row('check-in-method', t('check_in_method'), home.check_in_method ? stayCheckInMethods(locale)[home.check_in_method].label : add, { placeholder: !home.check_in_method }),
       row('wifi', t('wifi_details'), home.wifi_network || add, { placeholder: !home.wifi_network }),
       row('house-manual', t('house_manual'), home.house_manual || add, { placeholder: !home.house_manual }),
       row('house-rules', t('house_rules'), houseRules.join('\n') || add, { placeholder: !houseRules.length }),
       row('checkout-instructions', t('checkout_instructions'), home.checkout_instructions.length ? count(home.checkout_instructions.length, t('instruction'), t('instructions_238fa2')) : add, { placeholder: !home.checkout_instructions.length }),
-      row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),      { id: 'automatic-messages', label: t('automatic_messages'), summary: '', icon: 'i-lucide-message-square-text', ...automaticMessagesLink(slug, productId) },
+      row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),
+      // Who cleans the home is its team's cleaning order, kept by the people who manage it.
+      ...manages ? [{ id: 'cleaning', label: t('who_cleans'), summary: t('the_home_s_cleaners_and_who_gets_each_clean'), to: `${base}/team/cleaning`, document: listing('team/cleaning') }] : [],
+      { id: 'automatic-messages', label: t('automatic_messages'), summary: t('messages_every_guest_gets_on_their_own_such_as_check_in_details'), icon: 'i-lucide-message-square-text', ...automaticMessagesLink(slug, productId) },
     ]
     return { ...frame, rows: items, auto_open: firstLeaf(items) }
   }

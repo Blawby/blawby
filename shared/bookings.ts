@@ -116,8 +116,9 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
   const result: StayCalendarRules = {}
   if (rules.day_of_week_min_nights !== undefined) {
     const weekdays = rules.day_of_week_min_nights
-    if (!Array.isArray(weekdays) || weekdays.length !== 7 || weekdays.some(night => night !== -1 && !minimum(night))) invalid(`day_of_week_min_nights must have seven Monday-first values, each -1 or 1 to ${MAX_STAY_NIGHTS}`)
-    result.day_of_week_min_nights = [...weekdays as number[]]
+    // A cleared check-in day arrives as null and keeps the default minimum, the same as -1.
+    if (!Array.isArray(weekdays) || weekdays.length !== 7 || weekdays.some(night => night !== -1 && night !== null && !minimum(night))) invalid(`day_of_week_min_nights must have seven Monday-first values, each -1, null or 1 to ${MAX_STAY_NIGHTS}`)
+    result.day_of_week_min_nights = (weekdays as (number | null)[]).map(night => night ?? -1)
   }
   // A cleared field arrives as null and means no rule, the same as leaving it out.
   if (rules.weekend_price_minor !== undefined && rules.weekend_price_minor !== null) {

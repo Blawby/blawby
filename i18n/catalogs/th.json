@@ -6124,5 +6124,10 @@
   "cms.closed_by_value_1": "ปิดโดย {value_1}",
   "cms.value_1_declined": "{value_1} ปฏิเสธ",
   "cms.nothing_changes_until_they_accept": "จะไม่มีการเปลี่ยนแปลงจนกว่าอีกฝ่ายจะยอมรับ",
-  "cms.they_will_see_this": "อีกฝ่ายจะเห็นข้อมูลนี้"
+  "cms.they_will_see_this": "อีกฝ่ายจะเห็นข้อมูลนี้",
+  "cms.who_cleans": "ผู้ทำความสะอาด",
+  "cms.the_home_s_cleaners_and_who_gets_each_clean": "ผู้ทำความสะอาดของที่พัก และผู้รับงานทำความสะอาดแต่ละครั้ง",
+  "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "ข้อความที่ผู้เข้าพักทุกคนได้รับโดยอัตโนมัติ เช่น รายละเอียดการเช็กอิน",
+  "cms.created": "สร้างเมื่อ",
+  "cms.added": "เพิ่มเมื่อ"
 }

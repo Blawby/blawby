@@ -6124,5 +6124,10 @@
   "cms.closed_by_value_1": "Đóng bởi {value_1}",
   "cms.value_1_declined": "{value_1} đã từ chối",
   "cms.nothing_changes_until_they_accept": "Không có thay đổi cho đến khi họ chấp nhận.",
-  "cms.they_will_see_this": "Họ sẽ thấy nội dung này"
+  "cms.they_will_see_this": "Họ sẽ thấy nội dung này",
+  "cms.who_cleans": "Người dọn dẹp",
+  "cms.the_home_s_cleaners_and_who_gets_each_clean": "Người dọn dẹp của chỗ ở và ai nhận từng lần dọn",
+  "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "Tin nhắn mọi khách tự động nhận được, chẳng hạn thông tin nhận phòng",
+  "cms.created": "Ngày tạo",
+  "cms.added": "Ngày thêm"
 }

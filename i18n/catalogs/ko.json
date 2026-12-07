@@ -6102,5 +6102,10 @@
   "cms.closed_by_value_1": "{value_1}님이 완료",
   "cms.value_1_declined": "{value_1}님이 거절했습니다",
   "cms.nothing_changes_until_they_accept": "상대방이 수락할 때까지 변경되지 않습니다.",
-  "cms.they_will_see_this": "상대방에게 표시됩니다"
+  "cms.they_will_see_this": "상대방에게 표시됩니다",
+  "cms.who_cleans": "청소 담당",
+  "cms.the_home_s_cleaners_and_who_gets_each_clean": "숙소의 청소 담당자와 각 청소를 맡을 사람",
+  "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "체크인 안내처럼 모든 게스트가 자동으로 받는 메시지",
+  "cms.created": "생성일",
+  "cms.added": "추가일"
 }

@@ -171,6 +171,8 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
     : timed && timed.vertical !== 'service' ? timedItinerary(timed, code) : null
   if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
   add({ id: 'code', group: 'details', label: t('confirmation_code'), value: code, copy_value: code })
+  const added = managed?.created_at ?? timed?.created_at
+  if (added) add({ id: 'added', group: 'details', label: t('added'), value: formatTimestamp(added, locale, 'UTC', { dateStyle: 'full' }) })
   const policyText = managed?.cancellation_policy ? `${bookedPolicyTerms(managed.cancellation_policy, locale).label} · ${bookedPolicyTerms(managed.cancellation_policy, locale).summary}` : timed?.policy?.items.find(item => item.id === 'cancellation')?.text
   if (policyText) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policyText })
   if (managed?.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: managed.cancellation_reason })

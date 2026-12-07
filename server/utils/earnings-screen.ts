@@ -194,9 +194,10 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
       rows: [
         { id: 'status', group: 'payout', label: t(PAYOUT_STATUS[detail.status] ?? 'cms.expected'), summary: detail.status === 'failed' ? detail.failure_message || t('cms.payout_failed') : date(detail.arrival_date, longDate) },
         ...(detail.bank ? [{ id: 'bank', group: 'payout', label: t('cms.bank_account'), summary: `${detail.bank.bank_name ?? t('cms.bank_account')}, ••••${detail.bank.last4} (${detail.currency})` }] : []),
+        { id: 'created', group: 'payout', label: t('cms.created'), summary: date(detail.created, longDate) },
         { id: 'payout-id', group: 'payout', label: t('cms.payout_id'), summary: detail.id, copy_value: detail.id },
         ...detail.items.flatMap(item => [
-          { id: `${item.payment_id}-payment`, group: item.payment_id, label: item.buyer_name ?? t('cms.payment'), summary: item.payment_id, image: item.image_url, eyebrow: when(item), to: `${base}/transactions/${encodeURIComponent(item.payment_id)}` },
+          { id: `${item.payment_id}-payment`, group: item.payment_id, label: item.buyer_name ?? t('cms.payment'), summary: when(item) ?? '', image: item.image_url, to: `${base}/transactions/${encodeURIComponent(item.payment_id)}` },
           { id: `${item.payment_id}-gross`, group: item.payment_id, label: t('cms.gross_amount'), value: money(item.gross_amount, item.currency) },
           { id: `${item.payment_id}-fees`, group: item.payment_id, label: t('cms.fees'), value: money(item.fee_amount, item.currency) },
           { id: `${item.payment_id}-total`, group: item.payment_id, label: t('cms.total_value_1', { value_1: item.currency }), value: money(item.amount, item.currency) }]),

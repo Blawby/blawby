@@ -6124,5 +6124,10 @@
   "cms.closed_by_value_1": "{value_1}が完了",
   "cms.value_1_declined": "{value_1}が辞退しました",
   "cms.nothing_changes_until_they_accept": "相手が承諾するまで変更されません。",
-  "cms.they_will_see_this": "相手に表示されます"
+  "cms.they_will_see_this": "相手に表示されます",
+  "cms.who_cleans": "清掃担当",
+  "cms.the_home_s_cleaners_and_who_gets_each_clean": "この物件の清掃担当者と、各清掃の担当",
+  "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "チェックイン情報など、すべてのゲストに自動で届くメッセージ",
+  "cms.created": "作成日",
+  "cms.added": "追加日"
 }

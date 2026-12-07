@@ -6248,7 +6248,12 @@ export default {
     "closed_by_value_1": "Closed by {value_1}",
     "value_1_declined": "{value_1} declined",
     "nothing_changes_until_they_accept": "Nothing changes until they accept.",
-    "they_will_see_this": "They will see this"
+    "they_will_see_this": "They will see this",
+    "who_cleans": "Who cleans",
+    "the_home_s_cleaners_and_who_gets_each_clean": "The home's cleaners, and who gets each clean",
+    "messages_every_guest_gets_on_their_own_such_as_check_in_details": "Messages every guest gets on their own, such as check-in details",
+    "created": "Created",
+    "added": "Added"
   },
   "cms_semantics": {
     "open_page": "Open",

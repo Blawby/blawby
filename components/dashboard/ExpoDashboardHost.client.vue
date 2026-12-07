@@ -402,6 +402,7 @@ const impersonating = computed(() => (session.value.data?.session as { impersona
 // The documents the server read belong to the URL, the rows its screens open on arrival in that order, and the session it read them for. Any other
 // navigation, a return included, remounts panes that must read their current document.
 let firstDocuments = props.first?.documents
+const firstSession = isRecord(props.first?.session) && isRecord(props.first.session.session) ? props.first.session.session.id : undefined
 const arrival = props.first ? [props.first.url, ...props.first.opened] : []
 let arrived = 0
 watch(() => props.url, url => {
@@ -469,8 +470,7 @@ onMounted(() => {
     // The shell is drawn for a session.
     if (sessionId === undefined) return
     // The server's documents are drawn in the language and for the session that read them.
-    if (sessionId === null || initialLocale !== language || !Object.values(firstDocuments ?? {})
-      .every(document => !isRecord(document) || typeof document.session_id !== 'string' || document.session_id === sessionId)) firstDocuments = undefined
+    if (sessionId === null || initialLocale !== language || sessionId !== firstSession) firstDocuments = undefined
     if (sessionId === null) return
     const root = createDashboardRoot(target)
     const stopRender = watchEffect(() => root.render(shell()))

@@ -144,6 +144,8 @@ export interface ShellProps {
   notice?: { title: string; retry(): void }
   /** The shell could not be read at all. */
   failure?: Failure
+  /** The address names no screen: said where its panes would be, under the workspace's own tabs. */
+  missing?: string
   /** A refused change of workspace stays on screen: the session did not move. */
   alert?: { message: string; dismiss(): void }
   colorScheme?: 'light' | 'dark'

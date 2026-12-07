@@ -39,11 +39,10 @@ export function DashboardScreen() {
   const org = levels.at(-1)?.org ?? null
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, path: pathname, query }), loaded: shell.loaded }), [url, org, routed?.id])
   if (!resolved) return error ? <Text accessibilityRole="alert">{error}</Text> : null
-  if (!Array.isArray(resolved)) return <Text accessibilityRole="alert">{resolved.message}</Text>
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-      <DashboardShell key={session.data?.session.id} host={host} url={url} levels={resolved} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
+      <DashboardShell key={session.data?.session.id} host={host} url={url} levels={levels} missing={Array.isArray(resolved) ? undefined : resolved.message} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
         initialDocuments={shell.initialDocuments} account={user ? { name: user.name || user.email, image: user.image ?? null } : undefined} impersonating={impersonated ? user?.email : undefined} />
       {error ? <Text accessibilityRole="alert">{error}</Text> : null}
     </SafeAreaView>

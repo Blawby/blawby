@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:70963bfce9abc5a8c79662813bbd6a8e0c32f7a0b503cf872ee622fbf9b2d4c9",
-  "documentationFingerprint": "sha256:0cffba5d5f81bc3f3319e1d7fddf912a0f4768a19707d4a0049ea661bc68583f",
+  "fingerprint": "sha256:9e6742f1eaa2e915760558a13c5b6d0675cc82773f79b28efa8697f3c76eea30",
+  "documentationFingerprint": "sha256:541c8091f46186af50bfb31c1387ebe349546572be2ac36e61a4ff308e7a60bd",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -56368,7 +56368,6 @@
                     "calendar_status": {
                       "enum": [
                         "internal",
-                        "disconnected",
                         "ready"
                       ],
                       "type": "string"
@@ -56517,7 +56516,6 @@
               "calendar_status": {
                 "enum": [
                   "internal",
-                  "disconnected",
                   "ready"
                 ],
                 "type": "string"
@@ -63546,12 +63544,6 @@
                 "localization": {
                   "additionalProperties": false,
                   "properties": {
-                    "route_path": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
                     "values": {
                       "additionalProperties": false,
                       "properties": {
@@ -63908,8 +63900,7 @@
                     }
                   },
                   "required": [
-                    "values",
-                    "route_path"
+                    "values"
                   ],
                   "type": [
                     "object",
@@ -67143,12 +67134,6 @@
                     ],
                     "type": "string"
                   },
-                  "route_path": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "updated_at": {
                     "type": "string"
                   },
@@ -67168,7 +67153,6 @@
                   "resource_type",
                   "resource_id",
                   "values",
-                  "route_path",
                   "created_by_user_id",
                   "updated_by_user_id"
                 ],
@@ -69236,12 +69220,6 @@
                   "organization_id": {
                     "type": "string"
                   },
-                  "path": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "root_id": {
                     "type": "string"
                   },
@@ -69249,12 +69227,6 @@
                     "const": "representation"
                   },
                   "seo_keywords": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "slug": {
                     "type": [
                       "string",
                       "null"
@@ -69287,8 +69259,6 @@
                   "root_id",
                   "title",
                   "summary",
-                  "slug",
-                  "path",
                   "seo_keywords",
                   "metadata",
                   "content_blocks"
@@ -93791,12 +93761,6 @@
                     ],
                     "type": "string"
                   },
-                  "route_path": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "updated_at": {
                     "type": "string"
                   },
@@ -93816,7 +93780,6 @@
                   "resource_type",
                   "resource_id",
                   "values",
-                  "route_path",
                   "created_by_user_id",
                   "updated_by_user_id"
                 ],
@@ -95884,12 +95847,6 @@
                   "organization_id": {
                     "type": "string"
                   },
-                  "path": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "root_id": {
                     "type": "string"
                   },
@@ -95897,12 +95854,6 @@
                     "const": "representation"
                   },
                   "seo_keywords": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "slug": {
                     "type": [
                       "string",
                       "null"
@@ -95935,8 +95886,6 @@
                   "root_id",
                   "title",
                   "summary",
-                  "slug",
-                  "path",
                   "seo_keywords",
                   "metadata",
                   "content_blocks"
@@ -111690,9 +111639,6 @@
                 "resource_id": {
                   "type": "string"
                 },
-                "route_path": {
-                  "type": "null"
-                },
                 "values": {
                   "additionalProperties": false,
                   "properties": {
@@ -116877,7 +116823,7 @@
     {
       "name": "set_member_busy_calendars",
       "title": "Set member busy calendars",
-      "description": "Google Calendar sync. Selecting calendars needs the Business plan; disconnecting never does. After working hours are authored, select busy-input calendars using the member’s already-linked Google account and known calendar IDs. Only that member may select their linked account; an administrator can disconnect it. This tool does not connect Google or discover calendars. Returns the saved selection and check status. Stale or disconnected selected calendars block availability; no selected calendars uses internal scheduling.",
+      "description": "Google Calendar sync. Selecting calendars needs the Business plan; disconnecting never does. After working hours are authored, select busy-input calendars using the member’s already-linked Google account and known calendar IDs. Only that member may select their linked account; an administrator can disconnect it. This tool does not connect Google or discover calendars. Returns the saved selection and check status. Busy events on the selected calendars block availability once Google reports them; disconnecting the Google account removes the selection. No selected calendars uses internal scheduling.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -116964,7 +116910,6 @@
               "calendar_status": {
                 "enum": [
                   "internal",
-                  "disconnected",
                   "ready"
                 ],
                 "type": "string"

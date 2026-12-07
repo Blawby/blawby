@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { dismissPreviewToolbar, waitForNuxtHydration, embeddedDashboardDocument } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 
@@ -43,7 +43,6 @@ async function asOwner(page: Page, baseURL: string, userId: string, organization
 async function open(page: Page, path: string) {
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
-  await waitForNuxtHydration(page)
 }
 
 test.describe('Plan and billing', () => {
@@ -61,7 +60,6 @@ test.describe('Plan and billing', () => {
       expect(response?.status()).toBe(200)
       const document = await embeddedDashboardDocument(page, await response?.text(), url, 'google-calendar', tenant.organizationId)
       expect(document.title).toBe('Google Calendar sync')
-      await waitForNuxtHydration(page)
       const panel = page.locator('#dashboard-panel-google-calendar')
       await expect(panel).toHaveCount(1)
       await expect(panel.getByRole('heading', { name: 'Google Calendar sync', exact: true })).toBeVisible()

@@ -5,7 +5,6 @@ import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-targ
 import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { platformLocale } from '~/shared/platform-locales'
-import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from '~/shared/zaraz-consent-mode'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
@@ -17,9 +16,6 @@ const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPag
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
   return value
 })
-
-// Google's consent defaults are set before Zaraz loads, from the reader's choice, as on every other Blawby page (nuxt.config.ts).
-const consentScript = `<script>(${initZarazGoogleConsentMode.toString()})(window.zaraz,document.cookie,'${ZARAZ_CONSENT_COOKIE_NAME}','${ZARAZ_ANALYTICS_PURPOSE_ID}')</script>`
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -48,7 +44,6 @@ export default defineHandler(async (event) => {
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)
     .replace(/<title>[^<]*<\/title>/, () => head)
-    .replace(/<body[^>]*>/, body => body + consentScript)
     .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`), {
     status: 'notFound' in answer ? 404 : 200,
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' },

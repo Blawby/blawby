@@ -32,7 +32,8 @@ export default function Layout() {
   return <Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="dashboard/[...path]" />
+      {/* The browser keeps its own history, so every dashboard address is one screen whose shell follows the URL; the apps stack a card per push. */}
+      <Stack.Screen name="dashboard/[...path]" dangerouslySingular={web ? () => 'dashboard' : undefined} />
     </Stack.Protected>
     <Stack.Protected guard={!signedIn && !web}>
       <Stack.Screen name="sign-in" />

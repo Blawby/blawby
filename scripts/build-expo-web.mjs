@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from '../shared/zaraz-consent-mode.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const out = resolve(root, '.expo-web')
@@ -15,7 +16,10 @@ execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', publ
   env: { ...process.env, EXPO_UNSTABLE_TREE_SHAKING: '1', EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH: '1' },
 })
 
-const html = readFileSync(resolve(publicDir, 'index.html'), 'utf8')
+// Google's consent defaults are set before Zaraz loads, from the reader's choice, as on every other Blawby page (nuxt.config.ts). The function is
+// written into the page from its source here: the Worker's bundle renames what it refers to.
+const consentScript = `<script>(${initZarazGoogleConsentMode.toString()})(window.zaraz,document.cookie,'${ZARAZ_CONSENT_COOKIE_NAME}','${ZARAZ_ANALYTICS_PURPOSE_ID}')</script>`
+const html = readFileSync(resolve(publicDir, 'index.html'), 'utf8').replace(/<body[^>]*>/, body => body + consentScript)
 rmSync(resolve(publicDir, 'index.html'))
 rmSync(resolve(publicDir, 'metadata.json'))
 const scripts = readdirSync(resolve(publicDir, '_expo/static/js/web'))

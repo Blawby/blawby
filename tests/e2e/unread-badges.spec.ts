@@ -1,6 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
-import { openTenantPage } from './helpers'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
 
 test('a signed-in reader sees an empty inbox until a message arrives and loses workspace inbox access when removed', async ({ browser, playwright, baseURL }, testInfo) => {
@@ -50,7 +49,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     const page = await browser.newPage({ baseURL: origin, storageState: await reader.storageState(), viewport: { width: 1280, height: 900 } })
     try {
       const socketReady = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
-      await openTenantPage(page, `${origin}/dashboard/${slug}/messages/${conversationId}`, {})
+      expect((await page.goto(`${origin}/dashboard/${slug}/messages/${conversationId}`))?.status()).toBe(200)
       const socket = await socketReady
       await socket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
       const listRow = page.getByTestId(`inbox-open:${conversationId}`)

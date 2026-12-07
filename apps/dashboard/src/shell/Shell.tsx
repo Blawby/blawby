@@ -151,7 +151,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     {menuOpen && menu && chrome ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={menu.label} onRequestClose={() => setMenuOpen(false)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => setMenuOpen(false)} color="rgba(16,21,39,0.46)" />
-        <View accessibilityViewIsModal testID="dashboard-menu" style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: '100%', maxWidth: 448, backgroundColor: ink.background, borderLeftWidth: 1, borderLeftColor: ink.border }}>
+        <View accessibilityViewIsModal testID="dashboard-menu" tabIndex={-1} style={{ outlineWidth: 0, position: 'absolute', top: 0, bottom: 0, right: 0, width: '100%', maxWidth: 448, backgroundColor: ink.background, borderLeftWidth: 1, borderLeftColor: ink.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 64, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border }}>
             <Text accessibilityRole="header" style={{ flex: 1, color: ink.text, fontSize: 16, ...fontStyle('Jost', 600) }}>{menu.label}</Text>
             {personal ? null : <Pressable testID="dashboard-search" accessibilityRole="button" accessibilityLabel={chrome.search_label} onPress={() => { setMenuOpen(false); setSearchOpen(true) }}

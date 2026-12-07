@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { dismissPreviewToolbar, waitForNuxtHydration } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -11,7 +11,7 @@ import { countCatalog, type CatalogCounts } from '../../utils/product-presentati
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -223,6 +223,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
     viewport.width = width
     viewport.visibleDays = visibleDays
+    expect(opening.days).toBe(ALL_HOMES_FIRST_WINDOW_DAYS)
     expect(opening.days).toBeGreaterThanOrEqual(visibleDays)
 
     const gridBox = await horizontal.boundingBox()
@@ -921,7 +922,8 @@ test.describe('dashboard pane hierarchy', () => {
       const document = await page.goto(`${services}/products`)
       expect(document?.status()).toBe(200)
       expect(document?.headers()['cache-control']).toContain('no-store')
-      expect(await document?.text()).toContain('id="dashboard-payload"')
+      const catalog = await embeddedDashboardDocument(page, await document?.text(), `${services}/products`, 'catalog', legal.organizationId)
+      expect(catalog.title).toBe('Catalog')
       await waitForNuxtHydration(page)
       await expectPanes(page, ['catalog'])
       expect(initialReads).toEqual([])

@@ -1,5 +1,5 @@
 import { currencyFractionDigits } from '../../shared/currencies.ts'
-import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow } from '~/shared/home-calendar-viewport'
+import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
@@ -32,8 +32,6 @@ import { productPhotosFromPlacements } from '~/server/utils/media-placement'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 
 const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
-/** Days of the All Homes grid the scope carries: a grid on a wide screen shows about five weeks. */
-const FIRST_WINDOW_DAYS = 42
 
 export type BookingHome = StayReservationHome
 export type TurnoverBookingHome = Pick<StayHome, 'name' | 'internal_name' | 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'check_in_method' | 'check_in_instructions'>
@@ -455,7 +453,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
   // The grid's first dates come in the same batch. The workspace's today is known only once the batch is read, so the dates start a day before
   // UTC's today, which covers today in every timezone, and run past the widest grid.
   const firstFrom = from ?? addLocalDays(localDateAt(new Date(), 'UTC'), -1)
-  const first = prepareHomesCalendar(event, { unit: 'nights', from: firstFrom, to: addLocalDays(firstFrom, FIRST_WINDOW_DAYS), productId, locationId,
+  const first = prepareHomesCalendar(event, { unit: 'nights', from: firstFrom, to: addLocalDays(firstFrom, ALL_HOMES_FIRST_WINDOW_DAYS), productId, locationId,
     productIds: undefined, includeCancelled: false, coverPhotoOnly: true }, slug)
   const scopeQueries = [capabilities.query,
     ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),

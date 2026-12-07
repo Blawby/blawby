@@ -323,8 +323,16 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       return failure(400, 'INVALID_DASHBOARD_INVALIDATION', 'Invalid scheduled message audience', SCHEDULED_AUTHOR_HEADER)
     }
     // A stay, booking or message write is announced this way; what it stored to send later is picked up at once.
-    if (event.type === 'stay.changed' || event.type === 'business.changed' || event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') await this.scheduleWake(organizationId, 'outbox', Date.now())
+    // The wake is armed after delivery: its alarm runs the outbox in this object, and dashboards must not wait for it.
+    const wakesOutbox = event.type === 'stay.changed' || event.type === 'business.changed' || event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE'
+    try {
+      return await this.deliver(event, organizationId, scheduleOnly, scheduledAuthor)
+    } finally {
+      if (wakesOutbox) await this.scheduleWake(organizationId, 'outbox', Date.now())
+    }
+  }
 
+  private async deliver(event: DashboardInvalidation, organizationId: string, scheduleOnly: boolean, scheduledAuthor: string | null): Promise<Response> {
     const accounts = !scheduleOnly && !('team' in event && event.team) ? await guestAudience(this.env, event) : []
     const namespace = this.env.GUEST_INBOX_HUBS
     if (accounts.length && !namespace) return failure(503, 'REALTIME_CONFIGURATION_REQUIRED', 'Guest inbox binding is not configured', 'realtime')

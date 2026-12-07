@@ -31,6 +31,8 @@ definePageMeta({
   // One shell for every URL: a navigation changes what it is given, not the page.
   key: 'dashboard',
   middleware: [async (to, from) => {
+    // The awaits below leave Nuxt's context; the not-found answer is given inside it.
+    const nuxtApp = useNuxtApp()
     const [, , scope, ...rest] = to.path.replace(/\/+$/, '').split('/')
     const panel = rest.join('/')
     const slug = dashboardOrganizationSlug(to.path)
@@ -44,7 +46,7 @@ definePageMeta({
     if (slug) {
       const context = useDashboardContext({ orgSlug: slug })
       // Entering a business reads its context afresh; moving within it keeps what is held.
-      const entering = import.meta.client && dashboardOrganizationSlug(from.path) !== slug && !useNuxtApp().isHydrating && context.status.value !== 'pending'
+      const entering = import.meta.client && dashboardOrganizationSlug(from.path) !== slug && !nuxtApp.isHydrating && context.status.value !== 'pending'
       if (entering) await context.refresh()
       else await context
       organizationId = context.data.value?.organization.id
@@ -60,7 +62,7 @@ definePageMeta({
       }
     }
     // The product editor is addressed by the business id; without a context the shell reports that, not a missing page.
-    if (!resolveDashboardLevels(to.fullPath.split('#')[0]!, organizationId ?? 'unread').length) return abortNavigation(createError({ statusCode: 404, statusMessage: `Page not found: ${to.path}`, fatal: true }))
+    if (!resolveDashboardLevels(to.fullPath.split('#')[0]!, organizationId ?? 'unread').length) return nuxtApp.runWithContext(() => abortNavigation(createError({ statusCode: 404, statusMessage: `Page not found: ${to.path}`, fatal: true })))
   }],
 })
 

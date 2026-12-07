@@ -13,6 +13,8 @@ export interface MigrationRules {
   gap_nights: number | null
   weekly_percent: number | null
   monthly_percent: number | null
+  /** Airbnb's advance notice in hours, as Hostaway sent it to Airbnb. */
+  booking_lead_time: number | null
 }
 
 export interface MigrationRange { from: string; to: string }

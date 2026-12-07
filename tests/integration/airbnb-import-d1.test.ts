@@ -117,6 +117,7 @@ class FakeChannex {
   roomTypes: Array<Record<string, unknown>> = []
   /** The listing settings writes Channex received, in order. */
   settings: Array<Record<string, unknown>> = []
+  listingSettings = new Map<string, Record<string, unknown>>()
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
@@ -228,7 +229,22 @@ class FakeChannex {
       if (method === 'PUT') Object.assign(plan, (JSON.parse(String(init.body)) as { rate_plan: Record<string, unknown> }).rate_plan)
       return json({ data: { id, type: 'rate_plan', attributes: plan } })
     }
-    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') { this.settings.push({ booking: (JSON.parse(String(init.body)) as Record<string, unknown>) }); return json({ data: {} }) }
+    // The mapping's own settings: what Airbnb's listing has until a home's are sent.
+    const listingSetting = /^\/channels\/chan-1\/mappings\/[^/]+\/(pricing_settings|availability_settings)$/.exec(path)
+    if (listingSetting) {
+      const kind = listingSetting[1]!
+      if (method === 'PUT') this.listingSettings.set(path, (JSON.parse(String(init.body)) as Record<string, Record<string, unknown>>)[kind]!)
+      return json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? (kind === 'pricing_settings'
+        ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: 0, standard_fees: [], default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
+        : this.availabilityRules) } })
+    }
+    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') {
+      const sent = JSON.parse(String(init.body)) as { data: Record<string, unknown> }
+      this.settings.push({ booking: sent })
+      // Airbnb's listing has what it was sent.
+      this.booking = { ...this.booking, ...sent.data } as typeof this.booking
+      return json({ data: {} })
+    }
     // ARI arrives as inclusive date ranges; Channex keeps each date's values.
     const dates = (value: { date_from: string; date_to: string }) => Array.from({ length: daysBetween(value.date_from, value.date_to) + 1 }, (_, offset) => addDays(value.date_from, offset))
     if (method === 'POST' && path === '/restrictions') {
@@ -387,9 +403,10 @@ test('a listing imports through every stage into a home Channex and Blawby agree
       JOIN product_variants v ON v.product_id = p.id JOIN prices pr ON pr.product_variant_id = v.id AND pr.stay_date IS NULL AND pr.weekend = 0 WHERE p.id = ?`).bind(productId).first()
     // Check-in and checkout are Airbnb's window, not anything the client sent.
     assert.deepEqual(home, { kind: 'stay', name: 'Cliff Cabin', check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 4, min_nights: 5, location: 'Cliff Cabin', timezone: TZ, email: 'Stay@Example.test', unit_amount: 18_950, currency: 'USD' })
-    // Airbnb's weekly, monthly and 14-day discounts are the home's; its other lead times have no rule here.
-    const airbnbDiscounts = { weekly_percent: 15, monthly_percent: 40, last_minute_percent: 9 }
-    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, airbnbDiscounts)
+    // Airbnb's discount rules are the home's, each a whole percent off.
+    const airbnbDiscounts = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 40 },
+      { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 14, price_change: 9 }, { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 1, price_change: 5 }, { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 5 }]
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
     const nights = await db.prepare("SELECT COUNT(*) AS total, SUM(n.closed) AS closed, SUM(n.closed_to_departure) AS ctd, MAX(pr.unit_amount) AS top FROM product_nights n JOIN product_variants v ON v.organization_id = n.organization_id AND v.product_id = n.product_id LEFT JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id AND pr.stay_date = n.date WHERE n.product_id = ? AND n.source = 'import'").bind(productId).first()
     // The blocked night and the reserved night are closed; the nights past Airbnb's booking window are not.
     assert.deepEqual(nights, { total: 500, closed: 2, ctd: 1, top: 21_000 })
@@ -586,11 +603,11 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.equal(typeof ownPrice, 'number')
     channex.restrictions[today()] = { ...channex.restrictions[today()]!, rate: '999.00' }
     // A home with no discounts takes Airbnb's on a refresh.
-    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.direct_discounts') WHERE product_id = ?").bind(productId).run()
-    assert.equal((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, undefined)
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.pricing_rules') WHERE product_id = ?").bind(productId).run()
+    assert.equal((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, undefined)
     const refreshed = await connection.refreshContent(LISTING)
     assert(refreshed.content.kept_host_edits.includes('description'))
-    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, { weekly_percent: 15, monthly_percent: 40, last_minute_percent: 9 })
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
 

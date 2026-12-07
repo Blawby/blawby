@@ -1,7 +1,7 @@
 import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { APIError } from 'better-auth'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -1205,11 +1205,16 @@ export class ChannexConnection {
     // Discounts the host set stay theirs; a home with none takes Airbnb's. Read now, after the photos, so a
     // discount the host saved while they were fetched is the one kept.
     const hostCalendarRules = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules
-    const hostDiscounts = hostCalendarRules?.direct_discounts
-    const discounts = hostDiscounts ?? content.calendar_rules?.direct_discounts
+    const hostDiscounts = hostCalendarRules?.pricing_rules
+    const discounts = hostDiscounts ?? content.calendar_rules?.pricing_rules
     // Gap nights and the last-minute minimum are the host's own rules: Airbnb's listing has none to bring.
-    const hostRules = { ...(discounts ? { direct_discounts: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
-      ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}) }
+    const hostRules = { ...(discounts ? { pricing_rules: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
+      ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}),
+      // The listing's other settings are the host's once set here; until then Airbnb's, where its listing gives one.
+      ...Object.fromEntries(STAY_LISTING_SETTING_FIELDS.filter(field => field !== 'pricing_rules').flatMap((field) => {
+        const value = hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
+        return value === undefined ? [] : [[field, value]]
+      })) }
     const withDiscounts = (rules: StayCalendarRules | null) => Object.keys(hostRules).length ? { ...rules, ...hostRules } : rules
     const unedited = async <T extends Record<string, unknown>>(values: T): Promise<Partial<T>> => {
       const kept: Partial<T> = {}
@@ -1225,7 +1230,9 @@ export class ChannexConnection {
       return kept
     }
     const homeWrite = await unedited(body)
-    if (!('calendar_rules' in homeWrite) && discounts && !hostDiscounts) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
+    // A listing setting Airbnb gives that the home does not hold yet is saved even when the channel's own rules did not change.
+    const listingRules = hostRules as StayCalendarRules
+    if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => listingRules[field] !== undefined && hostCalendarRules?.[field] === undefined)) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
     if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, stayImport)

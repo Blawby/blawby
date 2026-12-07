@@ -17,6 +17,8 @@ export interface HostawayListing {
   weeklyDiscount: number | string | null
   monthlyDiscount: number | string | null
   airbnbListingUrl: string | null
+  /** The advance notice Hostaway sends Airbnb, in hours. */
+  airbnbBookingLeadTime: number | null
 }
 
 /** One day of a listing's calendar: `available`, `reserved` or `blocked`. */

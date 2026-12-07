@@ -231,7 +231,7 @@ export function prepareAgenda(
   const postIndex = showPosts && wants('post') && !query.assignedMemberId ? queries.push({
     query: `
     SELECT NULL AS assigned_member_id, NULL AS assigned_member_name, p.id, NULL AS operational_id, NULL AS product_id, 'post' AS kind,
-           p.published_at AS starts_at, NULL AS ends_at, NULLIF(p.title, '') AS title, NULL AS party_size_is_minimum, NULL AS party_size, p.status,
+           p.published_at AS starts_at, NULL AS ends_at, COALESCE(NULLIF(TRIM(p.title), ''), NULLIF(TRIM(p.summary), ''), '') AS title, NULL AS party_size_is_minimum, NULL AS party_size, p.status,
            p.organization_id, s.name AS organization_name, s.vertical, p.location_id, l.title AS location_title, s.timezone, NULL AS guest_image_url,
            'content_document' AS picture_owner_type, p.id AS picture_owner_id, COALESCE(l.title, s.name, s.subdomain, s.id) AS resource_title,
            0 AS viewer_seated, 0 AS viewer_can_read_details
@@ -356,7 +356,7 @@ export function prepareAgenda(
         status: row.status, organization_id: row.organization_id,
         location_id: row.location_id, location_title: row.location_title,
         guest_image_url: row.guest_image_url,
-        guest_first_name: scope.buyerUserId ? null : stayGuestFirstName(row.title), overbooked: false, check_out_date: null,
+        guest_first_name: scope.buyerUserId || row.kind === 'post' ? null : stayGuestFirstName(row.title), overbooked: false, check_out_date: null,
         resource_image_url: pictures.get(`${row.organization_id}\n${row.picture_owner_type}\n${row.picture_owner_id}`) ?? null,
         name: row.resource_title, party_size: row.party_size, to,
       }]

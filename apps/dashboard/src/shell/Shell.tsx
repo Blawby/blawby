@@ -35,7 +35,7 @@ function Avatar({ name, image, size, ink }: { name: string; image: string | null
  * URL's panes, the Menu beside them, search, and what the shell has to say about the session. Everything it draws comes from the server's workspace
  * description and the documents the panes read.
  */
-export function DashboardShell({ host, url, levels, workspace, personal, scopeKnown, account, unread, impersonating, notice, failure, alert, colorScheme, initialDocuments }: ShellProps) {
+export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, notice, failure, missing, alert, colorScheme, initialDocuments }: ShellProps) {
   const bp = useBreakpoints()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -145,7 +145,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     <View style={{ flex: 1, flexDirection: 'row' }}>
       {chrome ? <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: new URL(chrome.mark, host.apiBaseUrl).href }} style={{ width: 32, height: 32, borderRadius: 9 }} />
-        {bp.lg ? <Text style={{ color: ink.text, fontSize: 20, letterSpacing: -0.2, ...fontStyle('Jost', web ? 400 : 600) }}>{chrome.wordmark}</Text> : null}
+        {bp.lg ? <Text style={{ color: ink.text, fontSize: 20, letterSpacing: -0.2, ...fontStyle('Jost', 600) }}>{chrome.wordmark}</Text> : null}
       </Pressable> : null}
     </View>
     {tabs.length && workspace ? <View role="navigation" aria-label={workspace.navigation.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 }}>
@@ -155,7 +155,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
         // The label is the link's name; the badge describes it, so Messages stays "Messages".
         return <Pressable key={section.id} {...link(section.to, () => go(section.to))} onHoverIn={() => intent(section.to)} onPressIn={() => intent(section.to)} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
           aria-describedby={badge ? `top-nav-unread-${section.id}` : undefined} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
-          <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, ...fontStyle('Poppins', web ? 500 : 600) }}>{section.label}</Text>
+          <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, ...fontStyle('Poppins', 600) }}>{section.label}</Text>
           {badge === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_unavailable_label} style={{ marginLeft: 6 }}><CircleAlert size={workspace.navigation.badge_error_size} color={ink.accent} /></View>
             : badge ? <View testID="dashboard-nav-unread" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_label}
               style={{ marginLeft: 6, width: workspace.navigation.badge_size, height: workspace.navigation.badge_size, borderRadius: workspace.navigation.badge_size, backgroundColor: ink.accent }} /> : null}
@@ -182,7 +182,9 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
     {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
-      menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1 }} />}
+      covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
+    </View>}
     {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: bp.sm ? 0 : 16 }}>

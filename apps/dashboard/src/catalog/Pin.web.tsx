@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import 'maplibre-gl/dist/maplibre-gl.css' // MapLibre GL JS draws its controls with its own stylesheet
 import { Text, View } from 'react-native'
 import { message } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'

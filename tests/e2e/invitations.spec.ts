@@ -27,7 +27,6 @@ test('the email link returns through normal sign-in and only the invited account
     await loginAs(owner.request, baseURL!)
     const team = await owner.newPage()
     await team.goto('/dashboard/' + restaurant.slug + '/team')
-    await waitForNuxtHydration(team)
     await expect(team.getByRole('heading', { name: 'Members', exact: true })).toBeVisible()
     await expect(team.getByRole('heading', { name: 'Pending invitations', exact: true })).toBeVisible()
     await team.getByRole('link', { name: 'Invite a team member' }).click()

@@ -6,7 +6,6 @@ import { insightsIndexSchema } from './insights-contract'
 import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
 import { PRODUCT_KINDS } from './product-kinds'
-import { platformText } from './platform-locales'
 import type { ConversationPage } from './messages-contract'
 
 export const activationTermsSchema = z.object({
@@ -457,13 +456,6 @@ export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true })
 export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>
 
-/** A record's guest-page preview: the signed URL when the reader may see it, otherwise why not. */
-export function catalogPreview(locale: string, title: string, url: string | null, canPreview: boolean): NonNullable<CatalogScreenDocument['preview']> {
-  const t = (key: string, values?: Record<string, string>) => platformText(locale, key, values)
-  return { url, title, ...(url ? {} : { error: t(canPreview ? 'cms.the_saved_page_or_its_selected_location_could_not_be_loaded_for' : 'cms.your_role_does_not_have_access_to_website_previews') }),
-    labels: { close: t('cms.close'), desktop: t('cms.desktop_view'), mobile: t('cms.mobile_view'), device: t('cms.preview_device'),
-      choose_device: t('cms_metadata.stay.choose_desktop_view_or_mobile_view_to_open_this_preview') } }
-}
 export function isCatalogScreenDocument(value: unknown): value is CatalogScreenDocument {
   return catalogScreenDocumentSchema.safeParse(value).success
 }

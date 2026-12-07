@@ -87,9 +87,9 @@ export interface ResolveOrganizationOptions {
 }
 
 // The dashboard SPA's route (/dashboard/{orgSlug}/...) is the only source of
-// truth for which org a request is for. dashboardFetch (composables/dashboardFetch.ts)
-// sends that route context on every /api/dashboard/* request as an explicit,
-// visible `org` query param rather than a bespoke request header.
+// truth for which org a request is for. Its documents name that route context on
+// every /api/dashboard/* request as an explicit, visible `org` query param rather
+// than a bespoke request header.
 export function dashboardOrgQueryParam(event: H3Event): string | null {
   const value = getQuery(event).org
   return typeof value === 'string' && value ? value : null

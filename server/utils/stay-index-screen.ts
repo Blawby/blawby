@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
-import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { catalogPreview, loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
@@ -20,7 +20,7 @@ import { formatPostalAddress } from '~/utils/postal-address'
 import { formatTime } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { catalogPreview, catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** A stay listing's editor: the cards of the listing, and the private arrival guide beside them. */
 export async function readStayIndexScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {

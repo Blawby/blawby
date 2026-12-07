@@ -1,144 +1,77 @@
-import { AppState, Linking, Share } from 'react-native'
-import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
-import { getLocales } from 'expo-localization'
-import * as Notifications from 'expo-notifications'
-import * as SecureStore from 'expo-secure-store'
-import * as DocumentPicker from 'expo-document-picker'
-import * as ImagePicker from 'expo-image-picker'
-import * as WebBrowser from 'expo-web-browser'
+import { Linking } from 'react-native'
 import { router, type Href } from 'expo-router'
-import { apiPath, type DashboardHost, type DeviceSnapshot, type PickedPhoto } from '@blawby/dashboard/host'
-import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
+import type { DashboardHost, ShellProps } from '@blawby/dashboard/host'
+import { buildLoginUrl } from '../../../shared/auth/return-target'
+import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
+import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
+import { platform } from './platform'
 
-const dismissedKey = 'blawby.notifications.dismissed'
-const registeredKey = 'blawby.notifications.registered'
+/** A file chosen on this device: `part` is what a form posts, `preview` a URL the device can draw. */
+export interface PickedFile { name: string; part: Blob; preview: string; bytes(): Promise<Uint8Array> }
 
-/** The device's languages, most preferred first; the server picks the app language from them. */
-export function acceptLanguage() {
-  return getLocales().map(locale => locale.languageTag).join(', ')
+/** What the shell of one dashboard URL is drawn for. */
+export interface ShellState {
+  pathname: string
+  url: string
+  levels: readonly DashboardLevel[]
+  /** The workspace's business, null in the reader's own. */
+  organizationId: string | null
+  userId: string | undefined
+  sessionId: string | undefined
 }
 
-async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
-    method, signal, credentials: 'omit', body,
-    headers: {
-      accept: 'application/json', 'accept-language': acceptLanguage(), cookie: await authClient.getCookie(),
-      ...(json && { 'content-type': 'application/json' }),
-    },
-  })
-  if (!response.ok) {
-    const failure = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status })
-    if (response.headers.get('content-type')?.includes('application/json')) {
-      const value: unknown = await response.json()
-      if (typeof value === 'object' && value && 'message' in value && typeof value.message === 'string') failure.message = value.message
-    }
-    throw failure
-  }
-  return response.status === 204 ? null : await response.json() as unknown
+/** What differs between the apps and the browser: their pickers, notifications, Stripe's pages, where a session change lands, and what the shell reads live. */
+export interface Platform {
+  embeddingOrigin?: string
+  /** The device's photo or PDF chooser; `photo` makes a picture small enough to send. Nothing chosen resolves undefined. */
+  pick(kind: 'image' | 'pdf', maxBytes: number, photo?: boolean): Promise<PickedFile | undefined>
+  device: DashboardHost['device']
+  subscribeDevice: DashboardHost['subscribeDevice']
+  subscribeRefresh: DashboardHost['subscribeRefresh']
+  subscribeConversation?: DashboardHost['subscribeConversation']
+  /** A screen saved a change other screens may show. */
+  changed(): void
+  printItinerary: NonNullable<DashboardHost['printItinerary']>
+  billing(organization: () => { id: string; slug: string }): NonNullable<DashboardHost['billing']>
+  authorize?: NonNullable<DashboardHost['account']>['authorize']
+  /** The session ended (signed out, account deleted, signing in again); `destination` is the browser's next page. */
+  ended(destination: string): Promise<void>
+  /** Who is signed in, or in which business, changed: open `to` for that session. */
+  land(to: string): Promise<void>
+  openExternal(url: string): Promise<void>
+  extras: Pick<DashboardHost, 'clipboard' | 'install' | 'download' | 'appearance' | 'suggestedReplies' | 'organizationCreated'>
+  /** The shell's live state on this device: the Messages dot, the colour scheme and the documents the page arrived with. */
+  /** A business the reader entered (`enter_organization`): its start, or the plan's checkout where the device sells one. */
+  entered(slug: string, target: { plan?: string; redirect?: string }): Promise<void>
+  useShell(state: ShellState): Pick<ShellProps, 'unread' | 'colorScheme' | 'initialDocuments'> & { loaded: NonNullable<DashboardHost['loaded']> }
 }
 
-export const api = (path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal) =>
-  send(path, method, body && JSON.stringify(body), Boolean(body), signal)
-
-const devices = new Set<() => void>()
-
-/** What names this device to the push endpoint: an APNs token, or a Firebase installation ID. */
-interface Registration { device: { token: string } | { kind: 'fcm'; fid: string }; session_id: string }
-
-async function sessionId() {
-  const { data, error } = await authClient.getSession()
-  if (error) throw new Error(error.message)
-  if (!data) throw new Error('Sign in to manage notifications')
-  return data.session.id
+const form = (fields: Record<string, string>) => {
+  const body = new FormData()
+  for (const [key, value] of Object.entries(fields)) body.append(key, value)
+  return body
 }
 
-/** This device's server registration, only while it belongs to the session that made it. */
-async function registration(): Promise<Registration | null> {
-  const stored = await SecureStore.getItemAsync(registeredKey)
-  if (!stored) return null
-  const value = JSON.parse(stored) as Registration
-  return value.session_id === await sessionId() ? value : null
-}
-
-async function snapshot(): Promise<DeviceSnapshot> {
-  const [permission, dismissed, registered] = await Promise.all([
-    Notifications.getPermissionsAsync(), SecureStore.getItemAsync(dismissedKey), registration(),
-  ])
-  const status = permission.granted ? (registered ? 'on' : 'off') : permission.canAskAgain ? 'off' : 'permission_denied'
-  return { status, dismissed: dismissed === 'true', registered: registered !== null }
-}
-
-async function register() {
-  const permission = await Notifications.requestPermissionsAsync()
-  if (!permission.granted) return
-  const token = await Notifications.getDevicePushTokenAsync()
-  if (token.type === 'ios') {
-    // The provisioning profile's aps-environment decides which APNs gateway accepts this token;
-    // the simulator has no profile and registers with the sandbox.
-    const environment = await getIosPushNotificationServiceEnvironmentAsync() === 'production' ? 'production' : 'sandbox'
-    await api('/api/dashboard/devices', 'POST', { token: token.data, environment })
-    await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { token: token.data }, session_id: await sessionId() } satisfies Registration))
-    return
-  }
-  // An FCM registration token is `<Firebase installation ID>:<secret>`; the installation ID is what the server addresses the device by.
-  const fid = String(token.data).split(':')[0]!
-  await api('/api/dashboard/devices', 'POST', { kind: 'fcm', fid })
-  await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { kind: 'fcm', fid }, session_id: await sessionId() } satisfies Registration))
-}
-
-async function unregister() {
-  const registered = await registration()
-  if (!registered) return
-  await api('/api/dashboard/devices', 'DELETE', registered.device)
-  await SecureStore.deleteItemAsync(registeredKey)
-}
-
-interface Picked { uri: string; name: string; type: string }
-
-/** The device's chooser for a photo or a PDF; nothing chosen resolves undefined. */
-async function pick(kind: 'image' | 'pdf', maxBytes: number): Promise<Picked | undefined> {
-  const label = kind === 'pdf' ? 'PDFs' : 'Images'
-  const limit = `${label} must be ${maxBytes / 1024 / 1024}MB or smaller.`
-  if (kind === 'pdf') {
-    const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true })
-    const asset = result.assets?.[0]
-    if (result.canceled || !asset) return undefined
-    if (asset.size !== undefined && asset.size > maxBytes) throw new Error(limit)
-    return { uri: asset.uri, name: asset.name, type: 'application/pdf' }
-  }
-  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 })
-  const asset = result.assets?.[0]
-  if (result.canceled || !asset) return undefined
-  if (asset.fileSize !== undefined && asset.fileSize > maxBytes) throw new Error(limit)
-  return { uri: asset.uri, name: asset.fileName ?? 'photo.jpg', type: asset.mimeType ?? 'image/jpeg' }
-}
-
-const part = (file: Picked) => ({ uri: file.uri, name: file.name, type: file.type }) as unknown as Blob
-
-/** The host of one dashboard route: the shared device and account adapters, and the navigation that route's screen asks for. */
-export function createHost(context: { org: string | null; path: string; query: Record<string, string> }): DashboardHost {
+/** The host of one dashboard route: the device's adapters, Better Auth's account calls and the navigation that route's screen asks for. */
+export function createHost(context: { org: string | null; organizationId: string | null; path: string; query: Record<string, string> }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
   }
-  const organizationId = async () => {
-    if (!context.org) throw new Error('Organization context is unavailable')
-    return (await authClient.organization.getFullOrganization({ query: { organizationSlug: context.org } }, { throw: true })).id
+  const organization = () => {
+    if (!context.org || !context.organizationId) throw new Error('Organization context is unavailable')
+    return { id: context.organizationId, slug: context.org }
   }
-  /** Stripe's hosted page in an auth session, which ends when Stripe returns to the app's scheme; a plan change Better Auth applied without Stripe returns at once. */
-  const hosted = async (url: string | null | undefined) => {
-    if (!url) throw new Error('Blawby returned no billing destination.')
-    if (url.startsWith('blawby://')) return
-    if (!url.startsWith('https://')) throw new Error('Blawby returned an invalid billing destination.')
-    await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/return')
-  }
-  const callback = context.path + (Object.keys(context.query).length ? '?' + new URLSearchParams(context.query) : '')
+  // A provider returns to the screen it was opened from, without the outcome of an earlier return.
+  const returned = Object.entries(context.query).filter(([key]) => !['account_id', 'error', 'error_description'].includes(key))
+  const callback = context.path + (returned.length ? '?' + new URLSearchParams(returned) : '')
   const link = (provider: string, scopes: readonly string[], additionalParams: Record<string, string> | undefined, returnPath: string, loginHint?: string) =>
     authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams, loginHint }, { throw: true })
   return {
     apiBaseUrl,
+    ...platform.embeddingOrigin && { embeddingOrigin: platform.embeddingOrigin },
     request: api,
     // Expo Router pops to `to` when the reader came from it and puts it in this screen's place otherwise.
     async dismiss(to) {
@@ -148,13 +81,15 @@ export function createHost(context: { org: string | null; path: string; query: R
     async openRoute(action) {
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)
-        if (url.protocol !== 'https:') throw new Error('Invalid destination')
-        await WebBrowser.openBrowserAsync(url.href)
+        if (url.protocol === 'tel:') await Linking.openURL(url.href)
+        else if (url.protocol === 'https:') await platform.openExternal(url.href)
+        else throw new Error('Invalid destination')
         return
       }
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
       open(action.to, action.replace)
     },
+    // The calendar's modes are the same calendar at another query; the homes list is the catalog's.
     async selectCalendarMode(mode, date) {
       if (mode === 'all_homes' || !context.org) return
       const org = encodeURIComponent(context.org)
@@ -165,67 +100,55 @@ export function createHost(context: { org: string | null; path: string; query: R
       const view = mode === 'bookings' ? 'list' : mode === 'availability' ? 'month' : 'places'
       open(`/dashboard/${org}/calendar?` + new URLSearchParams({ ...context.query.location_id && { location_id: context.query.location_id }, view, ...(view === 'places' ? { from: date } : { month: date.slice(0, 7) }) }), true)
     },
-    async device(command) {
-      if (command === 'enableNotifications') await register()
-      else if (command === 'disableNotifications') await unregister()
-      else if (command === 'dismissNotifications') await SecureStore.setItemAsync(dismissedKey, 'true')
-      else if (command === 'openSettings') await Linking.openSettings()
-      const value = await snapshot()
-      if (command !== 'notificationState') devices.forEach(fn => fn())
-      return value
-    },
+    device: platform.device,
+    subscribeDevice: platform.subscribeDevice,
+    subscribeRefresh: platform.subscribeRefresh,
+    ...platform.subscribeConversation && { subscribeConversation: platform.subscribeConversation },
+    changed: platform.changed,
+    printItinerary: platform.printItinerary,
+    ...platform.extras,
     async upload(path, field, maxBytes, accept = 'image', fields = {}) {
-      const file = await pick(accept, maxBytes)
+      const file = await platform.pick(accept, maxBytes)
       if (!file) return undefined
-      const body = new FormData()
-      body.append(field, part(file))
-      for (const [key, value] of Object.entries(fields)) body.append(key, value)
+      const body = form(fields)
+      body.append(field, file.part, file.name)
       return await send(path, 'POST', body, false)
     },
     photos: {
       async pick(maxBytes) {
-        const file = await pick('image', maxBytes)
-        return file && { name: file.name, preview: file.uri, file } satisfies PickedPhoto
+        const file = await platform.pick('image', maxBytes, true)
+        return file && { name: file.name, preview: file.preview, file }
       },
       post(path, fields, files) {
-        const body = new FormData()
-        for (const [key, value] of Object.entries(fields)) body.append(key, value)
-        for (const [field, photo] of files) body.append(field, part(photo.file as Picked))
+        const body = form(fields)
+        for (const [field, photo] of files) body.append(field, (photo.file as PickedFile).part, photo.name)
         return send(path, 'POST', body, false)
       },
     },
     pdf: {
       async pick(maxBytes) {
-        const file = await pick('pdf', maxBytes)
-        return file && { name: file.name, bytes: new Uint8Array(await (await fetch(file.uri)).arrayBuffer()) }
+        const file = await platform.pick('pdf', maxBytes)
+        return file && { name: file.name, bytes: await file.bytes() }
       },
       post(path, file, fields) {
-        const body = new FormData()
+        const body = form(fields)
         body.append('file', new Blob([file.bytes.slice()], { type: 'application/pdf' }), file.name)
-        for (const [key, value] of Object.entries(fields)) body.append(key, value)
         return send(path, 'POST', body, false)
       },
     },
-    async printItinerary(itinerary) {
-      const when = itinerary.schedule.unit === 'nights'
-        ? `${itinerary.schedule.check_in_date} – ${itinerary.schedule.check_out_date}`
-        : `${itinerary.schedule.starts_at} – ${itinerary.schedule.ends_at}`
-      const lines = [itinerary.title, itinerary.organization_name, when, itinerary.address, itinerary.confirmation_code,
-        ...itinerary.paid.map(paid => `${(paid.amount / 100).toFixed(2)} ${paid.currency.toUpperCase()}`), itinerary.house_manual, ...itinerary.house_rules ?? []]
-      await Share.share({ title: itinerary.title, message: lines.filter(Boolean).join('\n') })
-    },
     account: {
-      signOut: async () => { await authClient.signOut(undefined, { throw: true }) },
-      deleteAccount: async password => { await authClient.deleteUser(password ? { password } : {}, { throw: true }) },
-      deleteWorkspace: async organizationId => { await authClient.organization.delete({ organizationId }, { throw: true }) },
+      // The next sign-in opens that person's own start, not the screen the last one left.
+      signOut: async () => { await authClient.signOut(undefined, { throw: true }); await platform.ended('/login') },
+      deleteAccount: async (password) => { await authClient.deleteUser(password ? { password } : {}, { throw: true }); await platform.ended('/') },
+      deleteWorkspace: async (organizationId) => { await authClient.organization.delete({ organizationId }, { throw: true }) },
       refreshSession: async () => {
         const { error } = await authClient.getSession({ query: { disableCookieCache: true } })
         if (error) throw new Error(error.message || 'Your session could not be refreshed.')
       },
-      revokeSession: async token => { await authClient.revokeSession({ token }, { throw: true }) },
+      revokeSession: async (token) => { await authClient.revokeSession({ token }, { throw: true }) },
       linkProvider: async (provider, returnPath) => { await link(provider, [], undefined, returnPath) },
       connectIntegration: async (provider, scopes, params, returnPath) => { await link(provider, scopes, params, returnPath) },
-      connectCalendar: async linkedAccountId => {
+      connectCalendar: async (linkedAccountId) => {
         let loginHint: string | undefined
         if (linkedAccountId) {
           const { data, error } = await authClient.listAccounts()
@@ -235,75 +158,41 @@ export function createHost(context: { org: string | null; path: string; query: R
         }
         await link('google', MEMBER_BUSY_SCOPES, { access_type: 'offline', prompt: 'consent select_account' }, callback, loginHint)
       },
+      // With a business named, Better Auth makes it the impersonated session's active organization, which it refuses unless the person belongs to
+      // it; refused, the impersonation is stopped rather than left open on some other business.
       impersonate: async (userId, organizationId) => {
         await authClient.admin.impersonateUser({ userId }, { throw: true })
-        if (!organizationId) { router.replace('/dashboard/account'); return }
+        if (!organizationId) { await platform.land('/dashboard/account'); return }
         const active = await authClient.organization.setActive({ organizationId })
         if (active.error || !active.data) {
           await authClient.admin.stopImpersonating({}, { throw: true })
           throw new Error(active.error?.message ?? 'This person cannot open that organization.')
         }
-        router.replace(`/dashboard/${encodeURIComponent(active.data.slug)}` as Href)
+        await platform.land(`/dashboard/${encodeURIComponent(active.data.slug)}`)
       },
       stopImpersonating: async () => {
         await authClient.admin.stopImpersonating({}, { throw: true })
-        router.replace('/')
+        await platform.land('/dashboard/account')
       },
-      reauthenticate: async () => { await authClient.signOut(undefined, { throw: true }) },
-      authorize: async (url, redirect) => {
-        const result = await WebBrowser.openAuthSessionAsync(url, redirect, { preferEphemeralSession: true })
-        return result.type === 'success' ? result.url : undefined
+      reauthenticate: async (returnPath) => {
+        await authClient.signOut(undefined, { throw: true })
+        await platform.ended(buildLoginUrl({ redirect: returnPath }))
       },
-      navigate: async to => {
-        if (/^https?:/.test(to)) await WebBrowser.openBrowserAsync(to)
+      ...platform.authorize && { authorize: platform.authorize },
+      navigate: async (to) => {
+        if (/^https?:/.test(to)) await platform.openExternal(to)
         else open(to)
       },
       image: () => authClient.$store.atoms.session?.get().data?.user?.image ?? null,
       switchWorkspace: async (organizationId, to) => {
-        if (organizationId) await authClient.organization.setActive({ organizationId }, { throw: true })
-        open(to)
+        await authClient.organization.setActive({ organizationId }, { throw: true })
+        await platform.land(to)
       },
       enterOrganization: async (organizationId, target) => {
         const active = await authClient.organization.setActive({ organizationId }, { throw: true })
-        open(target.redirect ?? `/dashboard/${encodeURIComponent(active.slug)}`)
+        await platform.entered(active.slug, target)
       },
     },
-    billing: {
-      // Better Auth Stripe, as the released iOS app uses it: the hosted page opens in an auth session that returns to blawby://billing/<outcome>.
-      async startCheckout(plan) {
-        const referenceId = await organizationId()
-        const current = (await authClient.subscription.list({ query: { referenceId, customerType: 'organization' } }, { throw: true }))
-          .find(subscription => subscription.status === 'active' || subscription.status === 'trialing')
-        const action = classifyStripePlanChange(current?.plan, plan, Boolean(current))
-        if (!action) throw new Error('The selected plan is already active')
-        const back = (outcome: string) => `blawby://billing/${outcome}`
-        if (action === 'downgrade' && plan === 'free') {
-          if (!current) throw new Error('No active subscription to cancel')
-          await hosted((await authClient.subscription.cancel({ referenceId, subscriptionId: current.id, customerType: 'organization', returnUrl: back('return'), disableRedirect: true }, { throw: true })).url)
-          return
-        }
-        const result = await authClient.subscription.upgrade({
-          plan, referenceId, customerType: 'organization', ...current && { subscriptionId: current.id }, ...action === 'downgrade' && { scheduleAtPeriodEnd: true },
-          successUrl: back('success'), cancelUrl: back('cancel'), returnUrl: back('return'), disableRedirect: true,
-        }, { throw: true })
-        await hosted(result.url)
-      },
-      async restoreSubscription() {
-        await authClient.subscription.restore({ referenceId: await organizationId(), customerType: 'organization' }, { throw: true })
-      },
-      async openBillingPortal() {
-        await hosted((await authClient.subscription.billingPortal({ referenceId: await organizationId(), customerType: 'organization', returnUrl: 'blawby://billing/return', disableRedirect: true }, { throw: true })).url)
-      },
-    },
-    subscribeRefresh(fn) {
-      const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
-      return () => subscription.remove()
-    },
-    subscribeDevice(fn) {
-      devices.add(fn)
-      // Permission can change in Settings while the app is in the background.
-      const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
-      return () => { devices.delete(fn); subscription.remove() }
-    },
+    billing: platform.billing(organization),
   }
 }

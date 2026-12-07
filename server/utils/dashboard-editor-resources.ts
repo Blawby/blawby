@@ -48,7 +48,7 @@ import { formatPostalAddress, parsePostalAddress, type PostalAddress } from '~/u
 import { formatPhone } from '~/utils/phone'
 import { isValidTimezone } from '~/utils/timezone'
 import { getTodayHoursLabel } from '~/shared/reservation-hours'
-import { catalogPreview, type CatalogRow } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 
 async function editorPreviewToken(secret: unknown, organizationId: string) {
   if (typeof secret !== 'string' || !secret) {
@@ -380,4 +380,12 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
           ...(previewUrl ? { primary_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
     },
   }
+}
+
+/** A record's guest-page preview: the signed URL when the reader may see it, otherwise why not. */
+export function catalogPreview(locale: string, title: string, url: string | null, canPreview: boolean): NonNullable<CatalogScreenDocument['preview']> {
+  const t = (key: string, values?: Record<string, string>) => platformText(locale, key, values)
+  return { url, title, ...(url ? {} : { error: t(canPreview ? 'cms.the_saved_page_or_its_selected_location_could_not_be_loaded_for' : 'cms.your_role_does_not_have_access_to_website_previews') }),
+    labels: { close: t('cms.close'), desktop: t('cms.desktop_view'), mobile: t('cms.mobile_view'), device: t('cms.preview_device'),
+      choose_device: t('cms_metadata.stay.choose_desktop_view_or_mobile_view_to_open_this_preview') } }
 }

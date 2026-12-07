@@ -1,4 +1,3 @@
-import { expoDashboard } from './build/expo-dashboard'
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -10,7 +9,6 @@ import { PLATFORM_THEME_STORAGE_KEY, readPlatformThemePreference } from './share
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from './shared/zaraz-consent-mode'
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
-import { isDashboardPath } from './utils/dashboard-path'
 // One source for the entry -> public path map; patch.cjs rewrites the built
 // manifest from the same file, so a surface cannot be registered in one place
 // and missed in the other.
@@ -197,7 +195,6 @@ export default defineNuxtConfig({
       siteUrl: process.env.NUXT_PUBLIC_SITE_URL || '',
       helpUrl: process.env.NUXT_PUBLIC_HELP_URL || 'https://blawby.com/help',
       stripePublishableKey: process.env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '',
-      vapidPublicKey: process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || '',
 
       whatsappNumber: process.env.NUXT_PUBLIC_WHATSAPP_NUMBER || process.env.WHATSAPP_NUMBER || '16197200000',
     },
@@ -205,7 +202,6 @@ export default defineNuxtConfig({
   },
 
   vite: {
-    plugins: [expoDashboard()],
     // Preserve Vue's concrete server/client mismatch details in production builds.
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
     build: {
@@ -270,15 +266,6 @@ export default defineNuxtConfig({
           return `export default ${JSON.stringify(script.code.replace(/<\/script/gi, '<\\/script'))}\n`
         },
       })
-      const routes = app.templates.find(template => template.filename === 'routes.mjs')
-      if (!routes?.getContents) throw new Error('Nuxt route template is unavailable')
-      const render = routes.getContents
-      const forSurface = (dashboard: boolean): typeof render => context => render({
-        ...context,
-        app: { ...context.app, pages: context.app.pages?.filter(page => isDashboardPath(page.path) === dashboard) },
-      })
-      app.templates.push({ ...routes, filename: 'dashboard-routes.mjs', dst: undefined, write: true, getContents: forSurface(true) })
-      app.templates[app.templates.indexOf(routes)] = { ...routes, getContents: forSurface(false) }
     },
     'pages:extend'(pages) {
       pages.push(...localizedPublicRouteAliases(pages))
@@ -459,8 +446,8 @@ export default defineNuxtConfig({
 
     // Auth/API/dashboard — never cache
     '/api/**':       { headers: { 'cache-control': 'no-store' } },
-    // The browser draws the dashboard from the documents its HTML carries (server/plugins/dashboard-first-paint.ts).
-    '/dashboard/**': { ssr: false, headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } },
+    // The dashboard is the Expo app's page, answered by server/routes/dashboard with what the server read for the URL.
+    '/dashboard/**': { headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } },
     '/auth/**':      { headers: { 'cache-control': 'no-store' } },
     '/signup':       { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
     '/login':        { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
@@ -482,6 +469,9 @@ export default defineNuxtConfig({
     // R2 bytes at runtime.
     rollupConfig: {
       external: [workerWasmExternal]
-    }
+    },
+    // The dashboard's web app (scripts/build-expo-web.mjs): its scripts and images are static files, and its page is the dashboard route's.
+    publicAssets: [{ dir: resolve(import.meta.dirname, '.expo-web/public'), baseURL: '/', maxAge: 31536000 }],
+    serverAssets: [{ baseName: 'expo-web', dir: resolve(import.meta.dirname, '.expo-web/server') }],
   }
 })

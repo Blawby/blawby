@@ -130,6 +130,8 @@ export interface ShellProps {
   workspace?: ShellWorkspace
   /** The reader is in their own workspace, not a business's. */
   personal: boolean
+  /** An app has pushed another screen over this one: a sheet this screen holds is not drawn over that screen. */
+  covered?: boolean
   /** False while which workspace the reader is in is still being read: the shell is drawn without its tabs until then. */
   scopeKnown?: boolean
   /** The reader, for the account link. */
@@ -142,6 +144,8 @@ export interface ShellProps {
   notice?: { title: string; retry(): void }
   /** The shell could not be read at all. */
   failure?: Failure
+  /** The address names no screen: said where its panes would be, under the workspace's own tabs. */
+  missing?: string
   /** A refused change of workspace stays on screen: the session did not move. */
   alert?: { message: string; dismiss(): void }
   colorScheme?: 'light' | 'dark'

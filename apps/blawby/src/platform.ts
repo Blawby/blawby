@@ -1,0 +1,176 @@
+import { useState } from 'react'
+import { AppState, Linking, Share, useColorScheme } from 'react-native'
+import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
+import * as Notifications from 'expo-notifications'
+import * as SecureStore from 'expo-secure-store'
+import * as DocumentPicker from 'expo-document-picker'
+import * as ImagePicker from 'expo-image-picker'
+import * as WebBrowser from 'expo-web-browser'
+import { router, type Href } from 'expo-router'
+import type { DeviceSnapshot } from '@blawby/dashboard/host'
+import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
+import { api } from './api'
+import { authClient } from './auth'
+import type { Platform } from './host'
+
+const dismissedKey = 'blawby.notifications.dismissed'
+const registeredKey = 'blawby.notifications.registered'
+const devices = new Set<() => void>()
+
+/** What names this device to the push endpoint: an APNs token, or a Firebase installation ID. */
+interface Registration { device: { token: string } | { kind: 'fcm'; fid: string }; session_id: string }
+
+async function sessionId() {
+  const { data, error } = await authClient.getSession()
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error('Sign in to manage notifications')
+  return data.session.id
+}
+
+/** This device's server registration, only while it belongs to the session that made it. */
+async function registration(): Promise<Registration | null> {
+  const stored = await SecureStore.getItemAsync(registeredKey)
+  if (!stored) return null
+  const value = JSON.parse(stored) as Registration
+  return value.session_id === await sessionId() ? value : null
+}
+
+async function snapshot(): Promise<DeviceSnapshot> {
+  const [permission, dismissed, registered] = await Promise.all([
+    Notifications.getPermissionsAsync(), SecureStore.getItemAsync(dismissedKey), registration(),
+  ])
+  const status = permission.granted ? (registered ? 'on' : 'off') : permission.canAskAgain ? 'off' : 'permission_denied'
+  return { status, dismissed: dismissed === 'true', registered: registered !== null }
+}
+
+async function register() {
+  const permission = await Notifications.requestPermissionsAsync()
+  if (!permission.granted) return
+  const token = await Notifications.getDevicePushTokenAsync()
+  if (token.type === 'ios') {
+    // The provisioning profile's aps-environment decides which APNs gateway accepts this token;
+    // the simulator has no profile and registers with the sandbox.
+    const environment = await getIosPushNotificationServiceEnvironmentAsync() === 'production' ? 'production' : 'sandbox'
+    await api('/api/dashboard/devices', 'POST', { token: token.data, environment })
+    await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { token: token.data }, session_id: await sessionId() } satisfies Registration))
+    return
+  }
+  // An FCM registration token is `<Firebase installation ID>:<secret>`; the installation ID is what the server addresses the device by.
+  const fid = String(token.data).split(':')[0]!
+  await api('/api/dashboard/devices', 'POST', { kind: 'fcm', fid })
+  await SecureStore.setItemAsync(registeredKey, JSON.stringify({ device: { kind: 'fcm', fid }, session_id: await sessionId() } satisfies Registration))
+}
+
+async function unregister() {
+  const registered = await registration()
+  if (!registered) return
+  await api('/api/dashboard/devices', 'DELETE', registered.device)
+  await SecureStore.deleteItemAsync(registeredKey)
+}
+
+/** Stripe's hosted page in an auth session, which ends when Stripe returns to the app's scheme; a plan change Better Auth applied without Stripe returns at once. */
+async function hosted(url: string | null | undefined) {
+  if (!url) throw new Error('Blawby returned no billing destination.')
+  if (url.startsWith('blawby://')) return
+  if (!url.startsWith('https://')) throw new Error('Blawby returned an invalid billing destination.')
+  await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/return')
+}
+
+/** The iOS and Android device: its pickers, push registration, share sheet and Stripe's hosted pages in an auth session. */
+export const platform: Platform = {
+  async pick(kind, maxBytes) {
+    const limit = `${kind === 'pdf' ? 'PDFs' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
+    let file: { uri: string; name: string; type: string }
+    if (kind === 'pdf') {
+      const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true })
+      const asset = result.assets?.[0]
+      if (result.canceled || !asset) return undefined
+      if (asset.size !== undefined && asset.size > maxBytes) throw new Error(limit)
+      file = { uri: asset.uri, name: asset.name, type: 'application/pdf' }
+    } else {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 })
+      const asset = result.assets?.[0]
+      if (result.canceled || !asset) return undefined
+      if (asset.fileSize !== undefined && asset.fileSize > maxBytes) throw new Error(limit)
+      file = { uri: asset.uri, name: asset.fileName ?? 'photo.jpg', type: asset.mimeType ?? 'image/jpeg' }
+    }
+    // React Native's FormData sends a `{ uri, name, type }` part as the file at that URI.
+    return { name: file.name, preview: file.uri, part: file as unknown as Blob, bytes: async () => new Uint8Array(await (await fetch(file.uri)).arrayBuffer()) }
+  },
+  async device(command) {
+    if (command === 'enableNotifications') await register()
+    else if (command === 'disableNotifications') await unregister()
+    else if (command === 'dismissNotifications') await SecureStore.setItemAsync(dismissedKey, 'true')
+    else if (command === 'openSettings') await Linking.openSettings()
+    const value = await snapshot()
+    if (command !== 'notificationState') devices.forEach(fn => fn())
+    return value
+  },
+  subscribeDevice(fn) {
+    devices.add(fn)
+    // Permission can change in Settings while the app is in the background.
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
+    return () => { devices.delete(fn); subscription.remove() }
+  },
+  subscribeRefresh(fn) {
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
+    return () => subscription.remove()
+  },
+  async printItinerary(itinerary) {
+    const when = itinerary.schedule.unit === 'nights'
+      ? `${itinerary.schedule.check_in_date} – ${itinerary.schedule.check_out_date}`
+      : `${itinerary.schedule.starts_at} – ${itinerary.schedule.ends_at}`
+    const lines = [itinerary.title, itinerary.organization_name, when, itinerary.address, itinerary.confirmation_code,
+      ...itinerary.paid.map(paid => `${(paid.amount / 100).toFixed(2)} ${paid.currency.toUpperCase()}`), itinerary.house_manual, ...itinerary.house_rules ?? []]
+    await Share.share({ title: itinerary.title, message: lines.filter(Boolean).join('\n') })
+  },
+  // Better Auth Stripe, as the released iOS app uses it: the hosted page opens in an auth session that returns to blawby://billing/<outcome>.
+  billing: organization => ({
+    async startCheckout(plan) {
+      const referenceId = organization().id
+      const current = (await authClient.subscription.list({ query: { referenceId, customerType: 'organization' } }, { throw: true }))
+        .find(subscription => subscription.status === 'active' || subscription.status === 'trialing')
+      const action = classifyStripePlanChange(current?.plan, plan, Boolean(current))
+      if (!action) throw new Error('The selected plan is already active')
+      const back = (outcome: string) => `blawby://billing/${outcome}`
+      if (action === 'downgrade' && plan === 'free') {
+        if (!current) throw new Error('No active subscription to cancel')
+        await hosted((await authClient.subscription.cancel({ referenceId, subscriptionId: current.id, customerType: 'organization', returnUrl: back('return'), disableRedirect: true }, { throw: true })).url)
+        return
+      }
+      const result = await authClient.subscription.upgrade({
+        plan, referenceId, customerType: 'organization', ...current && { subscriptionId: current.id }, ...action === 'downgrade' && { scheduleAtPeriodEnd: true },
+        successUrl: back('success'), cancelUrl: back('cancel'), returnUrl: back('return'), disableRedirect: true,
+      }, { throw: true })
+      await hosted(result.url)
+    },
+    async restoreSubscription() {
+      await authClient.subscription.restore({ referenceId: organization().id, customerType: 'organization' }, { throw: true })
+    },
+    async openBillingPortal() {
+      await hosted((await authClient.subscription.billingPortal({ referenceId: organization().id, customerType: 'organization', returnUrl: 'blawby://billing/return', disableRedirect: true }, { throw: true })).url)
+    },
+  }),
+  async authorize(url, redirect) {
+    const result = await WebBrowser.openAuthSessionAsync(url, redirect, { preferEphemeralSession: true })
+    return result.type === 'success' ? result.url : undefined
+  },
+  // The signed-out app shows its sign-in screen (app/_layout.tsx).
+  async ended() {},
+  // Another session or business starts its own stack: nothing the previous one had open, a sheet included, stays under it.
+  async land(to) {
+    if (router.canDismiss()) router.dismissAll()
+    router.replace(to as Href)
+  },
+  // The apps sell no plan: a business opens at its start.
+  async entered(slug, target) { await platform.land(target.redirect ?? `/dashboard/${encodeURIComponent(slug)}`) },
+  async openExternal(url) { await WebBrowser.openBrowserAsync(url) },
+  extras: {},
+  // A screen reads again when the app returns to the foreground.
+  changed() {},
+  useShell() {
+    const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
+    const [unread, setUnread] = useState(false)
+    return { colorScheme: scheme, unread, loaded: (document) => { if (typeof document.has_unread === 'boolean') setUnread(document.has_unread) } }
+  },
+}

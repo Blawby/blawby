@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { dismissPreviewToolbar, waitForNuxtHydration, embeddedDashboardDocument } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 
@@ -43,7 +43,6 @@ async function asOwner(page: Page, baseURL: string, userId: string, organization
 async function open(page: Page, path: string) {
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
-  await waitForNuxtHydration(page)
 }
 
 test.describe('Plan and billing', () => {
@@ -61,7 +60,6 @@ test.describe('Plan and billing', () => {
       expect(response?.status()).toBe(200)
       const document = await embeddedDashboardDocument(page, await response?.text(), url, 'google-calendar', tenant.organizationId)
       expect(document.title).toBe('Google Calendar sync')
-      await waitForNuxtHydration(page)
       const panel = page.locator('#dashboard-panel-google-calendar')
       await expect(panel).toHaveCount(1)
       await expect(panel.getByRole('heading', { name: 'Google Calendar sync', exact: true })).toBeVisible()
@@ -73,28 +71,25 @@ test.describe('Plan and billing', () => {
     const base = `/dashboard/${tenant.slug}`
     const connections = `${base}/integrations`
     const cove = tenant.locations.cove!
+    // Starter lists only places already on Google Maps, and none is seeded, so a location's own page is opened from Growth's list, where every location is.
+    const studioMaps = `/dashboard/${seededTenant('experience').slug}/integrations/google-maps`
+    const aoNang = seededTenant('experience').locations['ao-nang']!
     await page.setViewportSize({ width: WIDTHS[0], height: 1200 })
 
     const isConnectionsRead = (url: URL) => url.pathname === '/api/dashboard/catalog' && ['integrations', 'integration'].includes(url.searchParams.get('view') ?? '')
     let blockConnections = false
     await page.route(isConnectionsRead, route => blockConnections && route.request().method() === 'GET' ? route.abort('failed') : route.continue())
 
-    for (const [url, panel, title] of [
-      [connections, '#dashboard-panel-organization-integrations', 'Connections could not be loaded'],
-      [`${connections}/google-maps`, '#dashboard-panel-integration-google-maps', 'Google Maps could not be loaded'],
-      [`${connections}/google-maps/${cove.slug}`, `#dashboard-panel-integration-google-maps-${cove.slug}`, 'Google Maps could not be loaded'],
+    // A screen's read in the browser happens on a client navigation: each is opened from the link on the screen before it, with that read refused.
+    for (const [from, link, url, panel, title, read] of [
+      [`${base}/menu`, page.getByRole('link', { name: 'Connections', exact: true }), connections, '#dashboard-panel-organization-integrations', 'Connections could not be loaded', page.getByRole('link', { name: /Google Maps sync/ })],
+      [connections, page.locator('#dashboard-panel-organization-integrations').getByRole('link', { name: /Google Maps sync/ }), `${connections}/google-maps`, '#dashboard-panel-integration-google-maps', 'Google Maps could not be loaded', page.getByRole('link', { name: 'Upgrade to Growth' })],
+      [studioMaps, page.locator('#dashboard-panel-integration-google-maps').getByRole('link', { name: aoNang.title }), `${studioMaps}/${aoNang.slug}`, `#dashboard-panel-integration-google-maps-${aoNang.slug}`, 'Google Maps could not be loaded', page.getByRole('heading', { name: 'Find this location on Google Maps', exact: true })],
     ] as const) {
-      await open(page, `${base}/menu`)
+      await open(page, from)
       blockConnections = true
-      await page.evaluate(async (destination) => {
-        // Use client navigation so the browser can interrupt the actual settings read.
-        const root = document.querySelector('#__nuxt') as (Element & {
-          __vue_app__?: { $nuxt?: { $router: { push: (path: string) => Promise<unknown> } } }
-        }) | null
-        const router = root?.__vue_app__?.$nuxt?.$router
-        if (!router) throw new Error('The dashboard router is unavailable')
-        await router.push(destination)
-      }, url)
+      await link.click()
+      await expect(page).toHaveURL(new URL(url, page.url()).href)
 
       const failure = page.locator(panel).getByRole('alert')
       await expect(failure.getByRole('heading', { name: title, exact: true })).toBeVisible()
@@ -108,7 +103,7 @@ test.describe('Plan and billing', () => {
       ])
       expect(retried.status()).toBe(200)
       await expect(failure).toHaveCount(0)
-      await expect(page.locator(panel).getByRole('link', { name: url === connections ? /Google Maps sync/ : 'Upgrade to Growth' })).toBeVisible()
+      await expect(page.locator(panel).locator(read)).toBeVisible()
     }
 
     await open(page, `${connections}/google-maps`)

@@ -18,9 +18,12 @@ import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server
 import { recordRequestPhase } from '~/server/utils/request-metrics'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
-import type { DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
+import type { WorkspaceDescription } from '~/utils/workspace-description'
 import { applicationLocale } from '~/server/utils/localization'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
+
+/** A workspace the account belongs to, with its mark (`logo` placement) for the switcher (null when it has none) and what it is, for the shell's tabs. */
+export interface DashboardWorkspaceLink { id: string; name: string; slug: string; image_url: string | null; workspace: WorkspaceDescription }
 
 /** Calendar presentation tokens with localized title and settings label. */
 export function localizedCalendarPresentation(locale: string) {

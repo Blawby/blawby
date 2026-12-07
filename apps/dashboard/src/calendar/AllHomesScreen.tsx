@@ -230,6 +230,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const [selected, select] = useState<Selected | null>(restored?.selected ?? null)
   const [actionError, setActionError] = useState('')
   const [searchWriteError, setSearchWriteError] = useState<{ to: string; message: string }>()
+  // The stay the reader returned from is put in the address once; the dates they move to afterwards are theirs.
+  const revealing = useRef(Boolean(restored?.reveal))
   useEffect(() => {
     if (routeSearch === undefined || webRoute === observedSearch.current.route) return
     const previous = observedSearch.current.query
@@ -243,7 +245,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!webRoute || openingResult.current) return
     const url = new URL(webRoute, host.apiBaseUrl)
     if (!url.pathname.endsWith('/calendar') && !url.pathname.endsWith('/calendar/')) return
-    const reveal = restored?.reveal
+    const reveal = revealing.current ? restored?.reveal : undefined
     if (!reveal && searchQuery === routeSearch) return
     if (searchQuery) url.searchParams.set('q', searchQuery)
     else url.searchParams.delete('q')
@@ -253,9 +255,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       url.searchParams.set('month', reveal.slice(0, 7))
     }
     const to = url.pathname + url.search + url.hash
+    if (to === webRoute) revealing.current = false
     if (to === webRoute || to === searchWriteError?.to) return
     const timer = setTimeout(async () => {
       if (openingResult.current || committedSearch.current) return
+      if (reveal) revealing.current = false
       const write = { to }
       committedSearch.current = write
       try {

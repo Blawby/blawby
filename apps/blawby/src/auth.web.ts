@@ -1,0 +1,31 @@
+import { createAuthClient } from 'better-auth/react'
+import { adminClient, organizationClient } from 'better-auth/client/plugins'
+import { stripeClient } from '@better-auth/stripe/client'
+import { readDashboardPage } from './page'
+
+/** The browser's dashboard is served by the API's own origin: Better Auth's session cookie travels with every request. */
+export const apiBaseUrl: string = window.location.origin
+
+export const authClient = createAuthClient({
+  baseURL: apiBaseUrl,
+  plugins: [organizationClient(), adminClient(), stripeClient({ subscription: true })],
+  fetchOptions: {
+    // The same session can switch workspace in a native app while this browser is hidden: Better Auth's refresh on return reads the current
+    // selection, not its cookie cache.
+    onRequest(context) {
+      const url = new URL(context.url, window.location.origin)
+      if (context.method !== 'GET' || url.pathname !== '/api/auth/get-session') return
+      url.searchParams.set('disableCookieCache', 'true')
+      context.url = url
+    },
+  },
+})
+
+// The page carries the session the server read it for, so the shell draws without asking Better Auth again.
+const session = readDashboardPage()?.paint?.session
+if (session) authClient.hydrateSession(session as Parameters<typeof authClient.hydrateSession>[0])
+
+/** The browser sends the session cookie and its languages itself; the server reads the day in the reader's own timezone. */
+export async function requestInit(): Promise<{ credentials: RequestCredentials; headers: Record<string, string> }> {
+  return { credentials: 'same-origin', headers: { 'x-blawby-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone } }
+}

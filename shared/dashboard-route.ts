@@ -363,3 +363,16 @@ export function paneModes(levels: readonly DashboardLevel[], wide: boolean): Arr
 export function resolveDashboardRoute(url: string, organizationId?: string): DashboardLevel | undefined {
   return resolveDashboardLevels(url, organizationId).at(-1)
 }
+
+/**
+ * The screen a business's dashboard address is answered by when the address names another's: Stripe's return at the payout method, a site
+ * preference under Preferences. `url` is a business's dashboard path with its query; the answer keeps the query.
+ */
+export function dashboardRedirect(url: string): string | undefined {
+  const target = new URL(url, 'https://dashboard.local')
+  const [, , scope, ...rest] = target.pathname.replace(/\/+$/, '').split('/')
+  const panel = rest.join('/')
+  if (panel === 'payments' && target.searchParams.get('stripe_connect') === 'returned') return `/dashboard/${scope}/payments/payout-method${target.search}`
+  const preference = /^website\/(status|domains|localization|currency)(\/.*)?$/.exec(panel)
+  return preference ? `/dashboard/${scope}/website/preferences/${preference[1]}${preference[2] ?? ''}${target.search}` : undefined
+}

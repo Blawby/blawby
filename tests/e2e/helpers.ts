@@ -100,8 +100,7 @@ export async function waitForNuxtHydration(page: Page | Frame) {
     const root = document.querySelector('#__nuxt') as (Element & {
       __vue_app__?: { $nuxt?: { isHydrating: boolean } }
     }) | null
-    // A dashboard screen is server markup, inert until React has hydrated it; text typed into it before then is discarded.
-    return root?.__vue_app__?.$nuxt?.isHydrating === false && !document.querySelector('[data-expo-surface][inert]')
+    return root?.__vue_app__?.$nuxt?.isHydrating === false
   })
 }
 

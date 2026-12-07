@@ -1,6 +1,7 @@
 import { calendarCapabilitiesSchema, type CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardFetch, type DashboardRequestScope } from '~/composables/dashboardFetch'
+import { dashboardContextKey } from '~/shared/dashboard-first-paint'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { organizationRoles } from '~/utils/organization-access'
 import { STAY_MAP_SHARING_MODES, type StayMapSharing } from '~/shared/stay-listing'
@@ -157,11 +158,6 @@ export function buildDashboardRequestQuery(scope: DashboardRequestScope): Record
   return { org: scope.orgSlug }
 }
 
-/** The key a scope's context is stored under. Empty on an unscoped route. */
-function dashboardContextKey(scope: DashboardRequestScope | null) {
-  return scope ? `dashboard:context:${scope.orgSlug}` : 'dashboard:context:unscoped'
-}
-
 /**
  * The context request for one organization, keyed by it. The dashboard page's
  * middleware awaits this before a navigation into an organization's dashboard
@@ -172,16 +168,8 @@ function dashboardContextKey(scope: DashboardRequestScope | null) {
 export function useDashboardContext(scope: DashboardRequestScope) {
   const { $appLocale: locale } = useNuxtApp()
   return useAsyncData<DashboardContextResponse>(
-    dashboardContextKey(scope),
-    async (_nuxtApp, { signal }) => {
-      if (import.meta.server) {
-        const provider = useRequestEvent()?.context.dashboardDocumentProvider as { context: (orgSlug: string) => Promise<unknown> } | undefined
-        const payload = await provider?.context(scope.orgSlug)
-        if (!isDashboardContextResponse(payload)) throw createError({ statusCode: 502, statusMessage: 'Invalid dashboard context' })
-        return payload
-      }
-      return dashboardFetch('/api/dashboard/context', scope, { signal, validate: isDashboardContextResponse })
-    },
+    dashboardContextKey(scope.orgSlug),
+    (_nuxtApp, { signal }) => dashboardFetch('/api/dashboard/context', scope, { signal, validate: isDashboardContextResponse }),
     { dedupe: 'defer', watch: [locale] },
   )
 }
@@ -194,7 +182,7 @@ export function useDashboardContext(scope: DashboardRequestScope) {
 export function useDashboardOrganization() {
   const nuxtApp = useNuxtApp()
   const scope = useDashboardRouteScope()
-  const contextKey = computed(() => dashboardContextKey(scope.value))
+  const contextKey = computed(() => dashboardContextKey(scope.value?.orgSlug ?? null))
 
   const state = computed<DashboardContextResponse | null>(() =>
     scope.value ? (nuxtApp.payload.data[contextKey.value] as DashboardContextResponse | undefined) ?? null : null)

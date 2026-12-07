@@ -30,7 +30,6 @@ import { Schedule } from './Schedule'
 import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
-import { useMounted } from '../mounted'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -55,8 +54,6 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [setup, setSetup] = useState<Extract<CatalogScreenAction, { kind: 'channex_setup' }>>()
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
-  // What only this device knows (its appearance) is read once the screen is on the device, so the server's markup and the first client render agree.
-  const onDevice = useMounted()
   const threaded = useRef(false)
   const doc = useMemo(() => raw && calendarMain(raw), [raw])
   const selection = useDateSelection(route)
@@ -221,7 +218,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
-      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (onDevice && host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press} />}
+      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press} />}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}

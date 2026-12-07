@@ -21,6 +21,7 @@ import { useInboxUnread, usePersonalInboxUnread } from '~/lib/components/workspa
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import { getErrorIllustration, getErrorMessage } from '~/utils/errors'
 import { workspaceDescriptionSchema, type WorkspaceDescription } from '~/utils/workspace-description'
+import type { DashboardFirstPaint } from '~/shared/dashboard-first-paint'
 
 /**
  * The web host of the Expo dashboard: the browser's session, router and device, handed to the shell that draws every dashboard URL. What the shell
@@ -31,10 +32,8 @@ const props = defineProps<{
   /** The dashboard URL on screen and its chain of panes (`resolveDashboardLevels`). */
   url: string
   levels: readonly DashboardLevel[]
-  /** The shell the server rendered into the target, for the browser to take over. */
-  first?: Omit<ShellProps, 'host' | 'failure'> & { failure?: Omit<NonNullable<ShellProps['failure']>, 'retry'>
-    /** The URLs the server read on for the screens that open a row on arrival: their documents are in the first paint too. */
-    opened: string[] }
+  /** What the server read for the URL the page arrived at (server/utils/dashboard-first-paint.ts). */
+  first?: DashboardFirstPaint
 }>()
 const app = useNuxtApp()
 const route = useRoute()
@@ -72,7 +71,7 @@ const accountLinks = computed(() => accountWorkspaces.data.value?.user_id === us
 const organizations = computed<readonly DashboardWorkspaceLink[]>(() => dashboard.state.value?.workspaces ?? accountLinks.value ?? [])
 const personalWorkspace = computed(() => dashboard.state.value?.personal_workspace
   ?? (accountWorkspaces.data.value?.user_id === userId.value ? accountWorkspaces.data.value?.personal_workspace : undefined)
-  ?? (props.first?.personal ? props.first.workspace : undefined))
+  ?? props.first?.personal_workspace)
 
 // The shell is the business's whenever there is one: the route's, otherwise Better Auth's active organization. Account settings is one page at one
 // URL, and a lawyer who opens it from their firm is still in their firm. Personal is reached only by switching to it, which sets the active
@@ -401,7 +400,7 @@ const host: DashboardHost = {
 
 const impersonating = computed(() => (session.value.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy ? user.value?.email : undefined)
 // The documents the server read belong to the URL, the rows its screens open on arrival, and the session it read them for.
-let firstDocuments = props.first?.initialDocuments
+let firstDocuments = props.first?.documents
 const firstUrl = props.first?.url
 const arrival = new Set([firstUrl, ...props.first?.opened ?? []])
 watch(() => props.url, url => { if (!arrival.has(url)) firstDocuments = undefined })
@@ -452,11 +451,10 @@ onMounted(() => {
     analytics.trackDashboardVisited(section, id)
   }, { immediate: true })
 
-  // Access that ended takes what the server rendered with it.
+  // Access that ended takes the documents the server read with it.
   const accessRevision = ref(0)
   function revoke() {
     firstDocuments = undefined
-    if (target.inert) target.replaceChildren()
     accessRevision.value++
   }
   watch(invalidations.event, event => { if (event?.type === 'access.changed') revoke() }, { flush: 'sync' })
@@ -464,23 +462,13 @@ onMounted(() => {
   const initialLocale = locale.value
   const activeSession = computed(() => session.value.isPending ? undefined : session.value.data?.session.id ?? null)
   const stop = watch([locale, activeSession, accessRevision], ([language, sessionId], _, cleanup) => {
-    // The shell is drawn for a session: until the browser knows it, the server's markup stays as it is.
+    // The shell is drawn for a session.
     if (sessionId === undefined) return
-    if (sessionId === null) {
-      firstDocuments = undefined
-      target.replaceChildren()
-      return
-    }
-    const first = props.first
-    // The server's markup is taken over only as the page it rendered, for the session that read its documents.
-    const hydrate = Boolean(first && firstDocuments && firstUrl === props.url && initialLocale === language && target.hasChildNodes()
-      && Object.values(firstDocuments).every(document => !isRecord(document) || typeof document.session_id !== 'string' || document.session_id === sessionId))
-    if (!hydrate) {
-      firstDocuments = undefined
-      target.replaceChildren()
-    }
-    const root = createDashboardRoot(target, hydrate ? { ...first!, host, colorScheme: 'light', failure: first!.failure && { ...first!.failure, retry } } : undefined, () => { target.inert = false })
-    if (!hydrate) target.inert = false
+    // The server's documents are drawn in the language and for the session that read them.
+    if (sessionId === null || initialLocale !== language || !Object.values(firstDocuments ?? {})
+      .every(document => !isRecord(document) || typeof document.session_id !== 'string' || document.session_id === sessionId)) firstDocuments = undefined
+    if (sessionId === null) return
+    const root = createDashboardRoot(target)
     const stopRender = watchEffect(() => root.render(shell()))
     cleanup(() => { stopRender(); root.unmount() })
   }, { immediate: true })

@@ -6,7 +6,6 @@ import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from 
 import { Layout } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 import { DocumentForm } from './DocumentForm'
-import { useMounted } from './mounted'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
 const parse = (screen: DashboardProps['screen'], value: unknown): ScreenDocument =>
@@ -112,10 +111,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   useEffect(() => {
     if (Platform.OS !== 'web') setNativeDialogRoute(route)
   }, [route])
-  const mounted = useMounted()
   const dialogRoute = Platform.OS === 'web' ? route : nativeDialogRoute
-  // A dialog is a Modal, drawn outside the page: it opens once the server's markup is hydrated.
-  const dialog = mounted && document && dialogRoute
+  const dialog = document && dialogRoute
     ? findDialog(document.screen.layout.header, routeKey(dialogRoute, host.apiBaseUrl), host.apiBaseUrl)
     : undefined
 

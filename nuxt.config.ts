@@ -206,7 +206,7 @@ export default defineNuxtConfig({
 
   vite: {
     plugins: [expoDashboard()],
-    optimizeDeps: { exclude: ['@blawby/dashboard/web', '@blawby/dashboard/ssr'] },
+    optimizeDeps: { exclude: ['@blawby/dashboard/web'] },
     // Preserve Vue's concrete server/client mismatch details in production builds.
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
     build: {
@@ -460,7 +460,8 @@ export default defineNuxtConfig({
 
     // Auth/API/dashboard — never cache
     '/api/**':       { headers: { 'cache-control': 'no-store' } },
-    '/dashboard/**': { headers: { 'cache-control': 'no-store' } },
+    // The browser draws the dashboard from the documents its HTML carries (server/plugins/dashboard-first-paint.ts).
+    '/dashboard/**': { ssr: false, headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } },
     '/auth/**':      { headers: { 'cache-control': 'no-store' } },
     '/signup':       { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
     '/login':        { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },

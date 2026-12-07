@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { homeCalendarScopeSchema } from './home-calendar-viewport'
 import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'
 import { insightsIndexSchema } from './insights-contract'
@@ -262,6 +263,8 @@ const businessCalendarSchema = z.object({
   operation: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('inventory'), mode: z.enum(['homes', 'places']), endpoint: z.string(), location_id: z.string().optional(),
       product_id: z.string().optional(),
+      /** The homes grid's scope and first dates, read with this document so the grid draws without a read of its own. */
+      scope: homeCalendarScopeSchema.optional(),
       labels: z.object({ blocked: z.string(), available: z.string() }).optional(),
       /** The places grid: its words, the routes that move its window and the form that edits a selection of days. */
       places: z.object({

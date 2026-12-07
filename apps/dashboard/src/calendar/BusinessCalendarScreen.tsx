@@ -5,7 +5,6 @@ import { CatalogScreen } from '../catalog/CatalogScreen'
 import type { DashboardProps } from '../host'
 import { AllHomesScreen } from './AllHomesScreen'
 import { PlacesScreen } from './PlacesScreen'
-import { useMounted } from '../mounted'
 
 /**
  * A business calendar: its catalog document, and when the document names an inventory operation, the homes grid or the places grid it carries.
@@ -14,8 +13,7 @@ import { useMounted } from '../mounted'
  */
 export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, unreadable }: DashboardProps) {
   const [document, setDocument] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
-  // The grids read the device and their own windows: they are drawn once the screen is on a device.
-  const mounted = useMounted()
+  const [failure, setFailure] = useState<{ message: string; retry: () => void }>()
   const operation = document?.business_calendar?.operation
   const homes = operation?.kind === 'inventory' && operation.mode === 'homes'
   // The pane's head is the calendar's: the homes grid draws its own header.
@@ -25,9 +23,9 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
   }, [host, document?.title, document?.lead, document?.back_to, document?.header_action, document?.palette, homes])
   return <View style={{ flex: 1, minHeight: 0 }}>
     <View style={homes ? { display: 'none' } : operation ? undefined : { flex: 1, minHeight: 0 }}>
-      <CatalogScreen host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} initialDocument={initialDocument} unreadable={unreadable} read={setDocument} />
+      <CatalogScreen host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} initialDocument={initialDocument} unreadable={unreadable} read={setDocument} failed={setFailure} />
     </View>
-    {mounted && homes ? <AllHomesScreen host={host} documentPath={operation.endpoint} route={route} colorScheme={colorScheme} />
-      : mounted && operation?.kind === 'inventory' ? <View style={{ flex: 1, minHeight: 0 }}><PlacesScreen host={host} documentPath={documentPath} colorScheme={colorScheme} /></View> : null}
+    {homes ? <AllHomesScreen host={host} documentPath={operation.endpoint} scope={operation.scope} failure={failure} route={route} colorScheme={colorScheme} />
+      : operation?.kind === 'inventory' ? <View style={{ flex: 1, minHeight: 0 }}><PlacesScreen host={host} documentPath={documentPath} colorScheme={colorScheme} /></View> : null}
   </View>
 }

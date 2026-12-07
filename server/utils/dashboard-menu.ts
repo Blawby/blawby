@@ -1,4 +1,4 @@
-import { HTTPError } from 'nitro'
+import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, accountScreenReference, accountSignOutRow } from '~/shared/account-screen'
 import { canOpenPlatformAccounts, canOpenPlatformReports, hasPlatformAdminPermission } from '~/utils/platform-admin-access'
 import { organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
@@ -11,7 +11,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/utils/workspace-description'
 import { PLATFORM_THEME_IDS } from '~/utils/site-routing'
-import type { DashboardOrganizationRow } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
+import { applicationLocale } from '~/server/utils/localization'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
 import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
@@ -44,6 +45,14 @@ export function searchPalette(locale: string, organizationSlug?: string, documen
     empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value}' }), failure_label: platformText(locale, 'cms.search_could_not_be_completed'), close_label: platformText(locale, 'cms.close'),
     groups: SEARCH_GROUPS, fallback_group: 'Results',
   }
+}
+
+/** A business's Menu for its reader; `native` adds the rows only the app shows. */
+export async function readDashboardMenu(event: H3Event, slug: string, native: boolean) {
+  const plan = prepareDashboardMenu(native, applicationLocale(event))
+  const { organization, userId, rows, env, session } = await readDashboardMemberResources(event, { slug }, plan.queries)
+  if (!env.NUXT_PUBLIC_HELP_URL) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
+  return plan.read(organization, userId, rows, { help_url: env.NUXT_PUBLIC_HELP_URL, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy) })
 }
 
 export function prepareDashboardMenu(native = false, locale = 'en') {

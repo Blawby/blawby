@@ -212,6 +212,11 @@ export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloud
     getAuthSession(event, env, { document })))
 }
 
+/** The reader's Better Auth session, as get-session gives it to the browser. */
+export async function readDashboardSession(event: H3Event) {
+  return (await dashboardSessionContext(event)).session
+}
+
 /** The signed-in reader as the dashboard's first paint names them. */
 export async function readDashboardAccount(event: H3Event) {
   const { session } = await dashboardSessionContext(event)

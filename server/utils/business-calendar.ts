@@ -17,7 +17,8 @@ import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate,
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
-import { prepareDashboardBookingSearch } from './dashboard-bookings'
+import { prepareDashboardBookingSearch, readCalendarPlacePresence } from './dashboard-bookings'
+import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readDashboardMemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
@@ -102,6 +103,15 @@ function productPlacement(productId: string) {
 }
 
 type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name'>
+
+/** The calendar endpoint's documents by its query: a settings screen, or the calendar screen. Undefined for a query that reads dates, not a document. */
+export async function readCalendarDocument(event: H3Event, query: Record<string, unknown>): Promise<CatalogScreenDocument | undefined> {
+  if (query.view === 'settings' || typeof query.path === 'string' && query.path.includes('/calendar/settings')) {
+    if (typeof query.path !== 'string') throw new HTTPError({ statusCode: 400, message: 'A calendar settings path is required' })
+    return (await readDashboardCalendarSettings(event, query.path, query.org)).document
+  }
+  return query.view === 'screen' ? readBusinessCalendar(event, query.path, query.org) : undefined
+}
 
 export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
@@ -203,9 +213,13 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     if (mode === 'places' && params.product_id) query.set('product_id', params.product_id)
     return BUSINESS_CALENDAR_ENDPOINT + '?' + query
   }
+  const homesScope = product?.kind === 'stay' || !day && view === 'homes' ? bookingOperation('homes') : undefined
+  // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
+  const read = homesScope ? await readCalendarPlacePresence(event, Object.fromEntries(new URL(homesScope, 'https://blawby.invalid').searchParams), slug) : undefined
+  const scope = read?.all_homes === undefined ? undefined : read
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
-        location_id: params.location_id, product_id: product?.id,
+        location_id: params.location_id, product_id: product?.id, ...(scope ? { scope } : {}),
         ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
           labels: { previous: text('previous_week'), next: text('next_week'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),

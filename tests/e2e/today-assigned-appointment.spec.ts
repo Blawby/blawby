@@ -1,7 +1,7 @@
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type APIResponse } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
-import { dismissPreviewToolbar, openTenantPage, waitForNuxtHydration } from './helpers'
+import { dismissPreviewToolbar, openTenantPage, waitForNuxtHydration, embeddedDashboardDocument } from './helpers'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededSiteHeaders } from './test-env'
 import { seededTenant } from './seed/manifest'
@@ -183,10 +183,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const calendarDocument = await memberPage.goto(`${DASHBOARD}/calendar/${day}`)
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
-    const calendarHtml = await calendarDocument?.text()
-    const dayPanel = 'id="dashboard-panel-calendar-day"'
-    expect(calendarHtml).toContain(dayPanel)
-    expect(calendarHtml?.slice(calendarHtml.indexOf(dayPanel))).toContain(`href="${conversationPath}"`)
+    const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), `${DASHBOARD}/calendar/${day}`, 'calendar-day', ORGANIZATION)
+    expect(calendarDay.rows.filter(row => row.to === conversationPath)).toHaveLength(1)
     await waitForNuxtHydration(memberPage)
     expect(dayReads).toEqual([])
     memberPage.off('request', watchDayRead)
@@ -223,7 +221,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const documentResponse = await page.goto(new URL(bookingPath, baseURL!).toString())
     expect(documentResponse?.status()).toBe(200)
     expect(documentResponse?.headers()['cache-control']).toContain('no-store')
-    expect(await documentResponse?.text()).toContain('id="dashboard-panel-booking-details"')
+    const reservation = await embeddedDashboardDocument(page, await documentResponse?.text(), bookingPath, 'booking-details', ORGANIZATION)
+    expect(reservation.title).toBe('Reservation')
     await expect(page).toHaveURL(new URL(bookingPath, baseURL!).toString())
     // The attorney is the practice area's: the owner reads who handles it and changes it on the practice area.
     const ownerDetail = page.locator('#dashboard-panel-booking-details')

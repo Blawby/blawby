@@ -40,8 +40,8 @@ The shell around every screen (the workspace's tabs, the panes of a URL with
 their titles, Back and Close, the Menu and search) is `apps/dashboard/src/shell`,
 drawn from the server's workspace description and the documents the panes read.
 On the web it is mounted by one Nuxt page, `pages/dashboard/[...path].vue`, the
-web host: it reads what the server can for the first paint and hands the
-browser's session, router and device to the shell. The app mounts the same shell
+web host: it hands the browser's session, router and device to the shell, with
+the first paint the server read for the URL. The app mounts the same shell
 from `apps/blawby/app/dashboard/[...path].tsx`.
 
 ## Two axes
@@ -588,8 +588,9 @@ it. Temporary state (a picker, popover, confirmation) is not in it.
 
 - Keyed items use ids: `price/amounts/:variantId`, `sections/:blockId`.
 - Views keep their query: `?collection=`, `?tab=`, `?kind=`.
-- The server reads the first paint's documents in the request that renders
-  them, so a page arrives drawn. No skeleton for first paint.
+- The server reads the first paint's documents in the request for the page and
+  sends them in its HTML (`server/plugins/dashboard-first-paint.ts`); the
+  browser draws from them without a request. No skeleton for first paint.
 - An empty destination waiting on a client read shows a small indicator in a
   clear region, with its label available to assistive technology. List and grid editors share it; loading never fabricates records
   or adds card borders. Existing records stay visible during refresh. Saving,

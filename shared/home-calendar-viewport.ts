@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { STAY_CHANNELS } from './stay-channels.ts'
 import { isValidCalendarDate } from './calendar-date.ts'
 import { calendarPresentationSchema } from './dashboard-presentation.ts'
+import { calendarCapabilitiesSchema } from './calendar-capabilities.ts'
 
 const calendarDate = z.string().refine(isValidCalendarDate)
 const path = z.string().regex(/^\/(?!\/)/)
@@ -83,6 +84,14 @@ export const homeCalendarWindowSchema = calendarWindow.extend({
 })
 
 /** The upper bound is exclusive. */
+/** The All Homes scope: the grid's document, the workspace's calendar modes, its first dates and the session they were read for. */
+/** Days of the All Homes grid the calendar's document carries: a grid on a wide screen shows about five weeks. */
+export const ALL_HOMES_FIRST_WINDOW_DAYS = 42
+
+export const homeCalendarScopeSchema = z.object({
+  session_id: z.string().min(1), all_homes: homeCalendarViewportSchema, all_homes_window: homeCalendarWindowSchema, calendar: calendarCapabilitiesSchema,
+})
+
 export type CalendarWindow = z.infer<typeof calendarWindow>
 export type HomeCalendarOperation = z.infer<typeof calendarOperation>
 export type HomeCalendarViewport = z.infer<typeof homeCalendarViewportSchema>

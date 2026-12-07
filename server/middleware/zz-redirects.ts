@@ -1,4 +1,3 @@
-import { readPublicSourceLocale } from '~/server/utils/localization'
 import { publicTenantRedirectQuery, type PublicTenantRedirect } from '~/server/utils/public-redirects'
 import { defineHandler, HTTPError, type H3Event } from 'nitro';
 import {    redirect } from 'nitro/h3';
@@ -111,6 +110,7 @@ async function resolveTenantRedirectForRequest(event: H3Event) {
   if (!db) throw new HTTPError({ statusCode: 500, statusMessage: 'Database not available' })
   const url = event.url
   const path = url.pathname === '/' ? '/' : url.pathname.replace(/\/$/, '')
+  const { readPublicSourceLocale } = await import('~/server/utils/localization')
   await readPublicSourceLocale(event, db, organizationId)
   if (event.context.tenantRedirect !== undefined) return event.context.tenantRedirect as PublicTenantRedirect | null
   const { query, params } = publicTenantRedirectQuery(organizationId, path)

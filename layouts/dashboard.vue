@@ -19,6 +19,7 @@
 
 <script setup lang="ts">
 import '~/assets/css/dashboard.css'
+import { DASHBOARD_STYLESHEET } from '~/shared/dashboard-first-paint'
 
 const { locale, uiLocale } = useI18n()
 // The browser's own online state; back online, every screen reads again rather than keeping the failure it met offline.
@@ -51,7 +52,7 @@ useHead({
     { rel: 'manifest', href: '/manifest.webmanifest' },
     { rel: 'apple-touch-icon', href: '/platform/blawby-180.png' },
     // The shell reads theme breakpoints during setup.
-    ...(import.meta.dev ? [] : [{ rel: 'stylesheet' as const, href: '/_nuxt/surfaces/dashboard.css' }]),
+    ...(import.meta.dev ? [] : [{ rel: 'stylesheet' as const, href: DASHBOARD_STYLESHEET }]),
   ],
 })
 useHead(() => ({ htmlAttrs: { lang: locale.value } }))

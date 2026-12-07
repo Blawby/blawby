@@ -17,7 +17,7 @@
   </DashboardListItemDialog>
 
   <Teleport v-if="open" to="body">
-    <article class="reservation-itinerary-paper" :lang="documentLocale" data-testid="reservation-itinerary-paper">
+    <article class="reservation-itinerary-paper" :lang="labelLocale" data-testid="reservation-itinerary-paper">
       <header>
         <h1>{{ labels.title }}</h1>
         <p>{{ itinerary.organizationName }}</p>
@@ -65,7 +65,7 @@ export type ReservationItineraryDetails = {
 <script setup lang="ts">
 import DashboardListItemDialog from '~/components/dashboard/DashboardListItemDialog.vue'
 import { paymentMoney } from '~/shared/payment-display'
-import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
+import { PLATFORM_LOCALES, loadPlatformLocale, platformText } from '~/shared/platform-locales'
 import { getErrorMessage } from '~/utils/errors'
 import { formatCalendarDate, formatTime, formatTimestamp } from '~/utils/timezone'
 const { t } = useI18n()
@@ -77,8 +77,10 @@ const { locale } = useI18n()
 
 const languages = PLATFORM_LOCALES.map(language => ({ label: language.label, value: language.locale }))
 const documentLocale = ref(locale.value)
+// The paper is drawn in the chosen language once its catalog has loaded, which printing waits for.
+const labelLocale = ref(locale.value)
 const labels = computed(() => {
-  const text = (key: string) => platformText(documentLocale.value, key)
+  const text = (key: string) => platformText(labelLocale.value, key)
   return {
     title: text('cms.travel_itinerary'),
     confirmation: text('cms.confirmation_code'),
@@ -143,6 +145,9 @@ async function printItinerary() {
   preparing.value = true
   printError.value = null
   try {
+    await loadPlatformLocale(documentLocale.value)
+    labelLocale.value = documentLocale.value
+    await nextTick()
     await cover.value?.decode()
     await document.fonts.ready
     if (open.value) window.print()

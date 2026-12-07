@@ -59,7 +59,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
-  // Each tab's document, read ahead after the first paint and again when the reader points at the tab, so opening it draws its content at once.
+  // Each tab's document, read ahead after the first paint, again when the reader leaves a tab (the one left is then read too), and when the reader points at the tab, so opening it draws its content at once.
   const tabDocuments = useMemo(() => new Map(tabs.filter(section => section.id !== 'menu')
     .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)] as const)
     .filter((entry): entry is readonly [string, DashboardLevel] => Boolean(entry[1]))), [tabs])
@@ -103,7 +103,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     }
     const timer = setTimeout(ahead, 0)
     return () => clearTimeout(timer)
-  }, [tabDocuments, store, opensBeside])
+  }, [tabDocuments, store, opensBeside, active])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(cause instanceof Error ? cause.message : String(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint

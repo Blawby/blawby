@@ -431,6 +431,8 @@ export default defineNuxtConfig({
     // Versioned static assets — immutable forever
     '/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/_nuxt/**':  { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+    // The dashboard's web build (scripts/build-expo-web.mjs): every script and stylesheet is named by its content hash.
+    '/_expo/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/_nuxt/surfaces/**': { headers: { 'cache-control': 'no-cache, max-age=0, must-revalidate' } },
 
     // OAuth consent + login pages — anti-framing required by OpenAI MCP CSP spec.

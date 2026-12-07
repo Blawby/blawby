@@ -168,7 +168,8 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   // the panes of the rows the screen's rows choose.
   const opens = desktopRequest(event) && !new URL(url, 'https://dashboard.local').searchParams.has('editMode') ? panes.at(-1)?.pane.opens : undefined
   if (typeof opens === 'string') panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath)))
-  const chosen = typeof opens === 'function' ? opens() : []
+  const chosen: MemberPane[] = []
+  for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
   return {
     statements: [...panes.map(({ pane }) => pane), ...chosen].flatMap(pane => pane.statements),
     keep(resources: Omit<MemberResources, 'rows'>, rows: D1Result[]) {

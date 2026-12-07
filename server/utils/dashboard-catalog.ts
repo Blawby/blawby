@@ -134,8 +134,14 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug)
     : query.view === 'booking' && query.leaf === 'detail' && typeof query.booking === 'string' ? bookingDetailPane(event, slug, query.booking) : undefined
-  return pane && { ...pane, read: async (resources, at) => withCatalogLabels(event, slug, await pane.read(resources, at)) }
+  return pane && labelled(event, slug, pane)
 }
+
+/** A reservation's catalog document as a pane: the booking is an id, or the SQL that reads it in the page's batch. */
+export const bookingCatalogPane = (event: H3Event, slug: string, booking: string | BatchQuery) => labelled(event, slug, bookingDetailPane(event, slug, booking))
+
+const labelled = (event: H3Event, slug: string, pane: MemberPane<CatalogScreenDocument>): MemberPane<CatalogScreenDocument> =>
+  ({ ...pane, read: async (resources, at) => withCatalogLabels(event, slug, await pane.read(resources, at)) })
 
 /** What every catalog document's media library and translation editor say, in the reader's language. */
 function withCatalogLabels(event: H3Event, slug: string | null | undefined, document: CatalogScreenDocument) {

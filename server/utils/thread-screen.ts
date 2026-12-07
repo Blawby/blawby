@@ -1,6 +1,7 @@
 import type { H3Event } from 'nitro'
 import { loadConversationPage, prepareConversationPage } from '~/server/domain/conversation-history'
-import type { BatchQuery } from '~/server/db'
+import { bound, type BatchQuery } from '~/server/db'
+import { bookingCatalogPane } from '~/server/utils/dashboard-catalog'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { messageSession } from '~/server/utils/conversation-request'
@@ -25,11 +26,14 @@ export async function readThreadScreen(event: H3Event, conversationId: string, q
 export function threadScreenPane(event: H3Event, slug: string, conversation: string | BatchQuery, query: URLSearchParams): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, locale }, THREAD_WINDOW)
+  const id = bound(conversation)
   return { slug, statements: page.queries, read: async ({ db, env, rows, userId }) => {
     const read = await page.read(db, env, rows, userId)
     if (!('conversation' in read)) throw new Error('A conversation pane reads its first page')
     return threadDocument(locale, query, read, userId)
-  } }
+  },
+  // Its booking's reservation, which the conversation opens beside it when the member can read it.
+  opens: () => bookingCatalogPane(event, slug, { query: `(SELECT booking_id FROM conversations WHERE id = ${id.query})`, params: id.params }) }
 }
 
 function threadDocument(locale: string, query: URLSearchParams, page: ConversationPage, viewerUserId: string): CatalogScreenDocument {

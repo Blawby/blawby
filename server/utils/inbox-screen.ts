@@ -21,7 +21,6 @@ import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/d
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
-import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
@@ -94,13 +93,11 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
       const page = guestThreadListPage(plan.read(rows, userId), parsed)
       return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page), has_unread: page.has_unread, session_id: session.session.id }
     },
-    // The first conversation opens beside the list, and its reservation beside it: both read the list's first row, as the CTE `opened`, in the
+    // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
     // list's batch.
-    opens: () => {
-      const opened = plan.first
-      return [threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org })), bookingDetailPane(event, org, { query: '(SELECT booking_id FROM opened)' })]
-        .map(pane => ({ ...pane, statements: pane.statements.map(statement => withCte('opened', opened, statement)) }))
-    } }
+    opens: () => fromOpened(threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org }))) }
+  const fromOpened = ({ opens, ...chosen }: MemberPane): MemberPane => ({ ...chosen, statements: chosen.statements.map(statement => withCte('opened', plan.first, statement)),
+    opens: typeof opens === 'function' ? () => fromOpened(opens()) : opens })
   return { pane }
 }
 

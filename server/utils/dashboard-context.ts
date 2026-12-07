@@ -148,10 +148,10 @@ export interface MemberPane<T = unknown> {
   /** The pane's document from its rows; `at` is the document path a page draws it at, when a page does. */
   read(resources: MemberResources, at?: string): Promise<T>
   /**
-   * What the screen opens beside it on a wide screen: the row's path, when that is known before its rows are read, or the panes of the rows its
-   * own rows choose, in the order first paint opens them, whose statements read those rows in the screen's batch.
+   * What the screen opens beside it on a wide screen: the row's path, when that is known before its rows are read, or the pane of the row its own
+   * rows choose, whose statements read that row in the screen's batch.
    */
-  opens?: string | (() => MemberPane[])
+  opens?: string | (() => MemberPane)
 }
 
 /** A pane read on its own: the membership and its statements in one batch. */

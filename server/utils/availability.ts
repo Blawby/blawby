@@ -1220,6 +1220,11 @@ export async function listBookableSessions(db: DbClient, input: SlotRange & { en
   return bookableSessions(calendar.schedule, (await calendar.places()).sessions, now)
 }
 
+/** A scheduled time the reader closed for a reason other than its own bookings: the provider is busy or away, or the place is shut. */
+export function sessionBlocked(session: Pick<BookableSession, 'status' | 'remaining' | 'claimed' | 'capacity'>): boolean {
+  return session.status === 'scheduled' && session.remaining === 0 && (session.capacity === null || session.claimed < session.capacity)
+}
+
 /** The operator's view: the bookable times and the saved sessions in the range; a saved future time no longer offered reads full. */
 export function scheduleSessions(calendar: SlotCalendar, places: SlotPlaces, input: { locationId?: string | null; statuses?: ProductSessionStatus[]; now: string }): BookableSession[] {
   const statuses = input.statuses ?? [...PRODUCT_SESSION_STATUSES]

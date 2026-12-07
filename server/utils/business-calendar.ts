@@ -24,7 +24,7 @@ import { readDashboardMemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
 import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
-import { listScheduleSessions } from './availability'
+import { listScheduleSessions, sessionBlocked } from './availability'
 import { prepareEditorCatalog } from './product-management'
 
 type View = BusinessCalendarScreen['view']
@@ -103,7 +103,7 @@ function productPlacement(productId: string) {
   ]
 }
 
-type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name'>
+type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name'> & { blocked?: boolean }
 
 /** The calendar endpoint's documents by its query: a settings screen, or the calendar screen. Undefined for a query that reads dates, not a document. */
 export async function readCalendarDocument(event: H3Event, query: Record<string, unknown>): Promise<CatalogScreenDocument | undefined> {
@@ -265,7 +265,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     return [{ id: session.id, day_key: dayKey, title: product!.name, name: null,
       subtitle: text('value_1_reserved_value_2', { value_1: `${session.claimed}`, value_2: session.capacity === null ? '' : ` · ${session.capacity}` }),
       location_title: session.location_id ? place?.title ?? null : text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
-      kind: 'booking', status: session.status,
+      kind: 'booking', status: session.status, blocked: sessionBlocked(session),
       to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({
         product_id: product!.id, ...(params.location_id ? { location_id: params.location_id } : {}), date: dayKey, month: dayKey.slice(0, 7), view })}` }]
   })
@@ -390,7 +390,8 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     return { id: item.id, group: item.day_key, label: item.title, summary: [item.subtitle, item.location_title].filter(Boolean).join(' · '), value: time,
       to: item.to ?? undefined, image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
       icon: item.kind === 'stay' ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket',
-      status: item.status === 'cancelled' ? 'neutral' : undefined, ...(item.status === 'cancelled' ? { badge: { label: text('cancelled'), tone: 'neutral' } } : {}),
+      status: item.status === 'cancelled' ? 'neutral' : undefined, ...(item.status === 'cancelled' ? { badge: { label: text('cancelled'), tone: 'neutral' } }
+        : item.blocked ? { badge: { label: text('blocked'), tone: 'warning' } } : {}),
     }
   }
   if ((payload || sessions) && !operation && !day && window.grids.length) {

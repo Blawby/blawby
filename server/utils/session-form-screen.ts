@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { createSession, prepareScheduleSession, updateSession } from '~/server/utils/availability'
+import { createSession, prepareScheduleSession, sessionBlocked, updateSession } from '~/server/utils/availability'
 import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale } from '~/server/utils/localization'
 import { businessCalendarLink } from '~/shared/business-calendar'
@@ -71,7 +71,8 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
   }
   fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.booking!.default_capacity ?? ''),
     optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
-  if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
+  if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })),
+    ...(sessionBlocked(saved) ? { badge: { label: t('blocked'), tone: 'warning' as const } } : {}) })
   const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
   return {
     title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
-import { Text, View } from 'react-native'
+import { Platform, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useLocalSearchParams, usePathname } from 'expo-router'
+import { useGlobalSearchParams, useLocalSearchParams, usePathname } from 'expo-router'
 import { DashboardShell } from '@blawby/dashboard/native'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { authClient } from '../../src/auth'
@@ -9,10 +9,15 @@ import { createHost } from '../../src/host'
 import { platform } from '../../src/platform'
 import { useWorkspace } from '../../src/workspace'
 
-/** Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. */
-export default function DashboardRoute() {
+const web = Platform.OS === 'web'
+
+/**
+ * Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. The apps
+ * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
+ */
+export function DashboardScreen() {
   const pathname = usePathname()
-  const { path: _path, ...params } = useLocalSearchParams<{ path: string[] } & Record<string, string>>()
+  const { path: _path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
   const session = authClient.useSession()
   const query = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
@@ -42,3 +47,6 @@ export default function DashboardRoute() {
     </SafeAreaView>
   </View>
 }
+
+// The browser's history moves through this route while the root layout's one screen draws each address.
+export default web ? () => null : DashboardScreen

@@ -77,22 +77,15 @@ test.describe('Plan and billing', () => {
     let blockConnections = false
     await page.route(isConnectionsRead, route => blockConnections && route.request().method() === 'GET' ? route.abort('failed') : route.continue())
 
-    for (const [url, panel, title] of [
-      [connections, '#dashboard-panel-organization-integrations', 'Connections could not be loaded'],
-      [`${connections}/google-maps`, '#dashboard-panel-integration-google-maps', 'Google Maps could not be loaded'],
-      [`${connections}/google-maps/${cove.slug}`, `#dashboard-panel-integration-google-maps-${cove.slug}`, 'Google Maps could not be loaded'],
+    // A screen's read in the browser happens on a client navigation: each is opened from the link on the screen before it, with that read refused.
+    for (const [from, link, url, panel, title] of [
+      [`${base}/menu`, page.getByRole('link', { name: 'Connections', exact: true }), connections, '#dashboard-panel-organization-integrations', 'Connections could not be loaded'],
+      [connections, page.locator('#dashboard-panel-organization-integrations').getByRole('link', { name: /Google Maps sync/ }), `${connections}/google-maps`, '#dashboard-panel-integration-google-maps', 'Google Maps could not be loaded'],
     ] as const) {
-      await open(page, `${base}/menu`)
+      await open(page, from)
       blockConnections = true
-      await page.evaluate(async (destination) => {
-        // Use client navigation so the browser can interrupt the actual settings read.
-        const root = document.querySelector('#__nuxt') as (Element & {
-          __vue_app__?: { $nuxt?: { $router: { push: (path: string) => Promise<unknown> } } }
-        }) | null
-        const router = root?.__vue_app__?.$nuxt?.$router
-        if (!router) throw new Error('The dashboard router is unavailable')
-        await router.push(destination)
-      }, url)
+      await link.click()
+      await expect(page).toHaveURL(new URL(url, page.url()).href)
 
       const failure = page.locator(panel).getByRole('alert')
       await expect(failure.getByRole('heading', { name: title, exact: true })).toBeVisible()

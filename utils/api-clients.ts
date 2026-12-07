@@ -1,5 +1,6 @@
 import type { FetchOptions } from 'ofetch'
 import { $fetch } from 'ofetch'
+import { isRecord } from '../server/utils/type-guards'
 
 export class ApiClientError extends Error {
   readonly statusCode: number
@@ -160,4 +161,4 @@ export function publicApiMutation<T>(
   return request(url, options)
 }
 
-export { isRecord } from '../server/utils/type-guards'
+export { isRecord }

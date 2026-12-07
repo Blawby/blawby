@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Modal, Platform, Pressable, Text, useColorSch
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
+import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
 import type { DashboardHost, ShellProps } from '../host'
 import { CircleAlert, Menu, Search, X } from '../Glyphs'
@@ -84,7 +85,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   }, [drawingAhead])
   // Beside an empty pane a wide screen opens the row a document names (Panes), so that row's document is read ahead with it.
   const opensBeside = bp.known && bp.lg
-  const readAhead = (level: DashboardLevel) => store.prefetch(level.documentPath, FRESH_MS).then(value => {
+  // A tab's code downloads beside its document, so it draws on the click without waiting for either.
+  const readAhead = (level: DashboardLevel) => (preloadScreen(level.screen), store.prefetch(level.documentPath, FRESH_MS)).then(value => {
     if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       setDrawingAhead(drawing => [...drawing, { level, document: value }])

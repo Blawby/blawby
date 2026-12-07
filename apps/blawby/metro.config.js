@@ -9,4 +9,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) =>
     ? { type: 'empty' }
     : context.resolveRequest(context, moduleName, platform)
 
+// The app's one stylesheet, MapLibre's, is a file the map links when it first draws (apps/dashboard/src/catalog/Pin.web.tsx). As source, Expo would put it
+// in every page's head, blocking the first paint of screens that have no map.
+config.resolver.sourceExts = config.resolver.sourceExts.filter(ext => ext !== 'css')
+config.resolver.assetExts.push('css')
+
 module.exports = config

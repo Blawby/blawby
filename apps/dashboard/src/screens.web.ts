@@ -1,0 +1,35 @@
+import { lazy, type ComponentType } from 'react'
+
+// The browser downloads a screen's code when it first draws that screen or reads its document ahead (shell/Shell.tsx), not with the page: the first
+// screen's own chunk is named in the page the server sends (server/routes/dashboard).
+const loaders = {
+  today: () => import('./Screen').then(module => module.Screen),
+  all_homes: () => import('./calendar/AllHomesScreen').then(module => module.AllHomesScreen),
+  places: () => import('./calendar/PlacesScreen').then(module => module.PlacesScreen),
+  business_calendar: () => import('./calendar/BusinessCalendarScreen').then(module => module.BusinessCalendarScreen),
+  form: () => import('./DocumentForm').then(module => module.DocumentForm),
+  catalog: () => import('./catalog/CatalogScreen').then(module => module.CatalogScreen),
+  insights: () => import('./insights/InsightsScreen').then(module => module.InsightsScreen),
+  agreement_prepare: () => import('./agreement/PrepareScreen').then(module => module.AgreementPrepareScreen),
+  search: () => import('./SearchScreen').then(module => module.SearchScreen),
+  preview: () => import('./PreviewScreen').then(module => module.PreviewScreen),
+  agreement_sign: () => import('./agreement/SignScreen').then(module => module.AgreementSignScreen),
+}
+const screen = <P extends object>(loader: () => Promise<ComponentType<P>>) => lazy(() => loader().then(component => ({ default: component })))
+
+export const Screen = screen(loaders.today)
+export const AllHomesScreen = screen(loaders.all_homes)
+export const PlacesScreen = screen(loaders.places)
+export const BusinessCalendarScreen = screen(loaders.business_calendar)
+export const DocumentForm = screen(loaders.form)
+export const CatalogScreen = screen(loaders.catalog)
+export const InsightsScreen = screen(loaders.insights)
+export const AgreementPrepareScreen = screen(loaders.agreement_prepare)
+export const SearchScreen = screen(loaders.search)
+export const PreviewScreen = screen(loaders.preview)
+export const AgreementSignScreen = screen(loaders.agreement_sign)
+
+/** Starts downloading a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
+export function preloadScreen(kind: string) {
+  void (loaders[kind as keyof typeof loaders] ?? loaders.today)()
+}

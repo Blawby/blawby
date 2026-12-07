@@ -71,6 +71,8 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const seeded = seed.path === level.documentPath
   // A head drawn from a document read ahead may name a row that is no longer first: no row opens from it until the screen's own read answers.
   const heldHead = useRef(seeded && seed.revalidate)
+  // The head kept from an earlier visit of this level is the earlier document's: no row opens from it until this pane's screen reports its own.
+  const reported = useRef(false)
   const title = useRef<React.ComponentRef<typeof Text>>(null)
   const report = (cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))
   const current = useRef({ leaf, exit })
@@ -79,11 +81,13 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
     titled: screen => {
+      reported.current = true
       const stale = heldHead.current
       heldHead.current = false
       titled(key, { ...screen, stale })
     },
     loaded: document => {
+      reported.current = true
       const stale = heldHead.current
       heldHead.current = false
       titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, stale })
@@ -99,7 +103,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
   const chosen = query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search'))
-  const target = head && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen ? head.auto_open : undefined) : undefined
+  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen ? head.auto_open : undefined) : undefined
   const been = useRef(false)
   if (mode !== 'index') been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.

@@ -15,7 +15,7 @@ import { outsideNotice } from '~/shared/availability-settings'
 import { HTTPError } from 'nitro'
 import { readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import {
   AVAILABILITY_PAGE_DAYS,
   CAPACITY_CONSUMING_SQL,
@@ -1033,7 +1033,7 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
       WHERE ms.organization_id=${org.query} AND ms.timezone IS NOT NULL AND ms.member_id IN (${members.query})`,
     params: [...org.params!, ...members.params!],
   }, {
-    query: `SELECT s.*, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
+    query: `SELECT ${tableColumnsSql(schema.product_sessions, 's')}, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
         ${historySql('s')} AS has_history
       FROM product_sessions s WHERE s.organization_id=${org.query} AND s.product_id IN (${products.query})
         AND ((s.starts_at>=${from.query} AND s.starts_at<${to.query}) OR (s.source_occurrence_key IS NOT NULL AND ${keyDate}>=substr(${reachFrom},1,10) AND ${keyDate}<=substr(${reachTo},1,10)))

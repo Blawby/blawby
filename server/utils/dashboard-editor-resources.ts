@@ -18,7 +18,7 @@ import type { H3Event } from 'nitro'
 import { getRouterParam, readBody } from 'nitro/h3'
 import { qaEditQuery, updateQa } from '~/server/utils/location-qa'
 import { jsonResponse } from '~/server/utils/api-response'
-import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, MERGED_SET, type BatchQuery, type DbClient } from '~/server/db'
 import type { OrganizationAccessRow } from '~/server/utils/location-access'
 import {
   BATCH_VIEWER,
@@ -241,17 +241,25 @@ export async function presentDashboardProduct(
     { ...context, organization }, locationId)
 }
 
-/** The product as `editor_product` when the viewer may edit it (every product, or the ones assigned to them), joined to each statement; statements read its organization as `(SELECT organization_id FROM editor_product)`. */
-export function authorizedProductQueries(productId: string, statements: BatchQuery[]): BatchQuery[] {
+/**
+ * The product as `editor_product` when the viewer may edit it (every product, or the ones assigned to them); statements read its
+ * organization as `(SELECT organization_id FROM editor_product)`. They run as one merged statement that selects the product once,
+ * since D1 plans a CTE again at every reference; `read` gives each statement's rows back in order.
+ */
+export function authorizedProductQueries(productId: string, statements: BatchQuery[]) {
   const assignment = assignedOfferingCondition({ user: BATCH_VIEWER.user, unrestricted: '0' })
   const update = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['update'] }))
   const assigned = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['assigned'] }))
-  const selected = `SELECT p.id, p.organization_id FROM products p
-    WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.id = ? AND (${update} OR (${assigned} AND (${assignment.sql})))`
-  return statements.map(statement => {
+  const merged = mergeStatements({
+    query: `SELECT json_object('id', p.id, 'organization_id', p.organization_id) AS id FROM products p
+      WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.id = ? AND (${update} OR (${assigned} AND (${assignment.sql})))`,
+    params: [productId],
+  }, statements.map(statement => {
     const query = statement.query.trimStart()
-    return { query: `WITH editor_product AS (${selected})${/^WITH\s/i.test(query) ? `, ${query.slice(5)}` : ` ${query}`}`, params: [productId, ...statement.params ?? []] }
-  })
+    const selected = `editor_product AS (SELECT json_extract(id, '$.id') AS id, json_extract(id, '$.organization_id') AS organization_id FROM ${MERGED_SET})`
+    return { query: /^WITH\s/i.test(query) ? `WITH ${selected}, ${query.slice(5)}` : `WITH ${selected} ${query}`, params: statement.params }
+  }))
+  return { queries: [merged.query], read: ([result]: D1Result[]) => merged.read(result!) }
 }
 
 /** Refuses a viewer whose role can neither edit products nor edit the ones assigned to them. */
@@ -264,7 +272,9 @@ export async function readEditorProduct(event: H3Event, slug: string, productId:
   const places: BatchQuery = { query: `SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.stay_map_sharing, l.latitude, l.longitude FROM product_locations pl
     JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
     WHERE pl.organization_id = (SELECT organization_id FROM editor_product) AND pl.product_id = ? ORDER BY l.title, l.id`, params: [productId] }
-  const context = await readDashboardMemberResources(event, { slug }, authorizedProductQueries(productId, [...record.queries, places, ...photos?.queries ?? [], ...statements]))
+  const authorized = authorizedProductQueries(productId, [...record.queries, places, ...photos?.queries ?? [], ...statements])
+  const read = await readDashboardMemberResources(event, { slug }, authorized.queries)
+  const context = { ...read, rows: authorized.read(read.rows) }
   await assertProductEditorRole(context.organization)
   const stored = record.read(context.rows.slice(0, record.queries.length))[0]
   if (!stored) throw new HTTPError({ statusCode: 404, message: 'Offering not found or access denied', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
@@ -285,9 +295,10 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
   const recordQueries = record?.queries ?? [{ query: 'SELECT id FROM editor_product', params: [] }]
   const slots = concerns.calendar ? { organization: { query: organization.sql, params: [] }, products: { query: 'SELECT ?', params: [productId] }, ...concerns.calendar } : null
   const calendarQueries = slots ? slotReadQueries(slots) : []
-  const queries = authorizedProductQueries(productId, [...recordQueries, ...metadata.queries, ...calendarQueries])
-  return { queries, async read(rows: D1Result[], context: ProductEditorContext, locationId: string | null) {
+  const authorized = authorizedProductQueries(productId, [...recordQueries, ...metadata.queries, ...calendarQueries])
+  return { queries: authorized.queries, async read(merged: D1Result[], context: ProductEditorContext, locationId: string | null) {
     await assertProductEditorRole(context.organization)
+    const rows = authorized.read(merged)
     if (saved && rows[0]!.results.length !== 1) throw new HTTPError({ statusCode: 404, message: 'Product not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
     const product = saved ?? record!.read(rows.slice(0, recordQueries.length))[0]
     if (!product || product.organization_id !== context.organization.id) throw new HTTPError({ statusCode: 404, message: 'Product not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })

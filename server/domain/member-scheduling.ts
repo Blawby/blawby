@@ -1,6 +1,6 @@
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, resolveOrganizationMembership, type ViewerTerms, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { addLocalDays, localDateAt, localDateTimeToInstant, isValidTimezone, isValidInstant } from '~/utils/timezone'
@@ -251,7 +251,7 @@ export function calendarCoverageQuery(viewer: { organization: string; user: stri
 /** Assignment controls read saved settings, without checking every person's live calendar. */
 export function prepareMemberSchedulingList(organization: string | { sql: string }, viewer: ViewerTerms) {
  const query: BatchQuery = {
-  query: `SELECT m.id, ${MEMBER_NAME_SQL} AS name, u.name AS user_name, u.email, m.role, m.userId AS user_id, u.image, m.userId = ${viewer.user} AS is_self, ms.*,
+  query: `SELECT m.id, ${MEMBER_NAME_SQL} AS name, u.name AS user_name, u.email, m.role, m.userId AS user_id, u.image, m.userId = ${viewer.user} AS is_self, ${tableColumnsSql(schema.member_scheduling, 'ms')},
     EXISTS (SELECT 1 FROM account a WHERE a.id = ms.calendar_account_id AND a.userId = m.userId AND a.providerId = 'google') AS linked
     FROM member m JOIN user u ON u.id = m.userId
     LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId

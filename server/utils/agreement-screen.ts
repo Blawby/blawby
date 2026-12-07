@@ -1,9 +1,8 @@
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
-import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
-import { readAgreementTemplate } from '~/server/domain/agreement-templates'
+import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
+import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
 import { agreementTemplatePresentation, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
 import { agreementLabel } from '~/shared/agreements'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -16,9 +15,9 @@ export async function readAgreementScreen(event: H3Event, slug: string, productI
   const leaf = screen.split('/')[1]
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { env, db, organization } = await readDashboardMemberResources(event, { slug })
-  const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
-  const template = await readAgreementTemplate(env, db, organization.id, productId)
+  const stored = prepareAgreementTemplate({ sql: '(SELECT organization_id FROM editor_product)' }, productId)
+  const { env, organization, product, rows } = await readEditorProduct(event, slug, productId, [stored.query], { media: true })
+  const template = await stored.read(env, rows[0]!)
   const label = agreementLabel(product.kind, false, locale)
   const presentation = agreementTemplatePresentation(product.kind)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`

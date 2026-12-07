@@ -173,7 +173,7 @@ export async function notifyPayoutState(db: DbClient, env: CloudflareEnv, scope:
   }
   const currency = payout.currency.toUpperCase()
   if (!isCurrencyCode(currency)) throw new Error('Payout currency is unsupported')
-  const deepLink = `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}/earnings/payouts`
+  const deepLink = `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}/payments/payout-method`
   let destinationBank: string | null = null
   let destinationLast4: string | null = null
   if (payout.destination && typeof payout.destination === 'object') {

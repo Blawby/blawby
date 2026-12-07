@@ -23,7 +23,7 @@ export default defineHandler(async event => {
     const plan = prepareUnreadMailboxes()
     const queries = (user: BatchQuery) => plan.queries.map(query => withViewer({ query: `SELECT (${user.query}) AS user_id`, params: user.params }, query))
     const document: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
-    const session = await getAuthSession(event, env, { document, forwardCookies: true })
+    const session = await getAuthSession(event, env, { document })
     if (!session?.user.id) throw new HTTPError({ statusCode: 401, message: 'Sign in to read unread badges', data: { code: 'UNAUTHORIZED', field: 'session' } })
     const rows = document.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read all authorized unread mailboxes' })
     return jsonResponse(finalizeRequestMetrics(event, 'unread-mailboxes', plan.read(rows)), { headers: { 'cache-control': 'private, no-store' } })

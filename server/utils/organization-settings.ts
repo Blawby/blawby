@@ -11,7 +11,7 @@ import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { organizationFontOptions, ORGANIZATION_FONT_PRESETS, isOrganizationFontPreset, resolveOrganizationFontPreset } from '~/shared/organization-fonts'
-import { purgeOrganizationCaches, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import type { UpdateOrganizationSettingsRequest } from '~/server/types/organization'
 import { integrationSummary, integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
@@ -592,9 +592,8 @@ async function attemptOrganizationUpdate(
   // A status change adds or removes this site's indexed content. Typography,
   // colors, recipe tokens and announcements affect only its public resource and HTML caches.
   // The inquiry form's questions are part of every public form that renders it.
-  if (updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined) {
-    await purgePublicResourceCacheNow(env, organizationId)
-  } else if (
+  if (
+    updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined ||
     updates.lodging_booking !== undefined ||
     updates.font_preset !== undefined ||
     updates.palette !== undefined ||
@@ -602,8 +601,7 @@ async function attemptOrganizationUpdate(
     updates.navigation !== undefined ||
     SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
   ) {
-    if (!env.ORGANIZATION_CACHE) throw new Error('ORGANIZATION_CACHE is not bound; site caches cannot be purged')
-    await purgeOrganizationCaches(db, env.ORGANIZATION_CACHE, organizationId, env)
+    await purgePublicResourceCacheNow(env, organizationId)
   }
 
   // Zaraz serves analytics only for tenants that are Live, so taking one to

@@ -1266,8 +1266,6 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const createMetrics = getRequestDataMetrics(dashboardEvent)
     assert.deepEqual([createMetrics.batchRoundTrips, createMetrics.singleStatementRoundTrips], [2, 0])
     assert.ok(Number.isFinite(createMetrics.phases.auth_session))
-    assert.ok(Number.isFinite(createMetrics.phases.stay_queue_send))
-    assert.equal(createMetrics.phases.cache_queue_send, undefined)
     const persisted = await getStay(db, manager, saved.booking_id)
     assert.deepEqual([persisted.status, persisted.check_in_date, persisted.check_out_date], ['confirmed', date(30), date(31)])
     assert.equal(await claims(saved.booking_id), 1)
@@ -1291,7 +1289,6 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const editMetrics = getRequestDataMetrics(dashboardEvent)
     assert.deepEqual([editMetrics.batchRoundTrips, editMetrics.singleStatementRoundTrips], [2, 0])
     assert.ok(Number.isFinite(editMetrics.phases.auth_session))
-    assert.ok(Number.isFinite(editMetrics.phases.stay_queue_send))
     const changed = await getStay(db, manager, saved.booking_id)
     assert.deepEqual([changed.guest_name, changed.guest_email, changed.check_in_date, changed.check_out_date, changed.version],
       ['Edited guest', 'direct-guest@example.test', date(31), date(33), persisted.version + 1])

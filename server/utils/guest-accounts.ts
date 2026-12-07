@@ -1,5 +1,5 @@
 import { linkGuestConversationSeats, transferBookingGuestSeat } from '~/server/domain/conversation-participants'
-import { executeBatch, queryAll, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 
 /**
  * Moves everything an anonymous guest identity holds onto a named account:
@@ -71,14 +71,18 @@ function claimUnownedBookingsQueries(userId: string, email: string, now: string)
  * its cookie still names it on that business's site, and what it books next
  * joins the account at the next sign-in.
  */
-export async function linkGuestIdentitiesByVerifiedEmail(db: DbClient, user: { id: string; email: string; emailVerified: boolean; isAnonymous?: boolean | null }): Promise<void> {
-  if (!user.emailVerified || user.isAnonymous) return
-  const identities = await queryAll<{ user_id: string }>(db, `
+/** Links the account's guest identities and bookings, then reads `after` in the same round trip, again only when an identity moved. */
+export async function linkGuestIdentitiesByVerifiedEmail(db: DbClient, user: { id: string; email: string; emailVerified: boolean; isAnonymous?: boolean | null }, after: BatchQuery[] = []): Promise<D1Result[]> {
+  if (!user.emailVerified || user.isAnonymous) return after.length ? await executeBatch(db, after, { operation: 'read after guest link' }) : []
+  const now = new Date().toISOString()
+  const identities: BatchQuery = { query: `
     SELECT DISTINCT r.user_id FROM conversations r JOIN user u ON u.id = r.user_id AND u."isAnonymous" = 1
     WHERE lower(r.payload_json ->> '$.guest.email') = lower(?)
       AND NOT EXISTS (SELECT 1 FROM conversations other WHERE other.user_id = r.user_id AND lower(other.payload_json ->> '$.guest.email') IS NOT lower(?))`,
-  [user.email, user.email])
-  const now = new Date().toISOString()
-  for (const { user_id: from } of identities) await executeBatch(db, anonymousLinkQueries(from, user.id, now), { operation: 'verified-email-guest-link' })
-  await executeBatch(db, claimUnownedBookingsQueries(user.id, user.email, now), { operation: 'verified-email-booking-claim' })
+  params: [user.email, user.email] }
+  const claim = claimUnownedBookingsQueries(user.id, user.email, now)
+  const [found, ...rows] = await executeBatch(db, [identities, ...claim, ...after], { operation: 'verified-email-booking-claim' })
+  const anonymous = found!.results as { user_id: string }[]
+  for (const { user_id: from } of anonymous) await executeBatch(db, anonymousLinkQueries(from, user.id, now), { operation: 'verified-email-guest-link' })
+  return anonymous.length && after.length ? await executeBatch(db, after, { operation: 'read after guest link' }) : rows.slice(claim.length)
 }

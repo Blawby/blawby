@@ -76,7 +76,7 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
     }
     case 'get_payment': {
       await authorizePayments(principal, 'read')
-      const detail = await readPaymentDetails(db, env, organizationId, String(args.payment_id))
+      const detail = await readPaymentDetails(db, organizationId, String(args.payment_id))
       if (!organizationSlug) throw new HTTPError({ statusCode: 503, statusMessage: 'Payments dashboard link requires the organization slug' })
       const transactions = await paymentTransactions(db, principal, organizationSlug, { payments: [detail.payment], next_cursor: null })
       const transaction = transactions.payments[0]!
@@ -99,9 +99,9 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
       const result = await paymentPayouts(env, principal, await getStripeConnectedAccount(db, organizationId), typeof args.after === 'string' ? args.after : undefined)
       return {
         organization_id: organizationId, configured: result.configured, source: result.source, refreshed_at: result.refreshed_at, next_cursor: result.next_cursor,
-        dashboard_url: dashboard('/earnings/payouts'),
+        dashboard_url: dashboard('/payments/payout-method'),
         balance: result.balance ? { available: result.balance.available.map(row => ({ currency: row.currency.toUpperCase(), amount: row.amount })), pending: result.balance.pending.map(row => ({ currency: row.currency.toUpperCase(), amount: row.amount })) } : null,
-        payouts: result.payouts.map(payout => ({ id: payout.id, amount: payout.amount, currency: payout.currency.toUpperCase(), status: payout.status, arrival_date: payout.arrival_date, created: payout.created, automatic: payout.automatic, dashboard_url: dashboard(`/earnings/payouts/${encodeURIComponent(payout.id)}`) })),
+        payouts: result.payouts.map(payout => ({ id: payout.id, amount: payout.amount, currency: payout.currency.toUpperCase(), status: payout.status, arrival_date: payout.arrival_date, created: payout.created, automatic: payout.automatic, dashboard_url: dashboard('/payments/payout-method') })),
       }
     }
     case 'list_memberships': {

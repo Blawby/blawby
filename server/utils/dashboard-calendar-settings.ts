@@ -70,31 +70,32 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
     const back_to = `/dashboard/${encodeURIComponent(slug)}/calendar${originDay ? '/' + originDay : ''}${returnQuery.size ? '?' + returnQuery : ''}`
     const hours = loc ? parseOpeningHours(loc.opening_hours) : null
     const profile = accountAvailabilityPath(organization.id)
-    const docs: Record<string, CatalogScreenDocument> = {
-      '': { ...screen(text('settings'), [{ id: 'availability', label: text('availability'), icon: 'i-lucide-calendar-clock', symbol: 'calendar.badge.clock', ...availability }]),
-        auto_open: availability.to, back_to, back_label: text('done') },
-      '/availability': { ...screen(text('availability'), [
+    // Each section is built only when it is the one opened.
+    const docs: Record<string, () => CatalogScreenDocument | Promise<CatalogScreenDocument>> = {
+      '': () => ({ ...screen(text('settings'), [{ id: 'availability', label: text('availability'), icon: 'i-lucide-calendar-clock', symbol: 'calendar.badge.clock', ...availability }]),
+        auto_open: availability.to, back_to, back_label: text('done') }),
+      '/availability': () => ({ ...screen(text('availability'), [
         ...(loc ? [{ id: 'hours', label: text('hours'), icon: 'i-lucide-clock', symbol: 'clock', summary: hoursSummary(hours), ...link('/availability/hours') }] : []),
         ...(personal ? [{ id: 'your-availability', label: 'Profile & availability', icon: 'i-lucide-calendar-clock', symbol: 'calendar.badge.clock',
           to: profile + '?' + new URLSearchParams({ calendar_return: availability.to }), document: accountScreenReference(profile, availability.to) }] : []),
         ...(wide ? [{ id: 'google-calendar', label: 'Google Calendar', icon: 'i-logos-google-calendar', symbol: 'calendar', ...link('/availability/google-calendar') }] : []),
-      ]), back_to: link().to },
+      ]), back_to: link().to }),
     }
     if (loc) {
       const base = '/availability/hours'
       const screens = locationHoursScreens({ locale, slug, loc, link: suffix => link(base + suffix), back_to: link(base).to, index_back_to: availability.to })
-      docs[base] = screens.index
-      for (const [suffix, doc] of Object.entries(screens.leaves)) docs[base + suffix] = doc
+      docs[base] = () => screens.index
+      for (const leaf of CALENDAR_SETTINGS_LEAVES) docs[`${base}/${leaf}`] = () => screens.leaf(`/${leaf}`)!
     }
     if (wide) {
       const api_path = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/google-calendar`
       const google = '/availability/google-calendar'
       const googleScreen = { ...screen('Google Calendar sync'), back_to: availability.to, lead: integrationDefinition('google-calendar').purpose }
-      try {
+      docs[google] = async () => { try {
         const account = calendarSettingsFromRows(rows.slice(locationQueries.length + 1))
         const entitled = getPlanEntitlements(plan.read(rows[locationQueries.length]!, organization.id)).calendar_sync === true
         const canManageBilling = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
-        docs[google] = {
+        return {
           ...googleScreen,
           organization_calendar: {
             ...account, entitled, api_path, scopes: [...INTEGRATION_SCOPES['google-calendar']],
@@ -111,14 +112,14 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
           },
         }
       } catch (cause) {
-        docs[google] = { ...googleScreen, issues: [{ group: 'google-calendar', title: 'Google Calendar could not be loaded',
+        return { ...googleScreen, issues: [{ group: 'google-calendar', title: 'Google Calendar could not be loaded',
           detail: getErrorMessage(cause, 'The calendar connection could not be read.') }] }
-      }
+      } }
     }
     return { documents: docs }
   })
-  const document = result.documents[section]
-  if (!document) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found for this workspace and location' })
-  const shown = alias ? { ...document, back_to: `/dashboard/${encodeURIComponent(slug)}/integrations` } : document
-  return { ...result, documents: alias ? { ...result.documents, [section]: shown } : result.documents, document: shown }
+  const build = result.documents[section]
+  if (!build) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found for this workspace and location' })
+  const document = await build()
+  return { document: alias ? { ...document, back_to: `/dashboard/${encodeURIComponent(slug)}/integrations` } : document }
 }

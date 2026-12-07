@@ -5,6 +5,7 @@ import { PLATFORM_LOCALES, platformLocale } from '~/shared/platform-locales'
 import { prepareContentDocumentDeletion } from '~/server/utils/content/documents'
 import { getPublishedTenantPage } from '~/server/utils/content/pages'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertOrganizationLanguage, canonicalizeLocale, getPersistedSourceLocale, sourceLocaleFromRows } from '~/server/utils/localization'
 import { localizationError } from '~/server/utils/localization-errors'
@@ -75,16 +76,17 @@ export async function publishOrganizationLanguage(
   }
 
   const now = new Date().toISOString()
-  const published = await execute(db, `
+  const [published] = await executeBatch(db, [{ query: `
     UPDATE organization_locales SET status = 'published',
       activated_at = COALESCE(activated_at, ?), disabled_at = NULL, updated_at = ?
      WHERE organization_id = ?  AND locale = ? AND is_source = 0
        AND (SELECT json_extract(settings_json, '$.config.navigation') FROM organization WHERE id = ?) IS ?
        AND (SELECT metadata_json FROM content_documents WHERE organization_id = ? AND resource_type = 'organization'
          AND resource_id = ? AND locale = ? AND kind = 'resource' AND row_role = 'representation') IS ?
-  `, [now, now, input.organizationId, locale, input.organizationId, organization.navigation_json,
-    input.organizationId, input.organizationId, locale, organization.values_json])
-  if (published.meta.changes !== 1) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The navigation or its translation changed. Read it again before publishing the language.')
+  `, params: [now, now, input.organizationId, locale, input.organizationId, organization.navigation_json,
+    input.organizationId, input.organizationId, locale, organization.values_json] },
+  publicResourceCacheInvalidationQuery(input.organizationId, 'language-published', { query: 'changes() = 1', params: [] })])
+  if (published!.meta.changes !== 1) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The navigation or its translation changed. Read it again before publishing the language.')
   return await loadLanguage(db, input.organizationId, locale)
 }
 
@@ -97,8 +99,9 @@ export async function disableOrganizationLanguage(
   const language = await loadLanguage(db, input.organizationId, locale)
   if (!language) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Language not found', { locale })
   const now = new Date().toISOString()
-  await execute(db, `UPDATE organization_locales SET status = 'disabled', disabled_at = COALESCE(disabled_at, ?), updated_at = ?
-    WHERE organization_id = ?  AND locale = ? AND is_source = 0`, [now, now, input.organizationId, locale])
+  await executeBatch(db, [{ query: `UPDATE organization_locales SET status = 'disabled', disabled_at = COALESCE(disabled_at, ?), updated_at = ?
+    WHERE organization_id = ?  AND locale = ? AND is_source = 0`, params: [now, now, input.organizationId, locale] },
+  publicResourceCacheInvalidationQuery(input.organizationId, 'language-disabled', { query: 'changes() = 1', params: [] })])
   return await loadLanguage(db, input.organizationId, locale)
 }
 
@@ -117,6 +120,8 @@ export async function deleteDisabledOrganizationLanguageContent(
     { query: `DELETE FROM organization_redirects WHERE organization_id = ? AND locale = ?`, params: [input.organizationId, locale] },
     ...documents.flatMap(document => prepareContentDocumentDeletion({ documentId: document.id, organizationId: input.organizationId})),
     { query: `DELETE FROM organization_locales WHERE organization_id = ? AND locale = ? AND is_source = 0 AND status = 'disabled'`, params: [input.organizationId, locale] },
+    // Its redirects leave the public site even when it has no documents.
+    ...documents.length ? [] : [publicResourceCacheInvalidationQuery(input.organizationId, 'language-deleted')],
   ]
   await executeBatch(db, statements, { operation: 'delete disabled language content' })
   return { deleted: true, locale }

@@ -200,6 +200,7 @@ export async function setSingleMediaPlacement(db: DbClient, input: {
       metadata: { operation: 'set', slot: input.placement.slot, changed_fields: [`media.${input.placement.slot}`] },
       afterState: { asset_id: input.assetId, presentation }, onlyIfPreviousChangedOneRow: true }),
     ...(input.placement.owner_type === 'product' && input.placement.slot === 'image' ? [pruneStayPhotoRoomMembershipsQuery(input.organizationId, input.placement.owner_id), ...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.placement.owner_id })] : []),
+    publicResourceCacheInvalidationQuery(input.organizationId, 'media-placement'),
   ]).catch((error: unknown) => { throw stayAccessibilityEvidenceWriteError(error) })
   await refreshSocialCardForPlacement(db, input)
   return canonicalPlacementState(db, input)
@@ -279,7 +280,7 @@ export async function attachMediaPlacement(db: DbClient, input: {
     }, organizationEventQuery({ organizationId: input.organizationId, locationId, actorId: input.principal?.userId,
       eventType: 'media.placement_changed', entityType: input.placement.owner_type, entityId: input.placement.owner_id,
       metadata: { operation: 'attach', slot: input.placement.slot, asset_id: input.assetId, changed_fields: [`media.${input.placement.slot}`] },
-      onlyIfPreviousChangedOneRow: true })])
+      onlyIfPreviousChangedOneRow: true }), publicResourceCacheInvalidationQuery(input.organizationId, 'media-placement')])
   } catch (error) {
     if (isUniqueConstraintError(error)) {
       const saved = await canonicalPlacementState(db, input)
@@ -330,6 +331,7 @@ export async function removeMediaPlacement(db: DbClient, input: {
     metadata: { operation: 'remove', slot: input.placement.slot, asset_id: input.assetId, changed_fields: [`media.${input.placement.slot}`] },
     onlyIfPreviousChangedOneRow: true }),
   ...(input.placement.owner_type === 'product' && ['image', 'gallery'].includes(input.placement.slot) ? [pruneStayPhotoRoomMembershipsQuery(input.organizationId, input.placement.owner_id), ...stayAccessibilityEvidenceGuardQueries(input.organizationId, { productId: input.placement.owner_id })] : []),
+    publicResourceCacheInvalidationQuery(input.organizationId, 'media-placement'),
   ]).catch((error: unknown) => { throw stayAccessibilityEvidenceWriteError(error) })
   await refreshSocialCardForPlacement(db, input)
   return canonicalPlacementState(db, input)
@@ -446,7 +448,7 @@ export async function reorderMediaPlacements(db: DbClient, input: {
     metadata: { operation: 'reorder', slot: input.placement.slot, moves: input.moves, changed_fields: [`media.${input.placement.slot}`] }, afterState: { asset_ids: order } }))
 
   try {
-    await executeBatch(db, queries)
+    await executeBatch(db, [...queries, publicResourceCacheInvalidationQuery(input.organizationId, 'media-placement')])
   } catch (error) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'This collection changed while reordering. Reload and try again.', cause: error })
   }

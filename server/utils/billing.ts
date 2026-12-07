@@ -1,5 +1,5 @@
 import { prepareServices, type ServiceAgreement } from '~/server/utils/organization-services'
-import { strategyFromSubscription } from '~/server/utils/strategy-service'
+import { strategyFromAgreement } from '~/server/utils/strategy-service'
 import { listCustomerCards } from '~/server/utils/billing-customer'
 import { getCachedPlans } from '~/server/utils/billing-plans'
 import type Stripe from 'stripe'
@@ -29,6 +29,15 @@ export function prepareOrganizationBillingScreen(organization: string | { sql: s
   return { queries,
     status: (rows: D1Result[], organizationId: string) => plan.read(rows.slice(0, plan.queries.length), organizationId),
     services: (rows: D1Result[]) => rows[plan.queries.length]!.results as ServiceAgreement[],
+    /** What the dashboard document shows: stored rows only, no provider call. */
+    async stored(rows: D1Result[], organization: { id: string; role: string }) {
+      const status = plan.read(rows.slice(0, plan.queries.length), organization.id)
+      const homes = rows[1]!.results[0] as { used: number; drafts: number }
+      const owners = rows[plan.queries.length + 1]!.results as Array<{ name: string; email: string }>
+      if (!owners.length) throw new Error('This organization has no owner')
+      return { status, homes, agreements: rows[plan.queries.length]!.results as ServiceAgreement[],
+        owner_name: owners.map(owner => owner.name || owner.email).join(', '), can_update: await hasBillingUpdatePermission(organization.id, organization.role) }
+    },
     async read(rows: D1Result[], organization: { id: string; name: string; role: string }, env: CloudflareEnv, buildId: string, subscription?: Stripe.Subscription | null) {
       const status = plan.read(rows.slice(0, plan.queries.length), organization.id)
       const stripe = getStripe(env, env.DB)
@@ -44,8 +53,8 @@ export function prepareOrganizationBillingScreen(organization: string | { sql: s
       ])
       return { success: true, user_role: organization.role, organization_name: organization.name, owner_name: owners.map(owner => owner.name || owner.email).join(', '),
         billing: { ...status, subscription_price, scheduled_plan, organization_id: organization.id,
-          can_update: await hasBillingUpdatePermission(organization.id, organization.role), actions: billingPlanActions(status, scheduled_plan) },
-        plans, homes, payment_methods, services: { ...services.read(serviceRows), strategy: strategyFromSubscription(native, serviceRows.some(row => row.service as string === 'strategy')) }, offers: offers(),
+          can_update: await hasBillingUpdatePermission(organization.id, organization.role), actions: billingPlanActions(status) },
+        plans, homes, payment_methods, services: { ...services.read(serviceRows), strategy: strategyFromAgreement(serviceRows.find(row => row.service as string === 'strategy')) }, offers: offers(),
       }
     },
   }
@@ -65,6 +74,8 @@ export interface OrganizationBillingStatus {
   cancelAtPeriodEnd?: boolean
   /** Better Auth's subscription schedule for a plan change at the end of the period. */
   stripeScheduleId?: string
+  /** Better Auth's copy of the trial end while the subscription is in one. */
+  trialEnd?: string
   billingInterval?: 'month'
   /** The plan item's own charge, and the metered prices the subscription carries: an earlier contract may lack one added since. */
   subscription_price?: { name: string; amount: number; currency: CurrencyCode; interval: 'month'; meters: BillingMeterKey[]; trial: SubscriptionTrial | null }
@@ -120,7 +131,7 @@ export function prepareOrganizationBillingStatus(organizationId: string | { sql:
     if (subscription?.stripeCustomerId && subscription.stripeCustomerId !== customerId) throw new Error('Subscription customer does not match its organization')
     return { plan, stripeCustomerId: customerId, stripeSubscriptionId: subscription?.stripeSubscriptionId ?? undefined,
       status: subscription?.status, periodEnd: subscription?.periodEnd?.toISOString(), cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd,
-      stripeScheduleId: subscription?.stripeScheduleId ?? undefined, billingInterval: billingInterval(subscription?.billingInterval ?? undefined),
+      stripeScheduleId: subscription?.stripeScheduleId ?? undefined, trialEnd: subscription?.status === 'trialing' ? subscription.trialEnd?.toISOString() : undefined, billingInterval: billingInterval(subscription?.billingInterval ?? undefined),
       usage: { plan, homes: usage.used }, entitlements: getPlanEntitlements(plan) }
   } }
 }

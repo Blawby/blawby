@@ -2,22 +2,16 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Miniflare } from 'miniflare'
 
-import { drainPublicResourceCacheInvalidations, purgePublicResourceCacheNow, type OrganizationChangeDrainEnv } from '../../server/utils/public-resource-cache.ts'
+import { purgePublicResourceCacheNow } from '../../server/utils/public-resource-cache.ts'
 import { PUBLIC_CACHE_REVISION_SQL } from '../../server/utils/edge-cache.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
 import { articleCategoryMembershipQuery, createArticleCategory } from '../../server/utils/content/article-categories.ts'
 import { updateBlogLifecycle, updateBlogPost } from '../../server/utils/content/publishing.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
-import { consumeEvent } from '../../server/events.ts'
 import { RETENTION_HUB, runDueBusinessWork } from '../../server/domain/due-business-work.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
-
-const cacheEnv: OrganizationChangeDrainEnv = {
-  NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://blawby.com',
-  NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.com',
-}
 
 async function migratedCacheD1(context: TestContext) {
   const miniflare = new Miniflare({
@@ -55,18 +49,13 @@ async function migratedCacheD1(context: TestContext) {
 
 async function insertInvalidation(
   db: D1Database,
-  input: {
-    id: string
-    status: 'pending' | 'processed' | 'failed'
-    processedAt?: string | null
-    createdAt: string
-  },
+  input: { id: string; createdAt: string },
 ) {
   await db.prepare(`
     INSERT INTO public_resource_cache_invalidations
       (id, organization_id, reason, status, processed_at, created_at)
-    VALUES (?, 'org', 'test', ?, ?, ?)
-  `).bind(input.id, input.status, input.processedAt ?? null, input.createdAt).run()
+    VALUES (?, 'org', 'test', 'processed', ?, ?)
+  `).bind(input.id, input.createdAt, input.createdAt).run()
 }
 
 test('article evidence attributes meaningful persisted changes and excludes unchanged or rejected writes', async (t) => {
@@ -127,110 +116,33 @@ test('article evidence attributes meaningful persisted changes and excludes unch
   assert.equal(await db.prepare('SELECT status FROM content_documents WHERE id = ?').bind(document.id).first('status'), 'published')
 })
 
-test('cache invalidation drain enforces the durable work lifecycle', async (t) => {
-  const { db, kv } = await migratedCacheD1(t)
-  assert.equal(await db.prepare(`SELECT ${PUBLIC_CACHE_REVISION_SQL} AS revision FROM organization o WHERE o.id='org'`).first('revision'), null)
-  await t.test('validates its domain before taking work and purges both cache contracts', async () => {
-    await insertInvalidation(db, {
-      id: 'pending', status: 'pending', createdAt: '2026-01-01T00:00:00.000Z',
-    })
-    const change = { organizationId: 'org', invalidationId: 'pending' }
-
-    await assert.rejects(
-      drainPublicResourceCacheInvalidations(db, kv, { NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: undefined }, change),
-      /NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN is required/,
-    )
-    const row = await db.prepare(`
-      SELECT status FROM public_resource_cache_invalidations WHERE id = 'pending'
-    `).first<{ status: string }>()
-    assert.deepEqual(row, { status: 'pending' })
-    await kv.put('public~org~v4~page', 'public resource')
-    await kv.put('html:org.blawby.com:/', 'html')
-    assert.equal(await drainPublicResourceCacheInvalidations(db, kv, cacheEnv, change), 1)
-    assert.equal(await kv.get('public~org~v4~page'), null)
-    assert.equal(await kv.get('html:org.blawby.com:/'), null)
-    const processed = await db.prepare(`
-      SELECT status FROM public_resource_cache_invalidations WHERE id = 'pending'
-    `).first<{ status: string }>()
-    assert.deepEqual(processed, { status: 'processed' })
-
-    await insertInvalidation(db, { id: 'local-write', status: 'pending', createdAt: '2026-01-02T00:00:00.000Z' })
-    await kv.put('public~org~v4~page', 'stale public resource')
-    const local = { NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://blawby.com', NUXT_PUBLIC_PLATFORM_DOMAIN: 'http://localhost:3107' }
-    assert.equal(await drainPublicResourceCacheInvalidations(db, kv, local, { organizationId: 'org', invalidationId: 'local-write' }), 1)
-    assert.equal(await kv.get('public~org~v4~page'), null)
-  })
-  await db.prepare('DELETE FROM public_resource_cache_invalidations').run()
-
-  await t.test('a failed drain records its reason and the retention alarm expires old receipts', async () => {
-    const now = new Date('2026-09-05T12:00:00.000Z')
-    const failingKv = new Proxy(kv, {
-      get(target, property) {
-        if (property === 'list') return async () => { throw new Error('injected KV failure') }
-        const value = Reflect.get(target, property, target)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    })
-    await insertInvalidation(db, { id: 'changed', status: 'pending', createdAt: '2026-09-05T11:00:00.000Z' })
-    for (const status of ['processed', 'failed'] as const) {
-      await insertInvalidation(db, { id: `old-${status}`, status, processedAt: '2026-08-01T00:00:00.000Z', createdAt: '2026-08-01T00:00:00.000Z' })
-    }
-    assert.equal(await db.prepare(`SELECT ${PUBLIC_CACHE_REVISION_SQL} AS revision FROM organization o WHERE o.id='org'`).first('revision'), 'old-failed')
-
-    await assert.rejects(
-      drainPublicResourceCacheInvalidations(db, failingKv, cacheEnv, { organizationId: 'org', invalidationId: 'changed', now }),
-      /injected KV failure/,
-    )
-    assert.equal(await db.prepare('SELECT count(*) AS n FROM public_resource_cache_invalidations').first('n'), 3)
-    const result = await runDueBusinessWork({ DB: db } as CloudflareEnv, RETENTION_HUB, 'retention', now.getTime())
-    assert.equal(result.next, Date.parse('2026-09-13T00:00:00.000Z'))
-
-    const terminal = await db.prepare(`
-      SELECT id, status, processed_at, last_error FROM public_resource_cache_invalidations ORDER BY id
-    `).all<{ id: string; status: string; processed_at: string | null; last_error: string | null }>()
-    assert.deepEqual(terminal.results, [
-      { id: 'changed', status: 'failed', processed_at: now.toISOString(), last_error: 'injected KV failure' },
-    ])
-  })
+test('the retention alarm expires old site revisions', async (t) => {
+  const { db } = await migratedCacheD1(t)
+  const now = new Date('2026-09-05T12:00:00.000Z')
+  await insertInvalidation(db, { id: 'old', createdAt: '2026-08-01T00:00:00.000Z' })
+  await insertInvalidation(db, { id: 'changed', createdAt: '2026-09-05T11:00:00.000Z' })
+  const result = await runDueBusinessWork({ DB: db } as CloudflareEnv, RETENTION_HUB, 'retention', now.getTime())
+  assert.equal(result.next, Date.parse('2026-09-13T00:00:00.000Z'))
+  const kept = await db.prepare('SELECT id FROM public_resource_cache_invalidations ORDER BY id').all<{ id: string }>()
+  assert.deepEqual(kept.results, [{ id: 'changed' }])
 })
 
 
-test('an organization write purges that organization despite an older invalidation for another', async (t) => {
-  const { db, kv, hubs } = await migratedCacheD1(t)
+test('an organization write moves only its own cache revision, with no queue send', async (t) => {
+  const { db, hubs } = await migratedCacheD1(t)
   await db.prepare("INSERT INTO organization (id, name, slug, subdomain, default_currency, timezone) VALUES ('changed', 'Changed', 'changed', 'changed', 'USD', 'UTC')").run()
-  await insertInvalidation(db, {
-    id: 'older-other-org', status: 'pending', createdAt: '2026-01-01T00:00:00.000Z',
-  })
-  for (const organization of ['org', 'changed']) {
-    await kv.put(`public~${organization}~v4~page`, 'cached public resource')
-    await kv.put(`html:${organization}.blawby.com:/`, 'cached HTML')
-  }
+  await insertInvalidation(db, { id: 'other-org', createdAt: '2026-01-01T00:00:00.000Z' })
+  const revision = (organization: string) => db.prepare(`SELECT ${PUBLIC_CACHE_REVISION_SQL} AS revision FROM organization o WHERE o.id = ?`).bind(organization).first<string | null>('revision')
   const queue = captureEvents()
-  const env = { ...cacheEnv, DB: db, ORGANIZATION_CACHE: kv, GUEST_INBOX_HUBS: hubs, EVENTS: queue.binding, ZARAZ_ANALYTICS: 'absent' } as CloudflareEnv
+  const env = { DB: db, GUEST_INBOX_HUBS: hubs, EVENTS: queue.binding, ZARAZ_ANALYTICS: 'absent' } as CloudflareEnv
   bindDatabaseEvents(db, env)
   await purgePublicResourceCacheNow(env, 'changed')
-  assert.equal(await kv.get('public~changed~v4~page'), null)
-  assert.equal(await kv.get('html:changed.blawby.com:/'), null)
-  assert.equal(await kv.get('public~org~v4~page'), 'cached public resource')
-  assert.equal(await kv.get('html:org.blawby.com:/'), 'cached HTML')
-  // The write clears its own organization's caches and queues the row that makes every
-  // other worker converge; the queue's own bookkeeping belongs to the drainer,
-  // not to a mutation's response time.
-  const rows = await db.prepare('SELECT organization_id, status FROM public_resource_cache_invalidations ORDER BY organization_id')
-    .all<{ organization_id: string; status: string }>()
-  assert.deepEqual(rows.results, [
-    { organization_id: 'changed', status: 'pending' },
-    { organization_id: 'org', status: 'pending' },
-  ])
-  assert.equal(queue.pending.length, 1)
-  assert.match(JSON.stringify(queue.pending[0]?.body), /"organization_id":"changed"/)
-  await queue.drain(env, 'site.cache_changed')
-  assert.equal(await db.prepare("SELECT status FROM public_resource_cache_invalidations WHERE id = 'older-other-org'").first('status'), 'pending')
-  assert.equal(await kv.get('public~org~v4~page'), 'cached public resource')
-  await consumeEvent(env, { type: 'deployment.adopt_pending_work' })
-  await queue.drain(env, 'site.cache_changed')
-  assert.equal(await kv.get('public~org~v4~page'), null)
-  assert.equal(await kv.get('html:org.blawby.com:/'), null)
+  const first = await revision('changed')
+  assert.ok(first)
+  await purgePublicResourceCacheNow(env, 'changed')
+  assert.notEqual(await revision('changed'), first)
+  assert.equal(await revision('org'), 'other-org')
+  assert.equal(queue.pending.length, 0)
 })
 
 

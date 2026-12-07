@@ -2,7 +2,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -393,10 +393,11 @@ export async function assertOrganizationWideAccess(_db: DbClient, input: MemberA
  * `current` is not re-checked, so an unrelated edit still saves after its
  * member has left, and reconcileResponsibilities releases that member.
  */
-export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null): Promise<string | null> {
+export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null, found?: boolean): Promise<string | null> {
   const memberId = patch.assigned_member_id === undefined ? current : patch.assigned_member_id
   if (memberId !== null && (typeof memberId !== 'string' || !memberId.trim())) throw new HTTPError({ statusCode: 422, message: 'Choose a current member of this workspace, or leave responsibility unassigned', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
-  if (patch.assigned_member_id !== undefined && memberId !== null && !await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId])) {
+  if (patch.assigned_member_id !== undefined && memberId !== null
+    && !(found ?? await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId]))) {
     throw new HTTPError({ statusCode: 422, message: 'The responsible member must belong to this organization', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
   }
   return memberId as string | null
@@ -504,11 +505,7 @@ export function joinedMembership(row: { organization_id: string; member_id: stri
 
 /** A statement that reads BATCH_VIEWER, with the membership row it reads in front. */
 export function withViewer(membership: BatchQuery, statement: BatchQuery): BatchQuery {
-  const query = statement.query.trimStart()
-  return {
-    query: /^WITH\s/i.test(query) ? `WITH viewer AS (${membership.query}), ${query.slice(5)}` : `WITH viewer AS (${membership.query}) ${query}`,
-    params: [...membership.params ?? [], ...statement.params ?? []],
-  }
+  return withCte('viewer', membership, statement)
 }
 
 export function assignedMemberSql(alias: string, userSql = '?'): string {

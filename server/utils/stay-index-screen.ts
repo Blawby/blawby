@@ -42,8 +42,8 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const field = (leaf: string) => catalogProductDocument(organization.id, productId, null, leaf)
   const row = (id: string, label: string, summary: string, extra: Partial<CatalogRow> = {}): CatalogRow =>
     ({ id, label, summary, to: `${base}/${id}${guide}`, document: listing(id), ...extra })
-  const filters = [{ value: 'space', label: t('your_space'), to: base, document: { kind: 'catalog_screen' as const, endpoint: catalogProductDocument(organization.id, productId, null).endpoint } },
-    { value: 'arrival', label: t('arrival_guide'), to: `${base}?guide=arrival`, document: { kind: 'catalog_screen' as const, endpoint: `${catalogProductDocument(organization.id, productId, null).endpoint}&guide=arrival` } }]
+  const filters = [{ value: 'space', label: t('your_space'), to: base, document: listing('index') },
+    { value: 'arrival', label: t('arrival_guide'), to: `${base}?guide=arrival`, document: listing('arrival') }]
   const houseRules = stayHouseRuleLines(product.details, value => formatTime(value, locale), locale)
   const arrivalSummary = stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') })
   // House rules lead with the times and the guest limit, as the guest reads them.

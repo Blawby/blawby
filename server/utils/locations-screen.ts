@@ -172,7 +172,7 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
     default: {
       if (leaf.startsWith('hours/')) {
         const hours = locationHoursScreens({ locale, slug, loc, link: suffix => to(`/hours${suffix}`, `hours${suffix}`), back_to: `${place}/hours`, index_back_to: place })
-        const found = hours.leaves[`/${leaf.slice('hours/'.length)}`]
+        const found = hours.leaf(`/${leaf.slice('hours/'.length)}`)
         if (found) return found
       }
       throw new HTTPError({ statusCode: 404, message: 'Page not found' })

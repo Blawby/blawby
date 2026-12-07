@@ -38,7 +38,7 @@ export default defineHandler(async (event) => {
     ])
     return jsonResponse({ success: true, billing: {
       ...status, subscription_price, scheduled_plan, organization_id: organization.id,
-      can_update, actions: billingPlanActions(status, scheduled_plan),
+      can_update, actions: billingPlanActions(status),
     }, user_role: organization.role }, { headers: { 'cache-control': 'private, no-store' } })
   } catch (cause) {
     if (cause instanceof HTTPError) throw cause

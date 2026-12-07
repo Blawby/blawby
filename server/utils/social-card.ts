@@ -9,6 +9,7 @@ import {
 import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publishEvent, type EventsEnv } from '~/server/events'
 import { renderOgImagePng } from '~/server/utils/og-image/render'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -236,6 +237,19 @@ export async function advanceOrganizationSocialCardRefresh(input: {
   return { refresh: current, results, next_cursor }
 }
 
+/** Run the next step of a site's unfinished social-card refresh, the one `site.cache_changed` names when it names one. */
+export async function drainOrganizationSocialCardRefresh(db: DbClient, env: SocialCardEnv & EventsEnv, organizationId: string, invalidationId: string | null) {
+  const pending = await loadOrganizationSocialCardRefresh(db, organizationId)
+  if (pending?.status !== 'pending' || (invalidationId && pending.id !== invalidationId)) return
+  const { refresh, next_cursor } = await advanceOrganizationSocialCardRefresh({ db, env, organizationId, id: pending.id })
+  if (refresh?.id !== pending.id) return
+  if (refresh.status === 'failed' && refresh.error) throw new Error(refresh.error)
+  if (refresh.status === 'pending' && next_cursor === null) {
+    // A redelivery can find a render still claimed. Recheck after its lease can expire.
+    await publishEvent(env, { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: pending.id }, { delaySeconds: SOCIAL_CARD_REFRESH_LEASE_SECONDS + 1 })
+  }
+}
+
 export async function socialCardRefreshOwnersForPlacement(db: DbClient, placement: {
   owner_type: string
   owner_id: string
@@ -455,11 +469,12 @@ export async function refreshSocialCard(input: {
     ? (await fetch(current.public_url, { method: 'HEAD' })).ok
     : false
   if (currentServed && current?.public_url) {
-    const reused = await execute(db, `UPDATE media_placements SET status = 'active'
+    const [reused] = await executeBatch(db, [{ query: `UPDATE media_placements SET status = 'active'
       WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = 'social_card' AND asset_id = ?
         AND EXISTS (SELECT 1 FROM organization WHERE id = ? AND name IS ?) AND (${claimGuard.query})`,
-    [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!])
-    if (reused.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
+    params: [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!] },
+    publicResourceCacheInvalidationQuery(organization.id, 'social-card-reused', { query: 'changes() = 1', params: [] })])
+    if (reused!.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
     return { kind: 'reused', owner, asset_id: current.asset_id, public_url: current.public_url, generation_key: generationKey }
   }
   // Only production can store a card. Elsewhere the rows are production's copy,

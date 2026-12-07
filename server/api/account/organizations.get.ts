@@ -26,7 +26,7 @@ export default defineHandler(async event => {
   const prepare = (user: string | BatchQuery) => prepareAccountWorkspaces(event, user, { activeOnly: query.onboarding_status === 'active', actions })
   let plan: ReturnType<typeof prepare> | undefined
   const document: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
-  const session = await getAuthSession(event, env, { document, forwardCookies: true, authoritative: true })
+  const session = await getAuthSession(event, env, { document, authoritative: true })
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your organizations' })
   plan ??= prepare(session.user.id)
   const result = await plan.read(document.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read account workspaces' }))

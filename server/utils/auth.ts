@@ -1300,12 +1300,12 @@ export async function requireIntegrationAccount(
 export async function getAuthSession(
   event: H3Event,
   env: CloudflareEnv,
-  options: { forwardCookies?: boolean; document?: DashboardAuthRead; authoritative?: boolean } = {},
+  options: { document?: DashboardAuthRead; authoritative?: boolean } = {},
 ): Promise<Awaited<ReturnType<ReturnType<typeof createAuth>['api']['getSession']>>> {
   const headers = event.req.headers
   const query = options.authoritative ? { disableCookieCache: true } : undefined
   const read = async (auth: ReturnType<typeof createAuth>) => {
-    if (!options.forwardCookies) return auth.api.getSession({ headers, query })
+    // Better Auth refreshes the session cookie cache past its maxAge; its Set-Cookie rides on every response that read the session.
     const getSession = () => auth.api.getSession({ headers, query, returnHeaders: true })
     const document = options.document
     const result = document ? await dashboardAuthRead.run(document, async () => {

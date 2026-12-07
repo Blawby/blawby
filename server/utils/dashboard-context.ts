@@ -147,7 +147,7 @@ export async function readDashboardMemberResources(event: H3Event, organization:
   const auth: DashboardAuthRead = {
     queries: token => queries(member(dashboardSessionUserQuery(token))),
   }
-  const session = await getAuthSession(event, env, { document: auth, forwardCookies: true })
+  const session = await getAuthSession(event, env, { document: auth })
   if (!session?.user?.id) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
   const [viewer, ...rows] = auth.results ?? await executeBatch(
     db, queries(member(session.user.id)), { operation: 'Read the authorized CMS resource' },
@@ -209,7 +209,7 @@ export function readDashboardMembership(event: H3Event, slug: string, read: () =
 
 export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloudflareEnv>, document?: DashboardAuthRead) {
   return oncePerRequest(event, 'dashboard-session', () => timeRequestPhase(event, 'auth_session', () =>
-    getAuthSession(event, env, { forwardCookies: event.url.pathname.startsWith('/dashboard/'), document })))
+    getAuthSession(event, env, { document })))
 }
 
 /** The signed-in reader as the dashboard's first paint names them. */

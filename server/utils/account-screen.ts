@@ -665,7 +665,7 @@ export async function readAccountScreens(event: H3Event, views: readonly Account
   }
   let batch: ReturnType<typeof prepare> | undefined
   const document: DashboardAuthRead = { queries(token) { batch = prepare(dashboardSessionUserQuery(token)); return batch.queries } }
-  const session = await getAuthSession(event, env, { document, forwardCookies: true, authoritative: true })
+  const session = await getAuthSession(event, env, { document, authoritative: true })
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } })
   batch ??= prepare(session.user.id)
   const results = document.results ?? (batch.queries.length ? await executeBatch(env.DB, batch.queries, { operation: 'Read account screens' }) : [])

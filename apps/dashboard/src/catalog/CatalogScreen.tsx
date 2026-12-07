@@ -256,7 +256,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
-  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}><Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
+  // A conversation whose read failed stays on what it showed and says so, with the read to try again.
+  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+    {failure ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${failure} · ${unreadable.retry_label}` : failure}</Text>
+    </Pressable> : null}
+    <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
       : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>

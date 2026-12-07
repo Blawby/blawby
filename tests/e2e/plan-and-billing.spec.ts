@@ -58,7 +58,7 @@ test.describe('Plan and billing', () => {
       await page.setViewportSize({ width, height: 1200 })
       const response = await page.goto(`/dashboard/${tenant.slug}/integrations/google-calendar`)
       expect(response?.status()).toBe(200)
-      expect(await response?.text()).toContain('id="dashboard-panel-google-calendar"')
+      expect(await response?.text()).toContain('id="dashboard-payload"')
       await waitForNuxtHydration(page)
       const panel = page.locator('#dashboard-panel-google-calendar')
       await expect(panel).toHaveCount(1)

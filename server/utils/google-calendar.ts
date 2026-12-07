@@ -57,7 +57,7 @@ interface EventLink {
   request_id: string | null; booking_revision: string; synced_revision: string | null
   state: string; updated_at: string
 }
-class CalendarError extends Error {
+export class CalendarError extends Error {
   readonly status: number
   constructor(status: number) {
     super(`Google Calendar returned ${status}. Check the account grant and calendar writer access.`)
@@ -67,7 +67,7 @@ class CalendarError extends Error {
 const BASE = 'https://www.googleapis.com/calendar/v3'
 const BOOKING_CALENDAR_NAME = 'Blawby'
 const bookingCalendarMarker = (organizationId: string) => `Blawby bookings for organization ${organizationId}`
-async function google<T>(token: string, path: string, init?: RequestInit): Promise<T> {
+export async function google<T>(token: string, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json', ...init?.headers },

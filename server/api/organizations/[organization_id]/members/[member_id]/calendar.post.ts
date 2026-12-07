@@ -12,5 +12,5 @@ export default defineHandler(async event => {
   const current=await readMemberSchedulingSettings(actor.env.DB,actor.organizationId,memberId)
   await selectBusyCalendars(actor,memberId,{account_id:current?.calendar_account_id??null,calendar_ids:[]})
  }
- return jsonResponse({scheduling:await readMemberScheduling(actor.env.DB,actor.env,actor.organizationId,memberId)})
+ return jsonResponse({scheduling:await readMemberScheduling(actor.env.DB,actor.organizationId,memberId)})
 })

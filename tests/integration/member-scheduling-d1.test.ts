@@ -3,7 +3,7 @@ import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
 import test from 'node:test'
 import { symmetricEncrypt } from 'better-auth/crypto'
 import { Miniflare } from 'miniflare'
-import { writeMemberScheduling, readMemberScheduling, readMemberSchedulingSettings, memberSchedulingList, requireSchedulingAccess, workingWindows, selectBusyCalendars } from '../../server/domain/member-scheduling.ts'
+import { writeMemberScheduling, readMemberScheduling, readMemberSchedulingSettings, memberSchedulingList, requireSchedulingAccess, workingWindows, selectBusyCalendars, busyCalendarForChannel, pullBusyCalendar } from '../../server/domain/member-scheduling.ts'
 import { claimSessionCapacity, listBookableSessions } from '../../server/utils/availability.ts'
 import { handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
@@ -33,7 +33,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
   await assert.rejects(()=>requireSchedulingAccess(owner,'one'),{statusCode:404,message:'Member not found'})
   await assert.rejects(()=>writeMemberScheduling(own,'member-two',hours))
   await assert.rejects(()=>writeMemberScheduling(own,'member-one',{...hours,public_approved:true}))
-  assert.equal(await readMemberScheduling(db,env,'org','member-one'),null,'membership can exist before either profile or hours are saved')
+  assert.equal(await readMemberScheduling(db,'org','member-one'),null,'membership can exist before either profile or hours are saved')
   assert.deepEqual((await memberSchedulingList(owner)).members.map(({id,name})=>({id,name})).sort((a,b)=>a.id.localeCompare(b.id)),[{id:'member-one',name:'one'},{id:'member-owner',name:'owner'},{id:'member-two',name:'two'}],'members without an authored name use their account name')
   await assert.rejects(()=>memberSchedulingList({...own,userId:'outsider'}),{statusCode:403,message:'Membership required'})
   const initialInvalidations=await db.prepare("SELECT count(*) n FROM public_resource_cache_invalidations WHERE organization_id='org'").first('n')
@@ -75,7 +75,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
   const approved=await writeMemberScheduling(owner,'member-one',{...hours,updated_at:saved!.updated_at,public_approved:true})
   assert.equal(Date.parse(approved.updated_at),Date.parse(saved.updated_at)+1,'the revision advances even within the same millisecond')
   clock.mock.restore()
-  assert.equal((await readMemberScheduling(db,env,'org','member-one'))?.public_approved,1)
+  assert.equal((await readMemberScheduling(db,'org','member-one'))?.public_approved,1)
   await assert.rejects(()=>writeMemberScheduling(own,'member-one',{...hours,updated_at:saved!.updated_at}),/changed/)
   const changed=await writeMemberScheduling(own,'member-one',{...hours,updated_at:approved!.updated_at,public_name:'Changed public name'})
   assert.equal(changed?.public_approved,0,'self-edited content loses prior approval')
@@ -98,53 +98,56 @@ test('member self-service uses Better Auth permissions, public approval is admin
   assert.equal(await invalidations(),beforeInvalidations+1)
   await writeMemberScheduling({...own,userId:'two'},'member-two',{...hours,timezone:'UTC'})
   await db.prepare("INSERT INTO account(id,accountId,providerId,userId,scope)VALUES('busy-linked','google-subject','google','one',?)").bind(MEMBER_BUSY_SCOPES.join(',')).run()
+  await db.prepare("UPDATE account SET accessToken=? WHERE id='busy-linked'").bind(await symmetricEncrypt({key:env.BETTER_AUTH_SECRET!,data:'busy-test-token'})).run()
+  const distant={start:new Date(Date.now()+40*86400000).toISOString(),end:new Date(Date.now()+40*86400000+3600000).toISOString()}
+  // Google as the busy calendar sees it: a watch channel, a change list with a position, and channel stops.
+  const google={calls:[] as string[],stopped:[] as string[],events:[] as unknown[],syncs:0}
+  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+   const url=new URL(String(input))
+   assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer busy-test-token')
+   google.calls.push(url.pathname+url.search)
+   if(url.pathname.endsWith('/events/watch')){
+    assert.equal(JSON.parse(String(init?.body)).address,'https://blawby.test/api/integrations/google-calendar/webhook')
+    return Response.json({resourceId:`resource-${google.calls.length}`,expiration:String(Date.now()+7*86400000)})
+   }
+   if(url.pathname==='/calendar/v3/channels/stop'){google.stopped.push(JSON.parse(String(init?.body)).id);return new Response(null,{status:204})}
+   if(/^\/calendar\/v3\/calendars\/[^/]+\/events$/.test(url.pathname)){const items=google.events;google.events=[];return Response.json({timeZone:'UTC',items,nextSyncToken:`sync-${++google.syncs}`})}
+   throw new Error(`Unexpected Google call ${url}`)
+  })
   const raced = await Promise.allSettled([
    selectBusyCalendars(own,'member-one',{account_id:'busy-linked',calendar_ids:['same-calendar']}),
    storeCalendarSelection(db,'org',{account_id:'busy-linked',calendar_id:'same-calendar',calendar_name:'Synthetic calendar'}),
   ])
   assert.equal(raced.filter(result=>result.status==='fulfilled').length,1,'input and output selection cannot race into the same calendar')
-  const inputSelection = await readMemberScheduling(db,env,'org','member-one')
+  const inputSelection = await readMemberScheduling(db,'org','member-one')
   const outputSelection = await readCalendarIntegration(db,'org')
   assert.equal(Number(Boolean(inputSelection?.calendar_account_id))+Number(Boolean(outputSelection)),1)
   await selectBusyCalendars(own,'member-one',{account_id:null,calendar_ids:[]})
   await disconnectCalendar(db,'org')
   await syncCalendarOrganization(env,'org')
   assert.equal((await readCalendarIntegration(db,'org'))?.status??null,outputSelection?'disabled':null)
-  const accessToken=await symmetricEncrypt({key:env.BETTER_AUTH_SECRET!,data:'busy-test-token'})
-  await db.prepare("UPDATE account SET accessToken=? WHERE id='busy-linked'").bind(accessToken).run()
-  const distant={start:new Date(Date.now()+40*86400000).toISOString(),end:new Date(Date.now()+40*86400000+3600000).toISOString()}
-  const ranges:{timeMin:string;timeMax:string}[]=[]
-  let rejectLast:false|'provider'|'invalid'=false
-  t.mock.method(globalThis,'fetch',async(input,init)=>{
-   assert.equal(String(input),'https://www.googleapis.com/calendar/v3/freeBusy')
-   assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer busy-test-token')
-   const body=JSON.parse(String(init?.body))
-   assert.deepEqual(body.items,[{id:'busy-calendar'}])
-   ranges.push(body)
-   const duration=Date.parse(body.timeMax)-Date.parse(body.timeMin)
-   if(duration>31*86400000)return Response.json({error:{message:'The requested time range is too long.'}},{status:400})
-   if(rejectLast&&duration<30*86400000)return rejectLast==='invalid'?new Response('not JSON',{status:502}):Response.json({error:{message:'Provider rejected the final window'}},{status:400})
-   return Response.json({calendars:{'busy-calendar':{busy:Date.parse(distant.start)>=Date.parse(body.timeMin)&&Date.parse(distant.start)<Date.parse(body.timeMax)?[distant]:[]}}})
-  })
-  // Selecting the calendars reads them back through Google at once.
+  assert.equal(await db.prepare('SELECT count(*) n FROM member_busy_calendars').first('n'),0,'whichever selection won, the busy calendar is no longer watched')
+  google.stopped.length=0
+  // Selecting a calendar opens its channel and stores its busy events in the same operation.
+  google.events=[{id:'distant',status:'confirmed',start:{dateTime:distant.start},end:{dateTime:distant.end}},{id:'free',status:'confirmed',transparency:'transparent',start:{dateTime:distant.start},end:{dateTime:distant.end}}]
   await selectBusyCalendars(own,'member-one',{account_id:'busy-linked',calendar_ids:['busy-calendar']})
-  ranges.length=0
-  const storedBeforeRead=await db.prepare("SELECT * FROM member_scheduling WHERE member_id='member-one'").first()
-  const ready=await readMemberScheduling(db,env,'org','member-one')
-  assert.equal(ready?.calendar_status,'ready','a member read asks Google for the horizon ahead')
-  assert.equal(Date.parse(ranges.at(-1)!.timeMax)-Date.parse(ranges[0]!.timeMin),94*86400000)
-  for(let i=1;i<ranges.length;i++)assert.equal(ranges[i]!.timeMin,ranges[i-1]!.timeMax,'busy coverage has no gaps')
-  assert.deepEqual(await db.prepare("SELECT * FROM member_scheduling WHERE member_id='member-one'").first(),storedBeforeRead,'nothing Google said is stored')
-  rejectLast='provider'
-  await assert.rejects(()=>readMemberScheduling(db,env,'org','member-one'),{statusCode:502,message:'Google busy-calendar check failed (400)'},'a window Google refuses fails the read')
-  assert.deepEqual(await readMemberSchedulingSettings(db,'org','member-one'),Object.fromEntries(Object.entries(ready!).filter(([key])=>key!=='calendar_conflict_count' && key!=='calendar_conflicts')),'the saved calendar selection remains readable for reconnecting when availability fails')
-  const edited=await writeMemberScheduling(own,'member-one',{updated_at:ready!.updated_at,public_bio:'Updated while the calendar needs reconnecting'})
-  assert.equal(edited.public_bio,await db.prepare("SELECT public_bio FROM member_scheduling WHERE member_id='member-one'").first('public_bio'),'a saved profile reports its persisted result without a Google availability dependency')
-  rejectLast='invalid'
-  await assert.rejects(()=>readMemberScheduling(db,env,'org','member-one'),{statusCode:502,message:'Google busy-calendar check failed (502)'})
-  rejectLast=false
-  t.mock.restoreAll()
+  assert.deepEqual((await db.prepare('SELECT event_id,starts_at,ends_at FROM member_busy_times').all()).results,[{event_id:'distant',starts_at:distant.start,ends_at:distant.end}],'a busy event is stored, one shown as free is not')
+  const channel=await db.prepare("SELECT channel_id,channel_token,sync_token FROM member_busy_calendars WHERE member_id='member-one'").first<{channel_id:string;channel_token:string;sync_token:string}>()
+  const calls=google.calls.length
+  const ready=await readMemberScheduling(db,'org','member-one')
+  assert.equal(ready?.calendar_status,'ready')
+  assert.equal(google.calls.length,calls,'a member read asks Google nothing')
+  // A notification reads the change list from the stored position.
+  assert.equal(await busyCalendarForChannel(db,channel!.channel_id,'not-the-token'),null)
+  google.events=[{id:'distant',status:'cancelled'}]
+  await pullBusyCalendar(env,(await busyCalendarForChannel(db,channel!.channel_id,channel!.channel_token))!)
+  assert.match(google.calls.at(-1)!,new RegExp(`syncToken=${channel!.sync_token}`))
+  assert.equal(await db.prepare('SELECT count(*) n FROM member_busy_times').first('n'),0,'a cancelled event frees its time')
+  // Deselecting stops the channel and deletes what it stored.
   await selectBusyCalendars(own,'member-one',{account_id:null,calendar_ids:[]})
+  assert.deepEqual(google.stopped,[channel!.channel_id])
+  assert.equal(await db.prepare('SELECT count(*) n FROM member_busy_calendars').first('n'),0)
+  t.mock.restoreAll()
   const day=new Date(Date.now()+3*86400000).toISOString().slice(0,10),start=`${day}T14:00:00.000Z`,end=`${day}T15:00:00.000Z`
   for(const [id,member]of [['one','member-one'],['two','member-two']]) {
    await db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by)VALUES('experience',?,'org',?,?,'owner','owner')").bind(id,id,id).run()
@@ -155,7 +158,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
   const stable=()=>db.prepare("SELECT timezone,weekly_json,time_off_json,calendar_account_id,calendar_ids_json FROM member_scheduling WHERE member_id='member-one'").first()
   const stableBefore=await stable()
   const sessionsBefore=(await db.prepare('SELECT * FROM product_sessions ORDER BY id').all()).results
-  const current=await readMemberScheduling(db,env,'org','member-one')
+  const current=await readMemberScheduling(db,'org','member-one')
   const profileOnly=await writeMemberScheduling(own,'member-one',{updated_at:current!.updated_at,public_bio:null})
   assert.equal(profileOnly.public_bio,null,'explicit null clears the profile field')
   assert.deepEqual(await stable(),stableBefore,'profile edits retain all schedule, window and calendar bytes')
@@ -176,7 +179,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
    assert.deepEqual((await db.prepare('SELECT * FROM product_sessions ORDER BY id').all()).results,sessionsBefore)
   } finally {await db.prepare('DROP TRIGGER refuse_member_invalidation').run()}
   const savedHours=await writeMemberScheduling(own,'member-one',{updated_at:profileOnly.updated_at,weekly:shorterHours})
-  assert.deepEqual((await readMemberScheduling(db,env,'org','member-one'))?.weekly,shorterHours)
+  assert.deepEqual((await readMemberScheduling(db,'org','member-one'))?.weekly,shorterHours)
   assert.equal(await invalidations(),beforeHoursInvalidations+1)
   assert.deepEqual(await readLateOpening(),[],'the shortened Hours immediately remove the late opening')
   const savedBytes=await stable()
@@ -184,10 +187,10 @@ test('member self-service uses Better Auth permissions, public approval is admin
   assert.deepEqual(await stable(),savedBytes,'unchanged Hours retain all window and calendar bytes')
   assert.deepEqual((await db.prepare('SELECT * FROM product_sessions ORDER BY id').all()).results,sessionsBefore,'Hours edits and availability reads preserve saved sessions')
   await db.prepare("UPDATE member_scheduling SET calendar_account_id='missing-account',calendar_ids_json='[\"busy-calendar\"]' WHERE member_id='member-one'").run()
-  const unreadable=await readMemberScheduling(db,env,'org','member-one')
+  const unreadable=await readMemberScheduling(db,'org','member-one')
   assert.equal(unreadable?.calendar_status,'disconnected')
-  // A calendar that cannot be read fails the claim visibly instead of guessing the member is free.
-  await assert.rejects(()=>claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env,organizationId:'org',productId:'one',sessionId:'session-one',productVariantId:'variant-one',partySize:1}),{message:'The account this integration was connected through is no longer linked. Connect it again.'})
+  // A selected calendar whose account is gone fails closed: the member is not taken to be free.
+  await assert.rejects(()=>claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env,organizationId:'org',productId:'one',sessionId:'session-one',productVariantId:'variant-one',partySize:1}))
   assert.equal(await db.prepare("SELECT count(*) n FROM bookings WHERE product_session_id='session-one'").first('n'),0)
   // Cancelling an unbooked session asks no calendar, so an unreadable one does not stand in the way, nor does another scheduled session of the same offering at the same time.
   await db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,timezone,starts_at,ends_at,capacity,created_by,updated_by)VALUES('session-one-b','org','one','UTC',?,?,1,'owner','owner')").bind(`${day}T14:30:00.000Z`,`${day}T15:30:00.000Z`).run()
@@ -203,14 +206,22 @@ test('member self-service uses Better Auth permissions, public approval is admin
   await db.prepare("UPDATE member_scheduling SET calendar_account_id=NULL WHERE member_id='member-one'").run()
   assert((await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env,organizationId:'org',productId:'one',sessionId:'session-one',productVariantId:'variant-one',partySize:1})).bookingId)
   await db.prepare("UPDATE member_scheduling SET calendar_account_id='busy-linked' WHERE member_id='member-one'").run()
-  t.mock.method(globalThis,'fetch',async(input)=>{assert.equal(String(input),'https://www.googleapis.com/calendar/v3/freeBusy');return Response.json({calendars:{'busy-calendar':{busy:[{start,end}]}}})})
-  const laterConflict = await readMemberScheduling(db,env,'org','member-one')
+  const elevenFrom=localDateTimeToInstant(day,'11:00',profileOnly.timezone!).toISOString(),elevenTo=localDateTimeToInstant(day,'12:00',profileOnly.timezone!).toISOString()
+  const readEleven=()=>listBookableSessions(db,{env,organizationId:'org',productId:'one',locationId:null,fromInstant:elevenFrom,toInstant:elevenTo})
+  assert.deepEqual((await readEleven()).map(session=>session.remaining),[1])
+  // Google pushes a meeting over the booked session, and another over the open hour.
+  await db.prepare("INSERT INTO member_busy_calendars(member_id,organization_id,calendar_id,account_id,channel_id,channel_token,resource_id,channel_expires_at,sync_token,pulled_at)VALUES('member-one','org','busy-calendar','busy-linked','channel-later','token-later','resource-later',?,'sync-later',?)").bind(new Date(Date.now()+7*86400000).toISOString(),new Date().toISOString()).run()
+  await db.prepare("INSERT INTO member_busy_times(member_id,calendar_id,event_id,starts_at,ends_at)VALUES('member-one','busy-calendar','meeting',?,?),('member-one','busy-calendar','eleven',?,?)").bind(start,end,elevenFrom,elevenTo).run()
+  const laterConflict = await readMemberScheduling(db,'org','member-one')
   assert.equal(laterConflict?.calendar_conflict_count,1)
   assert.deepEqual(laterConflict?.calendar_conflicts,[{session_id:'session-one',starts_at:start,ends_at:end,booking_count:1}])
   assert.equal(await db.prepare("SELECT status FROM bookings WHERE product_session_id='session-one'").first('status'),'confirmed','later busy conflicts remain visible without cancelling the booking')
+  assert.deepEqual((await readEleven()).map(session=>session.remaining),[0],'the stored busy time closes the hour on the booking page')
+  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL)=>{assert.equal(new URL(String(input)).pathname,'/calendar/v3/channels/stop');return new Response(null,{status:204})})
   await selectBusyCalendars(own,'member-one',{account_id:null,calendar_ids:[]})
   t.mock.restoreAll()
-  assert.equal((await readMemberScheduling(db,env,'org','member-one'))?.calendar_conflict_count,0)
+  assert.equal(await db.prepare('SELECT count(*) n FROM member_busy_times').first('n'),0)
+  assert.equal((await readMemberScheduling(db,'org','member-one'))?.calendar_conflict_count,0)
  }finally{await runtime.dispose()}
 })
 

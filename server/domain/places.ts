@@ -215,7 +215,7 @@ export async function placesCalendarOf(principal: MemberAccessPrincipal, window:
   const now = new Date().toISOString()
   // Only what the reader may see is computed: a hidden offering's settings never fail their calendar.
   const visible = new Set(offerings.map(row => row.id))
-  const calendars = slotCalendars(principal.env, { ...instants(window), scope: 'editor', now }, slotResults, (productId, kind) => kind === 'table' || visible.has(productId))
+  const calendars = slotCalendars({ ...instants(window), scope: 'editor', now }, slotResults, (productId, kind) => kind === 'table' || visible.has(productId))
   const span = dates(window.from, window.to)
   const reservations = new Map<string, Map<string, number>>()
   for (const location of locations) {
@@ -315,7 +315,7 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
     if (!offering) fail(404, 'Place not found')
     // Read before the calendar, so the guard compares with the state the preparation uses.
     const seen = await queryFirst<{ versions: string | null }>(db, "SELECT group_concat(id || ':' || status || ':' || updated_at, ',') AS versions FROM (SELECT id, status, updated_at FROM product_sessions WHERE organization_id = ? AND product_id = ? ORDER BY id)", [principal.organizationId, id])
-    const calendar = (await readSlots(db, principal.env, {
+    const calendar = (await readSlots(db, {
       organization: { query: '?', params: [principal.organizationId] }, products: { query: 'SELECT ?', params: [id] },
       ...instants({ from, to }), scope: 'editor', now,
     })).get(id)

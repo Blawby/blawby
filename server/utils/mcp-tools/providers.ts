@@ -39,7 +39,7 @@ export async function handleProvidersTools(ctx:McpExecutorContext):Promise<unkno
  if(toolName==='get_member_scheduling' && args.member_id===undefined)return {members:(await memberSchedulingList(actor)).members.map(member=>({...member,scheduling:schedulingRead(member.scheduling)}))}
  const memberId=requiredString(args,'member_id')
  await requireSchedulingAccess(actor,memberId)
- if(toolName==='get_member_scheduling')return {scheduling:schedulingRead(await readMemberScheduling(organization.db,actor.env,actor.organizationId,memberId))}
+ if(toolName==='get_member_scheduling')return {scheduling:schedulingRead(await readMemberScheduling(organization.db,actor.organizationId,memberId))}
  if(toolName==='get_member_public_profile')return {profile:profileRead(await readMemberSchedulingSettings(organization.db,actor.organizationId,memberId))}
  if(toolName==='set_member_scheduling' || toolName==='update_member_public_profile') {
   const input={...args};delete input.member_id

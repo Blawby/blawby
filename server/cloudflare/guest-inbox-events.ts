@@ -15,7 +15,7 @@ export function guestInboxTarget(organizationId: string | null, userId: string) 
 }
 
 /** Local deadlines share the business hub's one Durable Object alarm. */
-export const BUSINESS_WAKE_KINDS = ['outbox', 'checkout', 'reviews', 'retention', 'ad_spend', 'channex_ari', 'calendar'] as const
+export const BUSINESS_WAKE_KINDS = ['outbox', 'checkout', 'reviews', 'retention', 'ad_spend', 'channex_ari', 'calendar', 'busy_calendars'] as const
 export type BusinessWakeKind = (typeof BUSINESS_WAKE_KINDS)[number]
 
 export async function scheduleBusinessWake(env: GuestInboxPublicationEnv, organizationId: string, kind: BusinessWakeKind, dueAt: number): Promise<void> {

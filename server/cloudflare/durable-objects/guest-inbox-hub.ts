@@ -210,6 +210,10 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       await publishEvent(this.env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
       return null
     }
+    if (kind === 'busy_calendars') {
+      const { syncBusyCalendars } = await import('~/server/domain/member-scheduling')
+      return syncBusyCalendars(this.env, organizationId, now)
+    }
     if (kind === 'channex_ari') {
       const { deliverPendingChannelNights } = await import('~/server/domain/stays')
       return deliverPendingChannelNights(this.env, organizationId, now)

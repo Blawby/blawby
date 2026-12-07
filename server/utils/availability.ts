@@ -8,7 +8,7 @@ import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, re
 import { d1JsonValue, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { getDateIntervals, locationAllowsBooking, parseOpeningHours, parseSpecialHours, toTimeString } from '~/shared/reservation-hours'
 import { providerAvailabilityParams, providerMemberSql, providerUnavailableSql } from '~/server/utils/provider-allocation'
-import { memberAvailabilityJson, memberBusy, workingWindows } from '~/server/domain/member-scheduling'
+import { memberAvailabilityJson, workingWindows } from '~/server/domain/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
 import { outsideNotice } from '~/shared/availability-settings'
@@ -825,7 +825,7 @@ interface SlotRange extends InstantRange {
 type StoredOpening = ProductSession & SessionClaims
 type ScheduledOpening = { session: SessionFacts; rule?: ProductAvailabilityRule; refresh?: StoredOpening }
 /** The provider whose working hours an offering is booked in, with what the slot reader checks about them. */
-type SlotProvider = ProviderHours & { updated_at: string; calendar_account_id: string | null; calendar_ids_json: string; profile_published: number; calendar_linked: number }
+type SlotProvider = ProviderHours & { updated_at: string; calendar_account_id: string | null; calendar_ids_json: string; profile_published: number; calendar_linked: number; busy_json: string }
 type SlotSchedule = {
   kind: string
   config: ProductBookingConfigRecord
@@ -1045,10 +1045,12 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
   }, {
     query: `SELECT ms.member_id, ms.timezone, ms.weekly_json, ms.time_off_json, ms.updated_at, ms.calendar_account_id, ms.calendar_ids_json,
         ${PUBLISHED_PROFILE_SQL} AS profile_published,
-        EXISTS (SELECT 1 FROM account a WHERE a.id=ms.calendar_account_id AND a.userId=m.userId AND a.providerId='google') AS calendar_linked
+        EXISTS (SELECT 1 FROM account a WHERE a.id=ms.calendar_account_id AND a.userId=m.userId AND a.providerId='google') AS calendar_linked,
+        (SELECT json_group_array(json_object('start', t.starts_at, 'end', t.ends_at)) FROM member_busy_times t
+          WHERE t.member_id=ms.member_id AND t.ends_at>${reachFrom} AND t.starts_at<${reachTo}) AS busy_json
       FROM member_scheduling ms JOIN member m ON m.id=ms.member_id AND m.organizationId=ms.organization_id
       WHERE ms.organization_id=${org.query} AND ms.timezone IS NOT NULL AND ms.member_id IN (${members.query})`,
-    params: [...org.params!, ...members.params!],
+    params: [...from.params ?? [], ...to.params ?? [], ...org.params!, ...members.params!],
   }, {
     query: `SELECT ${tableColumnsSql(schema.product_sessions, 's')}, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
         ${historySql('s')} AS has_history
@@ -1075,8 +1077,8 @@ export interface SlotCalendar {
   onSale: Set<string | null>
   /** The saved sessions in the window, whatever the schedule now offers. */
   stored: Array<ProductSession & SessionClaims>
-  /** Places left, with the provider's busy calendars asked at most once per member per read. */
-  places: () => Promise<SlotPlaces>
+  /** Places left, against the provider's hours, commitments and stored busy times. */
+  places: () => SlotPlaces
 }
 
 export interface SlotPlaces {
@@ -1086,28 +1088,18 @@ export interface SlotPlaces {
   recorded: BookableSession[]
   /** Any session's places left, for a time setup proposes before saving it. */
   place: (session: SessionFacts) => BookableSession
-  /** The provider's hours and busy times, as the JSON a write's provider guard binds. */
+  /** The provider's hours, as the JSON a write's provider guard binds. */
   availability: string
 }
 
-/** Read the batch's rows into each offering's calendar. Google is asked only when `places()` is. */
-export function slotCalendars(env: CloudflareEnv | null, read: SlotWindow, results: Array<{ results: unknown[] }>, include: (productId: string, kind: string) => boolean = () => true): Map<string, SlotCalendar> {
+/** Read the batch's rows into each offering's calendar. */
+export function slotCalendars(read: SlotWindow, results: Array<{ results: unknown[] }>, include: (productId: string, kind: string) => boolean = () => true): Map<string, SlotCalendar> {
   const [configs, placements, locationRows, rules, providers, sessions, commitments] = results.map(result => result.results) as [
     StoredConfig[], Placement[], SessionLocation[], ProductAvailabilityRule[], SlotProvider[], Array<ProductSession & SessionClaims>, ProviderCommitment[],
   ]
   if (commitments === undefined) throw new Error('The slot read returned fewer statements than it sent')
   const allLocations = new Map(locationRows.map(location => [location.id, location]))
   const providerById = new Map(providers.map(provider => [provider.member_id, provider]))
-  const busy = new Map<string, Promise<SchedulingInterval[]>>()
-  const busyOf = (provider: SlotProvider, organizationId: string) => {
-    let found = busy.get(provider.member_id)
-    if (found === undefined) {
-      if (!env) throw new Error('Places left on a busy-calendar provider\'s times need the organization environment')
-      found = memberBusy(env, { ...provider, organization_id: organizationId }, { from: read.fromInstant, until: new Date(Date.parse(read.toInstant) + 86_400_000).toISOString() })
-      busy.set(provider.member_id, found)
-    }
-    return found!
-  }
   const stored = configs.filter(row => include(row.product_id, row.product_kind)).map(row => {
     const { product_kind: kind, product_on_sale: onSale, ...config } = row
     return { kind, onSale: onSale === 1, config: bookingConfigRecord(config) }
@@ -1142,23 +1134,23 @@ export function slotCalendars(env: CloudflareEnv | null, read: SlotWindow, resul
     const own = sessions.filter(row => row.product_id === productId)
     const scoped = own.filter(row => read.locationId === undefined || row.location_id === read.locationId)
     const openings = mergeOpenings(range, schedule, projectOpenings(schedule, range, read.now), scoped)
-    let placed: Promise<SlotPlaces> | undefined
+    let placed: SlotPlaces | undefined
     const sale = new Set<string | null>(onSale ? placements.filter(row => row.product_id === productId && row.active === 1 && row.published === 1 && allLocations.get(row.location_id)?.status === 'active').map(row => row.location_id) : [])
     if (onSale && config.held_online && schedule.provider) sale.add(null)
     calendars.set(productId, {
       schedule, openings, onSale: sale, stored: own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant),
-      places: () => placed ??= slotPlaces(schedule, openings, own, read, allLocations, commitments, busyOf),
+      places: () => placed ??= slotPlaces(schedule, openings, own, read, allLocations, commitments),
     })
   }
   return calendars
 }
 
-async function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: Array<ProductSession & SessionClaims>, read: SlotWindow,
-  locations: Map<string, SessionLocation>, commitments: ProviderCommitment[], busyOf: (provider: SlotProvider, organizationId: string) => Promise<SchedulingInterval[]>): Promise<SlotPlaces> {
+function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: Array<ProductSession & SessionClaims>, read: SlotWindow,
+  locations: Map<string, SessionLocation>, commitments: ProviderCommitment[]): SlotPlaces {
   const { config, kind, provider } = schedule
   const member = config.scheduling_mode === 'provider' ? config.assigned_member_id : null
   const calendarSelected = provider !== null && provider.calendar_account_id !== null && (JSON.parse(provider.calendar_ids_json) as string[]).length > 0
-  const busy = calendarSelected && provider.calendar_linked ? await busyOf(provider, config.organization_id) : []
+  const busy = calendarSelected && provider.calendar_linked ? JSON.parse(provider.busy_json) as SchedulingInterval[] : []
   const span = { from: new Date(Date.parse(read.fromInstant) - 86_400_000), until: new Date(Date.parse(read.toInstant) + 86_400_000) }
   const windows = provider ? workingWindows(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[], span) : []
   const timeOff = provider ? JSON.parse(provider.time_off_json) as SchedulingInterval[] : []
@@ -1188,18 +1180,18 @@ async function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], 
     sessions: openings.map(({ session }) => place(session)),
     recorded: own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant).map(row => place(savedSession(row))),
     place,
-    availability: JSON.stringify(provider ? { [provider.member_id]: { windows, busy } } : {}),
+    availability: JSON.stringify(provider ? { [provider.member_id]: { windows } } : {}),
   }
 }
 
 /** Read slot calendars in one batch. */
-export async function readSlots(db: DbClient, env: CloudflareEnv | null, read: SlotRead): Promise<Map<string, SlotCalendar>> {
-  return slotCalendars(env, read, await executeBatch(db, slotReadQueries(read), { operation: 'Read slots' }))
+export async function readSlots(db: DbClient, read: SlotRead): Promise<Map<string, SlotCalendar>> {
+  return slotCalendars(read, await executeBatch(db, slotReadQueries(read), { operation: 'Read slots' }))
 }
 
 /** One offering's slot calendar; an offering that takes no bookings is not found. */
-async function readSlotCalendar(db: DbClient, env: CloudflareEnv | null, input: SlotRange & { scope: SlotReadScope; prepared?: SlotRead['prepared'] }): Promise<SlotCalendar> {
-  const calendar = (await readSlots(db, env, {
+async function readSlotCalendar(db: DbClient, input: SlotRange & { scope: SlotReadScope; prepared?: SlotRead['prepared'] }): Promise<SlotCalendar> {
+  const calendar = (await readSlots(db, {
     organization: { query: '?', params: [input.organizationId] }, products: { query: 'SELECT ?', params: [input.productId] },
     locationId: input.locationId, fromInstant: input.fromInstant, toInstant: input.toInstant, scope: input.scope,
     now: input.now ?? new Date().toISOString(), prepared: input.prepared,
@@ -1226,7 +1218,7 @@ export async function listBookableSessions(db: DbClient, input: SlotRange & { en
   const from = Date.parse(input.fromInstant), to = Date.parse(input.toInstant)
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) badRequest('Choose valid instants with to after from')
   const now = input.now ?? new Date().toISOString()
-  const calendar = await readSlotCalendar(db, input.env, { ...input, now, scope })
+  const calendar = await readSlotCalendar(db, { ...input, now, scope })
   return bookableSessions(calendar.schedule, (await calendar.places()).sessions, now)
 }
 
@@ -1246,7 +1238,7 @@ export function scheduleSessions(calendar: SlotCalendar, places: SlotPlaces, inp
 /** Include recorded edits and history in the operator's view of a schedule. */
 export async function listScheduleSessions(db: DbClient, input: SlotRange & { env: CloudflareEnv; statuses?: ProductSessionStatus[] }): Promise<BookableSession[]> {
   const now = input.now ?? new Date().toISOString()
-  const calendar = await readSlotCalendar(db, input.env, { ...input, now, scope: 'editor' })
+  const calendar = await readSlotCalendar(db, { ...input, now, scope: 'editor' })
   return scheduleSessions(calendar, await calendar.places(), { ...input, now })
 }
 
@@ -1273,7 +1265,7 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     const stored = savedRows!.results[0] as SavedBookingOpening | undefined
     const from = bookingOpeningInstant(input.sessionId, stored)
     if (!from) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-    const calendar = slotCalendars(env, {
+    const calendar = slotCalendars({
       now, scope: 'editor', locationId: input.locationId === undefined ? stored?.location_id : input.locationId,
       fromInstant: from, toInstant: new Date(Date.parse(from) + 1).toISOString(),
     }, slots).get(input.productId)
@@ -1297,7 +1289,7 @@ export async function firstBookableOpening(db: DbClient, env: CloudflareEnv, inp
   const page = AVAILABILITY_PAGE_DAYS * 86_400_000
   for (let start = Date.parse(input.now); start < until; start += page) {
     const fromInstant = new Date(start).toISOString(), toInstant = new Date(Math.min(until, start + page)).toISOString()
-    const calendar = await readSlotCalendar(db, env, { ...input, prepared: options.prepared, fromInstant, toInstant })
+    const calendar = await readSlotCalendar(db, { ...input, prepared: options.prepared, fromInstant, toInstant })
     const partySize = calendar.schedule.config.party_size_min ?? 1
     // One candidate per place and time: a time setup is about to save replaces the offered one it matches.
     const key = (session: Pick<SessionFacts, 'location_id' | 'starts_at'>) => JSON.stringify([session.location_id, session.starts_at])
@@ -1453,7 +1445,7 @@ export function bookingOpeningInstant(sessionId: string, saved?: SavedBookingOpe
 async function calendarAtOpening(db: DbClient, env: CloudflareEnv | null, input: SessionSelector, saved: SavedBookingOpening | null | undefined, now: string, scope: SlotReadScope) {
   const starts = bookingOpeningInstant(input.sessionId, saved)
   if (!starts) return null
-  return readSlotCalendar(db, env, {
+  return readSlotCalendar(db, {
     ...input, now, scope, locationId: input.locationId === undefined ? saved?.location_id : input.locationId,
     fromInstant: starts, toInstant: new Date(Date.parse(starts) + 1).toISOString(),
   })
@@ -1592,7 +1584,7 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
         AND l.status='active' AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`
       location.params!.push(session.timezone, session.opening_hours, session.special_hours)
     }
-    availability = session.provider_id ? await memberAvailabilityJson(db, input.env, input.organizationId,
+    availability = session.provider_id ? await memberAvailabilityJson(db, input.organizationId,
       { from: session.starts_at, until: session.ends_at }, [session.provider_id]) : '{}'
   }
   const virtual = input.preview ? resolved?.session : undefined
@@ -1864,7 +1856,7 @@ export async function updateSession(db: DbClient, input: {
   // Reducing capacity below the seats already claimed would make the session
   // silently oversold. Refuse, and let the merchant cancel bookings first.
   if (input.capacity !== undefined && input.capacity !== null) {
-    const row = (await readSlotCalendar(db, input.env, { organizationId: input.organizationId, productId: session.product_id, scope: 'editor', fromInstant: session.starts_at, toInstant: new Date(Date.parse(session.starts_at) + 1).toISOString() })).stored.find(saved => saved.id === session.id)
+    const row = (await readSlotCalendar(db, { organizationId: input.organizationId, productId: session.product_id, scope: 'editor', fromInstant: session.starts_at, toInstant: new Date(Date.parse(session.starts_at) + 1).toISOString() })).stored.find(saved => saved.id === session.id)
     const claimed = row?.booked ?? 0
     if (claimed > input.capacity) throw new HTTPError({ statusCode: 409, statusMessage: `This session already has ${claimed} seats claimed; cancel bookings before reducing capacity to ${input.capacity}` })
   }
@@ -1872,7 +1864,7 @@ export async function updateSession(db: DbClient, input: {
   const location = session.location_id ? await queryFirst<SessionLocation>(db, 'SELECT id,title,timezone,status,opening_hours,special_hours FROM business_locations WHERE organization_id=? AND id=?', [input.organizationId, session.location_id]) : null
   const moved = startsAt !== session.starts_at || endsAt !== session.ends_at
   // Only a move needs the provider's availability at the new time; a capacity or status change asks no calendar.
-  const availability = moved ? await memberAvailabilityJson(db, input.env, input.organizationId, { from: startsAt, until: endsAt }, await sessionProviderIds(db, input.organizationId, input.sessionId)) : null
+  const availability = moved ? await memberAvailabilityJson(db, input.organizationId, { from: startsAt, until: endsAt }, await sessionProviderIds(db, input.organizationId, input.sessionId)) : null
   if (moved && session.location_id && (!location || !locationAllowsBooking({ starts_at: startsAt, ends_at: endsAt }, location))) badRequest('This session is outside opening hours or during a closure')
   const locationGuard: BatchQuery = moved && location
     ? { query: `AND EXISTS (SELECT 1 FROM business_locations l WHERE l.id=product_sessions.location_id AND l.organization_id=product_sessions.organization_id AND l.status='active' AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`, params: [location.timezone, location.opening_hours, location.special_hours] }

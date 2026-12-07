@@ -100,7 +100,7 @@ export const insightsOverviewSchema = z.object({
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
   sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.array(z.object({ label: text, count: z.number().int().nonnegative() })).optional() })),
-  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: text.nullable() })),
+  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: text.nullable(), page: z.string() })),
   opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.object({ completed: z.number().int().nonnegative(), total: z.number().int().positive(), label: text }).optional() })),
 })
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>

@@ -59,6 +59,12 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
       style={{ gap: 12, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{fill(control.item_label, { value_1: String(index + 1) })}</Text>
+        {!disabled && control.move_up_label && control.move_down_label ? <View style={{ flexDirection: 'row', gap: 16 }}>
+          {index > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.move_up_label, { value_1: String(index + 1) })}
+            onPress={() => write(rows.map((entry, at) => at === index - 1 ? rows[index]! : at === index ? rows[index - 1]! : entry))}><Text style={{ color: ink.text }}>↑</Text></Pressable> : null}
+          {index < rows.length - 1 ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.move_down_label, { value_1: String(index + 1) })}
+            onPress={() => write(rows.map((entry, at) => at === index + 1 ? rows[index]! : at === index ? rows[index + 1]! : entry))}><Text style={{ color: ink.text }}>↓</Text></Pressable> : null}
+        </View> : null}
         {!disabled ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.remove_label, { value_1: row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
           onPress={() => write(rows.filter((_, at) => at !== index))}><Text style={{ color: ink.accent }}>×</Text></Pressable> : null}
       </View>

@@ -9,6 +9,7 @@ import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { stayCheckInWindow } from '~/shared/stay-arrival'
+import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { agreementLabel } from '~/shared/agreements'
 import { minorAmountToMajor } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -63,7 +64,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
       row('house-manual', t('house_manual'), home.house_manual || add, { placeholder: !home.house_manual }),
       row('house-rules', t('house_rules'), houseRules.join('\n') || add, { placeholder: !houseRules.length }),
       row('checkout-instructions', t('checkout_instructions'), home.checkout_instructions.length ? count(home.checkout_instructions.length, t('instruction'), t('instructions_238fa2')) : add, { placeholder: !home.checkout_instructions.length }),
-      row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),
+      row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),      { id: 'automatic-messages', label: t('automatic_messages'), summary: '', icon: 'i-lucide-message-square-text', ...automaticMessagesLink(slug, productId) },
     ]
     return { ...frame, rows: items, auto_open: firstLeaf(items) }
   }

@@ -25,6 +25,8 @@ const isWorkspace = (value: unknown): value is Workspace => isRecord(value) && i
   && (value.inventory === null || (isRecord(value.inventory) && Array.isArray(value.inventory.listings) && Array.isArray(value.inventory.missing_listings)))
   && Array.isArray(value.listing_details) && Array.isArray(value.member_options) && Array.isArray(value.jobs)
 const isChanges = (value: unknown): value is { listings: Change[] } => isRecord(value) && Array.isArray(value.listings)
+const isQuote = (value: unknown): value is { review: { title: string; detail: string; cancel_label: string; submit_label: string | null; billing_label: string | null } } =>
+  isRecord(value) && isRecord(value.review) && typeof value.review.title === 'string' && typeof value.review.detail === 'string'
 const isDetails = (value: unknown): value is Details => isRecord(value) && Array.isArray(value.missing_fields) && typeof value.max_guests === 'number'
 
 type Adjustment = { price_adjustment_type: 'percent' | 'amount' | null; price_adjustment: number | null }
@@ -169,6 +171,17 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       : { ...(ownHome.includes(listing.id) ? { own_home: true } : {}), ...(entered[listing.id] ? { details: entered[listing.id] } : {}) }) }))
     const linking = toSync.some(listing => assigned[listing.id]), separating = toSync.some(listing => ownHome.includes(listing.id))
     if ((linking || separating) && !await confirm({ title: text(linking ? 'share_title' : 'own_title'), description: text('home_effects'), confirmLabel: applyLabel, cancelLabel: text('cancel') })) return
+    // New homes are quoted on the plan before they sync, the same review the catalog's home activation shows.
+    const adding = toSync.filter(listing => !syncing(listing) && !assigned[listing.id]).length
+    if (control?.quote_path && adding) {
+      const quote = await host.request(`${control.quote_path}?${new URLSearchParams({ adding: String(adding), view: 'activation' })}`)
+      if (!isQuote(quote)) throw new Error(text('start_change'))
+      if (!quote.review.submit_label) {
+        if (await confirm({ title: quote.review.title, description: quote.review.detail, confirmLabel: quote.review.billing_label ?? text('billing'), cancelLabel: quote.review.cancel_label }) && control.billing_to) await host.openRoute({ to: control.billing_to, presentation: 'page' })
+        return
+      }
+      if (!await confirm({ title: quote.review.title, description: quote.review.detail, confirmLabel: quote.review.submit_label, cancelLabel: quote.review.cancel_label })) return
+    }
     await submit({ sync, stop_listing_ids: toStop.map(listing => listing.id) })
   }
   const retryFailed = () => submit({
@@ -256,6 +269,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
         : failed[0] ? <Text style={{ color: ink.accent }}>{text('needs_attention', failed[0].error?.message ?? '')}</Text>
           : <Text style={{ color: ink.secondary }}>{text('syncing_count', listings.filter(syncing).length, listings.length)}</Text>}
       {failed.length && !pending ? button(text('retry'), () => void retryFailed()) : null}
+      {listings.length > 1 && !pending ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(text('select_all'), () => setChecked(listings.map(listing => listing.id)))}{button(text('select_none'), () => setChecked([]))}</View> : null}
       {listings.length ? listings.map(rowFor) : <Text style={{ color: ink.secondary }}>{text('empty')}</Text>}
       {workspace.inventory?.missing_listings.length ? <View style={{ gap: 6 }}>{heading(text('missing_title'))}<Text style={{ color: ink.secondary }}>{text('missing_detail')}</Text>
         {workspace.inventory.missing_listings.map(listing => <View key={listing.listing_id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>

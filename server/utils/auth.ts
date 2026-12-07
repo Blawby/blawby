@@ -291,7 +291,9 @@ export const NATIVE_CONNECTION_RETURN_ORIGIN = 'krabiclaw://connections'
 export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
 const NATIVE_RETURN_SCHEMES = ['blawby:', 'krabiclaw:']
-const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize'])
+/** Where the app's sign-in and connections authorize: the endpoints of the Better Auth providers it uses (Meta Ads signs in through Facebook). */
+const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize',
+  'https://www.facebook.com/v24.0/dialog/oauth', 'https://discord.com/api/oauth2/authorize', 'https://www.instagram.com/oauth/authorize'])
 
 function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Request) => string[]) {
   const origins = new Set<string>()
@@ -610,11 +612,11 @@ function buildAuth(env: CloudflareEnv) {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
-        // The app only signs in through Google's and Apple's authorization endpoints.
+        // The app opens only its own providers' authorization endpoints.
         if (ctx.path === '/expo-authorization-proxy') {
           const target = URL.parse(String(ctx.query?.authorizationURL ?? ''))
           if (!target || !EXPO_AUTHORIZATION_ENDPOINTS.has(target.origin + target.pathname)) {
-            throw new APIError('BAD_REQUEST', { message: 'Sign in through Google or Apple.' })
+            throw new APIError('BAD_REQUEST', { message: 'Sign in or connect through Google, Apple, Facebook, Discord or Instagram.' })
           }
         }
         if (ctx.path === '/phone-number/verify' && ctx.body?.updatePhoneNumber !== true) {

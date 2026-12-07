@@ -1,0 +1,31 @@
+import type { H3Event } from 'nitro'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { createAuth } from '~/server/utils/auth'
+import { applicationLocale } from '~/server/utils/localization'
+import { accountAvailabilityPath, ACCOUNT_WORKSPACE_PICKER } from '~/shared/account-screen'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { platformText } from '~/shared/platform-locales'
+import type { CatalogScreenDocument } from '~/shared/catalog-screen'
+import { isOrganizationWideRole } from '~/utils/organization-access'
+
+/** A workspace invitation as Better Auth reads it for its recipient, and its two answers, which Better Auth's own endpoints take. */
+export async function readInvitationScreen(event: H3Event, invitationId: string): Promise<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  const invitation = await createAuth(cloudflareEnv(event)).api.getInvitation({ headers: event.req.headers, query: { id: invitationId } })
+  const role = invitation.role === 'owner' ? t('invitation_role_owner') : invitation.role === 'admin' ? t('invitation_role_admin') : t('invitation_role_member')
+  const expires = new Date(invitation.expiresAt).toLocaleDateString(locale, { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+  // Someone who runs the workspace opens it; a team member opens their own hours for it.
+  const destination = isOrganizationWideRole(invitation.role) ? `/dashboard/${encodeURIComponent(invitation.organizationSlug)}` : accountAvailabilityPath(invitation.organizationId)
+  const answer = (id: 'accept' | 'decline', label: string, path: string, return_to: string) =>
+    ({ id, label, action: { kind: 'request' as const, label, requests: [{ path, method: 'POST' as const, body: { invitationId } }], return_to } })
+  return {
+    title: t('invitation_join_organization', { organization: invitation.organizationName }), presentation: dashboardPresentation, fields: [],
+    lead: t('invitation_details', { organization: invitation.organizationName, role, email: invitation.email, expires }),
+    rows: [
+      answer('accept', t('accept_invitation'), '/api/auth/organization/accept-invitation', destination),
+      answer('decline', t('decline'), '/api/auth/organization/reject-invitation', ACCOUNT_WORKSPACE_PICKER.to),
+    ],
+    back_to: ACCOUNT_WORKSPACE_PICKER.to,
+  }
+}

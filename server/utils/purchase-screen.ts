@@ -7,6 +7,9 @@ import { loadDashboardPurchaseDetails } from '~/server/utils/dashboard-booking-d
 import { orderActionCapabilities, orderReceiptAccess, readOrder } from '~/server/domain/goods'
 import { readOrganizationMembership } from '~/server/domain/memberships'
 import { refundScreen } from '~/server/utils/booking-leaf-screen'
+import { DISPUTE_STATUS } from '~/server/utils/earnings-screen'
+import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { queryAll } from '~/server/db'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { membershipStateLabels } from '~/shared/memberships'
@@ -34,11 +37,15 @@ export async function readPurchaseScreen(event: H3Event, slug: string, paymentId
   const link = (name: string, query: Record<string, string> = {}): Pick<CatalogRow, 'to' | 'document'> =>
     ({ to: `${base}/${name}${Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, paymentId, name, query) } })
 
-  const [membership, order, canUpdate] = await Promise.all([
+  const [membership, order, canUpdate, destination, disputes] = await Promise.all([
     purchase.membership_id ? readOrganizationMembership(db, env, organization.id, purchase.membership_id) : null,
     !purchase.membership_id && purchase.conversation_id && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsReadPermission })
       ? readOrder(db, organization.id, { conversationId: purchase.conversation_id }).then(async found => found && (await orderReceiptAccess(organization)).project(found)) : null,
     roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsUpdatePermission }),
+    leaf === 'detail' ? paymentTransactionDestination(db, organization.id, slug, paymentId) : null,
+    leaf === 'detail' && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['disputes'] } })
+      ? queryAll<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>(db, `SELECT d.id, d.amount, d.currency, d.status, d.evidence_due_at FROM payments p
+        JOIN payment_disputes d ON d.payment_id = p.id WHERE p.organization_id = ? AND p.id = ? ORDER BY d.updated_at DESC, d.id DESC`, [organization.id, paymentId]) : [],
   ])
   const capabilities = orderActionCapabilities(order, canUpdate)
 
@@ -62,6 +69,8 @@ export async function readPurchaseScreen(event: H3Event, slug: string, paymentId
   const add = (row: CatalogRow) => { rows.push(row) }
   const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) => formatCalendarDate(at.slice(0, 10), locale, options)
   add({ id: 'summary', group: 'summary', label: purchase.name, summary: `Paid ${formatTimestamp(purchase.created_at, locale, 'UTC', { dateStyle: 'medium' })}` })
+  // A booking's payment is one part of the booking: its record is the booking.
+  if (destination && destination.to !== `/dashboard/${org}/bookings/payment/${encodeURIComponent(paymentId)}`) add({ id: 'booking', group: 'summary', label: tx('cms_metadata.today.open_booking'), icon: 'i-lucide-calendar', to: destination.to })
   if (purchase.guest_name) {
     add({ id: 'buyer', group: 'buyer', label: purchase.guest_name, avatar: true })
     if (purchase.conversation_id) add({ id: 'message', group: 'buyer', label: t('message_value_1', { value_1: t('buyer') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(purchase.conversation_id)}` })
@@ -123,8 +132,13 @@ export async function readPurchaseScreen(event: H3Event, slug: string, paymentId
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `${entry.payment.id}-refund`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
   }
 
+  for (const dispute of disputes) add({ id: `dispute-${dispute.id}`, group: 'disputes', label: formatMinorAmount(dispute.amount, dispute.currency.toUpperCase() as never, locale),
+    summary: [DISPUTE_STATUS[dispute.status] ? tx(DISPUTE_STATUS[dispute.status]!) : dispute.status.replace(/_/g, ' '),
+      dispute.evidence_due_at && dispute.status.endsWith('needs_response') ? t('due_value_1', { value_1: day(dispute.evidence_due_at) }) : null].filter(Boolean).join(' · '),
+    ...(dispute.status.endsWith('needs_response') ? { status: 'error' as const } : {}) })
+
   const paid = purchase.payments?.[0]
-  const labels: Record<string, string> = { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info') }
+  const labels: Record<string, string> = { summary: '', buyer: t('buyer'), membership: sectionTitle, membership_actions: '', order: sectionTitle, order_actions: '', payments: t('payment_info'), disputes: t('disputes') }
   return { title: paid ? paymentStateLabel(paid.payment, locale) : '', presentation: dashboardPresentation, fields: [], rows,
     groups: Object.entries(labels).map(([id, label]) => ({ id, label })), back_to: `/dashboard/${org}` }
 }

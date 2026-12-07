@@ -65,7 +65,7 @@ export function ActivationPanel({ action, review, host, ink, cancel, done }: { a
 
 type Invitation = Extract<CatalogScreenAction, { kind: 'join_invitation' }>
 
-/** Joining a workspace from an invitation link: only this app's accept-invitation path is followed. */
+/** Joining a workspace from an invitation link: only this app's accept-invitation link is read, and its invitation opens in the app. */
 export function InvitationPanel({ action, host, ink, cancel }: { action: Invitation; host: DashboardHost; ink: CatalogInk; cancel(): void }) {
   const [source, setSource] = useState('')
   const [failure, setFailure] = useState('')
@@ -74,7 +74,7 @@ export function InvitationPanel({ action, host, ink, cancel }: { action: Invitat
     let link: URL
     try { link = new URL(source.trim(), origin) } catch { setFailure(action.error); return }
     if (![origin, 'https://blawby.com'].includes(link.origin) || link.username || link.password || link.hash || !/^\/accept-invitation\/[a-zA-Z0-9_-]+$/.test(link.pathname)) { setFailure(action.error); return }
-    void host.openRoute({ to: link.pathname, presentation: 'page' }).catch(cause => setFailure(message(cause)))
+    void host.openRoute({ to: action.to.replace('{id}', link.pathname.slice('/accept-invitation/'.length)), presentation: 'page' }).catch(cause => setFailure(message(cause)))
   }
   return <View role="group" accessibilityLabel={action.label} style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
     <Text style={{ color: ink.text }}>{action.input_label}</Text>

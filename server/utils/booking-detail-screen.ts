@@ -161,6 +161,8 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
+  // Someone who turns the home over messages the people who run the workspace about this stay.
+  if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })
   if (canMessage) add({ id: 'message', group: 'details', label: t('message_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
   const phone = timed?.guest_phone ?? managed?.guest_phone
   if (phone) add({ id: 'call', group: 'details', label: t('call_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
@@ -249,13 +251,15 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
         confirm: { title: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), cancel_label: t('cancel') } } })
     if (timed.status === 'confirmed') add({ id: 'record_payment', group: 'payments', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
   }
+  // Every term the booking was made under, not only its cancellation line.
+  for (const item of timed?.policy?.items ?? []) add({ id: `policy-${item.id}`, group: 'policy', label: item.text })
   add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
 
   const labels: Record<string, string> = { changes: tx('booking.change_review'), when: '', actions: '', details: t('reservation_details'), agreement: agreement?.label ?? (deposit ? depositLabel(kind, locale) : ''), getting_there: t('getting_there'),
-    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? t('hosted_by_value_1', { value_1: host.name }) : '', party: t('who_s_coming'), payments: t('payment_info'), support: t('get_support_anytime') }
+    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? t('hosted_by_value_1', { value_1: host.name }) : '', party: t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
   return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     ...(itinerary ? { itinerary } : {}),
     ...(place?.photo_urls.length || timed?.resource_photo_urls.length ? { gallery: { label: t('photos'), urls: place?.photo_urls ?? timed?.resource_photo_urls ?? [] } } : {}),
-    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
+    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
     back_to: `/dashboard/${org}` }
 }

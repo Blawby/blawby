@@ -36,7 +36,7 @@ export async function readOrganizationTeamScreen(event: H3Event, slug: string, l
       roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } }),
     ])
     return accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: canManage, calendar_sync: false, scheduling: schedule },
-      { slug, name: organization.name, canManageBilling: false }, locale, query.section, typeof query.concern === 'string' ? query.concern : undefined, undefined,
+      { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, query.section, typeof query.concern === 'string' ? query.concern : undefined, undefined,
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
   }
 
@@ -51,7 +51,7 @@ export async function readOrganizationTeamScreen(event: H3Event, slug: string, l
     const schedule = await readMemberSchedulingSettings(db, organization.id, memberId)
     const name = member.user.name || member.user.email
     const index = accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: member.roleChoices.length > 0, calendar_sync: false, scheduling: schedule },
-      { slug, name: organization.name, canManageBilling: false }, locale, undefined, undefined, undefined,
+      { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, undefined, undefined, undefined,
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
     const access: CatalogRow[] = [
       ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role_for_value_1', { value_1: name }), summary: organizationRoleLabel(member.role, locale), ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],

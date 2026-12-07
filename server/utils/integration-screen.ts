@@ -15,7 +15,7 @@ import { offer, offerActionLabel, offerDestination, offerPlanName, planUpgradeDe
 import { planIncluding } from '~/server/utils/dashboard-connections'
 import type { NewSalePlanId } from '~/shared/billing-model'
 import { roleAllows } from '~/server/utils/member-access'
-import { googleMapsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
 interface Choice { id: string; title: string; subtitle?: string | null; image?: string | null; unavailable?: string | null; name?: string }
@@ -28,7 +28,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
   provider: 'google' | 'facebook' | 'discord' | 'instagram'; params?: Record<string, string>; list: string; key: string; revisioned?: true; target?: (name: string) => string
   /** Where the provider's list is not an endpoint of ours: the linked account itself is the one choice. */
   read?: (event: H3Event, accountId: string) => Promise<Choice[]>
-  choices(items: unknown[], managed: boolean): Choice[]
+  choices(items: unknown[], managed: boolean, body: Record<string, unknown>, locale: string): Choice[]
   select(choice: Choice, managed: boolean): Record<string, string>
   selectPath?: string; changeable(managed: boolean): boolean
 }>> = {
@@ -42,7 +42,12 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     choices: items => (items as Array<{ account_name: string; property_id: string; property_name: string }>).map(property => ({ id: property.property_id, title: property.property_name, subtitle: property.account_name })),
     select: choice => ({ property_id: choice.id, property_name: choice.title }) },
   'google-search-console': { provider: 'google', params: GOOGLE, list: 'sites', key: 'properties', changeable: () => false,
-    choices: items => (items as Array<{ site_url: string }>).map(property => ({ id: property.site_url, title: property.site_url })),
+    // The business's own site is offered even when the account does not own it yet: Blawby verifies it with Google.
+    choices: (items, _managed, body, locale) => {
+      const owned = (items as Array<{ site_url: string }>).map(property => ({ id: property.site_url, title: property.site_url }))
+      const own = typeof body.site_url === 'string' && !owned.some(property => property.id === body.site_url) ? [{ id: body.site_url, title: body.site_url, subtitle: platformText(locale, 'cms_metadata.integrations.verified_for_you') }] : []
+      return [...own, ...owned]
+    },
     select: choice => ({ site_url: choice.id }) },
   'google-ads': { provider: 'google', params: GOOGLE, list: 'accounts', key: 'accounts', changeable: managed => managed,
     choices: (items, managed) => (items as Array<{ customerId: string; formatted_customer_id: string; descriptiveName: string | null; currencyCode?: string; is_manager?: boolean; not_enabled?: true; error?: string }>).map(account => ({
@@ -116,7 +121,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
     if (!response.ok) failure = typeof body.error === 'string' ? body.error : t('could_not_load_value_1', { value_1: definition.name })
     else {
       failure = typeof body.error === 'string' ? body.error : null
-      choices = spec.choices(Array.isArray(body[spec.key]) ? body[spec.key] as unknown[] : [], managed)
+      choices = spec.choices(Array.isArray(body[spec.key]) ? body[spec.key] as unknown[] : [], managed, body, locale)
     }
   }
   const revision = connection && 'revision' in connection ? connection.revision : null
@@ -126,7 +131,10 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   const rows: CatalogRow[] = []
   if (connection) {
     const name = 'target_name' in connection ? connection.target_name : definition.name
-    rows.push(row('connected', spec.target?.(name) ?? name, { summary: t('active'), status: 'success' }))
+    const through = 'connected_through' in connection && connection.connected_through ? connection.connected_through.email ?? connection.connected_through.name : null
+    const failing = connection.status === 'error'
+    rows.push(row('connected', spec.target?.(name) ?? name, { summary: failing ? t('needs_attention') : t('active'), status: failing ? 'error' : 'success', ...through ? { lines: [t('account_value_1', { value_1: through })] } : {} }))
+    if (failing && connection.last_error) rows.push(row('last-error', connection.last_error, { icon: 'i-lucide-circle-alert', status: 'error' }))
   } else if (!signedIn) {
     rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-plug',
       action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
@@ -219,12 +227,13 @@ export async function readVrboScreen(event: H3Event, slug: string): Promise<Cata
     return { id: home.product_id, label: home.name, image: home.image, summary: home.status === 'needs_review' ? t('needs_attention') : home.status === 'connected' ? t('active') : t('not_connected'),
       status: home.status === 'connected' ? 'success' : home.status === 'needs_review' ? 'error' : 'neutral',
       action: { kind: 'channex_setup', label, product_id: home.product_id, start_path: `${api}/start`, complete_path: `${api}/complete`, done_label: done, preparing: t('could_not_open_channex_setup') } }
-  }), ...data.homes.length ? {} : { empty_title: t('add_a_home_in_catalog_then_return_here_to_connect_it_to') } }
+  }), ...data.homes.length ? {} : { empty_title: t('add_a_home_in_catalog_then_return_here_to_connect_it_to'),
+    primary_action: { id: 'catalog', label: t('catalog'), icon: 'i-lucide-package', ...catalogFilterLink(slug, 'stay') } } }
 }
 
 const AIRBNB_LABELS = {
   connect: 'cms.continue_with_airbnb', connect_another: 'cms.connect_another_airbnb_account', account: 'cms.account', accounts: 'cms.accounts', linked: 'cms.value_1_linked',
-  disconnect: 'cms.disconnect', retry_disconnecting: 'cms.retry_disconnecting', airbnb: 'cms.airbnb', missing_title: 'cms.missing_from_airbnb', missing_detail: 'cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync',
+  select_all: 'cms.select_all', select_none: 'cms.select_none', disconnect: 'cms.disconnect', retry_disconnecting: 'cms.retry_disconnecting', airbnb: 'cms.airbnb', missing_title: 'cms.missing_from_airbnb', missing_detail: 'cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync',
   stop_sync: 'cms.stop_airbnb_sync', checked_lead: 'cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with', empty: 'cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your',
   add_details: 'cms.add_details', use_existing_home: 'cms_semantics.use_existing_home', change_home: 'cms_semantics.change_home', sync_full_calendar: 'cms_semantics.sync_full_calendar', price: 'cms.price', draft: 'cms.draft',
   done: 'cms.done', save: 'cms.save', cancel: 'cms.cancel', retry: 'cms.retry', choose: 'cms.choose', choose_home: 'cms.choose_an_existing_home', keep_current_home: 'cms.keep_current_home', import_new: 'cms.import_as_a_new_home',
@@ -244,7 +253,7 @@ export async function readAirbnbScreen(event: H3Event, slug: string): Promise<Ca
   const context = await getDashboardContext(event, { organizationSlug: slug })
   const { organization } = context
   const definition = integrationDefinition('airbnb', locale)
-  const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
+  const { effective_plan, features } = await readDashboardWorkspaceAccess(event, context)
   // Counts and names reach the client as markers it replaces, since they change while the screen is open.
   const labels = Object.fromEntries(Object.entries(AIRBNB_LABELS).map(([name, key]) => [name, platformText(locale, key, { value_1: '§1§', value_2: '§2§', items: '§1§' })]))
   const canManage = await roleAllows({ ...organization, permissions: { integrations: ['update'] } })
@@ -256,8 +265,13 @@ export async function readAirbnbScreen(event: H3Event, slug: string): Promise<Ca
     stopping: platformText(locale, 'cms.stopping_sync'), preparing: platformText(locale, 'cms.preparing_your_home'), unfinished: platformText(locale, 'cms.setup_didn_t_finish_it_finishes_when_you_apply'),
     shares: platformText(locale, 'cms.shares_the_calendar_for'), home_effects: platformText(locale, 'cms.listings_linked_to_an_existing_home_share_its_calendar'),
   })
-  return { title: platformText(locale, 'cms.airbnb_sync'), lead: definition.purpose, presentation: dashboardPresentation, fields: [], rows: [],
+  const migrates = features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })
+  const rows: CatalogRow[] = [
+    { id: 'homes', label: platformText(locale, 'cms.manage_value_1', { value_1: platformText(locale, 'cms.homes_cd6688') }), icon: 'i-lucide-house', ...catalogFilterLink(slug, 'stay') },
+    ...migrates ? [{ id: 'hostaway-migration', label: platformText(locale, 'cms.migrate_from_hostaway'), icon: 'i-lucide-arrow-right-left', to: `/dashboard/${encodeURIComponent(slug)}/integrations/hostaway-migration` }] : [],
+  ]
+  return { title: platformText(locale, 'cms.airbnb_sync'), lead: definition.purpose, presentation: dashboardPresentation, fields: [], rows,
     airbnb_sync: { api_path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/airbnb`, entitled, can_manage: canManage,
-      products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: offerDestination(offer('airbnb_sync', locale), `/dashboard/${encodeURIComponent(slug)}`) } : {},
+      products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: offerDestination(offer('airbnb_sync', locale), `/dashboard/${encodeURIComponent(slug)}`), quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes` } : {},
       noun: definition.items?.noun ?? '', plural: definition.items?.plural ?? '', labels } }
 }

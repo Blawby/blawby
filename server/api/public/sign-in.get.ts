@@ -14,6 +14,7 @@ export default defineHandler(event => {
     locale,
     presentation: dashboardPresentation,
     title: text('sign_in'),
+    name: text('full_name'),
     email: text('email'),
     email_placeholder: text('you_example_com'),
     password: text('password'),
@@ -29,6 +30,7 @@ export default defineHandler(event => {
     no_account: text('don_t_have_an_account_content_1'),
     have_account: text('already_have_an_account_content_1'),
     forgot_password: { label: text('forgot_password'), url: link('/forgot-password') },
+    support: { label: text('get_help'), url: link('/help') },
     terms: {
       notice: text('by_continuing_you_agree_to_our_content_1_and_content_2'),
       terms: { label: text('terms_of_service'), url: link('/policies/terms') },

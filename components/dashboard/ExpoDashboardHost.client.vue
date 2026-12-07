@@ -158,7 +158,7 @@ const host: DashboardHost = {
   loaded: document => {
     if (typeof document.has_unread === 'boolean') (dashboardOrganizationSlug(route.path) ? inboxBadge : personalInboxBadge).value = document.has_unread
   },
-  changed: () => { revision.value++ },
+  changed: () => { firstDocuments = undefined; revision.value++ },
   organizationCreated: analytics.trackOrganizationCreated,
   printItinerary: details => {
     itinerary.value = { title: details.title, organizationName: details.organization_name, address: details.address, photoUrl: details.photo_url, hostName: details.host_name, partySize: details.party_size,
@@ -399,11 +399,15 @@ const host: DashboardHost = {
 }
 
 const impersonating = computed(() => (session.value.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy ? user.value?.email : undefined)
-// The documents the server read belong to the URL, the rows its screens open on arrival, and the session it read them for.
+// The documents the server read belong to the URL, the rows its screens open on arrival in that order, and the session it read them for. Any other
+// navigation, a return included, remounts panes that must read their current document.
 let firstDocuments = props.first?.documents
-const firstUrl = props.first?.url
-const arrival = new Set([firstUrl, ...props.first?.opened ?? []])
-watch(() => props.url, url => { if (!arrival.has(url)) firstDocuments = undefined })
+const arrival = props.first ? [props.first.url, ...props.first.opened] : []
+let arrived = 0
+watch(() => props.url, url => {
+  if (url === arrival[arrived + 1]) arrived++
+  else firstDocuments = undefined
+}, { flush: 'sync' })
 function shell(): ShellProps {
   const failure = shellError.value
   const notice = refetchError.value
@@ -412,7 +416,7 @@ function shell(): ShellProps {
     host, url: props.url, levels: props.levels, workspace: workspace.value, personal: personal.value, scopeKnown: scopeKnown.value,
     account: user.value ? { name: user.value.name || user.value.email, image: user.value.image ?? null } : props.first?.account,
     unread: unavailable.value ? 'unavailable' : unread.value, impersonating: impersonating.value,
-    colorScheme: appearance.value.value === 'dark' ? 'dark' : 'light', initialDocuments: arrival.has(props.url) ? firstDocuments : undefined,
+    colorScheme: appearance.value.value === 'dark' ? 'dark' : 'light', initialDocuments: firstDocuments,
     ...notice && { notice: { title: getErrorMessage(notice, t('cms.your_account_could_not_be_refreshed')), retry } },
     ...failure && { failure: {
       title: t('cms.dashboard_context_could_not_be_loaded'), message: getErrorMessage(failure, t('cms.dashboard_context_request_failed')),

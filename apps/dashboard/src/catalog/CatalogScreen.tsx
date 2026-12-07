@@ -34,10 +34,12 @@ import { Thread } from './Thread'
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, unreadable, read }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
   unreadable?: DashboardProps['unreadable']
   /** Each document the screen shows, for a screen composed around it. */
-  read?(document: CatalogScreenDocument): void }) {
+  read?(document: CatalogScreenDocument): void
+  /** A screen that hides this one shows its failed read and retries it. */
+  failed?(failure: { message: string; retry: () => void } | undefined): void }) {
   // A document is shown only for the endpoint it was read from: while another loads, nothing of the last one can act on it.
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
@@ -70,6 +72,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
   }, [host, endpoint])
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
+  useEffect(() => { failed?.(failure ? { message: failure, retry: () => void reload() } : undefined) }, [failure, failed, reload])
   const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
   // The document the server rendered is the first read: only a screen opened without one reads on mount.
   const rendered = useRef(initialDocument !== undefined)

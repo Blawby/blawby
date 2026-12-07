@@ -201,11 +201,12 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const { endpoint, max_days: maxDays } = operation
   const { root, product } = useMemo(() => inventoryScope(endpoint), [endpoint])
   const key = JSON.stringify([scope, endpoint, revision, attempt])
+  // A retry reads its dates again rather than restoring the window the scope arrived with.
   const seeded = useMemo(() => {
-    if (!first) return undefined
+    if (!first || attempt > 0) return undefined
     const dates = { from: first.from, to: first.to }
     return extendCache(key, undefined, readCalendarPayload(first, dates, root, product), dates)
-  }, [first, key, root, product])
+  }, [attempt, first, key, root, product])
   const active = cache?.key === key ? cache : seeded
   const from = viewport?.from
   const to = viewport?.to

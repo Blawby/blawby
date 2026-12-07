@@ -20,7 +20,9 @@ type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
 type Colors = Document['presentation']['theme']['light']
 type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string
   /** The scope as the calendar's own document carries it: that document reads it again, so this screen does not. */
-  scope?: unknown }
+  scope?: unknown
+  /** The calendar document's failed read, shown on the grid that hides it. */
+  failure?: { message: string; retry: () => void } }
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
@@ -40,13 +42,13 @@ export function AllHomesScreen(props: Props) {
 }
 
 /** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
-function CarriedAllHomes({ host, documentPath, colorScheme, route, scope }: Props & { scope: unknown }) {
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure }: Props & { scope: unknown }) {
   const calendar = useMemo(() => descriptor(scope), [scope])
   const [reads, setReads] = useState({ scope, revision: 0 })
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
   return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value} capabilities={calendar.capabilities}
-    first={calendar.first} revision={reads.revision} refreshing={false} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} />
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route }: Props) {
